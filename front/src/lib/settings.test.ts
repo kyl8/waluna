@@ -43,6 +43,7 @@ describe("settings audit contracts", () => {
 				defaultQuality: "2160",
 				hlsBufferSize: 96,
 				resumeFromLastPosition: true,
+				torrentDirectStream: true,
 			},
 			pluginContext: { exposeSettingsToPlugins: true },
 		});
@@ -56,7 +57,6 @@ describe("settings audit contracts", () => {
 			playback: {
 				autoplay: false,
 				trailerPreviews: false,
-				torrentDirectStream: true,
 			},
 		});
 	});

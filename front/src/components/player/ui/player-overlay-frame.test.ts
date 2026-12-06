@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	clampPlayerOverlayFrame,
-	getPlayerStatsLayout,
 	resizePlayerOverlayFrame,
 } from "./player-overlays";
 
@@ -33,20 +32,5 @@ describe("Video Stats floating frame", () => {
 				{ width: 900, height: 500 },
 			),
 		).toEqual({ x: 100, y: 80, width: 280, height: 132 });
-	});
-
-	it("scales content with the frame and adds columns only when useful", () => {
-		expect(getPlayerStatsLayout({ width: 280, height: 132 })).toEqual({
-			scale: 0.72,
-			columns: 1,
-		});
-		expect(getPlayerStatsLayout({ width: 432, height: 188 })).toEqual({
-			scale: 1,
-			columns: 1,
-		});
-		expect(getPlayerStatsLayout({ width: 864, height: 376 })).toEqual({
-			scale: 1.8,
-			columns: 2,
-		});
 	});
 });

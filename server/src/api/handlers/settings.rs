@@ -209,7 +209,6 @@ pub(crate) fn default_settings() -> Value {
         "playback": {
             "autoplay": true,
             "trailerPreviews": true,
-            "torrentDirectStream": false,
         },
         "torrent": {
             "provider": "nekobt",
@@ -245,12 +244,6 @@ fn normalize_settings(input: &Value) -> Value {
         .pointer("/playback/trailerPreviews")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let direct_stream = bool_setting(
-        input.pointer("/playback/torrentDirectStream"),
-        input.get("enableDirectStream"),
-        false,
-    );
-
     json!({
         "content": {
             "hideAdultContent": hide_adult,
@@ -260,7 +253,6 @@ fn normalize_settings(input: &Value) -> Value {
         "playback": {
             "autoplay": autoplay,
             "trailerPreviews": trailer_previews,
-            "torrentDirectStream": direct_stream,
         },
         "torrent": normalized_torrent(input).unwrap_or_else(|| defaults["torrent"].clone()),
     })
@@ -307,12 +299,10 @@ fn validated_settings_patch(patch: Value) -> Result<Value, &'static str> {
         let playback = playback
             .as_object()
             .ok_or("Configuração de playback inválida")?;
-        if playback.keys().any(|key| {
-            !matches!(
-                key.as_str(),
-                "autoplay" | "trailerPreviews" | "torrentDirectStream"
-            )
-        }) {
+        if playback
+            .keys()
+            .any(|key| !matches!(key.as_str(), "autoplay" | "trailerPreviews"))
+        {
             return Err("Configuração de playback desconhecida");
         }
         if playback.values().any(|value| !value.is_boolean()) {
@@ -493,7 +483,7 @@ mod tests {
             "hideNsfw": false,
             "preferredAudio": "dub",
             "enableDirectStream": true,
-            "playback": { "defaultQuality": "2160", "autoplay": false }
+            "playback": { "defaultQuality": "2160", "autoplay": false, "torrentDirectStream": true }
         }));
         assert_eq!(
             normalized.pointer("/content/hideAdultContent"),
@@ -503,10 +493,9 @@ mod tests {
             normalized.pointer("/content/preferredAudio"),
             Some(&json!("dub"))
         );
-        assert_eq!(
-            normalized.pointer("/playback/torrentDirectStream"),
-            Some(&json!(true))
-        );
+        assert!(normalized
+            .pointer("/playback/torrentDirectStream")
+            .is_none());
         assert!(normalized.pointer("/playback/defaultQuality").is_none());
     }
 
@@ -514,6 +503,10 @@ mod tests {
     fn settings_patch_rejects_placeholder_fields() {
         assert!(validated_settings_patch(json!({
             "playback": { "hlsBufferSize": 48 }
+        }))
+        .is_err());
+        assert!(validated_settings_patch(json!({
+            "playback": { "torrentDirectStream": true }
         }))
         .is_err());
     }

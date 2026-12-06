@@ -1,5 +1,4 @@
 import type { CaptionAppearance } from "../constants/captions";
-import type { VideoStats } from "../player-types";
 
 export const LUNA_IDLE_MS = 3000;
 
@@ -24,27 +23,6 @@ export function formatBytes(bytes: number | null | undefined): string {
 	if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 	if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
 	return `${Math.round(bytes)} B`;
-}
-
-export function initialStats(stats?: Partial<VideoStats>): VideoStats {
-	return {
-		resolution: "N/A",
-		bitrate: "N/A",
-		framerate: "N/A",
-		codec: "N/A",
-		bufferHealth: 0,
-		bandwidth: "N/A",
-		latency: "N/A",
-		downloaded: "N/A",
-		segments: 0,
-		decodedFrames: 0,
-		droppedFrames: 0,
-		stalls: 0,
-		audioCodec: "N/A",
-		currentQuality: "Original",
-		mode: "Direct",
-		...stats,
-	};
 }
 
 export function createDefaultCaptionAppearance(): CaptionAppearance {

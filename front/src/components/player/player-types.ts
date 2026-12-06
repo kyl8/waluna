@@ -30,21 +30,3 @@ export interface QualityLevel {
 	label: string;
 	height: number;
 }
-
-export interface VideoStats {
-	resolution: string;
-	bitrate: string;
-	framerate: string;
-	codec: string;
-	bufferHealth: number;
-	bandwidth: string;
-	latency: string;
-	downloaded: string;
-	segments: number;
-	decodedFrames: number;
-	droppedFrames: number;
-	stalls: number;
-	audioCodec: string;
-	currentQuality: string;
-	mode: string;
-}

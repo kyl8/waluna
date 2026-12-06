@@ -26,7 +26,6 @@ export interface WalunaSettings {
 	playback: {
 		autoplay: boolean;
 		trailerPreviews: boolean;
-		torrentDirectStream: boolean;
 	};
 }
 
@@ -47,7 +46,6 @@ const SETTINGS_DEFAULTS: WalunaSettings = {
 	playback: {
 		autoplay: true,
 		trailerPreviews: true,
-		torrentDirectStream: false,
 	},
 };
 
@@ -161,10 +159,6 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 		playback: {
 			autoplay: booleanValue(playback.autoplay ?? source.autoplay, true),
 			trailerPreviews: booleanValue(playback.trailerPreviews, true),
-			torrentDirectStream: booleanValue(
-				playback.torrentDirectStream ?? source.enableDirectStream,
-				false,
-			),
 		},
 	};
 }

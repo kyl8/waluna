@@ -3,7 +3,6 @@ import type {
 	Episode,
 	QualityLevel,
 	SubtitleTrack,
-	VideoStats,
 } from "./player-types";
 
 export type PlayerSrc =
@@ -31,7 +30,6 @@ export interface PlayerProps {
 	audioTracks?: AudioTrack[];
 	qualities?: QualityLevel[];
 	durationSecondsOverride?: number | null;
-	initialStats?: Partial<VideoStats>;
 	onPlaybackError?: (error: unknown) => void;
 	initialTimeSeconds?: number | null;
 	onPlaybackProgress?: (snapshot: PlaybackProgressSnapshot) => void;

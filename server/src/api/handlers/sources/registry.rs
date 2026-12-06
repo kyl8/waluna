@@ -1,6 +1,6 @@
 use axum::{
     body::{Body, Bytes},
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -21,10 +21,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::RwLock;
 use tokio_util::io::ReaderStream;
 
-use crate::infra::media::ffmpeg::{
-    ffmpeg_path, run_ffmpeg_to_file, run_ffprobe, FfmpegPidGuard,
-};
-use crate::infra::media::{preferred_h264_encoder, H264Encoder};
+use crate::infra::media::ffmpeg::{ffmpeg_path, run_ffmpeg_to_file, run_ffprobe, FfmpegPidGuard};
 use crate::infra::profiles::types::SourceSession;
 use crate::infra::sources::types::SourceContentType;
 use crate::infra::sources::{
@@ -97,22 +94,7 @@ static SOURCE_PROBE_MEM_CACHE: tokio::sync::OnceCell<SourceProbeCache> =
 static SOURCE_PROBE_LOCKS: tokio::sync::OnceCell<SourceProbeLocks> =
     tokio::sync::OnceCell::const_new();
 
-/// In-memory cache of whether a source's video stream must be transcoded for the
-/// browser (e.g. 10-bit HEVC that WebCodecs can't decode). Populated during the
-/// same ffprobe pass used for subtitles, keyed by cache_id.
-static SOURCE_VIDEO_TRANSCODE_CACHE: tokio::sync::OnceCell<Arc<RwLock<HashMap<String, bool>>>> =
-    tokio::sync::OnceCell::const_new();
-
-async fn source_video_transcode_cache() -> Arc<RwLock<HashMap<String, bool>>> {
-    SOURCE_VIDEO_TRANSCODE_CACHE
-        .get_or_init(|| async { Arc::new(RwLock::new(HashMap::new())) })
-        .await
-        .clone()
-}
-
-/// In-memory cache of the source media duration (seconds), populated during the
-/// probe. Used to inject the total duration into the player for progressive
-/// transcode streams, whose fragmented MP4 header has no overall duration.
+/// In-memory cache of source media durations measured by the subtitle probe.
 static SOURCE_DURATION_CACHE: tokio::sync::OnceCell<Arc<RwLock<HashMap<String, f64>>>> =
     tokio::sync::OnceCell::const_new();
 
@@ -121,271 +103,6 @@ async fn source_duration_cache() -> Arc<RwLock<HashMap<String, f64>>> {
         .get_or_init(|| async { Arc::new(RwLock::new(HashMap::new())) })
         .await
         .clone()
-}
-
-/// Duration of each HLS segment, in seconds.
-const SOURCE_HLS_SEGMENT_SECS_DEF: f64 = 6.0;
-/// A normal sequential request is allowed to be this many segments ahead of
-/// the latest fragment atomically published by the active FFmpeg. A larger gap
-/// is a real seek and restarts the one producer near the requested position.
-///
-/// The producer itself is continuous: restarting it every short window under a
-/// single `EXT-X-MAP` made WebView2 repeatedly reconfigure the same MSE decoder
-/// and retain old native surface pools.
-const SOURCE_TRANSCODE_SEEK_AHEAD_SEGMENTS: usize = 2;
-/// Bound VOD ingestion to twice real time. Without `-readrate`, FFmpeg decodes
-/// and encodes the complete 36-second look-ahead window as fast as the machine
-/// allows, producing the short 30-50% CPU and large native-buffer spikes seen
-/// on desktop. At 2x, the first six-second segment is still ready in roughly
-/// three seconds and the producer remains safely ahead of 1x playback.
-const SOURCE_TRANSCODE_READ_RATE: f64 = 2.0;
-/// How long an idle transcode session lives before being cleaned up.
-const SOURCE_TRANSCODE_SESSION_TTL: Duration = Duration::from_secs(15 * 60);
-
-fn source_transcode_should_restart(
-    child_running: bool,
-    base_index: usize,
-    latest_written: Option<usize>,
-    requested_index: usize,
-) -> bool {
-    if !child_running || requested_index < base_index {
-        return true;
-    }
-
-    let production_edge = latest_written.unwrap_or(base_index);
-    requested_index > production_edge.saturating_add(SOURCE_TRANSCODE_SEEK_AHEAD_SEGMENTS)
-}
-
-fn source_transcode_readrate_args() -> [String; 2] {
-    [
-        "-readrate".to_string(),
-        format!("{SOURCE_TRANSCODE_READ_RATE:.1}"),
-    ]
-}
-
-fn source_transcode_decoder_args() -> [String; 2] {
-    // `-hwaccel auto` let FFmpeg pick a hardware decoder independently from
-    // the selected encoder. On WebView playback this created a second GPU
-    // surface pool, dozens of decoder threads and hundreds of MiB of private
-    // memory for every transcode session. Decode with a small bounded
-    // software pool and keep hardware acceleration only where it pays: the
-    // H.264 encoder selected below.
-    ["-threads:v".to_string(), "2".to_string()]
-}
-
-/// An on-demand transcode session: exactly ONE continuous ffmpeg process reads
-/// the remote source from a playback/seek boundary and writes CMAF fragments
-/// into a transient directory. A real seek outside the current production edge
-/// restarts that producer. The directory and child are destroyed with the
-/// session.
-struct TranscodeSession {
-    dir: PathBuf,
-    child: Option<tokio::process::Child>,
-    ffmpeg_pid_guard: Option<FfmpegPidGuard>,
-    base_index: usize,
-    audio_stream_index: Option<i32>,
-    audio_codec: Option<String>,
-    encoder: H264Encoder,
-    hardware_failed: bool,
-    stopped: bool,
-    last_access: Instant,
-}
-
-impl TranscodeSession {
-    fn kill_child(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            // Best-effort kill; on Windows tokio's kill terminates the process.
-            let _ = child.start_kill();
-            let pid_guard = self.ffmpeg_pid_guard.take();
-            tokio::spawn(async move {
-                let _pid_guard = pid_guard;
-                let _ = child.wait().await;
-            });
-        }
-    }
-
-    async fn stop_child(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _pid_guard = self.ffmpeg_pid_guard.take();
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-        }
-    }
-
-    fn reap_finished_child(&mut self) -> Result<Option<std::process::ExitStatus>, String> {
-        let Some(child) = self.child.as_mut() else {
-            return Ok(None);
-        };
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                self.child.take();
-                self.ffmpeg_pid_guard.take();
-                Ok(Some(status))
-            }
-            Ok(None) => Ok(None),
-            Err(err) => Err(format!("Falha ao consultar FFmpeg: {}", err)),
-        }
-    }
-}
-
-impl Drop for TranscodeSession {
-    fn drop(&mut self) {
-        self.kill_child();
-        let dir = self.dir.clone();
-        // Remove the transient working directory.
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-type SourceTranscodeSessions =
-    Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<TranscodeSession>>>>>;
-
-static SOURCE_TRANSCODE_SESSIONS: tokio::sync::OnceCell<SourceTranscodeSessions> =
-    tokio::sync::OnceCell::const_new();
-
-async fn source_transcode_sessions() -> SourceTranscodeSessions {
-    SOURCE_TRANSCODE_SESSIONS
-        .get_or_init(|| async { Arc::new(RwLock::new(HashMap::new())) })
-        .await
-        .clone()
-}
-
-fn source_transcode_dir(token: &str) -> PathBuf {
-    // Sanitize token for filesystem use.
-    let safe: String = token
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    std::env::temp_dir().join("waluna-transcode").join(safe)
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct SourceTranscodeQuery {
-    audio: Option<i32>,
-}
-
-fn select_source_audio_index(
-    tracks: &[SourceAudioStream],
-    requested: Option<i32>,
-) -> Result<Option<i32>, String> {
-    match requested {
-        Some(index) if tracks.iter().any(|track| track.index == index) => Ok(Some(index)),
-        Some(index) => Err(format!("Faixa de áudio {} indisponível", index)),
-        None => Ok(tracks.first().map(|track| track.index)),
-    }
-}
-
-fn transcode_audio_map(audio_stream_index: Option<i32>) -> String {
-    audio_stream_index
-        .map(|index| format!("0:{}", index))
-        .unwrap_or_else(|| "0:a:0?".to_string())
-}
-
-fn transcode_segment_uri(index: usize, audio_stream_index: Option<i32>) -> String {
-    match audio_stream_index {
-        Some(audio) => format!("hls/{}.m4s?audio={}", index, audio),
-        None => format!("hls/{}.m4s", index),
-    }
-}
-
-fn transcode_init_uri(audio_stream_index: Option<i32>) -> String {
-    match audio_stream_index {
-        Some(audio) => format!("hls/init.mp4?audio={}", audio),
-        None => "hls/init.mp4".to_string(),
-    }
-}
-
-fn transcode_audio_args(codec: Option<&str>) -> Vec<String> {
-    if codec.is_some_and(|codec| codec.eq_ignore_ascii_case("aac")) {
-        return vec![
-            "-c:a".to_string(),
-            "copy".to_string(),
-            "-bsf:a".to_string(),
-            "aac_adtstoasc".to_string(),
-        ];
-    }
-
-    vec![
-        "-c:a".to_string(),
-        "aac".to_string(),
-        "-b:a".to_string(),
-        "128k".to_string(),
-        "-ac".to_string(),
-        "2".to_string(),
-        "-threads:a".to_string(),
-        "1".to_string(),
-    ]
-}
-
-async fn reset_transcode_session(
-    session: &mut TranscodeSession,
-    audio_stream_index: Option<i32>,
-    audio_codec: Option<String>,
-) -> Result<(), String> {
-    session.stop_child().await;
-    if tokio::fs::metadata(&session.dir).await.is_ok() {
-        tokio::fs::remove_dir_all(&session.dir)
-            .await
-            .map_err(|e| format!("Falha ao limpar transcode anterior: {}", e))?;
-    }
-    tokio::fs::create_dir_all(&session.dir)
-        .await
-        .map_err(|e| format!("Falha ao recriar dir de transcode: {}", e))?;
-    session.base_index = 0;
-    session.audio_stream_index = audio_stream_index;
-    session.audio_codec = audio_codec;
-    session.encoder = H264Encoder::SoftwareX264;
-    session.hardware_failed = false;
-    session.last_access = Instant::now();
-    Ok(())
-}
-
-/// Decides whether a video stream needs to be transcoded to a browser-friendly
-/// codec. The browser's WebCodecs (used by the MediaBunny renderer) can't decode
-/// 10-bit / HDR content and many non-H.264 profiles, so we transcode those to
-/// H.264 8-bit on the fly. This is generic: any pixel format that isn't 8-bit
-/// 4:2:0, or any codec outside the safe set, triggers a transcode.
-fn video_stream_needs_transcode(stream: &Value) -> bool {
-    let codec = stream
-        .get("codec_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let pix_fmt = stream
-        .get("pix_fmt")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let profile = stream
-        .get("profile")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
-    // High bit depth / HDR pixel formats are not decodable by the browser.
-    let high_bit_depth = pix_fmt.contains("10")
-        || pix_fmt.contains("12")
-        || pix_fmt.contains("p010")
-        || profile.contains("10")
-        || profile.contains("12")
-        || profile.contains("hdr");
-    if high_bit_depth {
-        return true;
-    }
-
-    // Codecs the browser can reliably play back. h264/vp8/vp9/av1 (8-bit) are
-    // generally fine; everything else (hevc 8-bit included, since support is
-    // spotty in WebViews) is transcoded to be safe.
-    matches!(
-        codec.as_str(),
-        "" | "hevc" | "h265" | "mpeg4" | "mpeg2video" | "vc1" | "wmv3" | "msmpeg4v3" | "rv40"
-    )
 }
 
 async fn source_subtitle_extraction_states(
@@ -1716,7 +1433,6 @@ pub async fn get_proxy_source_subtitles(
                     "extractionError": extraction.error,
                 }));
             }
-            let needs_video_transcode = source_needs_video_transcode(&target).await;
             let duration = source_media_duration(&target).await;
             source_subtitle_json(
                 StatusCode::OK,
@@ -1725,7 +1441,6 @@ pub async fn get_proxy_source_subtitles(
                     "count": subtitle_data.len(),
                     "data": subtitle_data,
                     "audioTracks": audio_tracks,
-                    "needsVideoTranscode": needs_video_transcode,
                     "duration": duration,
                     "extractionComplete": extraction_complete,
                 }),
@@ -1955,625 +1670,6 @@ async fn load_or_extract_source_pgs(
 
     Ok((cache_path, false))
 }
-/// Starts (or restarts) the single ffmpeg process for a session, transcoding the
-/// remote source from `base_index` onward into the session's temp dir as HLS
-/// segments. Any previous ffmpeg for this session is killed first.
-async fn start_transcode_ffmpeg(
-    session: &mut TranscodeSession,
-    target: &SourceProxyTarget,
-    base_index: usize,
-) -> Result<(), String> {
-    session.stop_child().await;
-    std::fs::create_dir_all(&session.dir)
-        .map_err(|e| format!("Falha ao criar dir de transcode: {}", e))?;
-
-    let seg = SOURCE_HLS_SEGMENT_SECS_DEF;
-    let start = base_index as f64 * seg;
-
-    let playlist_path = session.dir.join("internal.m3u8");
-    let segment_pattern = session.dir.join("seg_%05d.m4s");
-    let init_path = session.dir.join("init.mp4");
-    let ffmpeg_path = ffmpeg_path();
-    let encoder = if session.hardware_failed {
-        H264Encoder::SoftwareX264
-    } else {
-        preferred_h264_encoder(&ffmpeg_path).await
-    };
-
-    let mut args: Vec<String> = vec![
-        "-hide_banner".to_string(),
-        "-loglevel".to_string(),
-        "error".to_string(),
-        // A seek starts a new continuous producer in the same token-scoped dir.
-        // Its init segment is intentionally replaced with the new producer's
-        // header.
-        "-y".to_string(),
-    ];
-    if start > 0.0 {
-        // Fast input seek to the segment's start.
-        args.extend(["-ss".to_string(), format!("{:.3}", start)]);
-    }
-    let (input_args, input_url) = source_ffmpeg_input(target);
-    args.extend(input_args);
-    // This is an input option and must remain before `-i`. It applies real
-    // backpressure to remote VOD ingestion instead of letting FFmpeg fill its
-    // decoder/encoder pipeline at unrestricted speed.
-    args.extend(source_transcode_readrate_args());
-    args.extend(source_transcode_decoder_args());
-    args.extend([
-        "-i".to_string(),
-        input_url,
-        "-map".to_string(),
-        "0:v:0".to_string(),
-        "-map".to_string(),
-        transcode_audio_map(session.audio_stream_index),
-        "-sn".to_string(),
-        "-dn".to_string(),
-    ]);
-    args.extend(encoder.video_args(23));
-    args.extend([
-        "-force_key_frames".to_string(),
-        format!("expr:gte(t,n_forced*{})", seg as u64),
-    ]);
-    args.extend(transcode_audio_args(session.audio_codec.as_deref()));
-    args.extend([
-        // Keep timestamps aligned to the real timeline so player time matches.
-        "-output_ts_offset".to_string(),
-        format!("{:.3}", start),
-        "-f".to_string(),
-        "hls".to_string(),
-        "-hls_time".to_string(),
-        format!("{}", seg as u64),
-        "-hls_playlist_type".to_string(),
-        "vod".to_string(),
-        "-hls_flags".to_string(),
-        "independent_segments+temp_file".to_string(),
-        "-hls_segment_type".to_string(),
-        "fmp4".to_string(),
-        "-hls_fmp4_init_filename".to_string(),
-        init_path.to_string_lossy().to_string(),
-        "-start_number".to_string(),
-        format!("{}", base_index),
-        "-hls_segment_filename".to_string(),
-        segment_pattern.to_string_lossy().to_string(),
-        playlist_path.to_string_lossy().to_string(),
-    ]);
-
-    let safe_command = logging::sanitize_command(&ffmpeg_path, &args);
-    let safe_url = logging::sanitize_value(&target.url);
-    let mut command = tokio_command_no_window(&ffmpeg_path);
-    command
-        .args(&args)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-
-    let child = command.spawn().map_err(|e| {
-        warn!(
-            base_index,
-            source_url = %safe_url,
-            command = %safe_command,
-            error = %e,
-            "source transcode FFmpeg spawn failed"
-        );
-        format!("Falha ao iniciar ffmpeg: {}", e)
-    })?;
-
-    // Track this transcode's PID so the app-shutdown hook (kill_all_ffmpeg) can
-    // force-kill it — otherwise it orphans when the window closes mid-transcode.
-    let pid = child.id();
-    let pid_guard = FfmpegPidGuard::new(pid);
-    info!(
-        base_index,
-        pid = ?pid,
-        encoder = encoder.name(),
-        continuous = true,
-        source_url = %safe_url,
-        command = %safe_command,
-        "source transcode FFmpeg started"
-    );
-
-    session.child = Some(child);
-    session.ffmpeg_pid_guard = Some(pid_guard);
-    session.base_index = base_index;
-    session.encoder = encoder;
-    session.last_access = Instant::now();
-    Ok(())
-}
-
-/// Returns the path of a segment file in the session dir.
-fn segment_file_path(dir: &StdPath, index: usize) -> PathBuf {
-    dir.join(format!("seg_{:05}.m4s", index))
-}
-
-fn init_file_path(dir: &StdPath) -> PathBuf {
-    dir.join("init.mp4")
-}
-
-fn transcode_artifact_is_publishable(
-    artifact_exists: bool,
-    publication_barrier_exists: Option<bool>,
-) -> bool {
-    artifact_exists && publication_barrier_exists.unwrap_or(true)
-}
-
-/// Highest contiguous segment index currently written in the session dir,
-/// starting from `base`. Returns None if the base segment isn't written yet.
-fn latest_written_segment(dir: &StdPath, base: usize) -> Option<usize> {
-    if !segment_file_path(dir, base).exists() {
-        return None;
-    }
-    let mut latest = base;
-    loop {
-        let next = latest + 1;
-        if segment_file_path(dir, next).exists() {
-            latest = next;
-        } else {
-            break;
-        }
-    }
-    Some(latest)
-}
-
-/// Removes idle transcode sessions (and their temp dirs / ffmpeg processes).
-async fn cleanup_idle_transcode_sessions() {
-    let sessions = source_transcode_sessions().await;
-    let mut expired = Vec::new();
-    {
-        let guard = sessions.read().await;
-        for (token, session) in guard.iter() {
-            if let Ok(s) = session.try_lock() {
-                if s.last_access.elapsed() > SOURCE_TRANSCODE_SESSION_TTL {
-                    expired.push(token.clone());
-                }
-            }
-        }
-    }
-    if !expired.is_empty() {
-        let mut guard = sessions.write().await;
-        for token in expired {
-            guard.remove(&token); // Drop kills ffmpeg + removes dir.
-        }
-    }
-}
-
-/// Serves the VOD HLS playlist for a transcoded source. Lists every segment
-/// up-front (from the probed duration) so the player knows the total length and
-/// can seek; fragments are produced by one continuous FFmpeg process.
-pub async fn transcode_source_playlist(
-    Path((_source_id, token)): Path<(String, String)>,
-    Query(query): Query<SourceTranscodeQuery>,
-) -> Response {
-    let store = source_proxy_store().await;
-    let target = {
-        let guard = store.read().await;
-        guard.get(&token).cloned()
-    };
-
-    let Some(target) = target else {
-        return source_proxy_error(
-            StatusCode::NOT_FOUND,
-            "Source stream token expired or missing",
-        );
-    };
-
-    if target.created_at.elapsed() > SOURCE_PROXY_TTL {
-        store.write().await.remove(&token);
-        return source_proxy_error(StatusCode::NOT_FOUND, "Source stream token expired");
-    }
-
-    cleanup_idle_transcode_sessions().await;
-
-    let duration = match source_media_duration(&target).await {
-        Some(duration) => duration,
-        None => {
-            let _ = probe_source_tracks(&target).await;
-            source_media_duration(&target).await.unwrap_or(0.0)
-        }
-    };
-    if duration <= 0.0 {
-        return source_proxy_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Duração da source indisponível para transcode HLS",
-        );
-    }
-
-    let (_, audio_tracks) = match probe_source_tracks(&target).await {
-        Ok(tracks) => tracks,
-        Err(err) => {
-            return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-        }
-    };
-    let audio_stream_index = match select_source_audio_index(&audio_tracks, query.audio) {
-        Ok(index) => index,
-        Err(err) => return source_proxy_error(StatusCode::BAD_REQUEST, &err),
-    };
-    let audio_codec = audio_stream_index.and_then(|index| {
-        audio_tracks
-            .iter()
-            .find(|track| track.index == index)
-            .map(|track| track.codec_name.clone())
-    });
-    // Ensure a session exists and ffmpeg is running from segment 0.
-    let sessions = source_transcode_sessions().await;
-    let session = {
-        let mut guard = sessions.write().await;
-        guard
-            .entry(token.clone())
-            .or_insert_with(|| {
-                Arc::new(tokio::sync::Mutex::new(TranscodeSession {
-                    dir: source_transcode_dir(&token),
-                    child: None,
-                    ffmpeg_pid_guard: None,
-                    base_index: 0,
-                    audio_stream_index,
-                    audio_codec: audio_codec.clone(),
-                    encoder: H264Encoder::SoftwareX264,
-                    hardware_failed: false,
-                    stopped: false,
-                    last_access: Instant::now(),
-                }))
-            })
-            .clone()
-    };
-    {
-        let mut s = session.lock().await;
-        s.last_access = Instant::now();
-        if s.audio_stream_index != audio_stream_index || s.audio_codec != audio_codec {
-            if let Err(err) =
-                reset_transcode_session(&mut s, audio_stream_index, audio_codec.clone()).await
-            {
-                return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-            }
-        }
-    }
-
-    let seg = SOURCE_HLS_SEGMENT_SECS_DEF;
-    let segment_count = (duration / seg).ceil() as usize;
-    // Keep segment URIs relative to the playlist. Mobile/browser clients may be
-    // accessing the desktop through Vite `/api`, a LAN IP, or a future gateway;
-    // absolute URLs here would leak the internal loopback backend host.
-    let mut playlist = String::new();
-    playlist.push_str("#EXTM3U\n");
-    playlist.push_str("#EXT-X-VERSION:7\n");
-    playlist.push_str(&format!("#EXT-X-TARGETDURATION:{}\n", seg.ceil() as u64));
-    playlist.push_str("#EXT-X-MEDIA-SEQUENCE:0\n");
-    playlist.push_str("#EXT-X-PLAYLIST-TYPE:VOD\n");
-    playlist.push_str(&format!(
-        "#EXT-X-MAP:URI=\"{}\"\n",
-        transcode_init_uri(audio_stream_index)
-    ));
-    for index in 0..segment_count {
-        let start = index as f64 * seg;
-        let this_dur = if start + seg > duration {
-            duration - start
-        } else {
-            seg
-        };
-        playlist.push_str(&format!("#EXTINF:{:.3},\n", this_dur));
-        playlist.push_str(&transcode_segment_uri(index, audio_stream_index));
-        playlist.push('\n');
-    }
-    playlist.push_str("#EXT-X-ENDLIST\n");
-
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-        .header(header::CACHE_CONTROL, "no-store, max-age=0")
-        .body(Body::from(playlist))
-        .unwrap()
-}
-
-/// Serves a single HLS segment from the continuous transcode session. If the
-/// segment hasn't been produced yet, waits briefly for ffmpeg to reach it; if it
-/// is far ahead/behind the current ffmpeg position (a seek), restarts ffmpeg from
-/// that segment. Only ONE ffmpeg runs per session, so seeking can't pile up
-/// orphan processes.
-pub async fn transcode_source_segment(
-    Path((_source_id, token, segment)): Path<(String, String, String)>,
-    Query(query): Query<SourceTranscodeQuery>,
-) -> Response {
-    let store = source_proxy_store().await;
-    let target = {
-        let guard = store.read().await;
-        guard.get(&token).cloned()
-    };
-    let Some(target) = target else {
-        return source_proxy_error(
-            StatusCode::NOT_FOUND,
-            "Source stream token expired or missing",
-        );
-    };
-    if target.created_at.elapsed() > SOURCE_PROXY_TTL {
-        store.write().await.remove(&token);
-        return source_proxy_error(StatusCode::NOT_FOUND, "Source stream token expired");
-    }
-
-    let is_init_segment = segment == "init.mp4";
-    let index = if is_init_segment {
-        0
-    } else {
-        segment
-            .strip_suffix(".m4s")
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(usize::MAX)
-    };
-    if index == usize::MAX {
-        return source_proxy_error(StatusCode::BAD_REQUEST, "Segmento inválido");
-    }
-
-    let (_, audio_tracks) = match probe_source_tracks(&target).await {
-        Ok(tracks) => tracks,
-        Err(err) => {
-            return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-        }
-    };
-    let audio_stream_index = match select_source_audio_index(&audio_tracks, query.audio) {
-        Ok(index) => index,
-        Err(err) => return source_proxy_error(StatusCode::BAD_REQUEST, &err),
-    };
-    let audio_codec = audio_stream_index.and_then(|index| {
-        audio_tracks
-            .iter()
-            .find(|track| track.index == index)
-            .map(|track| track.codec_name.clone())
-    });
-    let sessions = source_transcode_sessions().await;
-    let session = {
-        let mut guard = sessions.write().await;
-        guard
-            .entry(token.clone())
-            .or_insert_with(|| {
-                Arc::new(tokio::sync::Mutex::new(TranscodeSession {
-                    dir: source_transcode_dir(&token),
-                    child: None,
-                    ffmpeg_pid_guard: None,
-                    base_index: 0,
-                    audio_stream_index,
-                    audio_codec: audio_codec.clone(),
-                    encoder: H264Encoder::SoftwareX264,
-                    hardware_failed: false,
-                    stopped: false,
-                    last_access: Instant::now(),
-                }))
-            })
-            .clone()
-    };
-
-    let dir = {
-        let s = session.lock().await;
-        s.dir.clone()
-    };
-
-    // Decide whether we need to (re)start ffmpeg from this index. We restart when:
-    // - no ffmpeg is running, or
-    // - the requested segment is before the current base, or
-    // - it is far ahead of the fragment currently being produced.
-    //
-    // Sequential requests never rotate FFmpeg. Reusing one encoder/init
-    // segment avoids repeated MediaSource/decoder reconfiguration in WebView2.
-    let init_barrier_index = {
-        let mut s = session.lock().await;
-        s.last_access = Instant::now();
-        if s.audio_stream_index != audio_stream_index || s.audio_codec != audio_codec {
-            return source_proxy_error(
-                StatusCode::CONFLICT,
-                "Faixa de áudio pertence a uma sessão anterior",
-            );
-        }
-        if let Err(err) = s.reap_finished_child() {
-            return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-        }
-        let requested_path = if is_init_segment {
-            init_file_path(&s.dir)
-        } else {
-            segment_file_path(&s.dir, index)
-        };
-        let requested_ready = if is_init_segment {
-            transcode_artifact_is_publishable(
-                requested_path.exists(),
-                Some(segment_file_path(&s.dir, s.base_index).exists()),
-            )
-        } else {
-            requested_path.exists()
-        };
-        let latest_written = latest_written_segment(&s.dir, s.base_index);
-        let needs_restart = !is_init_segment
-            && source_transcode_should_restart(
-                s.child.is_some(),
-                s.base_index,
-                latest_written,
-                index,
-            );
-        let needs_initial_start = is_init_segment && s.child.is_none();
-        if s.stopped {
-            return source_proxy_error(StatusCode::GONE, "Transcode encerrado");
-        }
-        if (needs_restart || needs_initial_start) && !requested_ready {
-            if let Err(err) = start_transcode_ffmpeg(&mut s, &target, index).await {
-                return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-            }
-        }
-        s.base_index
-    };
-
-    // FFmpeg opens the fMP4 init output before it has produced the complete
-    // moov box. `temp_file` makes media fragments atomic, but does not make
-    // that init file atomic. Never expose the init merely because it exists:
-    // the first completed/renamed fragment is our publication barrier and
-    // proves the init output was flushed and closed.
-    let path = if is_init_segment {
-        init_file_path(&dir)
-    } else {
-        segment_file_path(&dir, index)
-    };
-    let publication_barrier = if is_init_segment {
-        Some(segment_file_path(&dir, init_barrier_index))
-    } else {
-        None
-    };
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let barrier_ready = publication_barrier.as_ref().map(|barrier| barrier.exists());
-        if transcode_artifact_is_publishable(path.exists(), barrier_ready) {
-            break;
-        }
-        {
-            let mut s = session.lock().await;
-            if s.stopped {
-                return source_proxy_error(StatusCode::GONE, "Transcode encerrado");
-            }
-            match s.reap_finished_child() {
-                Ok(Some(status)) if !status.success() && s.encoder.is_hardware() => {
-                    warn!(
-                        encoder = s.encoder.name(),
-                        index,
-                        status = %status,
-                        "hardware source transcode failed; retrying with x264"
-                    );
-                    s.hardware_failed = true;
-                    if let Err(err) = start_transcode_ffmpeg(&mut s, &target, index).await {
-                        return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-                    }
-                }
-                Ok(Some(status)) if !status.success() => {
-                    return source_proxy_error(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        &format!("FFmpeg encerrou antes do segmento: {}", status),
-                    );
-                }
-                Ok(Some(_)) => {
-                    if !is_init_segment && s.base_index <= index && !path.exists() {
-                        return source_proxy_error(
-                            StatusCode::NOT_FOUND,
-                            "Segmento além do fim do vídeo",
-                        );
-                    }
-                    if let Err(err) = start_transcode_ffmpeg(&mut s, &target, index).await {
-                        return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-                    }
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    return source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
-                }
-            }
-        }
-        if Instant::now() >= deadline {
-            return source_proxy_error(StatusCode::GATEWAY_TIMEOUT, "Segmento demorou demais");
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-
-    let file_len = tokio::fs::metadata(&path)
-        .await
-        .map(|metadata| metadata.len())
-        .ok();
-    match tokio::fs::File::open(&path).await {
-        Ok(file) => {
-            let mut builder = Response::builder()
-                .status(StatusCode::OK)
-                .header(
-                    header::CONTENT_TYPE,
-                    if is_init_segment {
-                        "video/mp4"
-                    } else {
-                        "video/iso.segment"
-                    },
-                )
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .header(header::CACHE_CONTROL, "no-store, max-age=0");
-            if let Some(len) = file_len {
-                builder = builder.header(header::CONTENT_LENGTH, len.to_string());
-            }
-            builder.body(Body::from_stream(ReaderStream::new(file))).unwrap()
-        }
-        Err(err) => {
-            warn!(error = %err, index, "Failed to open transcoded segment");
-            source_proxy_error(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao ler segmento")
-        }
-    }
-}
-
-pub async fn stop_source_transcode(
-    Path((_source_id, token)): Path<(String, String)>,
-) -> Json<serde_json::Value> {
-    let sessions = source_transcode_sessions().await;
-    let session = sessions.write().await.remove(&token);
-    let stopped = session.is_some();
-
-    if let Some(session) = session {
-        let mut session = session.lock().await;
-        session.stopped = true;
-        session.stop_child().await;
-        let _ = tokio::fs::remove_dir_all(&session.dir).await;
-    }
-
-    info!(
-        token = %logging::sanitize_value(&token),
-        stopped,
-        "source transcode stop requested"
-    );
-    Json(json!({
-        "ok": true,
-        "stopped": stopped,
-    }))
-}
-
-/// Returns transcode session status (latest ready segment + duration) for the
-/// player's seek/loading UX.
-pub async fn transcode_source_status(
-    Path((_source_id, token)): Path<(String, String)>,
-) -> Response {
-    let sessions = source_transcode_sessions().await;
-    let session = {
-        let guard = sessions.read().await;
-        guard.get(&token).cloned()
-    };
-
-    let (latest, base) = match &session {
-        Some(session) => {
-            let s = session.lock().await;
-            (latest_written_segment(&s.dir, s.base_index), s.base_index)
-        }
-        None => (None, 0),
-    };
-
-    let store = source_proxy_store().await;
-    let target = {
-        let guard = store.read().await;
-        guard.get(&token).cloned()
-    };
-    let duration = match target {
-        Some(target) => source_media_duration(&target).await.unwrap_or(0.0),
-        None => 0.0,
-    };
-
-    let seg = SOURCE_HLS_SEGMENT_SECS_DEF;
-    let latest_index = latest.map(|l| l as i64).unwrap_or(-1);
-    let segment_count = if duration > 0.0 {
-        (duration / seg).ceil() as i64
-    } else {
-        0
-    };
-    let is_complete = latest_index >= 0 && latest_index >= segment_count - 1;
-
-    source_subtitle_json(
-        StatusCode::OK,
-        json!({
-            "ok": true,
-            "latest_segment_index": latest_index,
-            "base_index": base,
-            "segment_count": segment_count,
-            "segment_duration": seg,
-            "duration": duration,
-            "is_complete": is_complete,
-        }),
-    )
-}
-
 async fn proxify_source_streams(
     source_id: &str,
     streams: Vec<crate::infra::sources::StreamResult>,
@@ -2710,7 +1806,9 @@ fn should_proxy_stream(stream: &crate::infra::sources::StreamResult) -> bool {
         Some(kind) if matches!(kind.as_str(), "hls" | "proxy" | "direct") => {
             is_http_source_url(&stream.url)
         }
-        None => is_direct_media_url(&stream.url) || stream.url.to_ascii_lowercase().contains(".m3u8"),
+        None => {
+            is_direct_media_url(&stream.url) || stream.url.to_ascii_lowercase().contains(".m3u8")
+        }
         _ => false,
     }
 }
@@ -2772,14 +1870,15 @@ async fn register_source_proxy_target(
             guard.remove(&oldest_token);
         }
     }
-    let local_proxy_url = (!stream.headers.is_empty() && !is_hls_source_stream(stream)).then(|| {
-        format!(
-            "{}/sources/{}/proxy/{}",
-            loopback_proxy_base_url(),
-            source_id,
-            token
-        )
-    });
+    let local_proxy_url =
+        (!stream.headers.is_empty() && !is_hls_source_stream(stream)).then(|| {
+            format!(
+                "{}/sources/{}/proxy/{}",
+                loopback_proxy_base_url(),
+                source_id,
+                token
+            )
+        });
     let target = SourceProxyTarget {
         url: stream.url.clone(),
         local_proxy_url,
@@ -2880,7 +1979,8 @@ async fn proxy_source_hls_playlist_impl(
         Err(_) => return source_proxy_error(StatusCode::GATEWAY_TIMEOUT, "HLS playlist timed out"),
     };
 
-    let status = StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let final_url = upstream.url().clone();
     if !upstream.status().is_success() {
         return source_proxy_error(
@@ -2892,14 +1992,23 @@ async fn proxy_source_hls_playlist_impl(
     let body = match tokio::time::timeout(Duration::from_secs(20), upstream.text()).await {
         Ok(Ok(text)) => text,
         Ok(Err(err)) => return source_proxy_error(StatusCode::BAD_GATEWAY, &err.to_string()),
-        Err(_) => return source_proxy_error(StatusCode::GATEWAY_TIMEOUT, "HLS playlist body timed out"),
+        Err(_) => {
+            return source_proxy_error(StatusCode::GATEWAY_TIMEOUT, "HLS playlist body timed out")
+        }
     };
 
-    let asset_prefix = if asset_id.is_some() { ".." } else { "hls-asset" };
+    let asset_prefix = if asset_id.is_some() {
+        ".."
+    } else {
+        "hls-asset"
+    };
     let rewritten = rewrite_hls_playlist(asset_prefix, &final_url, &body, &target).await;
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl; charset=utf-8")
+        .header(
+            header::CONTENT_TYPE,
+            "application/vnd.apple.mpegurl; charset=utf-8",
+        )
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(header::CACHE_CONTROL, "no-store, max-age=0")
         .body(Body::from(rewritten))
@@ -3116,7 +2225,11 @@ fn rewrite_hls_playlist_with_table(
 }
 
 fn looks_like_hls_playlist_uri(uri: &str) -> bool {
-    let path = uri.split(['?', '#']).next().unwrap_or(uri).to_ascii_lowercase();
+    let path = uri
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(uri)
+        .to_ascii_lowercase();
     path.ends_with(".m3u8") || path.ends_with("/p.jpg") || path.ends_with("/h.jpg")
 }
 
@@ -3280,18 +2393,17 @@ async fn build_source_proxy_response(
     let safe_content_type = HeaderValue::from_str(content_type.trim())
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
 
-    let head_total_from_range = if head_only
-        && requested_range.is_none()
-        && upstream_status == StatusCode::PARTIAL_CONTENT
-    {
-        headers
-            .get(reqwest::header::CONTENT_RANGE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.rsplit('/').next())
-            .and_then(|value| value.trim().parse::<u64>().ok())
-    } else {
-        None
-    };
+    let head_total_from_range =
+        if head_only && requested_range.is_none() && upstream_status == StatusCode::PARTIAL_CONTENT
+        {
+            headers
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.rsplit('/').next())
+                .and_then(|value| value.trim().parse::<u64>().ok())
+        } else {
+            None
+        };
 
     let status = if head_total_from_range.is_some() {
         StatusCode::OK
@@ -3574,7 +2686,6 @@ async fn probe_source_tracks(
 
     let mut subtitles = Vec::new();
     let mut audio_tracks = Vec::new();
-    let mut video_needs_transcode = false;
 
     if let Some(streams) = json.get("streams").and_then(|value| value.as_array()) {
         for stream in streams {
@@ -3600,19 +2711,6 @@ async fn probe_source_tracks(
                 .and_then(|tags| tags.get("title"))
                 .and_then(|value| value.as_str())
                 .map(str::to_string);
-
-            if codec_type == "video" {
-                // Ignore cover-art / thumbnail streams (they are tagged as video).
-                let is_attached_pic = stream
-                    .get("disposition")
-                    .and_then(|d| d.get("attached_pic"))
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0)
-                    == 1;
-                if !is_attached_pic && video_stream_needs_transcode(stream) {
-                    video_needs_transcode = true;
-                }
-            }
 
             if codec_type == "subtitle" {
                 let is_default = stream
@@ -3667,20 +2765,7 @@ async fn probe_source_tracks(
         );
     }
 
-    // Always cache the video transcode decision (it's authoritative once probed).
-    {
-        let cache = source_video_transcode_cache().await;
-        let mut guard = cache.write().await;
-        insert_bounded(
-            &mut guard,
-            cache_id.clone(),
-            video_needs_transcode,
-            SOURCE_METADATA_CACHE_MAX_ITEMS,
-        );
-    }
-
-    // Cache the media duration (from format, falling back to the longest stream)
-    // so the player can show total time for progressive transcode streams.
+    // Cache the media duration, falling back to the longest stream.
     let duration = json
         .get("format")
         .and_then(|format| format.get("duration"))
@@ -3717,30 +2802,11 @@ async fn probe_source_tracks(
     info!(
         subtitles = subtitles.len(),
         audio = audio_tracks.len(),
-        video_needs_transcode,
         url = %target.url,
         "Source probe finished"
     );
 
     Ok((subtitles, audio_tracks))
-}
-
-/// Returns whether the source stream behind this token needs video transcoding
-/// for browser playback. Runs/uses the cached probe.
-async fn source_needs_video_transcode(target: &SourceProxyTarget) -> bool {
-    let cache_id = source_subtitle_cache_id(target);
-    {
-        let cache = source_video_transcode_cache().await;
-        let guard = cache.read().await;
-        if let Some(&decision) = guard.get(&cache_id) {
-            return decision;
-        }
-    }
-    // Not probed yet — run the probe (it populates the transcode cache as a side effect).
-    let _ = probe_source_tracks(target).await;
-    let cache = source_video_transcode_cache().await;
-    let guard = cache.read().await;
-    guard.get(&cache_id).copied().unwrap_or(false)
 }
 
 /// Returns the cached media duration (seconds) for this source stream, if known.
@@ -4348,22 +3414,6 @@ pub fn router(manager: SourceManager) -> Router {
             get(get_proxy_source_subtitle),
         )
         .route("/:id/proxy/:token/pgs/:index", get(get_proxy_source_pgs))
-        .route(
-            "/:id/proxy/:token/transcode.m3u8",
-            get(transcode_source_playlist),
-        )
-        .route(
-            "/:id/proxy/:token/hls/:segment",
-            get(transcode_source_segment),
-        )
-        .route(
-            "/:id/proxy/:token/transcode/status",
-            get(transcode_source_status),
-        )
-        .route(
-            "/:id/proxy/:token/transcode/stop",
-            post(stop_source_transcode),
-        )
         .route("/", get(list_sources))
         .route("/stats", get(get_statistics))
         .route("/enabled", get(list_enabled))
@@ -4381,16 +3431,35 @@ pub fn router(manager: SourceManager) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tower::ServiceExt;
 
-    fn audio_track(index: i32) -> SourceAudioStream {
-        SourceAudioStream {
-            index,
-            codec_name: "opus".to_string(),
-            language: None,
-            title: None,
-            channels: Some(2),
-            sample_rate: Some(48_000),
-            bit_rate: None,
+    #[tokio::test]
+    async fn keeps_source_hls_and_subtitles_without_conversion_routes() {
+        let pool = sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let profiles = crate::infra::profiles::ProfileManager::new_with_pool(pool);
+        let app = router(SourceManager::with_profiles(profiles));
+
+        for (suffix, expected) in [
+            ("playlist.m3u8", StatusCode::METHOD_NOT_ALLOWED),
+            ("hls-asset/1/segment.ts", StatusCode::METHOD_NOT_ALLOWED),
+            ("subtitles", StatusCode::METHOD_NOT_ALLOWED),
+            ("transcode.m3u8", StatusCode::NOT_FOUND),
+            ("hls/0.m4s", StatusCode::NOT_FOUND),
+            ("transcode/status", StatusCode::NOT_FOUND),
+            ("transcode/stop", StatusCode::NOT_FOUND),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method("OPTIONS")
+                        .uri(format!("/animefire/proxy/test-token/{suffix}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{suffix}");
         }
     }
 
@@ -4433,17 +3502,14 @@ mod tests {
         let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\n3km8y5UfHj0/p.jpg\n";
         let master_url = url::Url::parse("https://akumast.net/i/tok123/h.jpg").unwrap();
         let mut table = HlsAssetTable::default();
-        let rewritten_master = rewrite_hls_playlist_with_table(
-            "hls-asset",
-            &master_url,
-            master,
-            &mut table,
-        );
+        let rewritten_master =
+            rewrite_hls_playlist_with_table("hls-asset", &master_url, master, &mut table);
         assert!(rewritten_master.contains("hls-asset/0/playlist.m3u8"));
         assert!(!rewritten_master.contains("/sources/"));
-        let api_master =
-            url::Url::parse("http://192.168.1.7:3000/api/sources/animefire/proxy/tok-1/playlist.m3u8")
-                .unwrap();
+        let api_master = url::Url::parse(
+            "http://192.168.1.7:3000/api/sources/animefire/proxy/tok-1/playlist.m3u8",
+        )
+        .unwrap();
         let resolved_variant = api_master.join("hls-asset/0/playlist.m3u8").unwrap();
         assert_eq!(
             resolved_variant.as_str(),
@@ -4456,12 +3522,7 @@ mod tests {
 
         let media = "#EXTM3U\n#EXT-X-MAP:URI=\"i.jpg\"\n#EXTINF:6.0,\n1.jpg\n";
         let media_url = url::Url::parse("https://akumast.net/i/tok123/3km8y5UfHj0/p.jpg").unwrap();
-        let rewritten_media = rewrite_hls_playlist_with_table(
-            "..",
-            &media_url,
-            media,
-            &mut table,
-        );
+        let rewritten_media = rewrite_hls_playlist_with_table("..", &media_url, media, &mut table);
         assert!(rewritten_media.contains("#EXT-X-MAP:URI=\"../1/init.mp4\""));
         assert!(rewritten_media.contains("../2/seg.m4s"));
         assert_eq!(
@@ -4483,88 +3544,10 @@ mod tests {
     }
 
     #[test]
-    fn source_transcode_defaults_to_first_audio_stream() {
-        let tracks = vec![audio_track(4), audio_track(7)];
-        assert_eq!(select_source_audio_index(&tracks, None).unwrap(), Some(4));
-        assert_eq!(transcode_audio_map(Some(4)), "0:4");
-    }
-
-    #[test]
-    fn source_transcode_accepts_only_a_real_global_stream_index() {
-        let tracks = vec![audio_track(4), audio_track(7)];
-        assert_eq!(
-            select_source_audio_index(&tracks, Some(7)).unwrap(),
-            Some(7)
-        );
-        assert!(select_source_audio_index(&tracks, Some(1)).is_err());
-    }
-
-    #[test]
-    fn source_transcode_playlist_keeps_audio_on_segment_requests() {
-        assert_eq!(transcode_segment_uri(12, Some(7)), "hls/12.m4s?audio=7");
-        assert_eq!(transcode_segment_uri(12, None), "hls/12.m4s");
-        assert_eq!(transcode_init_uri(Some(7)), "hls/init.mp4?audio=7");
-        assert_eq!(transcode_init_uri(None), "hls/init.mp4");
-    }
-
-    #[test]
-    fn source_transcode_never_publishes_a_partial_fmp4_init() {
-        assert!(!transcode_artifact_is_publishable(false, Some(false)));
-        assert!(!transcode_artifact_is_publishable(true, Some(false)));
-        assert!(transcode_artifact_is_publishable(true, Some(true)));
-        assert!(transcode_artifact_is_publishable(true, None));
-    }
-
-    #[test]
-    fn source_transcode_copies_aac_and_bounds_other_audio_codecs() {
-        let aac = transcode_audio_args(Some("aac"));
-        assert!(aac.windows(2).any(|pair| pair == ["-c:a", "copy"]));
-        assert!(aac
-            .windows(2)
-            .any(|pair| pair == ["-bsf:a", "aac_adtstoasc"]));
-        let opus = transcode_audio_args(Some("opus"));
-        assert!(opus.windows(2).any(|pair| pair == ["-c:a", "aac"]));
-        assert!(opus.windows(2).any(|pair| pair == ["-threads:a", "1"]));
-    }
-
-    #[test]
     fn bitmap_subtitle_router_accepts_pgs_and_vobsub() {
         assert!(is_source_pgs_codec("hdmv_pgs_subtitle"));
         assert!(is_source_pgs_codec("dvd_subtitle"));
         assert!(!is_source_pgs_codec("ass"));
-    }
-
-    #[test]
-    fn source_transcode_keeps_one_continuous_producer_for_sequential_playback() {
-        assert!(!source_transcode_should_restart(true, 10, None, 10));
-        assert!(!source_transcode_should_restart(true, 10, Some(12), 14));
-        assert!(!source_transcode_should_restart(true, 10, Some(14), 15));
-    }
-
-    #[test]
-    fn source_transcode_restarts_only_for_missing_process_or_real_seek() {
-        assert!(source_transcode_should_restart(false, 10, None, 10));
-        assert!(source_transcode_should_restart(true, 10, Some(14), 9));
-        assert!(source_transcode_should_restart(true, 10, Some(14), 17));
-    }
-
-    #[test]
-    fn source_transcode_paces_vod_ingestion_without_falling_behind_playback() {
-        assert_eq!(
-            source_transcode_readrate_args(),
-            ["-readrate".to_string(), "2.0".to_string()]
-        );
-    }
-
-    #[test]
-    fn source_transcode_avoids_the_unbounded_auto_hardware_decoder_pool() {
-        assert_eq!(
-            source_transcode_decoder_args(),
-            ["-threads:v".to_string(), "2".to_string()]
-        );
-        assert!(!source_transcode_decoder_args()
-            .iter()
-            .any(|argument| argument == "-hwaccel"));
     }
 
     #[test]
@@ -4581,8 +3564,14 @@ mod tests {
     #[test]
     fn source_ffmpeg_input_prefers_local_proxy_to_avoid_overlong_headers() {
         let mut headers = HashMap::new();
-        headers.insert("authorization".to_string(), format!("Bearer {}", "x".repeat(3000)));
-        headers.insert("cookie".to_string(), format!("sb-auth={}", "y".repeat(3000)));
+        headers.insert(
+            "authorization".to_string(),
+            format!("Bearer {}", "x".repeat(3000)),
+        );
+        headers.insert(
+            "cookie".to_string(),
+            format!("sb-auth={}", "y".repeat(3000)),
+        );
 
         let proxied = SourceProxyTarget {
             url: "https://nuvem.anitsu.moe/api/download?path=ep1.mkv".to_string(),

@@ -186,7 +186,6 @@ data class ContentSettings(
 data class PlaybackSettings(
     val autoplay: Boolean = true,
     val trailerPreviews: Boolean = true,
-    val torrentDirectStream: Boolean = false,
 )
 
 @Serializable

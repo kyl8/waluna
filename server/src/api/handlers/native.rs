@@ -278,10 +278,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_api_prefixed_source_transcode_routes() {
+    fn accepts_api_prefixed_source_playlists() {
         let path =
-            validate_local_stream_path("/api/sources/anitsu/proxy/token/transcode.m3u8").unwrap();
-        assert_eq!(path, "/api/sources/anitsu/proxy/token/transcode.m3u8");
+            validate_local_stream_path("/api/sources/animefire/proxy/token/playlist.m3u8").unwrap();
+        assert_eq!(path, "/api/sources/animefire/proxy/token/playlist.m3u8");
     }
 
     #[test]

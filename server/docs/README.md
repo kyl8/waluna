@@ -6,7 +6,7 @@ A Rust-based backend for anime streaming and download management.
 
 - 🔍 **Anime Search** - Search across AniList with automatic provider selection
 - 📥 **Torrent Downloads** - Download anime via magnet links
-- 🎬 **HLS Streaming** - Convert downloaded videos to HLS for web playback
+- 🎬 **HLS Proxy** - Relay playlists and segments provided by streaming sources
 - 📝 **Subtitle Extraction** - Extract and serve subtitles from video files
 - 🔗 **Multiple Sources** - nekoBT torrent metadata with NyaaSi fallback, plus AnimeFire and Anitsu
 

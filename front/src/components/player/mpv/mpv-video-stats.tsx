@@ -1,15 +1,10 @@
-import {
-	formatBytes,
-	formatTime,
-	initialStats,
-} from "../luna/luna-player-utils";
+import { formatBytes, formatTime } from "../luna/luna-player-utils";
 import {
 	PlayerStatsOverlay,
 	type PlayerStatsSection,
 } from "../ui/player-overlays";
 import { FRAME_HEIGHT, FRAME_WIDTH, type MpvState } from "./use-mpv-playback";
 
-const fallbackStats = initialStats();
 const missing = "—";
 const fixed = (value: number | null | undefined, unit = "", digits = 0) =>
 	value != null && Number.isFinite(value)
@@ -208,12 +203,5 @@ export function MpvVideoStats({
 		},
 	];
 
-	return (
-		<PlayerStatsOverlay
-			engine="mpv"
-			stats={fallbackStats}
-			nativeSections={sections}
-			onClose={onClose}
-		/>
-	);
+	return <PlayerStatsOverlay nativeSections={sections} onClose={onClose} />;
 }
