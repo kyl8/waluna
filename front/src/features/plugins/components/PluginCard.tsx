@@ -1,0 +1,376 @@
+import {
+	ChevronDown,
+	Database,
+	FileText,
+	Loader2,
+	Play,
+	RefreshCw,
+} from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { PLUGIN_SENSITIVE_PERMISSIONS } from "@/features/plugins/constants";
+import {
+	useDisablePlugin,
+	useEnablePlugin,
+	useRunPluginSchedule,
+} from "@/hooks/usePlugins";
+import { cn } from "@/lib/utils";
+import type { PluginInfo, PluginScheduleStatus } from "@/server/plugins";
+import { PluginHookList } from "./PluginHookList";
+import { PluginLogModal } from "./PluginLogModal";
+import { PluginPermissionList } from "./PluginPermissionList";
+import { PluginStatusBadge } from "./PluginStatusBadge";
+import { PluginStorageModal } from "./PluginStorageModal";
+import { PluginTestHookModal } from "./PluginTestHookModal";
+
+interface PluginCardProps {
+	plugin?: PluginInfo;
+	loading?: boolean;
+}
+
+export function PluginCard({ plugin }: PluginCardProps) {
+	const [logsOpen, setLogsOpen] = useState(false);
+	const [storageOpen, setStorageOpen] = useState(false);
+	const [testHookOpen, setTestHookOpen] = useState(false);
+	const [detailsExpanded, setDetailsExpanded] = useState(false);
+	const enablePlugin = useEnablePlugin();
+	const disablePlugin = useDisablePlugin();
+	const runSchedule = useRunPluginSchedule();
+	const toggling = enablePlugin.isPending || disablePlugin.isPending;
+
+	if (!plugin) {
+		return (
+			<article className="flex min-h-24 flex-col gap-3 py-5" aria-busy="true">
+				<header className="flex items-start justify-between gap-4">
+					<div className="min-w-0 flex-1 space-y-2 text-sm">
+						<Skeleton width="30%" />
+						<Skeleton width="48%" />
+					</div>
+					<Skeleton width={40} height={22} borderRadius={999} />
+				</header>
+			</article>
+		);
+	}
+
+	const sensitiveCount = plugin.permissions.filter((permission) =>
+		PLUGIN_SENSITIVE_PERMISSIONS.has(permission),
+	).length;
+
+	const handleToggle = (next: boolean) => {
+		if (next) {
+			enablePlugin.mutate(plugin.id, {
+				onSuccess: () => toast.success(`Plugin "${plugin.name}" ativado`),
+				onError: (err) => toast.error(`Erro: ${String(err)}`),
+			});
+		} else {
+			disablePlugin.mutate(plugin.id, {
+				onSuccess: () => toast.success(`Plugin "${plugin.name}" desativado`),
+				onError: (err) => toast.error(`Erro: ${String(err)}`),
+			});
+		}
+	};
+
+	const handleRunSchedule = (scheduleId: string) => {
+		runSchedule.mutate(
+			{ id: plugin.id, scheduleId },
+			{
+				onSuccess: (res) => {
+					if (res.ok) {
+						toast.success(`Tarefa "${scheduleId}" executada`);
+					} else {
+						toast.error(`Erro: ${res.error || "falha ao executar tarefa"}`);
+					}
+				},
+				onError: (err) => toast.error(`Erro: ${String(err)}`),
+			},
+		);
+	};
+
+	return (
+		<>
+			<article
+				className={cn(
+					"-mx-3 flex flex-col gap-3 rounded-xl px-3 py-5 transition-colors duration-150 hover:bg-white/[0.025]",
+					!plugin.enabled && "opacity-75 hover:opacity-100",
+				)}
+			>
+				<header className="flex items-start justify-between gap-4">
+					<div className="min-w-0 flex-1">
+						<div className="flex flex-wrap items-baseline gap-2.5">
+							<h2 className="truncate text-[15px] font-medium tracking-tight text-zinc-100">
+								{plugin.name}
+							</h2>
+							<span className="font-mono text-[11px] text-zinc-500">
+								v{plugin.version}
+							</span>
+							<PluginStatusBadge
+								status={plugin.runtimeStatus}
+								hasError={Boolean(plugin.lastError)}
+							/>
+						</div>
+						<p className="mt-0.5 truncate text-xs text-zinc-500">
+							<span className="font-mono">{plugin.id}</span>
+							{plugin.author ? ` · ${plugin.author}` : ""}
+						</p>
+						{plugin.description && (
+							<p className="mt-2 line-clamp-2 max-w-2xl text-[13px] leading-relaxed text-zinc-400">
+								{plugin.description}
+							</p>
+						)}
+					</div>
+					<div className="flex shrink-0 items-center gap-2.5 pt-0.5">
+						{toggling && (
+							<Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
+						)}
+						<Switch
+							checked={plugin.enabled}
+							onCheckedChange={handleToggle}
+							disabled={toggling}
+							aria-label={plugin.enabled ? "Desativar plugin" : "Ativar plugin"}
+						/>
+					</div>
+				</header>
+
+				{plugin.lastError && (
+					<p className="break-all font-mono text-xs text-red-400/90">
+						{plugin.lastError}
+					</p>
+				)}
+
+				{plugin.schedules && plugin.schedules.length > 0 && (
+					<section className="space-y-1.5">
+						{plugin.schedules.map((schedule) => {
+							const failed =
+								Boolean(schedule.lastError) &&
+								(schedule.lastErrorAt ?? 0) >= (schedule.lastSuccessAt ?? 0);
+							const status = getScheduleStatus(schedule, failed);
+							const pendingThisSchedule =
+								runSchedule.isPending &&
+								runSchedule.variables?.id === plugin.id &&
+								runSchedule.variables?.scheduleId === schedule.id;
+							const nextRun = formatScheduleTime(schedule.nextRunAt);
+							const lastSuccess = formatScheduleTime(schedule.lastSuccessAt);
+							return (
+								<div
+									key={schedule.id}
+									className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-3.5 py-2.5 text-xs text-zinc-400"
+								>
+									<div className="min-w-0 space-y-1">
+										<div className="flex flex-wrap items-baseline gap-2">
+											<span className="font-medium text-zinc-200">
+												{schedule.id}
+											</span>
+											<span className="font-mono text-[11px] text-zinc-500">
+												{schedule.hook}
+											</span>
+											<span
+												className={cn(
+													"text-[11px] font-medium",
+													status.className,
+												)}
+											>
+												{status.label}
+											</span>
+										</div>
+										<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
+											<span>
+												A cada{" "}
+												{formatScheduleInterval(schedule.intervalSeconds)}
+											</span>
+											{nextRun && <span>· Próx. {nextRun}</span>}
+											<span>
+												· {lastSuccess ? `OK ${lastSuccess}` : "Sem execuções"}
+											</span>
+											<span>
+												·{" "}
+												{schedule.runCount > 0
+													? `${schedule.successCount}/${schedule.runCount} ok`
+													: "0 execuções"}
+											</span>
+										</div>
+										{failed && schedule.lastError && (
+											<div className="line-clamp-2 break-all font-mono text-[11px] text-red-400/80">
+												{schedule.lastError}
+											</div>
+										)}
+									</div>
+									<Button
+										size="xs"
+										variant="ghost"
+										className="h-7 w-fit gap-1.5 rounded-md px-2.5 text-[11px] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100"
+										onClick={() => handleRunSchedule(schedule.id)}
+										disabled={
+											!plugin.enabled || schedule.running || pendingThisSchedule
+										}
+									>
+										{pendingThisSchedule ? (
+											<Loader2 className="h-3 w-3 animate-spin" />
+										) : (
+											<RefreshCw className="h-3 w-3" />
+										)}
+										Executar agora
+									</Button>
+								</div>
+							);
+						})}
+					</section>
+				)}
+
+				<div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+					<button
+						type="button"
+						onClick={() => setDetailsExpanded((open) => !open)}
+						aria-expanded={detailsExpanded}
+						className="inline-flex flex-wrap items-center gap-2 text-left text-xs text-zinc-500 transition hover:text-zinc-300"
+					>
+						<span>
+							{plugin.permissions.length}{" "}
+							{plugin.permissions.length === 1 ? "permissão" : "permissões"} ·{" "}
+							{plugin.hooks.length}{" "}
+							{plugin.hooks.length === 1 ? "hook" : "hooks"}
+						</span>
+						{sensitiveCount > 0 && (
+							<>
+								<span aria-hidden="true">·</span>
+								<span className="text-amber-300/80">
+									{sensitiveCount}{" "}
+									{sensitiveCount === 1 ? "elevada" : "elevadas"}
+								</span>
+							</>
+						)}
+						<span className="inline-flex items-center gap-1 text-zinc-400">
+							{detailsExpanded ? "Ocultar detalhes" : "Ver detalhes"}
+							<ChevronDown
+								className={cn(
+									"size-3.5 transition-transform duration-200",
+									detailsExpanded && "rotate-180",
+								)}
+							/>
+						</span>
+					</button>
+
+					<div className="flex flex-wrap items-center gap-1">
+						<Button
+							size="sm"
+							variant="ghost"
+							className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
+							onClick={() => setLogsOpen(true)}
+						>
+							<FileText className="h-3.5 w-3.5" />
+							Logs
+						</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
+							onClick={() => setStorageOpen(true)}
+						>
+							<Database className="h-3.5 w-3.5" />
+							Armazenamento
+						</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
+							onClick={() => setTestHookOpen(true)}
+							disabled={!plugin.enabled || plugin.hooks.length === 0}
+						>
+							<Play className="h-3.5 w-3.5" />
+							Testar hook
+						</Button>
+					</div>
+				</div>
+
+				{detailsExpanded && (
+					<div className="grid gap-4 pt-2 lg:grid-cols-2">
+						<section>
+							<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
+								Permissões
+							</div>
+							<PluginPermissionList permissions={plugin.permissions} />
+						</section>
+						<section>
+							<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
+								Hooks
+							</div>
+							<PluginHookList hooks={plugin.hooks} />
+						</section>
+					</div>
+				)}
+			</article>
+
+			{logsOpen && (
+				<PluginLogModal
+					pluginId={plugin.id}
+					open={logsOpen}
+					onOpenChange={setLogsOpen}
+				/>
+			)}
+			{storageOpen && (
+				<PluginStorageModal
+					pluginId={plugin.id}
+					open={storageOpen}
+					onOpenChange={setStorageOpen}
+				/>
+			)}
+			{testHookOpen && (
+				<PluginTestHookModal
+					plugin={plugin}
+					open={testHookOpen}
+					onOpenChange={setTestHookOpen}
+				/>
+			)}
+		</>
+	);
+}
+
+function formatScheduleTime(ts?: number | null) {
+	if (!ts) return null;
+	return new Intl.DateTimeFormat("pt-BR", {
+		dateStyle: "short",
+		timeStyle: "short",
+	}).format(new Date(ts * 1000));
+}
+
+function formatScheduleInterval(seconds: number) {
+	if (seconds % 2_592_000 === 0)
+		return plural(seconds / 2_592_000, "mês", "meses");
+	if (seconds % 604_800 === 0)
+		return plural(seconds / 604_800, "semana", "semanas");
+	if (seconds % 86_400 === 0) return plural(seconds / 86_400, "dia", "dias");
+	if (seconds % 3_600 === 0) return plural(seconds / 3_600, "hora", "horas");
+	if (seconds % 60 === 0) return `${seconds / 60} min`;
+	return `${seconds}s`;
+}
+
+function plural(value: number, one: string, many: string) {
+	return `${value} ${value === 1 ? one : many}`;
+}
+
+function getScheduleStatus(schedule: PluginScheduleStatus, failed: boolean) {
+	if (schedule.running) {
+		return {
+			label: "rodando",
+			className: "text-blue-400",
+		};
+	}
+	if (failed) {
+		return {
+			label: "falhou",
+			className: "text-red-400",
+		};
+	}
+	if (schedule.lastSuccessAt) {
+		return {
+			label: "ok",
+			className: "text-zinc-400",
+		};
+	}
+	return {
+		label: "aguardando",
+		className: "text-zinc-500",
+	};
+}

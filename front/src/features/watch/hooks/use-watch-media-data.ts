@@ -1,0 +1,802 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { PlayerSrc } from "@/components/player/player-contract";
+import type {
+	AudioTrack,
+	QualityLevel,
+	SubtitleTrack,
+} from "@/components/player/player-types";
+import { animeDetailsOptions } from "@/hooks/useAnimeDetails";
+import { animeEpisodesOptions } from "@/hooks/useAnimeEpisodes";
+import { useResolveAnimeStream, useSourceEpisodes } from "@/hooks/useStreams";
+import { useTorrentFiles } from "@/hooks/useTorrent";
+import { reportPlayerMilestone } from "@/lib/observability-store";
+import type { WalunaSettings } from "@/lib/settings";
+import { getSettings } from "@/lib/settings";
+import { isSourceAuthRequiredError } from "@/lib/source-auth-client";
+import { normalizeAnimeData, normalizeEpisodes } from "@/server/anime-adapter";
+import type { SourceEpisodeItem } from "@/server/streams";
+import { getTorrentStreamUrl } from "@/server/torrent";
+import { isDesktopRuntime, resolveClientApiUrl } from "@/server/utils";
+import type { WatchSearch } from "../types/watch-types";
+import {
+	decodeRouteId,
+	isLikelyTorrentIdentifier,
+	parseQualityHeight,
+	parseTorrentTitle,
+} from "../utils/watch-utils";
+
+interface UseWatchMediaDataOptions extends WatchSearch {
+	routeId: string;
+}
+
+const EMPTY_AUDIO_TRACKS: AudioTrack[] = [];
+const EMPTY_QUALITIES: QualityLevel[] = [];
+
+export function useWatchMediaData({
+	routeId,
+	type,
+	name,
+	fileName,
+	animeTitle,
+	animeRomajiTitle,
+	aliases: serializedAliases,
+	source,
+	sourceEpisode,
+	infoSource,
+	ep,
+	fileIndex,
+	animeId,
+	operationId,
+}: UseWatchMediaDataOptions) {
+	const queryClient = useQueryClient();
+	const [settings, setSettingsState] = useState<WalunaSettings>(() =>
+		getSettings(),
+	);
+
+	const torrentId = useMemo(() => decodeRouteId(routeId), [routeId]);
+	const desktopMpv = isDesktopRuntime();
+	const isTorrent =
+		type === "torrent" || (!type && isLikelyTorrentIdentifier(torrentId));
+	const animeContextId = useMemo(() => {
+		if (!isTorrent) return String(routeId || "");
+		return String(animeId || "").trim();
+	}, [animeId, isTorrent, routeId]);
+	const shouldLoadAnimeContext = !isTorrent || animeContextId.length > 0;
+	const externalInfoContext = Boolean(infoSource && infoSource !== "anilist");
+	const requestedTorrentFileIndex = Number.isFinite(Number(fileIndex))
+		? Math.max(0, Math.floor(Number(fileIndex)))
+		: undefined;
+	const requestedTorrentFileName =
+		typeof fileName === "string" ? fileName.trim() : "";
+	const torrentOperationId = useMemo(() => {
+		if (!isTorrent) return null;
+		if (operationId) return operationId;
+		const suffix = globalThis.crypto?.randomUUID
+			? globalThis.crypto.randomUUID()
+			: `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+		return `torrent_${torrentId}_${requestedTorrentFileIndex ?? 0}_${suffix}`;
+	}, [isTorrent, operationId, requestedTorrentFileIndex, torrentId]);
+	const autoPlayEnabled = settings.playback.autoplay;
+
+	useEffect(() => {
+		const handleSettingsChanged = (event: Event) => {
+			const payload = (event as CustomEvent).detail;
+			if (payload && typeof payload === "object") {
+				setSettingsState((prev) => ({ ...prev, ...payload }));
+				return;
+			}
+			setSettingsState(getSettings());
+		};
+
+		window.addEventListener(
+			"waluna-settings-changed",
+			handleSettingsChanged as EventListener,
+		);
+		return () => {
+			window.removeEventListener(
+				"waluna-settings-changed",
+				handleSettingsChanged as EventListener,
+			);
+		};
+	}, []);
+
+	const { data: rawDetails, isLoading: loadingAnimeDetails } = useQuery({
+		...animeDetailsOptions(animeContextId || routeId, infoSource || "anilist"),
+		enabled: shouldLoadAnimeContext && !!(animeContextId || routeId),
+	});
+
+	const { data: rawEpisodes } = useQuery({
+		...animeEpisodesOptions(animeContextId || routeId, infoSource || "anilist"),
+		enabled:
+			!externalInfoContext &&
+			shouldLoadAnimeContext &&
+			!!(animeContextId || routeId),
+	});
+
+	const anime = useMemo(
+		() => (rawDetails ? normalizeAnimeData(rawDetails) : null),
+		[rawDetails],
+	);
+	const episodes = useMemo(() => normalizeEpisodes(rawEpisodes), [rawEpisodes]);
+
+	const routeAliases = useMemo(
+		() => parseWatchAliases(serializedAliases),
+		[serializedAliases],
+	);
+	const playbackTitle =
+		anime?.titles?.romaji ||
+		anime?.titles?.display ||
+		anime?.title ||
+		animeRomajiTitle ||
+		animeTitle ||
+		name;
+	const streamAliases = useMemo(() => {
+		const candidates = [
+			anime?.titles?.romaji,
+			anime?.titles?.native,
+			anime?.titles?.display,
+			animeRomajiTitle,
+			animeTitle,
+			name,
+			...(anime?.synonyms || []).slice(0, 6),
+			...routeAliases,
+		]
+			.filter(Boolean)
+			.map((titleText) => String(titleText).trim())
+			.flatMap((titleText) => {
+				const base = [titleText];
+				if (titleText.includes(":")) base.push(titleText.split(":")[0].trim());
+				if (titleText.includes("-")) base.push(titleText.split("-")[0].trim());
+				return base;
+			});
+
+		return [...new Set(candidates)].filter(Boolean);
+	}, [anime, animeRomajiTitle, animeTitle, name, routeAliases]);
+
+	const targetEpisodeNumber = ep || 1;
+	const resolvedSourceEpisode = useMemo(
+		() => parseSourceEpisode(sourceEpisode),
+		[sourceEpisode],
+	);
+	const sourceEpisodeDirectory = useMemo(
+		() => sourceEpisodeDirectoryPayload(resolvedSourceEpisode),
+		[resolvedSourceEpisode],
+	);
+	const sourceEpisodesQuery = useSourceEpisodes(
+		!isTorrent ? source : undefined,
+		playbackTitle,
+		streamAliases,
+		!isTorrent && !!source && !!playbackTitle,
+		settings.content.preferredAudio,
+		sourceEpisodeDirectory || undefined,
+		animeId ? Number(animeId) : undefined,
+	);
+	const matchingSourceEpisode = useMemo(() => {
+		if (
+			resolvedSourceEpisode &&
+			!resolvedSourceEpisode.isDirectory &&
+			isSourceEpisodeForNumber(resolvedSourceEpisode, targetEpisodeNumber)
+		) {
+			return resolvedSourceEpisode;
+		}
+		const sourceEps = sourceEpisodesQuery.data?.episodes;
+		if (sourceEps && sourceEps.length > 0) {
+			return (
+				sourceEps.find(
+					(e) =>
+						Math.floor(e.number) === Math.floor(targetEpisodeNumber) &&
+						!e.isDirectory,
+				) || null
+			);
+		}
+		return null;
+	}, [
+		resolvedSourceEpisode,
+		targetEpisodeNumber,
+		sourceEpisodesQuery.data?.episodes,
+	]);
+	const sourceEpisodesLoading =
+		!isTorrent &&
+		!!source &&
+		sourceEpisodesQuery.isLoading &&
+		(!resolvedSourceEpisode || !!sourceEpisodeDirectory);
+	const sourceHasOnlyDirectories =
+		!isTorrent &&
+		!!source &&
+		!sourceEpisodesQuery.isLoading &&
+		sourceEpisodesQuery.data?.episodes &&
+		sourceEpisodesQuery.data.episodes.length > 0 &&
+		!matchingSourceEpisode;
+	const waitingForCanonicalTitles =
+		!isTorrent &&
+		shouldLoadAnimeContext &&
+		loadingAnimeDetails &&
+		!resolvedSourceEpisode &&
+		!matchingSourceEpisode;
+	const streamQuery = useResolveAnimeStream(
+		!isTorrent &&
+			!waitingForCanonicalTitles &&
+			!sourceEpisodesLoading &&
+			!sourceHasOnlyDirectories
+			? source
+			: undefined,
+		playbackTitle,
+		targetEpisodeNumber,
+		streamAliases,
+		settings.content.preferredAudio,
+		matchingSourceEpisode,
+		animeId ? Number(animeId) : undefined,
+	);
+	const { data: streamData, isLoading: resolvingStream } = streamQuery;
+	const externalStreamRequested = !isTorrent && Boolean(source);
+	const externalEmbedUrl =
+		!isTorrent && isExternalEmbedStream(streamData?.url, streamData?.streamType)
+			? streamData?.url || null
+			: null;
+	const sourceEpisodesAuthFailed = Boolean(
+		!matchingSourceEpisode &&
+			isSourceAuthRequiredError(sourceEpisodesQuery.data?.error),
+	);
+	const resolvedExternalStreamError =
+		streamData?.error ||
+		(streamQuery.error ? String(streamQuery.error) : null) ||
+		(sourceEpisodesQuery.data?.ok === false
+			? sourceEpisodesQuery.data.error
+			: null) ||
+		(sourceEpisodesQuery.isError ? String(sourceEpisodesQuery.error) : null);
+	const externalStreamAuthRequired = Boolean(
+		externalStreamRequested &&
+			(streamData?.code === "AuthRequired" ||
+				isSourceAuthRequiredError(resolvedExternalStreamError)),
+	);
+	const animeContextPending = Boolean(
+		!isTorrent &&
+			!externalInfoContext &&
+			shouldLoadAnimeContext &&
+			loadingAnimeDetails &&
+			!playbackTitle,
+	);
+	const externalStreamFailed = Boolean(
+		externalStreamRequested &&
+			!animeContextPending &&
+			!waitingForCanonicalTitles &&
+			!resolvingStream &&
+			!sourceEpisodesLoading &&
+			(sourceHasOnlyDirectories ||
+				sourceEpisodesAuthFailed ||
+				sourceEpisodesQuery.isError ||
+				(sourceEpisodesQuery.data?.ok === false && !streamData?.ok) ||
+				streamQuery.isError ||
+				(streamData && (!streamData.ok || !streamData.url))),
+	);
+	const retryExternalStream = useCallback(async () => {
+		if (!source) return;
+		await queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
+		await queryClient.invalidateQueries({
+			queryKey: ["source-episodes", source],
+		});
+		await queryClient.invalidateQueries({
+			queryKey: ["resolve-stream", source],
+		});
+	}, [queryClient, source]);
+
+	const { data: torrentFilesData, isLoading: torrentFilesLoading } =
+		useTorrentFiles(isTorrent ? torrentId : null);
+
+	const currentEpisodeNumber = targetEpisodeNumber;
+	const currentEpData = episodes.find(
+		(item) => item.number === currentEpisodeNumber,
+	);
+	const currentEpTitle = currentEpData?.title || "Unknown";
+
+	const normalizedTorrentName = typeof name === "string" ? name.trim() : "";
+	const torrentDisplaySource = normalizedTorrentName || torrentId;
+	const torrentInfo = isTorrent
+		? parseTorrentTitle(torrentDisplaySource)
+		: null;
+	const torrentTitle = torrentInfo?.title || torrentDisplaySource;
+	const torrentSeason = torrentInfo?.seasonNumber
+		? `Season ${torrentInfo.seasonNumber}`
+		: undefined;
+	const torrentEpisodeTitle = torrentInfo?.episodeNumber
+		? `Episode ${torrentInfo.episodeNumber}`
+		: "Episode";
+
+	const torrentPlaybackSelection = useMemo(() => {
+		if (!isTorrent) return null;
+
+		const files: Array<{
+			name: string;
+			path: string;
+			size: number;
+			index: number;
+		}> = torrentFilesData?.files || [];
+
+		if (requestedTorrentFileIndex !== undefined && requestedTorrentFileName) {
+			const selectedFromRoute = {
+				name: requestedTorrentFileName,
+				path: requestedTorrentFileName,
+				size: 0,
+				index: requestedTorrentFileIndex,
+			};
+
+			if (files.length === 0) return selectedFromRoute;
+			const matchedFile = files.find(
+				(file) => file.index === requestedTorrentFileIndex,
+			);
+			return matchedFile || selectedFromRoute;
+		}
+
+		if (files.length === 0) return null;
+
+		if (requestedTorrentFileIndex !== undefined) {
+			return (
+				files.find((file) => file.index === requestedTorrentFileIndex) ?? null
+			);
+		}
+
+		return torrentFilesData?.recommended_file ?? files[0] ?? null;
+	}, [
+		isTorrent,
+		requestedTorrentFileIndex,
+		requestedTorrentFileName,
+		torrentFilesData?.files,
+		torrentFilesData?.recommended_file,
+	]);
+
+	const torrentMediaResolved = Boolean(
+		isTorrent &&
+			torrentFilesData?.ok &&
+			!torrentFilesData.pending &&
+			((torrentFilesData.files?.length ?? 0) > 0 ||
+				requestedTorrentFileIndex !== undefined),
+	);
+
+	useEffect(() => {
+		if (!torrentOperationId) return;
+		reportPlayerMilestone(torrentOperationId, "media_resolve_started");
+	}, [torrentOperationId]);
+
+	useEffect(() => {
+		if (!torrentOperationId || !torrentMediaResolved) return;
+		reportPlayerMilestone(torrentOperationId, "media_resolved");
+		reportPlayerMilestone(torrentOperationId, "stream_ready");
+	}, [torrentMediaResolved, torrentOperationId]);
+
+	const animeQualities = useMemo(
+		() =>
+			streamData?.qualities
+				? Object.entries(streamData.qualities).map(([label]) => ({
+						id: label,
+						label,
+						height: parseQualityHeight(label),
+					}))
+				: EMPTY_QUALITIES,
+		[streamData?.qualities],
+	);
+
+	const playerEpisodes = useMemo(() => {
+		const apiByNumber = new Map(episodes.map((ep) => [ep.number, ep]));
+
+		const sourceEps = sourceEpisodesQuery.data?.episodes;
+		if (!isTorrent && sourceEps && sourceEps.length > 0) {
+			const playableSourceEps = sourceEps.filter(
+				(ep) => !isDirectorySourceEpisode(ep) && ep.number > 0,
+			);
+			if (episodes.length > 0) {
+				return episodes.map((episode, index) => {
+					const srcEp = selectSourceEpisodeForApiEpisode(
+						playableSourceEps,
+						episode.number,
+						index,
+						source,
+					);
+					return {
+						id: String(episode.id),
+						number: episode.number,
+						title: resolveEpisodeTitle(
+							srcEp?.title,
+							episode.title,
+							episode.number,
+							episode.numberDisplay,
+						),
+						image: episode.image || "",
+						description: episode.description || episode.summary || "",
+						duration: episode.duration,
+						airDate: episode.airDate,
+						numberDisplay: episode.numberDisplay,
+						sourceEpisode: srcEp,
+					};
+				});
+			}
+			if (playableSourceEps.length > 0) {
+				return playableSourceEps.map((srcEp) => {
+					const apiEp = apiByNumber.get(srcEp.number);
+					return {
+						id: String(srcEp.id || apiEp?.id || `ep-${srcEp.number}`),
+						number: srcEp.number,
+						title: resolveEpisodeTitle(
+							srcEp.title,
+							apiEp?.title,
+							srcEp.number,
+							apiEp?.numberDisplay,
+						),
+						image: apiEp?.image || sourceEpisodeImage(srcEp),
+						description:
+							apiEp?.description ||
+							apiEp?.summary ||
+							sourceEpisodeText(srcEp, "description"),
+						duration: apiEp?.duration || sourceEpisodeText(srcEp, "duration"),
+						airDate: apiEp?.airDate || srcEp.airDate || "",
+						numberDisplay: apiEp?.numberDisplay || `${srcEp.number}`,
+						sourceEpisode: srcEp,
+					};
+				});
+			}
+		}
+
+		return episodes.map((episode) => ({
+			id: String(episode.id),
+			number: episode.number,
+			title: resolveEpisodeTitle(
+				episode.title,
+				episode.title,
+				episode.number,
+				episode.numberDisplay,
+			),
+			image: episode.image || "",
+			description: episode.description || episode.summary || "",
+			duration: episode.duration,
+			airDate: episode.airDate,
+			numberDisplay: episode.numberDisplay,
+			sourceEpisode: isSourceEpisodeForNumber(
+				resolvedSourceEpisode,
+				episode.number,
+			)
+				? resolvedSourceEpisode || undefined
+				: undefined,
+		}));
+	}, [
+		episodes,
+		isTorrent,
+		resolvedSourceEpisode,
+		source,
+		sourceEpisodesQuery.data?.episodes,
+	]);
+
+	const playerSubtitles = useMemo((): SubtitleTrack[] => {
+		if (isTorrent || !streamData?.subtitles?.length) return [];
+		return streamData.subtitles
+			.map((sub, index) => {
+				const rawSrc = String(sub.url || sub.src || "").trim();
+				if (!rawSrc) return null;
+				const language = String(sub.language || sub.lang || "").trim();
+				const label =
+					String(sub.label || sub.title || language || "").trim() ||
+					`Legenda ${index + 1}`;
+				return {
+					id: String(sub.id || `sub-${index}`),
+					label,
+					language,
+					src: desktopMpv ? rawSrc : resolveClientApiUrl(rawSrc),
+				};
+			})
+			.filter((track): track is SubtitleTrack => track !== null);
+	}, [desktopMpv, isTorrent, streamData?.subtitles]);
+
+	const playerEpisodeIndex = useMemo(() => {
+		if (playerEpisodes.length === 0) return 0;
+		const index = playerEpisodes.findIndex(
+			(episode) => episode.number === currentEpisodeNumber,
+		);
+		return index >= 0 ? index : 0;
+	}, [playerEpisodes, currentEpisodeNumber]);
+
+	const isHlsStreamType = streamData?.streamType?.toLowerCase() === "hls";
+	const resolvedSrc = useMemo((): PlayerSrc => {
+		if (isTorrent) {
+			const selectedIndex =
+				torrentPlaybackSelection?.index ?? requestedTorrentFileIndex ?? 0;
+			const src = getTorrentStreamUrl(
+				torrentId,
+				selectedIndex,
+				desktopMpv
+					? (window.__WALUNA_DESKTOP_API_URL__ ?? undefined)
+					: undefined,
+			);
+			return { src, type: "video/mp4" as const };
+		}
+
+		const raw = streamData?.url || "";
+		const url = desktopMpv ? raw : resolveClientApiUrl(raw);
+		if (!url) return { src: "", type: "video/mp4" as const };
+		if (isHlsStreamType || url.includes(".m3u8")) {
+			return { src: url, type: "application/x-mpegurl" as const };
+		}
+		return { src: url, type: "video/mp4" as const };
+	}, [
+		desktopMpv,
+		isHlsStreamType,
+		isTorrent,
+		requestedTorrentFileIndex,
+		streamData?.url,
+		torrentId,
+		torrentPlaybackSelection?.index,
+	]);
+
+	return {
+		streamOperationId: isTorrent
+			? torrentOperationId
+			: streamQuery.correlationId,
+		torrentId,
+		isTorrent,
+		autoPlayEnabled,
+		resolvingStream:
+			animeContextPending ||
+			waitingForCanonicalTitles ||
+			resolvingStream ||
+			sourceEpisodesLoading ||
+			(isTorrent &&
+				requestedTorrentFileIndex === undefined &&
+				Boolean(torrentFilesLoading || torrentFilesData?.pending)),
+		externalStreamFailed,
+		externalStreamError: resolvedExternalStreamError,
+		externalStreamAuthRequired,
+		retryExternalStream,
+		externalEmbedUrl,
+		anime,
+		episodes,
+		streamData,
+		currentEpisodeNumber,
+		currentEpData,
+		currentEpTitle,
+		torrentTitle,
+		torrentSeason,
+		torrentEpisodeTitle,
+		playerEpisodes,
+		playerEpisodeIndex,
+		playerSubtitles,
+		playerAudioTracks: EMPTY_AUDIO_TRACKS,
+		playerQualities: isTorrent ? EMPTY_QUALITIES : animeQualities,
+		durationOverride: null,
+		resolvedSrc,
+	};
+}
+
+function resolveEpisodeTitle(
+	sourceTitle: string | undefined,
+	apiTitle: string | undefined,
+	episodeNumber: number,
+	numberDisplay?: string,
+) {
+	const displayNumber =
+		String(numberDisplay ?? episodeNumber).trim() || String(episodeNumber);
+	const fallback = `Episódio ${displayNumber}`;
+	for (const candidate of [apiTitle, sourceTitle]) {
+		const cleanTitle = cleanEpisodeTitle(candidate);
+		if (cleanTitle && !isGeneratedEpisodeTitle(cleanTitle, episodeNumber)) {
+			return cleanTitle;
+		}
+	}
+
+	return fallback;
+}
+
+function sourceEpisodeImage(episode: SourceEpisodeItem) {
+	return (
+		episode.poster ||
+		sourceEpisodeText(episode, "poster") ||
+		sourceEpisodeText(episode, "thumbnail")
+	);
+}
+
+function sourceEpisodeText(episode: SourceEpisodeItem, key: string) {
+	const direct = (episode as unknown as Record<string, unknown>)[key];
+	if (typeof direct === "string" && direct.trim()) return direct.trim();
+
+	const raw = episode.raw || {};
+	const rawValue = raw[key];
+	if (typeof rawValue === "string" && rawValue.trim()) return rawValue.trim();
+
+	const nested = raw.raw;
+	if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+		const nestedValue = nested[key];
+		if (typeof nestedValue === "string" && nestedValue.trim())
+			return nestedValue.trim();
+	}
+
+	return "";
+}
+
+function parseWatchAliases(value?: string): string[] {
+	if (!value) return [];
+	try {
+		const parsed = JSON.parse(value);
+		return Array.isArray(parsed)
+			? parsed.filter(
+					(item): item is string =>
+						typeof item === "string" && Boolean(item.trim()),
+				)
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+function selectSourceEpisodeForApiEpisode(
+	sourceEpisodes: SourceEpisodeItem[],
+	episodeNumber: number,
+	index: number,
+	source?: string,
+) {
+	if (sourceEpisodes.length === 0) return undefined;
+
+	const normalizedSource = String(source || "").toLowerCase();
+	if (normalizedSource === "animefire") {
+		return (
+			sourceEpisodes[index] ||
+			sourceEpisodes.find((episode) =>
+				isSourceEpisodeForNumber(episode, episodeNumber),
+			)
+		);
+	}
+
+	return (
+		sourceEpisodes.find((episode) =>
+			isSourceEpisodeForNumber(episode, episodeNumber),
+		) ||
+		sourceEpisodes[index] ||
+		undefined
+	);
+}
+
+function isDirectorySourceEpisode(episode?: SourceEpisodeItem | null) {
+	if (!episode) return false;
+	if (episode.isDirectory === true) return true;
+
+	const raw = episode.raw;
+	if (!raw || typeof raw !== "object") return false;
+
+	return (
+		(raw as { isDirectory?: unknown }).isDirectory === true ||
+		(raw as { is_directory?: unknown }).is_directory === true ||
+		(raw as { type?: unknown }).type === "directory"
+	);
+}
+
+function cleanEpisodeTitle(title?: string) {
+	return String(title || "")
+		.replace(/<[^>]*>/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function normalizeEpisodeTitleText(title: string) {
+	return title
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function isGeneratedEpisodeTitle(title: string, episodeNumber: number) {
+	const rawTitle = title.trim();
+	if (!rawTitle) return true;
+	if (/^\d+(?:\.\d+)?$/.test(rawTitle)) return true;
+
+	const normalizedTitle = normalizeEpisodeTitleText(rawTitle);
+	if (!normalizedTitle) return true;
+
+	const normalizedNumber = normalizeEpisodeTitleText(String(episodeNumber));
+	if (normalizedTitle === normalizedNumber) return true;
+
+	const escapedNumber = String(episodeNumber).replace(
+		/[.*+?^${}()|[\]\\]/g,
+		"\\$&",
+	);
+	return new RegExp(
+		`^(ep\\.?|episode|episodio)[\\W_]*0*${escapedNumber}$`,
+		"i",
+	).test(normalizedTitle);
+}
+
+function isExternalEmbedStream(url?: string, streamType?: string) {
+	const lower = String(url || "").toLowerCase();
+	return (
+		streamType === "embed" ||
+		lower.includes("blogger.com/video.g") ||
+		lower.includes("blogspot.com")
+	);
+}
+
+function parseSourceEpisode(value?: string): SourceEpisodeItem | null {
+	if (!value) return null;
+	try {
+		const parsed = JSON.parse(value) as SourceEpisodeItem;
+		return parsed && typeof parsed === "object" ? parsed : null;
+	} catch {
+		return null;
+	}
+}
+
+function sourceEpisodeDirectoryPayload(
+	episode: SourceEpisodeItem | null,
+): Record<string, unknown> | null {
+	if (!episode) return null;
+
+	if (isDirectorySourceEpisode(episode)) {
+		const raw = episode.raw || {};
+		const path = sourcePathFromEpisode(episode);
+		return {
+			...raw,
+			id: episode.id,
+			title: episode.title,
+			path,
+			url: path,
+			type: "directory",
+			isDirectory: true,
+			is_directory: true,
+		};
+	}
+
+	const filePath = sourcePathFromEpisode(episode);
+	const parentPath = parentSourcePath(filePath);
+	if (!parentPath) return null;
+
+	const raw = episode.raw || {};
+	const title =
+		parentPath.split(/[\\/]/).filter(Boolean).pop() || episode.title;
+	return {
+		...raw,
+		id: `dir:${parentPath}`,
+		title,
+		path: parentPath,
+		url: parentPath,
+		type: "directory",
+		isDirectory: true,
+		is_directory: true,
+	};
+}
+
+function sourcePathFromEpisode(episode: SourceEpisodeItem) {
+	const raw = episode.raw || {};
+	const rawPath = stringValue(raw.path);
+	const rawUrl = stringValue(raw.url);
+	const candidate = episode.path || episode.url || rawPath || rawUrl || "";
+
+	if (/^https?:\/\//i.test(candidate)) {
+		try {
+			const url = new URL(candidate);
+			const path = url.searchParams.get("path");
+			if (path) return path;
+			return "";
+		} catch {
+			return "";
+		}
+	}
+
+	return candidate;
+}
+
+function parentSourcePath(path: string) {
+	const clean = path.split(/[?#]/)[0]?.replace(/[\\/]+$/, "") || "";
+	const index = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
+	if (index <= 0) return null;
+	return clean.slice(0, index);
+}
+
+function stringValue(value: unknown) {
+	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function isSourceEpisodeForNumber(
+	episode: SourceEpisodeItem | null,
+	targetEpisodeNumber: number,
+) {
+	if (!episode) return false;
+	const episodeNumber = Number(episode.number);
+	if (!Number.isFinite(episodeNumber) || episodeNumber <= 0) return false;
+	return Math.floor(episodeNumber) === Math.floor(targetEpisodeNumber);
+}

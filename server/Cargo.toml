@@ -1,33 +1,51 @@
 [package]
 name = "waluna-back"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2021"
+default-run = "waluna-back"
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-axum = "0.7"
+axum = { version = "0.7", features = ["macros", "ws"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
-tracing-subscriber = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+tracing-error = "0.2"
 anyhow = "1"
-tower = "0.5.2"
-tower-http = { version = "0.5", features = ["trace", "cors", "fs"] }
-reqwest = { version = "0.11", features = ["json"] }
-tokio-socks = "0.5"
-tokio-native-tls = "0.3"
-librqbit = "8.1.1"
-chrono = "0.4"
-nyaa-si = "0.3.0"
+async-trait = "0.1"
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "migrate", "json"] }
+tower-http = { version = "0.5", features = ["cors", "fs"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
+chrono = { version = "0.4", features = ["serde"] }
+base64 = "0.22"
+sha2 = "0.10"
+urlencoding = "2.1"
+regex = "1"
+rand = "0.8"
 walkdir = "2"
 futures = "0.3"
-scraper = "0.25.0"
-unicode-normalization = "0.1.25"
-regex = "1.12.2"
-hyper = "1.8.1"
-lazy_static = "1.5.0"
-governor = "0.10"
+unicode-normalization = "0.1"
+toml = "0.8"
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize", "send"] }
+librqbit = "8.1.1"
+url = "2"
+rquickjs = "0.11"
+socket2 = "0.5"
+tokio-util = "0.7"
+discord-rich-presence = "1.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
 
 [[bin]]
 name = "waluna-back"
 path = "src/main.rs"
+

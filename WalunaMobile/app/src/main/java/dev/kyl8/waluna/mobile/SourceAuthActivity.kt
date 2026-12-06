@@ -1,0 +1,615 @@
+package dev.kyl8.waluna.mobile
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.core.design.WalunaTheme
+import dev.kyl8.waluna.mobile.core.design.WalunaTypography
+import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
+import dev.kyl8.waluna.mobile.domain.model.SourceAuthSessionRequest
+import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
+import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.koin.android.ext.android.inject
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+class SourceAuthActivity : ComponentActivity() {
+    private val api: WalunaApiClient by inject()
+    private var sourceId = ""
+    private var sessionSourceId = ""
+    private var sourceName = "Source"
+    private var startUrl = ""
+    private var mode = MODE_EXTERNAL_CALLBACK
+    private var captureHosts = emptyList<String>()
+    private var cookieNamePrefixes = emptyList<String>()
+    private var accessTokenParam = DEFAULT_ACCESS_TOKEN_PARAM
+    private var refreshTokenParam = DEFAULT_REFRESH_TOKEN_PARAM
+    private var opening by mutableStateOf(false)
+    private var pageLoading by mutableStateOf(false)
+    private var saving = false
+    private var lastRejectedCookie: String? = null
+    private var status by mutableStateOf("Preparando o login…")
+    private var authWebView: WebView? = null
+    private val cookiePollHandler = Handler(Looper.getMainLooper())
+    private val cookiePoll = object : Runnable {
+        override fun run() {
+            val currentUrl = authWebView?.url
+            if (!currentUrl.isNullOrBlank()) {
+                val cookies = CookieManager.getInstance().getCookie(currentUrl).orEmpty()
+                consumeEmbeddedCookie(currentUrl, currentUrl, cookies)
+            }
+            if (!saving && authWebView != null) {
+                cookiePollHandler.postDelayed(this, COOKIE_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val embeddedCookieMode: Boolean
+        get() = mode == MODE_EMBEDDED_COOKIE
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        restoreConfiguration(intent)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = finish()
+        })
+        setContent { AuthContent() }
+
+        if (consumeCallback(intent.data)) return
+        if (!configurationIsValid()) {
+            status = "A source não forneceu uma configuração de login válida."
+            return
+        }
+        rememberConfiguration()
+        if (!embeddedCookieMode && savedInstanceState == null) {
+            window.decorView.post { openExternalLogin() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeCallback(intent.data)
+    }
+
+    @Composable
+    private fun AuthContent() {
+        WalunaTheme {
+            Column(
+                Modifier.fillMaxSize()
+                    .background(WalunaColors.Background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                AuthHeader()
+                if (embeddedCookieMode && configurationIsValid()) {
+                    EmbeddedBrowser()
+                } else {
+                    ExternalLoginInstructions()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AuthHeader() {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).clickable { onBackPressedDispatcher.onBackPressed() },
+                contentAlignment = Alignment.Center,
+            ) {
+                WalunaGlyph(WalunaIcon.BACK, Modifier.size(19.dp), WalunaColors.Text)
+            }
+            Column(Modifier.padding(horizontal = 6.dp).weight(1f)) {
+                Text("Login: $sourceName", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                Text(status, color = WalunaColors.TextFaint, style = WalunaTypography.Meta, maxLines = 2)
+            }
+            if (pageLoading || saving) {
+                CircularProgressIndicator(
+                    Modifier.size(20.dp),
+                    color = WalunaColors.Text,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.size(12.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun EmbeddedBrowser() {
+        AndroidView(
+            modifier = Modifier.fillMaxSize().background(WalunaColors.Background),
+            factory = { context ->
+                WebView(context).also { view ->
+                    initializeEmbeddedBrowser(view)
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun ExternalLoginInstructions() {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "Entre na sua conta",
+                color = WalunaColors.Text,
+                style = WalunaTypography.Title,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.size(10.dp))
+            Text(
+                status,
+                color = WalunaColors.TextMuted,
+                style = WalunaTypography.Body,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 360.dp),
+            )
+            Spacer(Modifier.size(24.dp))
+            Box(
+                Modifier.background(WalunaColors.Text, RoundedCornerShape(14.dp))
+                    .clickable(enabled = !opening, onClick = ::openExternalLogin)
+                    .padding(horizontal = 22.dp, vertical = 13.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (opening) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp),
+                        color = WalunaColors.Background,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text("Abrir login", color = WalunaColors.Background, style = WalunaTypography.CardTitle)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun initializeEmbeddedBrowser(view: WebView) {
+        authWebView = view
+        status = "Carregando a página segura da source…"
+        pageLoading = true
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        view.setBackgroundColor(Color.rgb(9, 9, 11))
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+            loadsImagesAutomatically = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            safeBrowsingEnabled = true
+            userAgentString = userAgentString
+                .replace("; wv", "")
+                .replace("Version/4.0 ", "")
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(view, true)
+        }
+        view.webChromeClient = WebChromeClient()
+        view.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                pageLoading = true
+                if (!saving) status = "Abrindo login de $sourceName…"
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                pageLoading = false
+                if (!saving) {
+                    status = "Conclua o login; o Waluna salvará a sessão automaticamente."
+                }
+                inspectCookies(url)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (uri.scheme.equals("waluna", ignoreCase = true)) {
+                    consumeCallback(uri)
+                    return true
+                }
+                return false
+            }
+        }
+        val resolvedUrl = resolvedStartUri()?.toString()
+        if (resolvedUrl == null) {
+            pageLoading = false
+            status = "A source forneceu uma URL de login inválida."
+            return
+        }
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+            if (isFinishing || isDestroyed || authWebView !== view) return@removeAllCookies
+            view.loadUrl(resolvedUrl)
+            cookiePollHandler.removeCallbacks(cookiePoll)
+            cookiePollHandler.post(cookiePoll)
+        }
+    }
+
+    private fun inspectCookies(pageUrl: String) {
+        val cookies = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
+        consumeEmbeddedCookie(pageUrl, pageUrl, cookies)
+    }
+
+    private fun consumeEmbeddedCookie(pageUrl: String, senderUrl: String, rawCookie: String) {
+        if (saving) return
+        val captured = SourceAuthCookieCapture.extract(
+            pageUrl,
+            senderUrl,
+            rawCookie,
+            captureHosts,
+            cookieNamePrefixes,
+        ) ?: return
+        if (captured == lastRejectedCookie) return
+        saveSession(rawCookie = captured)
+    }
+
+    private fun openExternalLogin() {
+        if (opening) return
+        val authUri = resolvedStartUri()
+        if (authUri == null) {
+            status = "A source forneceu uma URL de login inválida."
+            return
+        }
+        opening = true
+        status = "Conclua o login na janela do navegador que foi aberta."
+        val opened = runCatching {
+            CustomTabsIntent.Builder()
+                .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+                .setShowTitle(true)
+                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                .build()
+                .launchUrl(this, authUri)
+        }.isSuccess
+        if (!opened) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, authUri)) }
+                .onFailure {
+                    status = "Nenhum navegador compatível foi encontrado."
+                    opening = false
+                }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!saving && !embeddedCookieMode) opening = false
+    }
+
+    private fun consumeCallback(uri: Uri?): Boolean {
+        val callback = SourceAuthCallbackParser.parse(
+            uri?.toString(),
+            CALLBACK_URL,
+            accessTokenParam,
+            refreshTokenParam,
+        ) ?: return false
+        if (!callback.error.isNullOrBlank()) {
+            status = "O login foi recusado: ${callback.error}"
+            opening = false
+            return true
+        }
+        val accessToken = callback.accessToken
+        if (accessToken == null || sessionSourceId.isBlank()) {
+            status = "$sourceName retornou sem uma sessão válida. Tente novamente."
+            opening = false
+            return true
+        }
+        saveSession(accessToken = accessToken, refreshToken = callback.refreshToken)
+        return true
+    }
+
+    private fun saveSession(
+        rawCookie: String? = null,
+        accessToken: String? = null,
+        refreshToken: String? = null,
+    ) {
+        if (saving) return
+        saving = true
+        opening = true
+        status = "Login concluído. Salvando a sessão no Waluna…"
+        lifecycleScope.launch {
+            runCatching {
+                val response = api.saveSourceMobileAuth(
+                    sessionSourceId,
+                    SourceAuthSessionRequest(
+                        sourceId = sessionSourceId,
+                        rawCookie = rawCookie,
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                    ),
+                )
+                if (response["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+                    throw IllegalStateException(
+                        response["error"]?.jsonPrimitive?.contentOrNull
+                            ?: "o backend recusou a sessão",
+                    )
+                }
+                val verification = api.testSourceAuth(sessionSourceId)
+                if (verification["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+                    throw IllegalStateException(
+                        verification["error"]?.jsonPrimitive?.contentOrNull
+                            ?: "a source não aceitou a sessão capturada",
+                    )
+                }
+            }.onSuccess {
+                clearPendingConfiguration()
+                finish()
+            }.onFailure { error ->
+                if (!rawCookie.isNullOrBlank()) {
+                    lastRejectedCookie = rawCookie
+                }
+                saving = false
+                opening = false
+                status = "O login funcionou, mas o Waluna não salvou a sessão: ${error.message.orEmpty()}"
+                if (embeddedCookieMode && authWebView != null && !isFinishing && !isDestroyed) {
+                    cookiePollHandler.removeCallbacks(cookiePoll)
+                    cookiePollHandler.postDelayed(cookiePoll, COOKIE_POLL_INTERVAL_MS)
+                }
+            }
+        }
+    }
+
+    private fun restoreConfiguration(intent: Intent) {
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        sourceId = intent.getStringExtra(EXTRA_SOURCE_ID)
+            ?: prefs.getString(PENDING_SOURCE_ID, null).orEmpty()
+        sessionSourceId = intent.getStringExtra(EXTRA_SESSION_SOURCE_ID)
+            ?: prefs.getString(PENDING_SESSION_SOURCE_ID, null)
+            ?: sourceId
+        sourceName = intent.getStringExtra(EXTRA_SOURCE_NAME)
+            ?: prefs.getString(PENDING_SOURCE_NAME, null)
+            ?: "Source"
+        startUrl = intent.getStringExtra(EXTRA_START_URL)
+            ?: prefs.getString(PENDING_START_URL, null).orEmpty()
+        mode = intent.getStringExtra(EXTRA_MODE)
+            ?: prefs.getString(PENDING_MODE, null)
+            ?: MODE_EXTERNAL_CALLBACK
+        captureHosts = intent.getStringArrayListExtra(EXTRA_CAPTURE_HOSTS)
+            ?: prefs.getStringSet(PENDING_CAPTURE_HOSTS, emptySet()).orEmpty().toList()
+        cookieNamePrefixes = intent.getStringArrayListExtra(EXTRA_COOKIE_NAME_PREFIXES)
+            ?: prefs.getStringSet(PENDING_COOKIE_NAME_PREFIXES, emptySet()).orEmpty().toList()
+        accessTokenParam = intent.getStringExtra(EXTRA_ACCESS_TOKEN_PARAM)
+            ?: prefs.getString(PENDING_ACCESS_TOKEN_PARAM, null)
+            ?: DEFAULT_ACCESS_TOKEN_PARAM
+        refreshTokenParam = intent.getStringExtra(EXTRA_REFRESH_TOKEN_PARAM)
+            ?: prefs.getString(PENDING_REFRESH_TOKEN_PARAM, null)
+            ?: DEFAULT_REFRESH_TOKEN_PARAM
+    }
+
+    private fun rememberConfiguration() {
+        getPreferences(Context.MODE_PRIVATE).edit {
+            putString(PENDING_SOURCE_ID, sourceId)
+            putString(PENDING_SESSION_SOURCE_ID, sessionSourceId)
+            putString(PENDING_SOURCE_NAME, sourceName)
+            putString(PENDING_START_URL, startUrl)
+            putString(PENDING_MODE, mode)
+            putStringSet(PENDING_CAPTURE_HOSTS, captureHosts.toSet())
+            putStringSet(PENDING_COOKIE_NAME_PREFIXES, cookieNamePrefixes.toSet())
+            putString(PENDING_ACCESS_TOKEN_PARAM, accessTokenParam)
+            putString(PENDING_REFRESH_TOKEN_PARAM, refreshTokenParam)
+        }
+    }
+
+    private fun clearPendingConfiguration() {
+        getPreferences(Context.MODE_PRIVATE).edit { clear() }
+    }
+
+    private fun configurationIsValid(): Boolean =
+        resolvedStartUri() != null &&
+            sessionSourceId.isNotBlank() &&
+            (!embeddedCookieMode || (captureHosts.isNotEmpty() && cookieNamePrefixes.isNotEmpty()))
+
+    private fun resolvedStartUri(): Uri? = runCatching {
+        val encodedCallback = URLEncoder.encode(CALLBACK_URL, Charsets.UTF_8.name())
+        val resolved = startUrl
+            .replace("{callbackUrlEncoded}", encodedCallback)
+            .replace("{callbackUrl}", CALLBACK_URL)
+        val parsed = URI(resolved)
+        require(parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank())
+        resolved.toUri()
+    }.getOrNull()
+
+    override fun onDestroy() {
+        cookiePollHandler.removeCallbacks(cookiePoll)
+        authWebView?.apply {
+            stopLoading()
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+            loadUrl("about:blank")
+            clearHistory()
+            removeAllViews()
+            destroy()
+        }
+        authWebView = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_SOURCE_ID = "source_id"
+        const val EXTRA_SESSION_SOURCE_ID = "session_source_id"
+        const val EXTRA_SOURCE_NAME = "source_name"
+        const val EXTRA_START_URL = "start_url"
+        const val EXTRA_MODE = "mode"
+        const val EXTRA_CAPTURE_HOSTS = "capture_hosts"
+        const val EXTRA_COOKIE_NAME_PREFIXES = "cookie_name_prefixes"
+        const val EXTRA_ACCESS_TOKEN_PARAM = "access_token_param"
+        const val EXTRA_REFRESH_TOKEN_PARAM = "refresh_token_param"
+
+        private const val MODE_EXTERNAL_CALLBACK = "external_callback"
+        private const val MODE_EMBEDDED_COOKIE = "embedded_cookie"
+        private const val DEFAULT_ACCESS_TOKEN_PARAM = "access_token"
+        private const val DEFAULT_REFRESH_TOKEN_PARAM = "refresh_token"
+        private const val PENDING_SOURCE_ID = "pending_source_id"
+        private const val PENDING_SESSION_SOURCE_ID = "pending_session_source_id"
+        private const val PENDING_SOURCE_NAME = "pending_source_name"
+        private const val PENDING_START_URL = "pending_start_url"
+        private const val PENDING_MODE = "pending_mode"
+        private const val PENDING_CAPTURE_HOSTS = "pending_capture_hosts"
+        private const val PENDING_COOKIE_NAME_PREFIXES = "pending_cookie_name_prefixes"
+        private const val PENDING_ACCESS_TOKEN_PARAM = "pending_access_token_param"
+        private const val PENDING_REFRESH_TOKEN_PARAM = "pending_refresh_token_param"
+        private const val CALLBACK_URL = "waluna://source-auth/callback"
+        private const val COOKIE_POLL_INTERVAL_MS = 500L
+
+        fun createIntent(
+            context: Context,
+            sourceId: String,
+            sessionSourceId: String,
+            sourceName: String,
+            startUrl: String,
+            mode: String,
+            captureHosts: List<String>,
+            cookieNamePrefixes: List<String>,
+            accessTokenParam: String,
+            refreshTokenParam: String,
+        ): Intent =
+            Intent(context, SourceAuthActivity::class.java)
+                .putExtra(EXTRA_SOURCE_ID, sourceId)
+                .putExtra(EXTRA_SESSION_SOURCE_ID, sessionSourceId)
+                .putExtra(EXTRA_SOURCE_NAME, sourceName)
+                .putExtra(EXTRA_START_URL, startUrl)
+                .putExtra(EXTRA_MODE, mode)
+                .putStringArrayListExtra(EXTRA_CAPTURE_HOSTS, ArrayList(captureHosts))
+                .putStringArrayListExtra(EXTRA_COOKIE_NAME_PREFIXES, ArrayList(cookieNamePrefixes))
+                .putExtra(EXTRA_ACCESS_TOKEN_PARAM, accessTokenParam)
+                .putExtra(EXTRA_REFRESH_TOKEN_PARAM, refreshTokenParam)
+    }
+}
+
+internal data class SourceAuthCallback(
+    val accessToken: String?,
+    val refreshToken: String?,
+    val error: String?,
+)
+
+internal object SourceAuthCallbackParser {
+    fun parse(
+        rawUrl: String?,
+        expectedCallbackUrl: String,
+        accessTokenParam: String,
+        refreshTokenParam: String,
+    ): SourceAuthCallback? {
+        val uri = runCatching { URI(rawUrl.orEmpty()) }.getOrNull() ?: return null
+        val expected = runCatching { URI(expectedCallbackUrl) }.getOrNull() ?: return null
+        if (
+            uri.scheme != expected.scheme ||
+            uri.host != expected.host ||
+            uri.port != expected.port ||
+            uri.path != expected.path
+        ) return null
+        val values = decodeParameters(uri.rawQuery) + decodeParameters(uri.rawFragment)
+        return SourceAuthCallback(
+            accessToken = values[accessTokenParam]?.takeIf(String::isNotBlank),
+            refreshToken = values[refreshTokenParam]?.takeIf(String::isNotBlank),
+            error = (values["error_description"] ?: values["error"])?.takeIf(String::isNotBlank),
+        )
+    }
+
+    private fun decodeParameters(raw: String?): Map<String, String> = raw.orEmpty()
+        .split('&')
+        .mapNotNull { item ->
+            val key = item.substringBefore('=', "")
+            if (key.isBlank()) null else {
+                val decodedKey = runCatching { URLDecoder.decode(key, Charsets.UTF_8.name()) }.getOrDefault(key)
+                val rawValue = item.substringAfter('=', "")
+                val decodedValue = runCatching { URLDecoder.decode(rawValue, Charsets.UTF_8.name()) }.getOrDefault(rawValue)
+                decodedKey to decodedValue
+            }
+        }
+        .toMap()
+}
+
+internal object SourceAuthCookieCapture {
+    fun extract(
+        pageUrl: String,
+        senderUrl: String,
+        rawCookie: String,
+        captureHosts: List<String>,
+        cookieNamePrefixes: List<String>,
+    ): String? {
+        if (!isAllowedUrl(pageUrl, captureHosts) || !isAllowedUrl(senderUrl, captureHosts)) {
+            return null
+        }
+        val prefixes = cookieNamePrefixes.map(String::trim).filter(String::isNotEmpty)
+        if (prefixes.isEmpty()) return null
+        val captureAll = "*" in prefixes
+        return rawCookie.split(';')
+            .map(String::trim)
+            .filter { item ->
+                val name = item.substringBefore('=', "")
+                name.isNotBlank() && (captureAll || prefixes.any(name::startsWith))
+            }
+            .takeIf(List<String>::isNotEmpty)
+            ?.joinToString("; ")
+    }
+
+    private fun isAllowedUrl(rawUrl: String, captureHosts: List<String>): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.trimEnd('.')?.lowercase() ?: return false
+        return captureHosts.any { configured ->
+            val allowed = configured.trim().trimStart('.').trimEnd('.').lowercase()
+            allowed.isNotBlank() && (host == allowed || host.endsWith(".$allowed"))
+        }
+    }
+}

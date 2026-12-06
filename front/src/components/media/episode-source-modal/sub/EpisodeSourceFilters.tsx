@@ -1,0 +1,110 @@
+import { Loader2 } from "lucide-react";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import {
+	VIDEO_CODEC_OPTIONS,
+	VIDEO_TYPE_OPTIONS,
+} from "../constants/episode-source.constants";
+import type {
+	VideoCodecFilter,
+	VideoTypeFilter,
+} from "../types/episode-source.types";
+
+export function EpisodeSourceFilters({
+	episodeInput,
+	videoTypeFilter,
+	videoCodecFilter,
+	isFetching,
+	onEpisodeChange,
+	onVideoTypeChange,
+	onVideoCodecChange,
+}: {
+	episodeInput: string;
+	videoTypeFilter: VideoTypeFilter;
+	videoCodecFilter: VideoCodecFilter;
+	isFetching: boolean;
+	onEpisodeChange: (episode: string) => void;
+	onVideoTypeChange: (value: VideoTypeFilter) => void;
+	onVideoCodecChange: (value: VideoCodecFilter) => void;
+}) {
+	return (
+		<div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+			<div className="flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
+					Episode
+				</span>
+				<input
+					type="number"
+					min={1}
+					inputMode="numeric"
+					value={episodeInput}
+					onChange={(event) => onEpisodeChange(event.target.value)}
+					placeholder="Episodio"
+					aria-label="Episodio"
+					className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+				/>
+			</div>
+			<div className="relative flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
+					Type
+				</span>
+				<Select
+					value={videoTypeFilter}
+					onValueChange={(value) => onVideoTypeChange(value as VideoTypeFilter)}
+				>
+					<SelectTrigger
+						aria-label="Tipo de video"
+						className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-zinc-100 shadow-none hover:bg-transparent focus:ring-0"
+					>
+						<SelectValue placeholder="All" />
+					</SelectTrigger>
+					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
+						{VIDEO_TYPE_OPTIONS.map((option) => (
+							<SelectItem
+								key={option.value}
+								value={option.value}
+								className="text-sm focus:bg-zinc-800"
+							>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<div className="relative flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+				<Select
+					value={videoCodecFilter}
+					onValueChange={(value) =>
+						onVideoCodecChange(value as VideoCodecFilter)
+					}
+				>
+					<SelectTrigger
+						aria-label="Codec de video"
+						className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-zinc-100 shadow-none hover:bg-transparent focus:ring-0"
+					>
+						<SelectValue placeholder="Codec" />
+					</SelectTrigger>
+					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
+						{VIDEO_CODEC_OPTIONS.map((option) => (
+							<SelectItem
+								key={option.value}
+								value={option.value}
+								className="text-sm focus:bg-zinc-800"
+							>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				{isFetching && (
+					<Loader2 className="size-4 animate-spin text-zinc-500" />
+				)}
+			</div>
+		</div>
+	);
+}

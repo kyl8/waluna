@@ -1,0 +1,12 @@
+import { Users } from "lucide-react";
+
+export function EmptyState({ type }: { type: string }) {
+	return (
+		<div className="col-span-full py-16 flex flex-col items-center justify-center border border-dashed border-border rounded-xl bg-card text-muted-foreground">
+			<Users size={28} className="mb-3 opacity-15" />
+			<p className="text-xs font-bold uppercase opacity-40">
+				No {type} information available.
+			</p>
+		</div>
+	);
+}

@@ -1,0 +1,103 @@
+import { useCallback, useMemo, useState } from "react";
+import { HeroCarousel } from "@/components/layout/home/carousel";
+import { ContinueWatching } from "@/components/layout/home/continue-watching";
+import {
+	DeferredAllTimePopularRow,
+	DeferredComingSoonRow,
+} from "@/components/layout/home/deferred-home-rows";
+import { MediaRow } from "@/components/layout/home/media-row";
+import { SectionErrorBoundary } from "@/components/runtime/SectionErrorBoundary";
+import type { UnifiedAnimeItem } from "@/server/anime-adapter";
+import { useHomePage } from "../hooks/useHomePage";
+import { GenreBrowseSection } from "./GenreBrowseSection";
+
+function sameItemIds(
+	left: readonly UnifiedAnimeItem[],
+	right: readonly UnifiedAnimeItem[],
+) {
+	return (
+		left.length === right.length &&
+		left.every((item, index) => item.id === right[index]?.id)
+	);
+}
+
+export function DesktopHomeScreen() {
+	const home = useHomePage();
+	const [allTimeItems, setAllTimeItems] = useState<readonly UnifiedAnimeItem[]>(
+		[],
+	);
+	const [upcomingItems, setUpcomingItems] = useState<
+		readonly UnifiedAnimeItem[]
+	>([]);
+
+	const handleAllTimeChange = useCallback(
+		(items: readonly UnifiedAnimeItem[]) => {
+			setAllTimeItems((prev) => (sameItemIds(prev, items) ? prev : items));
+		},
+		[],
+	);
+	const handleUpcomingChange = useCallback(
+		(items: readonly UnifiedAnimeItem[]) => {
+			setUpcomingItems((prev) => (sameItemIds(prev, items) ? prev : items));
+		},
+		[],
+	);
+
+	const topRowExclusions = useMemo(
+		() => [...home.seasonAnimes, ...home.trendingAnimes],
+		[home.seasonAnimes, home.trendingAnimes],
+	);
+	const upcomingExclusions = useMemo(
+		() => [...topRowExclusions, ...allTimeItems],
+		[topRowExclusions, allTimeItems],
+	);
+	const genreExclusions = useMemo(
+		() => [...upcomingExclusions, ...upcomingItems],
+		[upcomingExclusions, upcomingItems],
+	);
+
+	return (
+		<div className="min-h-screen bg-background pb-24 text-foreground transition-colors duration-500 animate-in fade-in font-sans selection:bg-primary/20">
+			<HeroCarousel
+				animes={home.carouselAnimes}
+				isLoading={home.trendingIsLoading || home.seasonIsLoading}
+			/>
+
+			<div className="waluna-home-gutter relative z-20 space-y-2 pt-4 md:pt-6">
+				<SectionErrorBoundary>
+					<MediaRow
+						title="Populares nesta temporada"
+						items={home.seasonAnimes}
+						isLoading={home.seasonIsLoading}
+						eagerPosterCount={12}
+					/>
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<MediaRow
+						title="Em alta agora"
+						items={home.trendingAnimes}
+						isLoading={home.trendingIsLoading}
+					/>
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<ContinueWatching items={home.continueWatching} />
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<DeferredAllTimePopularRow
+						excludedItems={topRowExclusions}
+						onItemsChange={handleAllTimeChange}
+					/>
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<DeferredComingSoonRow
+						excludedItems={upcomingExclusions}
+						onItemsChange={handleUpcomingChange}
+					/>
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<GenreBrowseSection excludedItems={genreExclusions} />
+				</SectionErrorBoundary>
+			</div>
+		</div>
+	);
+}

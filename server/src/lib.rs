@@ -1,4 +1,14 @@
-pub mod torrent;
 pub mod api;
 pub mod config;
-pub mod proxy;
+pub mod core;
+pub mod db;
+pub mod domain;
+pub mod error;
+pub mod infra;
+pub mod logging;
+pub mod network;
+pub mod observability;
+pub mod perf;
+pub mod plugins;
+pub mod process;
+pub mod services;

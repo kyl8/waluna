@@ -1,0 +1,462 @@
+﻿import type { QueryClient } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
+import {
+	createRootRouteWithContext,
+	HeadContent,
+	Outlet,
+	Scripts,
+	useRouterState,
+} from "@tanstack/react-router";
+import React, { Suspense, useEffect, useRef, useState } from "react";
+import { SkeletonTheme } from "react-loading-skeleton";
+import { ErrorView } from "@/components/layout/error";
+import { NotFound } from "@/components/layout/notfound";
+import { RouteLoadingFallback } from "@/components/layout/RouteLoadingFallback";
+import { WalunaBootSplash } from "@/components/layout/WalunaBootSplash";
+import { WindowControls } from "@/components/layout/window-controls";
+import { Toaster } from "@/components/ui/sonner";
+import {
+	deleteLegacyApiKeyStorage,
+	hasCompletedApiSetup,
+} from "@/config/apiKeys";
+import { PROFILE_SELECTION_SESSION_KEY } from "@/features/profiles/constants/profile-session";
+import { useIdleReady } from "@/hooks/useIdleReady";
+import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
+import {
+	recordRuntimeReactCommit,
+	registerRuntimePerformanceQueryClient,
+	startRuntimePerformanceDebug,
+} from "@/lib/runtime-performance-debug";
+import { loadSettings } from "@/lib/settings";
+import { ensureDevApiPort } from "@/server/utils";
+import { ThemeProvider } from "../components/theme-provider";
+
+import "react-loading-skeleton/dist/skeleton.css";
+import "../styles.css";
+
+startRuntimePerformanceDebug();
+
+// Keep diagnostic panels entirely outside production chunks. Vite replaces
+// import.meta.env.DEV at build time and tree-shakes this import in release.
+const WalunaDevtools = import.meta.env.DEV
+	? React.lazy(() => import("@/components/dev/waluna-devtools"))
+	: null;
+const ProfileExperience = React.lazy(() =>
+	import("@/features/profiles/components/profile-experience").then((res) => ({
+		default: res.ProfileExperience,
+	})),
+);
+const StartupSetup = React.lazy(() =>
+	import("@/components/startup/StartupSetup").then((module) => ({
+		default: module.StartupSetup,
+	})),
+);
+const BottomBar = React.lazy(() =>
+	import("@/components/layout/sidebar").then((module) => ({
+		default: module.BottomBar,
+	})),
+);
+const AppRuntimeBridges = React.lazy(() =>
+	import("@/components/runtime/AppRuntimeBridges").then((module) => ({
+		default: module.AppRuntimeBridges,
+	})),
+);
+interface MyRouterContext {
+	queryClient: QueryClient;
+}
+
+export const Route = createRootRouteWithContext<MyRouterContext>()({
+	// Discover the backend API port before any route loader fetches data. In dev
+	// the backend may fall back from 8080 to another port; this probes /health
+	// and caches the working port. No-op on desktop (Tauri injects the URL).
+	beforeLoad: async () => {
+		if (typeof window !== "undefined") {
+			await ensureDevApiPort();
+		}
+	},
+	component: RootComponent,
+	notFoundComponent: NotFound,
+	errorComponent: ({ error, reset }) => (
+		<ErrorView error={error} reset={reset} />
+	),
+});
+
+function RootComponent() {
+	const { queryClient } = Route.useRouteContext();
+	const performanceLifecycle = useAppPerformanceLifecycle();
+	useEffect(() => {
+		focusManager.setFocused(performanceLifecycle.uiActive);
+		return () => focusManager.setFocused(undefined);
+	}, [performanceLifecycle.uiActive]);
+	useEffect(() => {
+		registerRuntimePerformanceQueryClient(queryClient);
+		return () => registerRuntimePerformanceQueryClient(null);
+	}, [queryClient]);
+	const desktopRouteKey = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	const routerStatus = useRouterState({
+		select: (state) => state.status,
+	});
+	const [mounted, setMounted] = useState(false);
+	const [profileGateChecked, setProfileGateChecked] = useState(
+		() => typeof window !== "undefined",
+	);
+	const [profileReady, setProfileReady] = useState(() =>
+		getInitialProfileReady(),
+	);
+	const [apiSetupComplete, setApiSetupComplete] = useState(() =>
+		hasCompletedApiSetup(),
+	);
+	const [settingsReady, setSettingsReady] = useState(false);
+	const [startupForceReady, setStartupForceReady] = useState(false);
+	const [startupRevealed, setStartupRevealed] = useState(false);
+	const [startupExiting, setStartupExiting] = useState(false);
+	const [startupUiChunks, setStartupUiChunks] = useState({
+		setup: false,
+		profile: false,
+		shell: false,
+	});
+	const [, setStartupQueryTick] = useState(0);
+	const enteringProfileRef = useRef(false);
+
+	const runtimeReady = useIdleReady(profileReady);
+
+	useEffect(() => {
+		let active = true;
+		setMounted(true);
+		deleteLegacyApiKeyStorage();
+		void loadSettings()
+			.catch(() => undefined)
+			.finally(() => {
+				if (active) setSettingsReady(true);
+			});
+		const selectedProfile = getInitialProfileId();
+		setProfileReady(Boolean(selectedProfile));
+		const nextSetupComplete = hasCompletedApiSetup();
+		setApiSetupComplete(nextSetupComplete);
+		setProfileGateChecked(true);
+
+		if (!nextSetupComplete) {
+			void import("@/components/startup/StartupSetup").finally(() => {
+				if (active) setStartupUiChunks((prev) => ({ ...prev, setup: true }));
+			});
+		} else {
+			setStartupUiChunks((prev) => ({ ...prev, setup: true }));
+		}
+
+		void Promise.all([
+			import("@/components/layout/sidebar"),
+			import("@/features/home/components/DesktopHomeScreen"),
+		]).finally(() => {
+			if (active) setStartupUiChunks((prev) => ({ ...prev, shell: true }));
+		});
+		if (!selectedProfile) {
+			void import("@/features/profiles/components/profile-experience").finally(
+				() => {
+					if (active)
+						setStartupUiChunks((prev) => ({ ...prev, profile: true }));
+				},
+			);
+			void import("@/hooks/useProfiles").then(({ profilesQueryOptions }) =>
+				queryClient.prefetchQuery(profilesQueryOptions()),
+			);
+		} else {
+			setStartupUiChunks((prev) => ({ ...prev, profile: true }));
+			void import("@/hooks/useLibrary").then(
+				({ continueWatchingQueryOptions }) =>
+					queryClient.prefetchQuery(continueWatchingQueryOptions()),
+			);
+		}
+		void import("@/hooks/useTrending").then(({ prefetchHomeFeeds }) =>
+			prefetchHomeFeeds(queryClient),
+		);
+
+		return () => {
+			active = false;
+		};
+	}, [queryClient]);
+
+	useEffect(() => {
+		if (typeof window === "undefined") return;
+		let active = true;
+		const maxTimer = window.setTimeout(() => {
+			if (active) setStartupForceReady(true);
+		}, 2800);
+
+		return () => {
+			active = false;
+			window.clearTimeout(maxTimer);
+		};
+	}, []);
+
+	useEffect(() => {
+		if (startupRevealed) return;
+		return queryClient.getQueryCache().subscribe(() => {
+			setStartupQueryTick((tick) => tick + 1);
+		});
+	}, [queryClient, startupRevealed]);
+
+	function handleProfileEnter() {
+		if (enteringProfileRef.current) return;
+		enteringProfileRef.current = true;
+		const continueWatchingWarm = import("@/hooks/useLibrary").then(
+			({ continueWatchingQueryOptions }) =>
+				queryClient.prefetchQuery(continueWatchingQueryOptions()),
+		);
+		const homeWarm = import("@/hooks/useTrending").then(
+			({ prefetchHomeFeeds }) => prefetchHomeFeeds(queryClient),
+		);
+		const shellWarm = Promise.all([
+			import("@/components/layout/sidebar"),
+			import("@/features/home/components/DesktopHomeScreen"),
+		]);
+		const readinessGate = Promise.allSettled([
+			homeWarm,
+			continueWatchingWarm,
+			shellWarm,
+		]);
+		void Promise.race([
+			readinessGate,
+			new Promise<void>((resolve) => {
+				window.setTimeout(resolve, 650);
+			}),
+		]).finally(() => {
+			enteringProfileRef.current = false;
+			setProfileReady(true);
+		});
+	}
+
+	const showProfileGate = !profileGateChecked || !profileReady;
+	const isCriticalStartupReady = (() => {
+		if (startupRevealed || startupForceReady) return true;
+		if (!mounted || !profileGateChecked || !settingsReady) {
+			return false;
+		}
+		if (!apiSetupComplete) {
+			return startupUiChunks.setup;
+		}
+		if (showProfileGate) {
+			const profilesState = queryClient.getQueryState(["profiles"]);
+			return Boolean(
+				startupUiChunks.profile &&
+					profilesState &&
+					profilesState.status !== "pending",
+			);
+		}
+		if (!startupUiChunks.shell || routerStatus === "pending") return false;
+		if (desktopRouteKey === "/") {
+			const trendingState = queryClient.getQueryState([
+				"anime",
+				"home",
+				"trending",
+			]);
+			const seasonState = queryClient.getQueryState([
+				"anime",
+				"home",
+				"season",
+			]);
+			return Boolean(
+				trendingState &&
+					trendingState.status !== "pending" &&
+					seasonState &&
+					seasonState.status !== "pending",
+			);
+		}
+		return true;
+	})();
+
+	useEffect(() => {
+		if (startupRevealed || startupExiting || !isCriticalStartupReady) return;
+		const desktopWindow = window as Window & {
+			__WALUNA_DESKTOP?: boolean;
+			__TAURI_INTERNALS__?: unknown;
+		};
+		if (desktopWindow.__WALUNA_DESKTOP || desktopWindow.__TAURI_INTERNALS__) {
+			let cancelled = false;
+			let raf2 = 0;
+			const raf1 = window.requestAnimationFrame(() => {
+				raf2 = window.requestAnimationFrame(() => {
+					if (cancelled) return;
+					void import("@tauri-apps/api/core")
+						.then(({ invoke }) => invoke("waluna_reveal_main_window"))
+						.catch(() => undefined)
+						.finally(() => {
+							if (!cancelled) setStartupRevealed(true);
+						});
+				});
+			});
+			return () => {
+				cancelled = true;
+				window.cancelAnimationFrame(raf1);
+				if (raf2) window.cancelAnimationFrame(raf2);
+			};
+		}
+
+		setStartupExiting(true);
+	}, [isCriticalStartupReady, startupExiting, startupRevealed]);
+
+	useEffect(() => {
+		if (!startupExiting || startupRevealed) return;
+		const timer = window.setTimeout(() => {
+			setStartupRevealed(true);
+		}, 200);
+		return () => window.clearTimeout(timer);
+	}, [startupExiting, startupRevealed]);
+	const isDesktopTauri =
+		mounted &&
+		Boolean(
+			(
+				window as Window & {
+					__WALUNA_DESKTOP?: boolean;
+					__TAURI_INTERNALS__?: unknown;
+				}
+			).__WALUNA_DESKTOP ||
+				(
+					window as Window & {
+						__WALUNA_DESKTOP?: boolean;
+						__TAURI_INTERNALS__?: unknown;
+					}
+				).__TAURI_INTERNALS__,
+		);
+	const devtoolsEnabled =
+		mounted &&
+		import.meta.env.DEV &&
+		import.meta.env.VITE_WALUNA_DEVTOOLS === "1";
+	const immersivePlayer =
+		desktopRouteKey.startsWith("/watch/") && performanceLifecycle.fullscreen;
+
+	return (
+		<html lang="pt-BR" suppressHydrationWarning>
+			<head>
+				{/* Aplica a classe de tema antes do React carregar para evitar flash visual */}
+				<script
+					// biome-ignore lint/security/noDangerouslySetInnerHtml: script local de tema precisa rodar antes da hidratacao
+					dangerouslySetInnerHTML={{
+						__html: `
+              (function() {
+                try {
+                  const settings = JSON.parse(localStorage.getItem('waluna-ui-preferences-v1') || '{}');
+                  const appearance = settings?.appearance || {};
+                  const theme = appearance.theme || localStorage.getItem('waluna-theme') || 'system';
+                  const root = window.document.documentElement;
+                  root.classList.remove('light', 'dark');
+                  if (theme === 'system') {
+                    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                    root.classList.add(systemTheme);
+                  } else {
+                    root.classList.add(theme);
+                  }
+                  root.dataset.walunaScrollbars = appearance.showScrollbars ? 'on' : 'off';
+                  root.dataset.walunaAnimations = appearance.animations === false ? 'off' : 'on';
+                  root.dataset.walunaBackdrop = localStorage.getItem('waluna-backdrop-effects') === 'on' ? 'on' : 'off';
+                  root.style.setProperty('--waluna-font-scale', String(appearance.fontScale || 1));
+                } catch (e) {}
+              })();
+            `,
+					}}
+				/>
+				<HeadContent />
+				<link rel="icon" type="image/png" href="/lain.png" />
+				<meta
+					name="viewport"
+					content="width=device-width, initial-scale=1, viewport-fit=cover"
+				/>
+			</head>
+			<body>
+				<QueryClientProvider client={queryClient}>
+					<ThemeProvider defaultTheme="system">
+						<SkeletonTheme
+							baseColor="#101012"
+							highlightColor="#18181b"
+							duration={1.4}
+						>
+							{!immersivePlayer && <WindowControls />}
+							{mounted && !startupRevealed && !isDesktopTauri && (
+								<WalunaBootSplash overlay exiting={startupExiting} />
+							)}
+
+							{!mounted ? (
+								<ProfileHydrationScreen />
+							) : !apiSetupComplete ? (
+								<Suspense fallback={<ProfileHydrationScreen />}>
+									<StartupSetup onComplete={() => setApiSetupComplete(true)} />
+								</Suspense>
+							) : !profileGateChecked ? (
+								<ProfileHydrationScreen />
+							) : showProfileGate ? (
+								<Suspense fallback={<ProfileHydrationScreen />}>
+									<ProfileExperience
+										mode="startup"
+										onEnter={handleProfileEnter}
+									/>
+								</Suspense>
+							) : (
+								<div
+									className={`waluna-desktop-shell bg-background text-foreground font-sans antialiased ${immersivePlayer ? "" : "waluna-desktop-shell-with-nav"}`}
+								>
+									{!immersivePlayer && (
+										<Suspense fallback={null}>
+											<BottomBar />
+										</Suspense>
+									)}
+									<div className="relative flex min-w-0 flex-col">
+										<main className="flex h-full min-w-0 flex-1 flex-col">
+											<div className="desktop-route-enter flex min-h-0 min-w-0 flex-1 flex-col">
+												{import.meta.env.DEV &&
+												import.meta.env.VITE_RUNTIME_PERF_DEBUG === "true" ? (
+													<React.Profiler
+														id={desktopRouteKey}
+														onRender={recordRuntimeReactCommit}
+													>
+														<Outlet />
+													</React.Profiler>
+												) : (
+													<Outlet />
+												)}
+											</div>
+										</main>
+									</div>
+								</div>
+							)}
+
+							{devtoolsEnabled && WalunaDevtools && (
+								<Suspense fallback={null}>
+									<WalunaDevtools />
+								</Suspense>
+							)}
+
+							<Toaster
+								position="bottom-right"
+								offset={immersivePlayer ? undefined : "5rem"}
+							/>
+							{runtimeReady && (
+								<Suspense fallback={null}>
+									<AppRuntimeBridges />
+								</Suspense>
+							)}
+						</SkeletonTheme>
+					</ThemeProvider>
+				</QueryClientProvider>
+
+				<Scripts />
+			</body>
+		</html>
+	);
+}
+
+function getInitialProfileId() {
+	if (typeof window === "undefined") return null;
+	const sessionProfile = window.sessionStorage.getItem(
+		PROFILE_SELECTION_SESSION_KEY,
+	);
+	return sessionProfile;
+}
+
+function getInitialProfileReady() {
+	return Boolean(getInitialProfileId());
+}
+
+function ProfileHydrationScreen() {
+	return <RouteLoadingFallback />;
+}

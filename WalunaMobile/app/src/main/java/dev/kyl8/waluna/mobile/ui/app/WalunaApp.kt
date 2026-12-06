@@ -1,0 +1,410 @@
+package dev.kyl8.waluna.mobile.ui.app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import dev.kyl8.waluna.mobile.WalunaServerStatusScreen
+import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.core.design.WalunaMotion
+import dev.kyl8.waluna.mobile.core.design.WalunaTheme
+import dev.kyl8.waluna.mobile.core.design.WalunaTypography
+import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
+import dev.kyl8.waluna.mobile.ui.calendar.CalendarScreen
+import dev.kyl8.waluna.mobile.ui.catalog.CatalogScreen
+import dev.kyl8.waluna.mobile.ui.components.LocalActiveProfile
+import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
+import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
+import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import dev.kyl8.waluna.mobile.ui.details.DetailsScreen
+import dev.kyl8.waluna.mobile.ui.details.DetailsViewModel
+import dev.kyl8.waluna.mobile.ui.details.ExternalDetailsScreen
+import dev.kyl8.waluna.mobile.ui.details.ExternalDetailsViewModel
+import dev.kyl8.waluna.mobile.ui.downloads.DownloadsScreen
+import dev.kyl8.waluna.mobile.ui.home.HomeScreen
+import dev.kyl8.waluna.mobile.ui.library.LibraryScreen
+import dev.kyl8.waluna.mobile.ui.more.MoreScreen
+import dev.kyl8.waluna.mobile.ui.plugins.PluginsScreen
+import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementScreen
+import dev.kyl8.waluna.mobile.ui.profiles.ProfileWelcomeScreen
+import dev.kyl8.waluna.mobile.ui.profiles.ProfilesScreen
+import dev.kyl8.waluna.mobile.ui.settings.SettingsScreen
+import dev.kyl8.waluna.mobile.ui.sources.SourcesScreen
+import dev.kyl8.waluna.mobile.ui.watch.ExternalWatchViewModel
+import dev.kyl8.waluna.mobile.ui.watch.WatchSourceScreen
+import dev.kyl8.waluna.mobile.ui.watch.WatchViewModel
+import kotlinx.serialization.Serializable
+import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
+
+private data class BottomDestination(val route: String, val label: String, val icon: WalunaIcon)
+private val bottomDestinations = listOf(
+    BottomDestination("home", "Início", WalunaIcon.HOME),
+    BottomDestination("catalog", "Catálogo", WalunaIcon.SEARCH),
+    BottomDestination("library", "Biblioteca", WalunaIcon.LIBRARY),
+    BottomDestination("more", "Mais", WalunaIcon.MORE),
+)
+
+@Serializable private data class DetailsRoute(val id: Int)
+@Serializable private data class WatchRoute(val animeId: Int, val episode: Double)
+@Serializable private data class ExternalDetailsRoute(val selectionKey: String)
+@Serializable private data class ExternalWatchRoute(val selectionKey: String, val episode: Double)
+
+@Composable
+fun WalunaApp(viewModel: AppViewModel = koinViewModel(), preferences: WalunaPreferences = koinInject()) {
+    WalunaTheme {
+        val context = LocalContext.current
+        val reducedMotion = remember(context) { WalunaMotion.isReducedMotionEnabled(context) }
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+        val nativePreferences by preferences.state.collectAsStateWithLifecycle(initialValue = dev.kyl8.waluna.mobile.data.local.NativePreferences())
+        CompositionLocalProvider(
+            LocalWalunaServerUrl provides nativePreferences.serverUrl,
+            LocalActiveProfile provides activeProfile,
+        ) {
+            // Edge-to-edge root: screens with full-bleed artwork (Home hero, Details hero) rise behind the transparent status bar.
+            Box(Modifier.fillMaxSize().background(WalunaColors.Background)) {
+                AnimatedContent(
+                    targetState = state,
+                    contentKey = { it::class },
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(WalunaMotion.enterTween(200)) + scaleIn(WalunaMotion.enterTween(240), initialScale = .988f)) togetherWith
+                                fadeOut(WalunaMotion.exitTween(130)) using
+                                SizeTransform(clip = false)
+                        }
+                    },
+                    label = "app-state",
+                ) { value ->
+                    when (value) {
+                        AppState.Discovering -> WalunaServerStatusScreen(
+                            discovering = true,
+                            retrying = false,
+                            onRetry = viewModel::retryDiscovery,
+                            onManualConnect = viewModel::connectManual,
+                        )
+                        is AppState.ServerOffline -> WalunaServerStatusScreen(
+                            discovering = false,
+                            retrying = value.retrying,
+                            lastAddress = value.lastAddress,
+                            error = value.error,
+                            onRetry = viewModel::retryDiscovery,
+                            onManualConnect = viewModel::connectManual,
+                        )
+                        is AppState.ChooseProfile -> ProfilesScreen(value.profiles, value.avatarGroups, viewModel::selectProfile, viewModel::createProfile)
+                        is AppState.Welcome -> ProfileWelcomeScreen(value.profile, viewModel::completeWelcome)
+                        AppState.Ready -> NativeNavigation(
+                            reducedMotion = reducedMotion,
+                            onDisconnect = viewModel::disconnect,
+                            onProfilesChanged = viewModel::refreshActiveProfile,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeNavigation(
+    reducedMotion: Boolean,
+    onDisconnect: () -> Unit,
+    onProfilesChanged: () -> Unit,
+) {
+    val navController = rememberNavController()
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route.orEmpty()
+    val bottomRoutes = remember { bottomDestinations.mapTo(hashSetOf()) { it.route } }
+    val showBottomBar = route in bottomRoutes
+    val navigateBottom: (String) -> Unit = { destination ->
+        if (route != destination) {
+            navController.navigate(destination) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = route in bottomRoutes && route != "more"
+                }
+                launchSingleTop = true
+                restoreState = destination != "more"
+            }
+        }
+    }
+    val goHome = { navigateBottom("home") }
+    val goSearch = { navigateBottom("catalog") }
+    val goProfiles = { navController.navigate("profiles") { launchSingleTop = true } }
+    Box(Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = "home",
+            enterTransition = {
+                if (reducedMotion) EnterTransition.None
+                else {
+                    val fromBottom = initialState.destination.route in bottomRoutes
+                    val toBottom = targetState.destination.route in bottomRoutes
+                    if (fromBottom && toBottom) {
+                        fadeIn(WalunaMotion.enterTween(160))
+                    } else {
+                        slideInHorizontally(WalunaMotion.enterTween(240)) { it / 8 } +
+                            scaleIn(WalunaMotion.enterTween(240), initialScale = .985f) +
+                            fadeIn(WalunaMotion.enterTween(180))
+                    }
+                }
+            },
+            exitTransition = {
+                if (reducedMotion) ExitTransition.None
+                else {
+                    val fromBottom = initialState.destination.route in bottomRoutes
+                    val toBottom = targetState.destination.route in bottomRoutes
+                    if (fromBottom && toBottom) {
+                        fadeOut(WalunaMotion.exitTween(110))
+                    } else {
+                        slideOutHorizontally(WalunaMotion.exitTween(180)) { -it / 14 } +
+                            fadeOut(WalunaMotion.exitTween(140))
+                    }
+                }
+            },
+            popEnterTransition = {
+                if (reducedMotion) EnterTransition.None
+                else {
+                    slideInHorizontally(WalunaMotion.enterTween(220)) { -it / 14 } +
+                        fadeIn(WalunaMotion.enterTween(170))
+                }
+            },
+            popExitTransition = {
+                if (reducedMotion) ExitTransition.None
+                else {
+                    slideOutHorizontally(WalunaMotion.exitTween(180)) { it / 8 } +
+                        fadeOut(WalunaMotion.exitTween(130))
+                }
+            },
+        ) {
+            composable("home") {
+                HomeScreen(
+                    onSearch = goSearch,
+                    onProfile = goProfiles,
+                    onAnime = { navController.navigate(DetailsRoute(it)) },
+                    onCalendar = { navController.navigate("calendar") },
+                    onContinue = { id, episode -> navController.navigate(WatchRoute(id, episode)) },
+                )
+            }
+            composable("catalog") {
+                CatalogScreen(
+                    onAnime = { id -> navController.navigate(DetailsRoute(id)) },
+                    onExternal = { selectionKey -> navController.navigate(ExternalDetailsRoute(selectionKey)) },
+                    onHome = goHome,
+                    onProfile = goProfiles,
+                )
+            }
+            composable("library") {
+                LibraryScreen(
+                    onAnime = { id -> navController.navigate(DetailsRoute(id)) },
+                    onWatch = { id, episode -> navController.navigate(WatchRoute(id, episode)) },
+                    onHome = goHome,
+                    onSearch = goSearch,
+                    onProfile = goProfiles,
+                )
+            }
+            composable("calendar") {
+                CalendarScreen(
+                    onBack = { navController.popBackStack() },
+                    onAnime = { id -> navController.navigate(DetailsRoute(id)) },
+                    onHome = goHome,
+                    onSearch = goSearch,
+                    onProfile = goProfiles,
+                    onSettings = { navController.navigate("settings") },
+                )
+            }
+            composable("more") {
+                MoreScreen(
+                    onNavigate = { destination ->
+                        if (destination in bottomRoutes) navigateBottom(destination)
+                        else navController.navigate(destination) { launchSingleTop = true }
+                    },
+                    onHome = goHome,
+                    onSearch = goSearch,
+                    onProfile = goProfiles,
+                )
+            }
+            composable<DetailsRoute> { backStack ->
+                val args = backStack.toRoute<DetailsRoute>()
+                val vm = koinViewModel<DetailsViewModel>(parameters = { parametersOf(args.id) })
+                DetailsScreen({ navController.popBackStack() }, { navController.navigate(DetailsRoute(it)) }, { animeId, episode -> navController.navigate(WatchRoute(animeId, episode)) }, vm)
+            }
+            composable<WatchRoute> { backStack ->
+                val args = backStack.toRoute<WatchRoute>()
+                val vm = koinViewModel<WatchViewModel>(parameters = { parametersOf(args.animeId, args.episode) })
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    WatchSourceScreen(navController::popBackStack, vm)
+                }
+            }
+            composable<ExternalDetailsRoute> { backStack ->
+                val args = backStack.toRoute<ExternalDetailsRoute>()
+                val vm = koinViewModel<ExternalDetailsViewModel>(parameters = { parametersOf(args.selectionKey) })
+                ExternalDetailsScreen(
+                    onBack = navController::popBackStack,
+                    onEpisode = { episode -> navController.navigate(ExternalWatchRoute(args.selectionKey, episode)) },
+                    viewModel = vm,
+                )
+            }
+            composable<ExternalWatchRoute> { backStack ->
+                val args = backStack.toRoute<ExternalWatchRoute>()
+                val vm = koinViewModel<ExternalWatchViewModel>(parameters = { parametersOf(args.selectionKey, args.episode) })
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    WatchSourceScreen(navController::popBackStack, vm)
+                }
+            }
+            composable("settings") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    SettingsScreen({ navController.popBackStack() }, onDisconnect)
+                }
+            }
+            composable("downloads") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    DownloadsScreen(onBack = { navController.popBackStack() })
+                }
+            }
+            composable("sources") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    SourcesScreen(onBack = { navController.popBackStack() })
+                }
+            }
+            composable("plugins") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    PluginsScreen(navController::popBackStack)
+                }
+            }
+            composable("profiles") {
+                DisposableEffect(Unit) {
+                    onDispose { onProfilesChanged() }
+                }
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    ProfileManagementScreen(
+                        onBack = {
+                            onProfilesChanged()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+            }
+        }
+        if (showBottomBar) {
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                BottomBar(route) { destination ->
+                    navigateBottom(destination)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(WalunaColors.Navigation)
+            .navigationBarsPadding(),
+    ) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(WalunaColors.Border.copy(alpha = 0.6f)))
+        Row(
+            Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            bottomDestinations.forEach { destination ->
+                val active = currentRoute == destination.route
+                val tint by animateColorAsState(
+                    targetValue = if (active) WalunaColors.Text else WalunaColors.TextFaint,
+                    animationSpec = WalunaMotion.enterTween(170),
+                    label = "nav-tint",
+                )
+                val pillProgress by animateFloatAsState(
+                    targetValue = if (active) 1f else 0f,
+                    animationSpec = WalunaMotion.snappySpring(),
+                    label = "nav-pill",
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onNavigate(destination.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(50.dp)
+                            .height(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (pillProgress > 0.01f) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = pillProgress
+                                        scaleX = 0.72f + 0.28f * pillProgress
+                                    }
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.11f)),
+                            )
+                        }
+                        WalunaGlyph(destination.icon, Modifier.size(19.dp), tint)
+                    }
+                    Text(
+                        destination.label,
+                        color = tint,
+                        style = WalunaTypography.Nav,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,13 +1,11 @@
-# Node / package
+# Node / Frontend
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-package-lock.json
 .pnpm-debug.log
-
-# Build outputs
+.tanstack/
 dist/
 dist-ssr/
 build/
@@ -15,23 +13,92 @@ coverage/
 .esbuild/
 out/
 *.tgz
+
+# Rust / Tauri
 /target
-
-# In development broken shits
-tomato_handler/
-tomato_handler/handlers.rs
-tomato_handler/mod.rs
-tomato_handler/parser.rs
-
-# Server-specific build outputs and generated files
 /server/target
+/front/src-tauri/target
+/front/src-tauri/cache/
+/front/src-tauri/gen/
+
+# Android / Gradle
+.gradle/
+.gradle-home/
+.kotlin/
+.tmp/
+/WalunaMobile/.gradle/
+/WalunaMobile/.gradle-home/
+/WalunaMobile/.kotlin/
+/WalunaMobile/.tmp/
+/WalunaMobile/build/
+/WalunaMobile/app/build/
+/WalunaMobile/local.properties
+/WalunaMobile/*.7z
+/WalunaMobile/*.png
+/WalunaMobile/MIGRATION_INVENTORY.md
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+
+# Local caches, databases and binaries
+/cache/
 /server/cache/
+/server/ffmpeg/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 oxylabs.txt
 proxylist.txt
 validproxies.txt
 
-# Dev server ffmpeg binaries — ignore the entire folder
-/server/ffmpeg
+# Secrets & local env
+.env
+.env.*
+!.env.example
+.local
+.local.*.env
+userkeys.json
+/userkeys.json
+/server/userkeys.json
+
+# Public source allowlist
+/sources/*
+!/sources/animefire.js
+!/sources/index.json
+
+# Public plugin allowlist (local configuration and generated avatar data stay private)
+/plugins/**
+!/plugins/discord-rpc/
+!/plugins/discord-rpc/plugin.json
+!/plugins/discord-rpc/plugin.lua
+!/plugins/cr_avatars/
+!/plugins/cr_avatars/plugin.json
+!/plugins/cr_avatars/plugin.lua
+!/plugins/cr_avatars/original-avatar.json
+!/plugins/cr_avatars/source-config.example.json
+
+# Internal workspace notes, AI tooling & benchmark artifacts
+.agents/
+.kiro/
+.claude/
+.codex/
+.gemini/
+.cursor/
+.cursorrules
+.cta.json
+/performance/
+/TODO
+/DESIGN.md
+/PRODUCT.md
+/scripts/lain.txt
+/docs/*
+!/docs/screenshots/
 
 # Vite / Rollup / caches
 .vite/
@@ -41,22 +108,10 @@ validproxies.txt
 .cache-webpack/
 .nyc_output/
 
-# System files
+# System & IDE
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Logs
-logs/
-*.log
-
-# Env files
-.env
-.env.*.local
-.local
-.local.*.env
-
-# IDE/editor
 .vscode/
 !.vscode/extensions.json
 .idea/
@@ -65,16 +120,10 @@ logs/
 *.njsproj
 *.sln
 *.sw?
-
-# OS / misc
+logs/
+*.log
 *.tmp
 *.temp
 *.bak
 *.orig
-
-
-# CI
-dist/
 public/dashboard.html
-
-# End of file

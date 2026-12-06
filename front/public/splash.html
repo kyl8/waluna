@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Waluna</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #09090b;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .splash-card {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #09090b;
+      color: #f4f4f5;
+      cursor: default;
+    }
+
+    .splash-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.65);
+    }
+
+    .splash-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      -webkit-user-drag: none;
+    }
+
+    .splash-title {
+      margin: 14px 0 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: #f4f4f5;
+      line-height: 1.2;
+    }
+
+    .splash-track {
+      margin-top: 20px;
+      width: 112px;
+      height: 2px;
+      border-radius: 9999px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .splash-bar {
+      width: 42%;
+      height: 100%;
+      border-radius: 9999px;
+      background: rgba(244, 244, 245, 0.88);
+      animation: splash-sweep 1.2s cubic-bezier(0.45, 0.05, 0.25, 0.95) infinite;
+    }
+
+    @keyframes splash-sweep {
+      0% {
+        transform: translateX(-115%);
+        width: 38%;
+      }
+      50% {
+        transform: translateX(65%);
+        width: 52%;
+      }
+      100% {
+        transform: translateX(275%);
+        width: 38%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .splash-bar {
+        width: 60%;
+        margin: 0 auto;
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="splash-card" data-tauri-drag-region="">
+    <div class="splash-icon" data-tauri-drag-region="">
+      <img src="/lain.png" alt="Waluna" draggable="false" />
+    </div>
+    <h1 class="splash-title" data-tauri-drag-region="">Waluna</h1>
+    <div class="splash-track" aria-hidden="true">
+      <div class="splash-bar"></div>
+    </div>
+  </div>
+  <script>
+    window.addEventListener("mousedown", function (event) {
+      if (event.button !== 0 || event.defaultPrevented) return;
+      var w = window.__TAURI__ && window.__TAURI__.window;
+      if (w && w.getCurrentWindow) {
+        event.preventDefault();
+        w.getCurrentWindow().startDragging();
+      }
+    });
+  </script>
+</body>
+</html>

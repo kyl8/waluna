@@ -1,0 +1,252 @@
+import { SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import {
+	NEKOBT_VIDEO_CODECS,
+	NEKOBT_VIDEO_TYPES,
+} from "@/lib/torrent/providers/nekobt";
+import type { ReleaseCalendarFilters } from "../types/calendar.types";
+
+export interface ReleaseFilterOptions {
+	audioLanguages: string[];
+	subtitleLanguages: string[];
+	groups: Array<{ id: string; label: string }>;
+}
+
+export function ReleaseFiltersDialog({
+	open,
+	filters,
+	options,
+	onOpenChange,
+	onApply,
+}: {
+	open: boolean;
+	filters: ReleaseCalendarFilters;
+	options: ReleaseFilterOptions;
+	onOpenChange: (open: boolean) => void;
+	onApply: (filters: ReleaseCalendarFilters) => void;
+}) {
+	const [draft, setDraft] = useState(filters);
+	useEffect(() => {
+		if (open) setDraft(filters);
+	}, [filters, open]);
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className="max-w-xl gap-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
+				<DialogHeader className="border-b border-zinc-900 px-6 pb-4 pt-5">
+					<div className="flex items-center gap-3">
+						<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300">
+							<SlidersHorizontal className="size-4" aria-hidden="true" />
+						</div>
+						<div className="space-y-0.5">
+							<DialogTitle className="text-base font-semibold">
+								Filtros de releases
+							</DialogTitle>
+							<DialogDescription className="text-xs text-zinc-400">
+								Aplicados diretamente na busca do nekoBT.
+							</DialogDescription>
+						</div>
+					</div>
+				</DialogHeader>
+
+				<div className="grid gap-x-4 gap-y-4 px-6 py-5 sm:grid-cols-2">
+					<FilterSelect
+						label="Qualidade"
+						value={stringValue(draft.videoType)}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								videoType: numberValue(value),
+							}))
+						}
+						options={NEKOBT_VIDEO_TYPES.map((item) => ({
+							value: String(item.id),
+							label: item.name,
+						}))}
+					/>
+					<FilterSelect
+						label="Codec"
+						value={stringValue(draft.videoCodec)}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								videoCodec: numberValue(value),
+							}))
+						}
+						options={NEKOBT_VIDEO_CODECS.map((item) => ({
+							value: String(item.id),
+							label: item.name,
+						}))}
+					/>
+					<FilterSelect
+						label="Áudio"
+						value={draft.audioLanguage ?? "all"}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								audioLanguage: nullableValue(value),
+							}))
+						}
+						options={options.audioLanguages.map(languageOption)}
+					/>
+					<FilterSelect
+						label="Legendas"
+						value={draft.subtitleLanguage ?? "all"}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								subtitleLanguage: nullableValue(value),
+							}))
+						}
+						options={options.subtitleLanguages.map(languageOption)}
+					/>
+					<FilterSelect
+						label="Grupo"
+						value={draft.groupId ?? "all"}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								groupId: nullableValue(value),
+							}))
+						}
+						options={options.groups.map((group) => ({
+							value: group.id,
+							label: group.label,
+						}))}
+					/>
+					<FilterSelect
+						label="Batch"
+						value={booleanValue(draft.batch)}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								batch: parseBooleanValue(value),
+							}))
+						}
+						options={booleanOptions}
+					/>
+					<FilterSelect
+						label="Hardsub"
+						value={booleanValue(draft.hardsub)}
+						onChange={(value) =>
+							setDraft((current) => ({
+								...current,
+								hardsub: parseBooleanValue(value),
+							}))
+						}
+						options={booleanOptions}
+					/>
+				</div>
+
+				<DialogFooter className="gap-2 border-t border-zinc-900 bg-zinc-950 px-6 py-4 sm:gap-2">
+					<Button
+						type="button"
+						variant="ghost"
+						className="h-9 rounded-lg px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+						onClick={() => setDraft(emptyReleaseFilters())}
+					>
+						Limpar
+					</Button>
+					<Button
+						type="button"
+						className="h-9 rounded-lg bg-zinc-100 px-4 font-medium text-zinc-950 hover:bg-white"
+						onClick={() => {
+							onApply(draft);
+							onOpenChange(false);
+						}}
+					>
+						Aplicar filtros
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+export function emptyReleaseFilters(): ReleaseCalendarFilters {
+	return {
+		videoType: null,
+		videoCodec: null,
+		audioLanguage: null,
+		subtitleLanguage: null,
+		groupId: null,
+		batch: null,
+		hardsub: null,
+	};
+}
+
+function FilterSelect({
+	label,
+	value,
+	options,
+	onChange,
+}: {
+	label: string;
+	value: string;
+	options: Array<{ value: string; label: string }>;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<div className="space-y-1.5">
+			<span className="block text-xs font-medium text-zinc-400">{label}</span>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger className="h-10 w-full rounded-lg border-transparent bg-zinc-900 px-3 text-sm text-zinc-100 shadow-none transition-colors hover:bg-zinc-800/80 focus:ring-1 focus:ring-zinc-700">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent className="border-zinc-800 bg-zinc-900 text-zinc-100">
+					<SelectItem value="all">Todos</SelectItem>
+					{options.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+const booleanOptions = [
+	{ value: "true", label: "Sim" },
+	{ value: "false", label: "Não" },
+];
+
+function stringValue(value: number | null) {
+	return value === null ? "all" : String(value);
+}
+
+function numberValue(value: string) {
+	return value === "all" ? null : Number(value);
+}
+
+function nullableValue(value: string) {
+	return value === "all" ? null : value;
+}
+
+function booleanValue(value: boolean | null) {
+	return value === null ? "all" : String(value);
+}
+
+function parseBooleanValue(value: string) {
+	return value === "all" ? null : value === "true";
+}
+
+function languageOption(value: string) {
+	return { value, label: value.toUpperCase() };
+}

@@ -1,0 +1,102 @@
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { PlayerProps } from "@/components/player/player-contract";
+import type { WatchPlayerPanelProps } from "../types/watch-player-panel.types";
+import { WatchPlayerPanel } from "./watch-player-panel";
+
+vi.mock("@/components/player/mpv/mpv-player", () => ({
+	MpvPlayer: ({ initialTimeSeconds }: PlayerProps) => (
+		<div data-testid="mpv-start">{initialTimeSeconds ?? 0}</div>
+	),
+}));
+
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+const panelProps: WatchPlayerPanelProps = {
+	resolvingStream: false,
+	playerSrc: "/stream.mp4",
+	title: "Mushishi",
+	episodeTitle: "O Assento Verde",
+	episodes: [],
+	currentEpisodeIndex: 0,
+	subtitles: [],
+	audioTracks: [],
+	qualities: [],
+	durationSecondsOverride: null,
+	autoPlay: true,
+	onBack: vi.fn(),
+	onEpisodeSelect: vi.fn(),
+	onNextEpisode: vi.fn(),
+	onPlaybackError: vi.fn(),
+};
+
+it.each([
+	["Continuar de onde parei", 136],
+	["Do começo", 0],
+] as const)("opens libmpv only after choosing %s", async (action, start) => {
+	vi.stubGlobal("__WALUNA_DESKTOP", true);
+	const onResume = vi.fn();
+	const onStartOver = vi.fn();
+	const { rerender } = render(
+		<WatchPlayerPanel
+			{...panelProps}
+			resumePrompt={{ timeLabel: "2:16", onResume, onStartOver }}
+		/>,
+	);
+	const stage = screen.getByRole("region", { name: "Player de vídeo" });
+	expect(stage.parentElement).toBe(document.body);
+	expect(screen.getByText("2:16")).toBeTruthy();
+	expect(screen.queryByText("Carregando vídeo…")).toBeNull();
+	expect(screen.queryByTestId("mpv-start")).toBeNull();
+	expect(document.activeElement).toBe(
+		screen.getByRole("button", { name: "Continuar de onde parei" }),
+	);
+
+	fireEvent.click(screen.getByRole("button", { name: action }));
+	expect(onResume).toHaveBeenCalledTimes(start ? 1 : 0);
+	expect(onStartOver).toHaveBeenCalledTimes(start ? 0 : 1);
+	rerender(
+		<WatchPlayerPanel {...panelProps} initialTimeSeconds={start || null} />,
+	);
+	expect((await screen.findByTestId("mpv-start")).textContent).toBe(
+		String(start),
+	);
+});
+
+it("picks once per playback and reads a new list when the episode changes", async () => {
+	vi.stubGlobal("__WALUNA_DESKTOP", true);
+	vi.spyOn(Math, "random").mockReturnValue(0.99);
+	const first = "/loading/Lain%20noturna.GIF";
+	const second = "/loading/outro%20nome.webp";
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(["/loading/intro.gif", first]))
+		.mockResolvedValueOnce(Response.json([second]));
+	vi.stubGlobal("fetch", fetch);
+	const opening = { ...panelProps, resolvingStream: true };
+	const { rerender } = render(<WatchPlayerPanel {...opening} />);
+	const artwork = () => screen.getByRole("status").querySelector("img");
+	await waitFor(() => expect(artwork()?.getAttribute("src")).toBe(first));
+	rerender(<WatchPlayerPanel {...opening} episodeTitle="Título corrigido" />);
+	expect(fetch).toHaveBeenCalledTimes(1);
+	expect(artwork()?.getAttribute("src")).toBe(first);
+
+	rerender(<WatchPlayerPanel {...opening} currentEpisodeIndex={1} />);
+	await waitFor(() => expect(artwork()?.getAttribute("src")).toBe(second));
+	expect(fetch).toHaveBeenCalledTimes(2);
+	const image = artwork();
+	if (!image) throw new Error("Expected selected loading artwork");
+	fireEvent.error(image);
+	expect(artwork()).toBeNull();
+	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
+});

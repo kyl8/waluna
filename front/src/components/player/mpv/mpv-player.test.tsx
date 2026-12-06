@@ -1,0 +1,184 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { LUNA_IDLE_MS } from "../luna/luna-player-utils";
+import { MpvPlayer } from "./mpv-player";
+import type { MpvState } from "./use-mpv-playback";
+
+const { control, playback } = vi.hoisted(() => ({
+	control: vi.fn(),
+	playback: {
+		paused: true,
+		loaded: true,
+		chapters: undefined,
+		stats: undefined,
+		tracks: [],
+	} as Pick<MpvState, "paused" | "loaded" | "chapters" | "stats" | "tracks">,
+}));
+
+vi.mock("./use-mpv-playback", () => ({
+	FRAME_WIDTH: 1280,
+	FRAME_HEIGHT: 720,
+	useMpvPlayback: () => ({
+		state: {
+			...playback,
+			buffering: false,
+			ended: false,
+			time: 42,
+			duration: 120,
+			volume: 1,
+			speed: 1,
+		},
+		control,
+	}),
+}));
+
+afterEach(() => {
+	cleanup();
+	playback.paused = true;
+	playback.loaded = true;
+	playback.chapters = undefined;
+	playback.stats = undefined;
+	playback.tracks = [];
+	control.mockClear();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+it("seeks to the opening end during playback and hides clicked controls after inactivity", () => {
+	vi.useFakeTimers();
+	playback.paused = false;
+	const client = new QueryClient();
+	render(
+		<QueryClientProvider client={client}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				skipIntro={{ start: 30, end: 90 }}
+			/>
+		</QueryClientProvider>,
+	);
+	const skip = screen.getByRole("button", { name: "Pular abertura" });
+	fireEvent.click(skip);
+	expect(control).toHaveBeenCalledWith({ type: "seek", value: 90 });
+	act(() => screen.getByRole("button", { name: "Silenciar" }).focus());
+	act(() => vi.advanceTimersByTime(LUNA_IDLE_MS + 10));
+	const chrome = document.querySelector("[data-controls][data-visible]");
+	expect(chrome?.getAttribute("data-visible")).toBe("false");
+	expect(chrome?.classList.contains("pointer-events-none")).toBe(true);
+	expect(chrome?.className).not.toContain("focus-within:opacity-100");
+	fireEvent.pointerMove(skip);
+	expect(chrome?.getAttribute("data-visible")).toBe("true");
+});
+
+it("renders the chosen loading artwork without cropping or adding a background", () => {
+	playback.loaded = false;
+	const imageSrc = "/loading/qualquer-arte.gif";
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				loadingImageSrc={imageSrc}
+			/>
+		</QueryClientProvider>,
+	);
+	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
+	const image = document.querySelector(`img[src="${imageSrc}"]`);
+	expect(image?.classList.contains("object-contain")).toBe(true);
+	expect(image?.parentElement?.parentElement?.className).not.toContain("bg-");
+});
+
+it("covers the app viewport without entering OS fullscreen on mount", () => {
+	const onBack = vi.fn();
+	const client = new QueryClient();
+	const { container } = render(
+		<QueryClientProvider client={client}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				title="Mushishi"
+				onBack={onBack}
+			/>
+		</QueryClientProvider>,
+	);
+	const player = document.querySelector("[data-desktop-mpv-player]");
+	expect(player?.parentElement).toBe(document.body);
+	expect(container.contains(player)).toBe(false);
+	expect(player?.classList.contains("fixed")).toBe(true);
+	expect(player?.classList.contains("inset-0")).toBe(true);
+	expect(document.fullscreenElement).toBeFalsy();
+	fireEvent.click(screen.getByRole("button", { name: "Avançar 10 segundos" }));
+	expect(control).toHaveBeenCalledWith({ type: "seek", value: 52 });
+	fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+	expect(onBack).toHaveBeenCalledOnce();
+});
+
+it("can skip a native chapter even when the stream has no catalog IDs", () => {
+	playback.chapters = [
+		{ time: 30, title: "Opening" },
+		{ time: 90, title: "Episode" },
+	];
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer src="http://127.0.0.1:8080/stream" />
+		</QueryClientProvider>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Pular abertura" }));
+	expect(control).toHaveBeenCalledWith({ type: "seek", value: 90 });
+});
+
+it("shows language and selection without a badge on ready subtitle tracks", () => {
+	playback.tracks = [
+		{
+			id: "1",
+			kind: "sub",
+			label: "107room",
+			language: "por",
+			codec: "ass",
+			selected: true,
+		},
+	];
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer src="http://127.0.0.1:8080/stream" />
+		</QueryClientProvider>,
+	);
+	fireEvent.click(screen.getByTitle("Legendas"));
+	const track = screen.getByRole("button", { name: "107room, português" });
+	expect(track.getAttribute("aria-pressed")).toBe("true");
+	expect(screen.queryByText("Disponível")).toBeNull();
+	expect(screen.queryByText("Faixas encontradas")).toBeNull();
+});
+
+it("shows grouped diagnostics with real snapshot data and no engine header", () => {
+	playback.stats = {
+		sharedFrames: false,
+		resolution: "1920×1080",
+		sourceFps: 23.976,
+		details: { "video-params/pixelformat": "yuv420p10", avsync: "-0.02" },
+	};
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer src="http://127.0.0.1:8080/stream" />
+		</QueryClientProvider>,
+	);
+	fireEvent.keyDown(window, { key: "s" });
+	const panel = screen.getByRole("dialog", { name: "Estatísticas de vídeo" });
+	expect(panel.classList.contains("bg-black/80")).toBe(true);
+	expect(panel.classList.contains("@container")).toBe(true);
+	const dialog = within(panel);
+	expect(dialog.getByText("1920×1080")).toBeTruthy();
+	expect(dialog.getByText("23.98 fps")).toBeTruthy();
+	expect(dialog.getByText("yuv420p10")).toBeTruthy();
+	expect(dialog.getByText("-20.0 ms")).toBeTruthy();
+	expect(dialog.queryByText("libmpv")).toBeNull();
+	fireEvent.click(dialog.getByRole("button", { name: "Fechar estatísticas" }));
+	expect(
+		screen.queryByRole("dialog", { name: "Estatísticas de vídeo" }),
+	).toBeNull();
+});

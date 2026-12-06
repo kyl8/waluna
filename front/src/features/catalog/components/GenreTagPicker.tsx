@@ -1,0 +1,167 @@
+import { Check, ChevronDown, Search, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+interface GenreTagPickerProps {
+	genres: string[];
+	tags: string[];
+	selectedGenres: string[];
+	selectedTags: string[];
+	onToggleGenre: (genre: string) => void;
+	onToggleTag: (tag: string) => void;
+	onClear: () => void;
+}
+
+/**
+ * AniList-style combined Genres + Tags picker. Both live in one dropdown with a
+ * shared search; selections route to their own filters (genre_in / tag_in).
+ */
+export function GenreTagPicker({
+	genres,
+	tags,
+	selectedGenres,
+	selectedTags,
+	onToggleGenre,
+	onToggleTag,
+	onClear,
+}: GenreTagPickerProps) {
+	const [query, setQuery] = useState("");
+
+	const q = query.trim().toLowerCase();
+	const filteredGenres = useMemo(
+		() => (q ? genres.filter((g) => g.toLowerCase().includes(q)) : genres),
+		[genres, q],
+	);
+	const filteredTags = useMemo(
+		() => (q ? tags.filter((t) => t.toLowerCase().includes(q)) : tags),
+		[tags, q],
+	);
+
+	const totalSelected = selectedGenres.length + selectedTags.length;
+	const triggerLabel =
+		totalSelected === 0
+			? "Gêneros"
+			: totalSelected === 1
+				? [...selectedGenres, ...selectedTags][0]
+				: `${totalSelected} selecionados`;
+
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<button
+					type="button"
+					data-active={totalSelected ? "true" : undefined}
+					className="flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-600 data-[active=true]:border-zinc-100/30 data-[active=true]:text-zinc-100"
+				>
+					<span className="truncate">{triggerLabel}</span>
+					<ChevronDown className="size-4 shrink-0 opacity-50" />
+				</button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="start"
+				className="w-[--radix-dropdown-menu-trigger-width] min-w-[260px] rounded-lg border-zinc-800 bg-zinc-950 p-2 text-zinc-100 shadow-2xl"
+			>
+				<div className="relative mb-2">
+					<Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+					<input
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						onKeyDown={(e) => e.stopPropagation()}
+						placeholder="Buscar gênero ou tag..."
+						className="h-9 w-full rounded-md border border-zinc-800 bg-zinc-900 pl-8 pr-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none"
+					/>
+				</div>
+
+				{totalSelected > 0 && (
+					<button
+						type="button"
+						onClick={onClear}
+						className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+					>
+						<X className="size-3.5" />
+						Limpar seleção ({totalSelected})
+					</button>
+				)}
+
+				<div className="ep-scrollbar max-h-72 overflow-y-auto pr-1">
+					{filteredGenres.length > 0 && (
+						<Section title="Gêneros">
+							{filteredGenres.map((genre) => (
+								<Row
+									key={`g-${genre}`}
+									label={genre}
+									active={selectedGenres.includes(genre)}
+									onClick={() => onToggleGenre(genre)}
+								/>
+							))}
+						</Section>
+					)}
+					{filteredTags.length > 0 && (
+						<Section title="Tags">
+							{filteredTags.map((tag) => (
+								<Row
+									key={`t-${tag}`}
+									label={tag}
+									active={selectedTags.includes(tag)}
+									onClick={() => onToggleTag(tag)}
+								/>
+							))}
+						</Section>
+					)}
+					{filteredGenres.length === 0 && filteredTags.length === 0 && (
+						<p className="px-2 py-3 text-center text-xs text-zinc-500">
+							Nada encontrado
+						</p>
+					)}
+				</div>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function Section({
+	title,
+	children,
+}: {
+	title: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="mb-1">
+			<p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-600">
+				{title}
+			</p>
+			{children}
+		</div>
+	);
+}
+
+function Row({
+	label,
+	active,
+	onClick,
+}: {
+	label: string;
+	active: boolean;
+	onClick: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			className={[
+				"flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
+				active
+					? "bg-zinc-100 text-zinc-950"
+					: "text-zinc-300 hover:bg-zinc-800",
+			].join(" ")}
+		>
+			<span className="truncate">{label}</span>
+			{active && <Check className="size-4 shrink-0" />}
+		</button>
+	);
+}

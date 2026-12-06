@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Waluna Setup</title>
+<style>
+:root{color-scheme:dark;--bg:#09090b;--surface:rgba(255,255,255,.035);--surface-hover:rgba(255,255,255,.065);--text:#fafafa;--muted:#a1a1aa;--dim:#a1a1aa;--danger:#f87171}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
+button,input{font:inherit}
+button{border:0;cursor:pointer}
+button:disabled{opacity:.42;cursor:default}
+input{height:42px;width:100%;border:0;border-radius:10px;background:#09090b;color:var(--text);padding:0 13px;outline:0;font-size:13px;transition:background .15s}
+input:focus{background:#050507}
+.titlebar{height:42px;display:flex;align-items:center;justify-content:flex-end;padding:0 8px}
+.titlebar button{width:32px;height:32px;border-radius:8px;background:transparent;color:var(--muted)}
+.titlebar button:hover{background:rgba(255,255,255,.08);color:#fff}
+.titlebar .close:hover{background:rgba(239,68,68,.75)}
+.shell{position:relative;display:grid;grid-template-columns:.75fr 1.25fr;gap:40px;align-items:center;height:calc(100vh - 42px);max-width:960px;margin:0 auto;padding:32px}
+.brand{align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.brand img{width:56px;height:56px;border-radius:14px;object-fit:cover}
+h1{margin-top:20px;font-size:38px;line-height:1.05;letter-spacing:-.035em;font-weight:700}
+.brand p{margin-top:12px;max-width:340px;color:var(--muted);font-size:14px;line-height:1.65}
+.panel{background:var(--surface);border-radius:16px;padding:24px}
+.progress{display:flex;gap:6px;margin-bottom:20px}
+.dot{height:2px;flex:1;border-radius:99px;background:rgba(255,255,255,.09);transition:background .2s}
+.dot.active{background:#fafafa}
+.dot.done{background:rgba(250,250,250,.4)}
+.step{display:none;animation:in .2s cubic-bezier(.16,1,.3,1)}
+.step.visible{display:block}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.step h2{font-size:20px;font-weight:600;letter-spacing:-.02em}
+.step .sub{margin-top:6px;color:var(--muted);font-size:13px;line-height:1.6}
+.grid{display:grid;gap:10px;margin-top:18px}
+.two{grid-template-columns:1fr 1fr}
+.card,.drive{border:0;background:var(--surface);border-radius:12px;padding:13px 14px;text-align:left;color:var(--text);transition:background .15s}
+.drive{width:100%;display:flex;justify-content:space-between;gap:14px;align-items:center}
+.drive:hover,.card:hover{background:var(--surface-hover)}
+.drive.selected,.card.selected{background:rgba(255,255,255,.11)}
+.label{font-size:13px;font-weight:600}
+.desc{margin-top:3px;color:var(--dim);font-size:12px;line-height:1.45}
+.tag{border-radius:6px;background:rgba(255,255,255,.06);padding:4px 8px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.hot{background:rgba(255,255,255,.14);color:#fafafa}
+.field{margin-top:14px}
+.field label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:500}
+.error{min-height:18px;margin-top:8px;color:var(--danger);font-size:12px}
+.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+.ghost{height:38px;border:0;border-radius:10px;background:rgba(255,255,255,.05);color:#d4d4d8;padding:0 15px;font-weight:500;font-size:13px;transition:background .15s,color .15s}
+.ghost:hover{background:rgba(255,255,255,.1);color:#fff}
+.primary{height:38px;border-radius:10px;background:#fafafa;color:#09090b;padding:0 18px;font-weight:600;font-size:13px;transition:background .15s}
+.primary:hover{background:#e4e4e7}
+.check{display:flex;align-items:flex-start;gap:10px;padding:8px 0}
+.mark{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.07);color:var(--muted);font-size:11px;font-weight:700;flex:0 0 auto}
+.mark.ok{background:rgba(255,255,255,.14);color:#fafafa}
+.mark.warn{background:rgba(250,204,21,.12);color:#fde68a}
+.mark.error{background:rgba(248,113,113,.12);color:#fecaca}
+.summary{margin-top:16px;border-radius:12px;background:rgba(255,255,255,.03);padding:14px;font-size:13px;color:var(--muted);line-height:1.8}
+.provider-options{display:grid;gap:8px;margin-top:18px}
+.provider-option{width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.provider-config{margin-top:12px;border-radius:12px;background:rgba(0,0,0,.22);padding:14px}
+.provider-config.hidden{display:none}
+.inline-actions{display:flex;align-items:center;gap:10px;margin-top:10px}
+.connection{min-height:18px;color:var(--muted);font-size:12px}
+.connection.ok{color:#86efac}.connection.error{color:var(--danger)}
+.checkbox{display:flex;align-items:center;gap:9px;margin-top:14px;color:#d4d4d8;font-size:12px;font-weight:500}
+.checkbox input{width:16px;height:16px;accent-color:#fafafa}
+@media(max-width:860px){body{overflow:auto}.shell{height:auto;min-height:calc(100vh - 42px);grid-template-columns:1fr;gap:24px;padding:24px}.brand{display:block}h1{font-size:32px}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="titlebar" data-tauri-drag-region>
+  <button type="button" data-window-action="minimize" aria-label="Minimizar">-</button>
+  <button type="button" data-window-action="maximize" aria-label="Maximizar">□</button>
+  <button type="button" class="close" data-window-action="close" aria-label="Fechar">×</button>
+</div>
+<main class="shell">
+  <section class="brand">
+    <img src="/lain.png" alt="Waluna" />
+    <h1>Waluna</h1>
+    <p>Configuração inicial — escolha onde salvar cache e biblioteca. APIs externas são opcionais e podem ser ativadas depois.</p>
+  </section>
+  <section class="panel">
+    <div class="progress" id="progress"></div>
+
+    <section class="step visible" data-step="0">
+      <h2>Prepare o Waluna</h2>
+      <p class="sub">Uma configuração rápida de pasta de cache e preferências iniciais para deixar tudo pronto.</p>
+      <div class="actions"><button type="button" class="primary" data-go-to="1">Começar</button></div>
+    </section>
+
+    <section class="step" data-step="1">
+      <h2>Verificação</h2>
+      <p class="sub">Checando dependências básicas do desktop.</p>
+      <div class="grid" id="diag-list"></div>
+      <div class="error" id="diag-summary"></div>
+      <div class="actions"><button type="button" class="ghost" data-go-to="0">Voltar</button><button type="button" class="ghost" data-action="run-diagnostics">Verificar</button><button type="button" class="primary" id="diag-next" disabled data-go-to="2">Próximo</button></div>
+    </section>
+
+    <section class="step" data-step="2">
+      <h2>Diretório de dados</h2>
+      <p class="sub">Escolha onde salvar cache, banco local, sources e downloads temporários.</p>
+      <div class="grid" id="drive-list"></div>
+      <div class="field"><label>Pasta de destino</label><input id="storage-input" spellcheck="false" placeholder="D:\Waluna" /></div>
+      <div class="error" id="storage-error"></div>
+      <div class="actions"><button type="button" class="ghost" data-go-to="1">Voltar</button><button type="button" class="ghost" data-action="select-default">Usar padrão</button><button type="button" class="primary" id="storage-next" data-action="validate-storage">Próximo</button></div>
+    </section>
+
+    <section class="step" data-step="3">
+      <h2>Fonte de torrents</h2>
+      <p class="sub">O nekoBT fornece filtros e metadados completos. O Nyaa.si continua dispon&iacute;vel como fonte simples.</p>
+      <div class="provider-options">
+        <button type="button" class="card provider-option selected" id="provider-nekobt" data-torrent-provider="nekobt"><span><div class="label">nekoBT</div><div class="desc">Releases de maior qualidade, filtros e metadados avan&ccedil;ados. Requer API Key.</div></span><span class="tag hot">Recomendado</span></button>
+        <button type="button" class="card provider-option" id="provider-nyaa" data-torrent-provider="nyaa"><span><div class="label">Nyaa.si</div><div class="desc">Fonte simples que n&atilde;o requer API Key.</div></span><span class="tag">Fallback</span></button>
+      </div>
+      <div class="provider-config" id="nekobt-config">
+        <div class="field"><label>API Key</label><input id="nekobt-api-key" type="password" autocomplete="off" placeholder="Obrigat&oacute;ria para nekoBT" /></div>
+        <div class="inline-actions"><button type="button" class="ghost" data-action="test-nekobt">Testar conex&atilde;o</button><span class="connection" id="nekobt-status"></span></div>
+        <label class="checkbox"><input id="torrent-fallback" type="checkbox" checked /> Usar Nyaa.si quando o nekoBT estiver indispon&iacute;vel</label>
+      </div>
+      <div class="error" id="torrent-error"></div>
+      <div class="actions"><button type="button" class="ghost" data-go-to="2">Voltar</button><button type="button" class="primary" data-action="save-torrent">Pr&oacute;ximo</button></div>
+    </section>
+
+    <section class="step" data-step="4">
+      <h2>API keys</h2>
+      <p class="sub">Adicione se tiver. Se pular, as APIs externas ficam desativadas e o app segue normal.</p>
+      <div class="grid">
+        <div class="field"><label>Fanart.tv API Key</label><input id="key-fanartTv" type="password" placeholder="Opcional" /></div>
+        <div class="field"><label>TMDB API Key</label><input id="key-tmdb" type="password" placeholder="Opcional" /></div>
+      </div>
+      <div class="actions"><button type="button" class="ghost" data-go-to="3">Voltar</button><button type="button" class="ghost" data-action="skip-keys">Pular por enquanto</button><button type="button" class="primary" data-action="save-keys">Salvar keys</button></div>
+    </section>
+
+    <section class="step" data-step="5">
+      <h2>Tudo pronto</h2>
+      <p class="sub">O Waluna vai iniciar com as integrações disponíveis.</p>
+      <div class="summary" id="finish-summary"></div>
+      <div class="error" id="finish-error"></div>
+      <div class="actions"><button type="button" class="ghost" data-go-to="4">Voltar</button><button type="button" class="primary" id="finish-btn" data-action="finish-setup">Iniciar Waluna</button></div>
+    </section>
+  </section>
+</main>
+<script>
+const STEPS=6;
+let current=0,setupInfo=null,selectedPath="",apiKeys={},torrentProvider="nekobt",torrentFallback=true,busy=false;
+function invoke(cmd,args){const t=window.__TAURI__;if(t&&t.core&&t.core.invoke)return t.core.invoke(cmd,args);if(window.__TAURI_INTERNALS__&&window.__TAURI_INTERNALS__.invoke)return window.__TAURI_INTERNALS__.invoke(cmd,args);return Promise.reject(new Error("Tauri API indisponivel"))}
+function windowAction(a){const tw=window.__TAURI__&&window.__TAURI__.window;if(tw&&tw.getCurrentWindow){const w=tw.getCurrentWindow();if(a==="minimize")w.minimize();else if(a==="maximize")w.toggleMaximize();else if(a==="close")w.close();return}const inv=window.__TAURI_INTERNALS__&&window.__TAURI_INTERNALS__.invoke;if(!inv)return;if(a==="minimize")inv("plugin:window|minimize",{label:"setup"});else if(a==="maximize")inv("plugin:window|toggle_maximize",{label:"setup"});else if(a==="close")inv("plugin:window|close",{label:"setup"})}
+function esc(v){return String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function goTo(step){if(busy)return;current=step;document.querySelectorAll(".step").forEach((el,i)=>el.classList.toggle("visible",i===step));renderProgress();if(step===1)runDiagnostics();if(step===5)renderFinishSummary()}
+function renderProgress(){const el=document.getElementById("progress");el.innerHTML="";for(let i=0;i<STEPS;i++){const d=document.createElement("div");d.className="dot"+(i===current?" active":i<current?" done":"");el.appendChild(d)}}
+async function runDiagnostics(){const list=document.getElementById("diag-list"),next=document.getElementById("diag-next"),summary=document.getElementById("diag-summary");list.innerHTML='<div class="check"><div class="mark">...</div><div><div class="label">Verificando</div><div class="desc">Aguarde</div></div></div>';next.disabled=true;summary.textContent="";try{const d=await invoke("setup_run_diagnostics");list.innerHTML=d.checks.map(c=>`<div class="check"><div class="mark ${c.status}">${c.status==="ok"?"✓":c.status==="warn"?"!":"×"}</div><div><div class="label">${esc(c.label)}</div><div class="desc">${esc(c.message)}</div></div></div>`).join("");next.disabled=d.blockingErrors>0;summary.textContent=d.blockingErrors>0?`${d.blockingErrors} erro(s) bloqueante(s)`:""}catch(e){list.innerHTML=`<div class="check"><div class="mark warn">!</div><div><div class="label">Diagnóstico indisponível</div><div class="desc">${esc(e)}</div></div></div>`;next.disabled=false}}
+function renderDrives(){const el=document.getElementById("drive-list");el.innerHTML="";for(const c of (setupInfo&&setupInfo.candidates||[]).slice(0,4)){const b=document.createElement("button");b.type="button";b.className="drive"+(c.path===selectedPath?" selected":"");b.innerHTML=`<span><div class="label">${esc(c.label)}</div><div class="desc">${esc(c.path)}</div></span><span class="tag ${c.recommended?"hot":""}">${esc(c.recommended?"Recomendado":c.freeLabel||"")}</span>`;b.addEventListener("click",()=>{selectedPath=c.path;document.getElementById("storage-input").value=c.path;renderDrives()});el.appendChild(b)}}
+function selectDefault(){const p=(setupInfo&&setupInfo.defaultStorageDir)||"";selectedPath=p;document.getElementById("storage-input").value=p;renderDrives()}
+async function validateAndAdvance(){const input=document.getElementById("storage-input");const p=input.value.trim();if(!p){document.getElementById("storage-error").textContent="Informe um caminho.";return}try{const r=await invoke("setup_validate_path",{path:p});if(!r.valid){document.getElementById("storage-error").textContent=r.error||"Caminho invalido";return}selectedPath=r.path;input.value=r.path;goTo(3)}catch(e){document.getElementById("storage-error").textContent=String(e)}}
+function selectTorrentProvider(provider){torrentProvider=provider;document.getElementById("provider-nekobt").classList.toggle("selected",provider==="nekobt");document.getElementById("provider-nyaa").classList.toggle("selected",provider==="nyaa");const config=document.getElementById("nekobt-config");config.classList.toggle("hidden",provider!=="nekobt");config.querySelectorAll("input,button").forEach(el=>el.disabled=provider!=="nekobt");document.getElementById("torrent-error").textContent=""}
+async function testNekoBt(){const key=document.getElementById("nekobt-api-key").value.trim(),status=document.getElementById("nekobt-status");status.className="connection";status.textContent="Testando...";try{const result=await invoke("waluna_test_nekobt_api_key",{apiKey:key});status.textContent=result.message;status.className="connection "+(result.ok?"ok":"error")}catch(e){status.textContent="nekoBT temporariamente indispon\u00edvel.";status.className="connection error"}}
+async function saveTorrentAndNext(){const error=document.getElementById("torrent-error"),key=document.getElementById("nekobt-api-key").value.trim();error.textContent="";torrentFallback=document.getElementById("torrent-fallback").checked;if(torrentProvider==="nekobt"&&!key){error.textContent="Informe a API key do nekoBT.";return}try{await invoke("waluna_save_torrent_config",{config:{provider:torrentProvider,apiKey:torrentProvider==="nekobt"?key:null,fallbackEnabled:torrentProvider==="nekobt"&&torrentFallback}});goTo(4)}catch(e){error.textContent=String(e)}}
+function collectKeys(){const names=["fanartTv","tmdb"];const out={};for(const n of names){const el=document.getElementById("key-"+n);const v=el?el.value.trim():"";if(v)out[n]=v}return out}
+async function saveKeysAndNext(){apiKeys=collectKeys();try{await invoke("waluna_save_api_keys",{keys:apiKeys});localStorage.removeItem("waluna_api_keys_v1");localStorage.setItem("waluna_setup_completed","true")}catch(e){}goTo(5)}
+async function skipKeys(){apiKeys={};try{await invoke("waluna_save_api_keys",{keys:{}});localStorage.removeItem("waluna_api_keys_v1");localStorage.setItem("waluna_setup_completed","true")}catch(e){}goTo(5)}
+function renderFinishSummary(){const count=Object.keys(apiKeys).length;const source=torrentProvider==="nekobt"?`nekoBT${torrentFallback?" + fallback Nyaa.si":""}`:"Nyaa.si";document.getElementById("finish-summary").innerHTML=`Storage: <b>${esc(selectedPath)}</b><br>Fonte de torrents: <b>${source}</b><br>APIs configuradas: <b>${count}</b>`}
+async function finishSetup(){if(busy)return;busy=true;const btn=document.getElementById("finish-btn");btn.disabled=true;btn.textContent="Iniciando...";try{await invoke("waluna_apply_cache_dir",{cacheDir:selectedPath})}catch(e){document.getElementById("finish-error").textContent=String(e);btn.disabled=false;btn.textContent="Iniciar Waluna";busy=false}}
+function bindActions(){
+  document.querySelectorAll("[data-window-action]").forEach(el=>el.addEventListener("click",()=>windowAction(el.dataset.windowAction)));
+  document.querySelectorAll("[data-go-to]").forEach(el=>el.addEventListener("click",()=>goTo(Number(el.dataset.goTo))));
+  document.querySelectorAll("[data-torrent-provider]").forEach(el=>el.addEventListener("click",()=>selectTorrentProvider(el.dataset.torrentProvider)));
+  const actions={"run-diagnostics":runDiagnostics,"select-default":selectDefault,"validate-storage":validateAndAdvance,"test-nekobt":testNekoBt,"save-torrent":saveTorrentAndNext,"skip-keys":skipKeys,"save-keys":saveKeysAndNext,"finish-setup":finishSetup};
+  document.querySelectorAll("[data-action]").forEach(el=>el.addEventListener("click",()=>actions[el.dataset.action]?.()));
+}
+async function init(){renderProgress();try{setupInfo=window.__WALUNA_CACHE_SETUP__||await invoke("waluna_cache_setup_info");const sel=(setupInfo.candidates||[]).find(c=>c.recommended)||(setupInfo.candidates||[])[0];if(sel){selectedPath=sel.path;document.getElementById("storage-input").value=sel.path}renderDrives()}catch(e){}}
+bindActions();
+init();
+</script>
+</body>
+</html>
