@@ -24,7 +24,8 @@ A Rust-based backend for anime streaming and download management.
 3. Run the server:
 
 ```bash
-cargo run --release
+cd server
+cargo run --release --features server-cli --bin waluna-back
 ```
 
 The server will start at `http://localhost:8080`

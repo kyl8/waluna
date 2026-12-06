@@ -1899,10 +1899,7 @@ mod tests {
     async fn repository_sources_load_in_quickjs() {
         let pool = in_memory_pool().await;
         let profiles = ProfileManager::new_with_pool(pool);
-        let sources_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .join("sources");
+        let sources_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("sources");
         let runtime = QuickJsSourceRuntime::new(sources_dir.clone(), profiles);
 
         for entry in std::fs::read_dir(&sources_dir).unwrap() {

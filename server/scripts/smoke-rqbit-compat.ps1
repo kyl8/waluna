@@ -155,7 +155,7 @@ try {
 }
 catch {
     Write-Host "[FATAL] Backend indisponivel em $BaseUrl" -ForegroundColor Red
-    Write-Host "Suba o backend antes de rodar o smoke test. Exemplo: cargo run --bin waluna-back" -ForegroundColor Yellow
+    Write-Host "Suba o backend na pasta server: cargo run --features server-cli --bin waluna-back" -ForegroundColor Yellow
     exit 2
 }
 

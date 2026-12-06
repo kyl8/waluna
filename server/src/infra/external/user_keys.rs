@@ -18,6 +18,7 @@ pub(super) fn read_user_keys() -> Option<Value> {
         }
     }
     if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
+        push_candidates(&mut candidates, &Path::new(manifest_dir).join("server"));
         push_candidates(&mut candidates, Path::new(manifest_dir));
     }
 

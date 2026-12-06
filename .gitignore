@@ -16,6 +16,7 @@ out/
 
 # Rust / Tauri
 /target
+/gen/
 /server/target
 /front/src-tauri/target
 /front/src-tauri/cache/

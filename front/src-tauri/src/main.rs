@@ -2406,17 +2406,15 @@ fn find_resource_or_project_dir<R: Runtime, M: Manager<R>>(app: &M, name: &str) 
 }
 
 fn find_project_dir(name: &str) -> Option<PathBuf> {
+    let project_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     // In debug builds, prefer the real project directory over any copy Tauri
     // bundles next to the executable (e.g. `target/debug/sources`). Using the
     // project copy means editing a source file takes effect on app restart
     // without needing a full rebuild to refresh the bundled resources.
     if cfg!(debug_assertions) {
-        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        if let Some(project_root) = manifest_dir.parent().and_then(|p| p.parent()) {
-            let candidate = project_root.join(name);
-            if candidate.exists() {
-                return Some(normalize_path(candidate));
-            }
+        let candidate = project_root.join(name);
+        if candidate.exists() {
+            return Some(normalize_path(candidate));
         }
     }
 
@@ -2440,12 +2438,9 @@ fn find_project_dir(name: &str) -> Option<PathBuf> {
         }
     }
 
-    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    if let Some(project_root) = manifest_dir.parent().and_then(|p| p.parent()) {
-        let candidate = project_root.join(name);
-        if candidate.exists() {
-            return Some(normalize_path(candidate));
-        }
+    let candidate = project_root.join(name);
+    if candidate.exists() {
+        return Some(normalize_path(candidate));
     }
 
     let cwd = std::env::current_dir().ok()?;

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default Waluna desktop permissions",
+  "description": "Waluna desktop permissions",
   "windows": ["main", "setup", "splashscreen"],
   "permissions": [
     "core:default",

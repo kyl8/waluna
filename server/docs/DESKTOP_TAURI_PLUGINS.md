@@ -99,22 +99,20 @@ No modo web/CLI, o comportamento antigo continua baseado em `server/config.toml`
 Arquivos adicionados:
 
 ```txt
-front/src-tauri/
-  Cargo.toml
-  build.rs
-  tauri.conf.json
-  capabilities/default.json
-  icons/icon.ico
-  src/main.rs
-  src/lib.rs
+Cargo.toml
+build.rs
+tauri.conf.json
+capabilities/default.json
+front/src-tauri/icons/icon.ico
+front/src-tauri/src/main.rs
 ```
 
 Scripts adicionados em `front/package.json`:
 
 ```json
 {
-  "desktop:dev": "tauri dev",
-  "desktop:build": "tauri build",
+  "desktop:dev": "node scripts/desktop.mjs dev",
+  "desktop:build": "node scripts/desktop.mjs build",
   "desktop:ports": "node scripts/check-ports.mjs"
 }
 ```

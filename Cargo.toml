@@ -1,0 +1,84 @@
+[package]
+name = "waluna"
+version = "0.1.5"
+description = "Waluna desktop and local Rust server"
+authors = ["Waluna"]
+edition = "2021"
+default-run = "waluna-desktop"
+
+[lib]
+name = "waluna_back"
+path = "server/src/lib.rs"
+
+[[bin]]
+name = "waluna-desktop"
+path = "front/src-tauri/src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "waluna-back"
+path = "server/src/main.rs"
+required-features = ["server-cli"]
+
+[features]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:libloading", "dep:webview2-com", "dep:windows-core", "dep:windows-sys"]
+custom-protocol = ["desktop", "tauri/custom-protocol"]
+server-cli = []
+
+[build-dependencies]
+tauri-build = { version = "2.5.6", optional = true , features = [] }
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.7", features = ["macros", "ws"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+tracing-error = "0.2"
+anyhow = "1"
+async-trait = "0.1"
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "migrate", "json"] }
+tower-http = { version = "0.5", features = ["cors", "fs"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
+chrono = { version = "0.4", features = ["serde"] }
+base64 = "0.22"
+sha2 = "0.10"
+urlencoding = "2.1"
+regex = "1"
+rand = "0.8"
+walkdir = "2"
+futures = "0.3"
+unicode-normalization = "0.1"
+toml = "0.8"
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize", "send"] }
+librqbit = "8.1.1"
+url = "2"
+rquickjs = "0.11"
+socket2 = "0.5"
+tokio-util = "0.7"
+discord-rich-presence = "1.1"
+libloading = { version = "0.8", optional = true }
+tauri = { version = "=2.10.3", features = ["image-ico", "tray-icon"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = { version = "0.38", optional = true }
+windows-core = { version = "0.61", optional = true }
+windows-sys = { version = "0.59", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

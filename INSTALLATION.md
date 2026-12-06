@@ -17,6 +17,16 @@ Coloque o `libmpv-2.dll` ao lado do executável ou em `%LOCALAPPDATA%\app.waluna
 
 Na primeira abertura você escolhe um perfil e pode colar suas chaves de API (opcional).
 
+## Servidor sem janela
+
+O `Cargo.toml` da raiz define o desktop e o servidor. Para iniciar apenas o
+servidor, execute na pasta `server` (assim ele lê o `config.toml` local):
+
+```powershell
+cd server
+cargo run --features server-cli --bin waluna-back
+```
+
 ## Chaves de API (opcional)
 
 Sem chaves o app funciona; com elas ficam melhores títulos em PT-BR e artes limpas.

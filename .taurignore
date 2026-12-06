@@ -1,0 +1,6 @@
+# Vite watches the frontend; the Rust watcher only needs the Tauri sources.
+front/*
+!front/src-tauri/
+front/src-tauri/target/
+front/src-tauri/cache/
+WalunaMobile/
