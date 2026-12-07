@@ -17,26 +17,27 @@ out/
 # Rust / Tauri
 /target
 /gen/
-/server/target
-/front/src-tauri/target
-/front/src-tauri/cache/
-/front/src-tauri/gen/
+/core/target
+/apps/desktop/native/target
+/apps/desktop/native/cache/
+/apps/desktop/native/gen/
 
 # Android / Gradle
+/WalunaMobile/
 .gradle/
 .gradle-home/
 .kotlin/
 .tmp/
-/WalunaMobile/.gradle/
-/WalunaMobile/.gradle-home/
-/WalunaMobile/.kotlin/
-/WalunaMobile/.tmp/
-/WalunaMobile/build/
-/WalunaMobile/app/build/
-/WalunaMobile/local.properties
-/WalunaMobile/*.7z
-/WalunaMobile/*.png
-/WalunaMobile/MIGRATION_INVENTORY.md
+/apps/android/.gradle/
+/apps/android/.gradle-home/
+/apps/android/.kotlin/
+/apps/android/.tmp/
+/apps/android/build/
+/apps/android/app/build/
+/apps/android/local.properties
+/apps/android/*.7z
+/apps/android/*.png
+/apps/android/MIGRATION_INVENTORY.md
 *.apk
 *.aab
 *.ap_
@@ -46,8 +47,8 @@ out/
 
 # Local caches, databases and binaries
 /cache/
-/server/cache/
-/server/ffmpeg/
+/core/cache/
+/core/ffmpeg/
 *.db
 *.db-shm
 *.db-wal
@@ -66,23 +67,23 @@ validproxies.txt
 .local.*.env
 userkeys.json
 /userkeys.json
-/server/userkeys.json
+/core/userkeys.json
 
 # Public source allowlist
-/sources/*
-!/sources/animefire.js
-!/sources/index.json
+/core/bundled/sources/*
+!/core/bundled/sources/animefire.js
+!/core/bundled/sources/index.json
 
 # Public plugin allowlist (local configuration and generated avatar data stay private)
-/plugins/**
-!/plugins/discord-rpc/
-!/plugins/discord-rpc/plugin.json
-!/plugins/discord-rpc/plugin.lua
-!/plugins/cr_avatars/
-!/plugins/cr_avatars/plugin.json
-!/plugins/cr_avatars/plugin.lua
-!/plugins/cr_avatars/original-avatar.json
-!/plugins/cr_avatars/source-config.example.json
+/core/bundled/plugins/**
+!/core/bundled/plugins/discord-rpc/
+!/core/bundled/plugins/discord-rpc/plugin.json
+!/core/bundled/plugins/discord-rpc/plugin.lua
+!/core/bundled/plugins/cr_avatars/
+!/core/bundled/plugins/cr_avatars/plugin.json
+!/core/bundled/plugins/cr_avatars/plugin.lua
+!/core/bundled/plugins/cr_avatars/original-avatar.json
+!/core/bundled/plugins/cr_avatars/source-config.example.json
 
 # Internal workspace notes, AI tooling & benchmark artifacts
 .agents/

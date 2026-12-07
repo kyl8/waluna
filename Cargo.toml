@@ -8,16 +8,16 @@ default-run = "waluna-desktop"
 
 [lib]
 name = "waluna_back"
-path = "server/src/lib.rs"
+path = "core/src/lib.rs"
 
 [[bin]]
 name = "waluna-desktop"
-path = "front/src-tauri/src/main.rs"
+path = "apps/desktop/native/src/main.rs"
 required-features = ["desktop"]
 
 [[bin]]
 name = "waluna-back"
-path = "server/src/main.rs"
+path = "core/src/main.rs"
 required-features = ["server-cli"]
 
 [features]
@@ -73,6 +73,7 @@ windows-sys = { version = "0.59", optional = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
     "Win32_System_Memory",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
 

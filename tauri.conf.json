@@ -8,7 +8,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:3000",
     "beforeBuildCommand": "npm run build",
-    "frontendDist": "front/dist/client"
+    "frontendDist": "apps/desktop/ui/dist/client"
   },
   "app": {
     "withGlobalTauri": true,
@@ -31,18 +31,22 @@
     "active": true,
     "targets": "all",
     "icon": [
-      "front/src-tauri/icons/32x32.png",
-      "front/src-tauri/icons/128x128.png",
-      "front/src-tauri/icons/128x128@2x.png",
-      "front/src-tauri/icons/icon.ico",
-      "front/src-tauri/icons/icon.icns"
+      "apps/desktop/native/icons/32x32.png",
+      "apps/desktop/native/icons/128x128.png",
+      "apps/desktop/native/icons/128x128@2x.png",
+      "apps/desktop/native/icons/icon.ico",
+      "apps/desktop/native/icons/icon.icns"
     ],
     "resources": {
-      "sources/animefire.js": "sources/animefire.js",
-      "sources/index.json": "sources/index.json",
-      "server/config.toml": "config.toml",
-      "server/ffmpeg/bin/ffmpeg.exe": "ffmpeg/bin/ffmpeg.exe",
-      "server/ffmpeg/bin/ffprobe.exe": "ffmpeg/bin/ffprobe.exe"
+      "core/bundled/sources/animefire.js": "sources/animefire.js",
+      "core/bundled/sources/index.json": "sources/index.json",
+      "core/bundled/plugins/discord-rpc/plugin.json": "plugins/discord-rpc/plugin.json",
+      "core/bundled/plugins/discord-rpc/plugin.lua": "plugins/discord-rpc/plugin.lua",
+      "core/bundled/plugins/cr_avatars/plugin.json": "plugins/cr_avatars/plugin.json",
+      "core/bundled/plugins/cr_avatars/plugin.lua": "plugins/cr_avatars/plugin.lua",
+      "core/bundled/plugins/cr_avatars/original-avatar.json": "plugins/cr_avatars/original-avatar.json",
+      "core/bundled/plugins/cr_avatars/source-config.example.json": "plugins/cr_avatars/source-config.example.json",
+      "core/config.toml": "config.toml"
     }
   }
 }

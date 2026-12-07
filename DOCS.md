@@ -2,7 +2,8 @@
 
 ## Sources (JavaScript)
 
-Uma source é um arquivo `.js` em `sources/` registrado em `sources/index.json`.
+Uma source é um arquivo `.js` em `core/bundled/sources/` registrado no
+`index.json` (ou em `index.local.json` para extensões privadas no checkout).
 Roda em sandbox QuickJS com limite de tempo e memória.
 
 **index.json**
@@ -25,7 +26,7 @@ Roda em sandbox QuickJS com limite de tempo e memória.
 }
 ```
 
-**minha-source.js** (veja `sources/example.js`)
+**minha-source.js**
 
 ```js
 export default {
@@ -39,12 +40,25 @@ export default {
 };
 ```
 
-Streams HLS/MP4 passam pelo proxy do Waluna, que reescreve playlists e injeta headers.
-Fontes com login usam `auth.type: "browser"` (desktop abre janela, Android captura cookie).
+O transporte de mídia repassa os headers declarados pela source e reescreve
+playlists que precisam passar pelo Waluna. Não converte vídeo nem extrai faixas;
+o player nativo lê áudio e legendas.
+
+No desktop, a janela de conexão usa o nome e `iconUrl` do manifesto.
+Para login via página, declare `auth.loginUrl`: o fluxo comum captura
+cookies da source ou tokens no retorno do navegador. Para um provedor
+Supabase com PKCE, configure `auth.desktop.supabasePkce`: `authorizationUrl`
+(com o provedor na query, se necessário), `tokenUrl` na mesma origem e
+`redirectUrl` cadastrado no provedor. A chave pública vem do header `apikey`
+em `auth.renewHeaders`. Opcionalmente, `auth.desktop.accountUrl` indica quais cookies
+do provedor limpar ao trocar de conta. Sem login por página, a tela de
+Sources aceita cookie manual ou um token de acesso quando `auth.type` é
+`"jwt"`. O Android continua usando `auth.mobile`.
 
 ## Plugins (Lua)
 
-Cada plugin é uma pasta em `plugins/` com `plugin.json` + `plugin.lua`.
+Cada plugin é uma pasta com `plugin.json` + `plugin.lua`. Os exemplos
+distribuídos ficam em `core/bundled/plugins/` no checkout.
 
 ```json
 {
@@ -109,5 +123,5 @@ Base: `http://127.0.0.1:8080` (no Android/Vite também via `/api`).
 
 ## Configuração
 
-`server/config.toml` — porta, cache, Discord. Variáveis: `WALUNA_DISCORD_APP_ID`, `TMDB_API_KEY`,
+`core/config.toml` — porta, cache, Discord. Variáveis: `WALUNA_DISCORD_APP_ID`, `TMDB_API_KEY`,
 `TMDB_READ_ACCESS_TOKEN`, `FANART_TV_API_KEY`.

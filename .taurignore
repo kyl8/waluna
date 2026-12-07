@@ -1,6 +1,5 @@
-# Vite watches the frontend; the Rust watcher only needs the Tauri sources.
-front/*
-!front/src-tauri/
-front/src-tauri/target/
-front/src-tauri/cache/
-WalunaMobile/
+# Rust watch does not need the React or Android project.
+/apps/desktop/ui/
+/apps/desktop/native/target/
+/apps/desktop/native/cache/
+/apps/android/

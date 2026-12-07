@@ -1,0 +1,28 @@
+[server]
+host = "127.0.0.1"
+port = 8080
+
+[cache]
+base_dir = "./cache"
+downloads_dir = "./cache/downloads"
+hls_dir = "./cache/hls"
+ttl_seconds = 3600
+max_size_gb = 100
+anilist_ttl_seconds = 21600
+anizip_ttl_seconds = 86400
+anizip_mapping_ttl_seconds = 1209600
+tmdb_ttl_seconds = 604800
+merged_anime_ttl_seconds = 3600
+negative_ttl_seconds = 43200
+stale_ttl_seconds = 2592000
+
+# Discord Rich Presence
+#
+# app_id e o Application ID criado em https://discord.com/developers/applications
+# E publico (nao e segredo) e pode ser comitado. A variavel de ambiente
+# WALUNA_DISCORD_APP_ID sobrescreve este valor para devs/power users.
+#
+# Deixe vazio (ou remova a section) se voce nao quer Rich Presence.
+# Plugins com permissao discord:rpc receberao erro claro nesse caso.
+[discord]
+app_id = "1507653178429014016"

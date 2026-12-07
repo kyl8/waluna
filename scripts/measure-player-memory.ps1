@@ -60,7 +60,6 @@ while ((Get-Date) -lt $deadline) {
     $renderer = @($webviews | Where-Object { $_.CommandLine -match '--type=renderer' })
     $gpu = @($webviews | Where-Object { $_.CommandLine -match '--type=gpu-process' })
     $utility = @($webviews | Where-Object { $_.CommandLine -match '--type=utility' })
-    $ffmpeg = @($owned | Where-Object { $_.Name -eq 'ffmpeg.exe' })
 
     $currentCpuByPid = @{}
     $cpuDeltaSeconds = 0.0
@@ -98,7 +97,6 @@ while ((Get-Date) -lt $deadline) {
         RendererProcesses = $renderer.Count
         GpuProcesses = $gpu.Count
         UtilityProcesses = $utility.Count
-        FfmpegProcesses = $ffmpeg.Count
         CpuPercentNormalized = $normalizedCpuPercent
         HandleCount = $handleCount
         ThreadCount = $threadCount

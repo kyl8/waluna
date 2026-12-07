@@ -1,0 +1,1632 @@
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Instant,
+};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::RwLock;
+use tracing::{debug, info, warn};
+
+use super::{
+    config::PluginConfig,
+    context::PluginContext,
+    hook_bus::{HookBus, HookEvent},
+    lua_runtime,
+    permissions::PermissionSet,
+    services::{PluginRuntimeServices, PluginScheduleStatus, PluginScheduler},
+    types::{validate_plugin_id, PluginManifest, PluginRuntimeStatus},
+};
+
+const APP_START_HOOK: &str = "on_app_start";
+const PLUGIN_DISABLED_HOOK: &str = "on_plugin_disabled";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedPlugin {
+    pub manifest: PluginManifest,
+    pub plugin_dir: PathBuf,
+    pub entry_path: PathBuf,
+    pub storage_dir: PathBuf,
+    pub log_path: PathBuf,
+    pub runtime_status: PluginRuntimeStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLoadReport {
+    pub loaded: usize,
+    pub disabled: usize,
+    pub failed: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct PluginManager {
+    root_dir: PathBuf,
+    storage_root: PathBuf,
+    log_root: PathBuf,
+    bundled_dir: Option<PathBuf>,
+    plugins: Arc<RwLock<HashMap<String, LoadedPlugin>>>,
+    subscribed_hooks: Arc<RwLock<HashSet<String>>>,
+    scheduler_started: Arc<AtomicBool>,
+    hook_bus: HookBus,
+    services: PluginRuntimeServices,
+    config: PluginConfig,
+}
+
+impl PluginManager {
+    pub fn new(
+        root_dir: impl Into<PathBuf>,
+        storage_root: impl Into<PathBuf>,
+        log_root: impl Into<PathBuf>,
+        hook_bus: HookBus,
+    ) -> Self {
+        Self {
+            root_dir: root_dir.into(),
+            storage_root: storage_root.into(),
+            log_root: log_root.into(),
+            bundled_dir: None,
+            plugins: Arc::new(RwLock::new(HashMap::new())),
+            subscribed_hooks: Arc::new(RwLock::new(HashSet::new())),
+            scheduler_started: Arc::new(AtomicBool::new(false)),
+            hook_bus,
+            services: PluginRuntimeServices::default(),
+            config: PluginConfig::default(),
+        }
+    }
+
+    pub fn with_services(mut self, services: PluginRuntimeServices) -> Self {
+        self.services = services;
+        self
+    }
+
+    pub fn with_config(mut self, config: PluginConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    pub fn config(&self) -> &PluginConfig {
+        &self.config
+    }
+
+    pub fn with_bundled_dir(mut self, bundled: Option<PathBuf>) -> Self {
+        self.bundled_dir = bundled;
+        self
+    }
+
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    pub fn storage_root(&self) -> &Path {
+        &self.storage_root
+    }
+
+    pub fn log_root(&self) -> &Path {
+        &self.log_root
+    }
+
+    pub fn services(&self) -> &PluginRuntimeServices {
+        &self.services
+    }
+
+    pub fn plugin_schedule_statuses(
+        &self,
+        plugin_id: &str,
+    ) -> Vec<super::services::PluginScheduleStatus> {
+        self.services
+            .scheduler
+            .as_ref()
+            .and_then(|scheduler| scheduler.status(plugin_id, None).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn hook_bus(&self) -> HookBus {
+        self.hook_bus.clone()
+    }
+
+    pub async fn load_installed(&self) -> PluginLoadReport {
+        let mut report = PluginLoadReport::default();
+        let mut loaded = HashMap::new();
+
+        for dir in [&self.root_dir, &self.storage_root, &self.log_root] {
+            if let Err(err) = fs::create_dir_all(dir) {
+                report.failed += 1;
+                report
+                    .errors
+                    .push(format!("failed to create {}: {}", dir.display(), err));
+                return report;
+            }
+        }
+
+        // Seed bundled plugins (apenas plugins que ainda nao existem em root_dir).
+        self.seed_bundled_plugins(&mut report);
+
+        let entries = match fs::read_dir(&self.root_dir) {
+            Ok(entries) => entries,
+            Err(err) => {
+                report.failed += 1;
+                report.errors.push(format!(
+                    "failed to read plugin directory {}: {}",
+                    self.root_dir.display(),
+                    err
+                ));
+                return report;
+            }
+        };
+
+        for entry in entries.flatten() {
+            let plugin_dir = entry.path();
+            if !plugin_dir.is_dir() {
+                continue;
+            }
+
+            let manifest_path = plugin_dir.join("plugin.json");
+            if !manifest_path.exists() {
+                continue;
+            }
+
+            match self.load_manifest(&plugin_dir, &manifest_path) {
+                Ok(plugin) => {
+                    if plugin.manifest.enabled {
+                        report.loaded += 1;
+                    } else {
+                        report.disabled += 1;
+                    }
+                    loaded.insert(plugin.manifest.id.clone(), plugin);
+                }
+                Err(err) => {
+                    report.failed += 1;
+                    report
+                        .errors
+                        .push(format!("{}: {}", manifest_path.display(), err));
+                }
+            }
+        }
+
+        let plugin_ids = loaded.keys().cloned().collect::<Vec<_>>();
+        let enabled_ids = loaded
+            .values()
+            .filter(|plugin| plugin.manifest.enabled)
+            .map(|plugin| plugin.manifest.id.clone())
+            .collect::<Vec<_>>();
+        if let Some(scheduler) = self.services.scheduler.as_ref() {
+            for plugin_id in &plugin_ids {
+                if let Err(err) = scheduler.load_plugin(plugin_id) {
+                    report.errors.push(format!(
+                        "failed to load plugin schedules for {}: {}",
+                        plugin_id, err
+                    ));
+                }
+            }
+            scheduler.retain_plugins(plugin_ids);
+        }
+        if let Some(ui_registry) = self.services.ui_registry.as_ref() {
+            ui_registry.retain_plugins(&enabled_ids).await;
+        }
+        lua_runtime::invalidate_bytecode_cache(None);
+
+        *self.plugins.write().await = loaded;
+        self.rebuild_subscribed_hooks().await;
+        info!(
+            loaded = report.loaded,
+            disabled = report.disabled,
+            failed = report.failed,
+            "Plugin manifests loaded"
+        );
+        report
+    }
+
+    /// Copia plugins bundled (ex: ./plugins/api-showcase) para `root_dir` se
+    /// ainda nao existirem. Util para distribuir plugins de exemplo sem
+    /// pisar em customizacoes do usuario.
+    fn seed_bundled_plugins(&self, report: &mut PluginLoadReport) {
+        let Some(bundled) = self.bundled_dir.as_ref() else {
+            return;
+        };
+        if !bundled.exists() {
+            return;
+        }
+        let entries = match fs::read_dir(bundled) {
+            Ok(entries) => entries,
+            Err(err) => {
+                report.errors.push(format!(
+                    "failed to read bundled plugin dir {}: {}",
+                    bundled.display(),
+                    err
+                ));
+                return;
+            }
+        };
+        for entry in entries.flatten() {
+            let src = entry.path();
+            if !src.is_dir() {
+                continue;
+            }
+            let manifest = src.join("plugin.json");
+            if !manifest.exists() {
+                continue;
+            }
+            let Some(name) = src.file_name() else {
+                continue;
+            };
+            let dest = self.root_dir.join(name);
+            if dest.exists() {
+                continue;
+            }
+            if let Err(err) = copy_dir_recursive(&src, &dest) {
+                report.errors.push(format!(
+                    "failed to seed bundled plugin {}: {}",
+                    src.display(),
+                    err
+                ));
+            } else {
+                info!(plugin = ?name, "Seeded bundled plugin");
+            }
+        }
+    }
+
+    fn load_manifest(
+        &self,
+        plugin_dir: &Path,
+        manifest_path: &Path,
+    ) -> Result<LoadedPlugin, String> {
+        let raw = fs::read_to_string(manifest_path)
+            .map_err(|err| format!("failed to read manifest: {}", err))?;
+        let manifest: PluginManifest =
+            serde_json::from_str(&raw).map_err(|err| format!("invalid JSON: {}", err))?;
+        manifest.validate()?;
+
+        let entry_path = manifest.entry_path(plugin_dir);
+        let mut runtime_status = if manifest.enabled {
+            PluginRuntimeStatus::ManifestLoaded
+        } else {
+            PluginRuntimeStatus::Disabled
+        };
+        let mut last_error = None;
+
+        if manifest.enabled && !entry_path.exists() {
+            runtime_status = PluginRuntimeStatus::Error;
+            last_error = Some(format!("entry file not found: {}", entry_path.display()));
+            warn!(
+                plugin = %manifest.id,
+                entry = %entry_path.display(),
+                "Plugin entry file missing"
+            );
+        }
+
+        let storage_dir = self.storage_root.join(&manifest.id);
+        let log_path = self.log_root.join(format!("{}.log", manifest.id));
+        let _ = fs::create_dir_all(&storage_dir);
+
+        Ok(LoadedPlugin {
+            manifest,
+            plugin_dir: plugin_dir.to_path_buf(),
+            entry_path,
+            storage_dir,
+            log_path,
+            runtime_status,
+            last_error,
+        })
+    }
+
+    pub async fn list_plugins(&self) -> Vec<LoadedPlugin> {
+        let mut plugins: Vec<_> = self.plugins.read().await.values().cloned().collect();
+        plugins.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+        plugins
+    }
+
+    pub async fn get_plugin(&self, plugin_id: &str) -> Option<LoadedPlugin> {
+        self.plugins.read().await.get(plugin_id).cloned()
+    }
+
+    /// Persiste o flag `enabled` em `plugin.json`, atualiza o estado em
+    /// memoria e executa hooks de lifecycle para ativacao/desativacao em
+    /// tempo real.
+    pub async fn set_plugin_enabled(
+        &self,
+        plugin_id: &str,
+        enabled: bool,
+    ) -> Result<LoadedPlugin, String> {
+        validate_plugin_id(plugin_id)?;
+        let existing = {
+            let plugins = self.plugins.read().await;
+            plugins
+                .get(plugin_id)
+                .cloned()
+                .ok_or_else(|| format!("plugin '{}' not found", plugin_id))?
+        };
+        let was_enabled = existing.manifest.enabled;
+        let plugin_dir = existing.plugin_dir.clone();
+
+        let manifest_path = plugin_dir.join("plugin.json");
+        let raw = fs::read_to_string(&manifest_path)
+            .map_err(|err| format!("failed to read manifest: {}", err))?;
+        let mut value: Value =
+            serde_json::from_str(&raw).map_err(|err| format!("invalid manifest JSON: {}", err))?;
+        if let Some(map) = value.as_object_mut() {
+            map.insert("enabled".to_string(), Value::Bool(enabled));
+        } else {
+            return Err("manifest is not a JSON object".to_string());
+        }
+        let pretty = serde_json::to_string_pretty(&value)
+            .map_err(|err| format!("failed to serialize manifest: {}", err))?;
+        fs::write(&manifest_path, pretty)
+            .map_err(|err| format!("failed to write manifest: {}", err))?;
+
+        // Recarrega o plugin individualmente.
+        let reloaded = self
+            .load_manifest(&plugin_dir, &manifest_path)
+            .map_err(|err| format!("failed to reload manifest: {}", err))?;
+        let mut plugins = self.plugins.write().await;
+        plugins.insert(plugin_id.to_string(), reloaded.clone());
+        drop(plugins);
+        lua_runtime::invalidate_bytecode_cache(Some(&existing.entry_path));
+        self.rebuild_subscribed_hooks().await;
+
+        match (was_enabled, enabled) {
+            (true, false) => {
+                self.execute_lifecycle_hook(
+                    existing.clone(),
+                    PLUGIN_DISABLED_HOOK,
+                    json!({
+                        "enabled": false,
+                        "reason": "disabled",
+                        "pluginId": plugin_id,
+                    }),
+                )
+                .await;
+                self.cleanup_disabled_plugin(&existing).await;
+            }
+            (false, true) => {
+                self.execute_lifecycle_hook(
+                    reloaded.clone(),
+                    APP_START_HOOK,
+                    json!({
+                        "enabled": true,
+                        "reason": "enabled",
+                        "pluginId": plugin_id,
+                        "hook": APP_START_HOOK,
+                    }),
+                )
+                .await;
+                let manager = self.clone();
+                tokio::spawn(async move {
+                    let _ = manager.run_due_schedules_once().await;
+                });
+            }
+            _ => {}
+        }
+        Ok(reloaded)
+    }
+
+    pub fn start_scheduler(&self) {
+        if self.services.scheduler.is_none() {
+            return;
+        }
+        if self.scheduler_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+
+        let manager = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            loop {
+                if manager.has_enabled_plugins().await {
+                    let _ = manager.run_due_schedules_once().await;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+
+    pub async fn has_hook_subscriber(&self, hook: &str) -> bool {
+        self.subscribed_hooks.read().await.contains(hook)
+    }
+
+    pub async fn has_enabled_plugins(&self) -> bool {
+        self.plugins
+            .read()
+            .await
+            .values()
+            .any(|plugin| plugin.manifest.enabled)
+    }
+
+    async fn rebuild_subscribed_hooks(&self) {
+        let next: HashSet<String> = self
+            .plugins
+            .read()
+            .await
+            .values()
+            .filter(|plugin| plugin.manifest.enabled)
+            .flat_map(|plugin| plugin.manifest.hooks.iter().cloned())
+            .collect();
+        *self.subscribed_hooks.write().await = next;
+    }
+
+    pub async fn run_due_schedules_once(&self) -> usize {
+        let Some(scheduler) = self.services.scheduler.as_ref().cloned() else {
+            return 0;
+        };
+        let due = scheduler.due(chrono::Utc::now().timestamp());
+        let mut ran = 0;
+
+        for due in due {
+            let Some(plugin) = self.get_plugin(&due.plugin_id).await else {
+                continue;
+            };
+            if !plugin.manifest.enabled {
+                continue;
+            }
+            if self
+                .execute_scheduled_hook(scheduler.clone(), plugin, due.schedule, "schedule", true)
+                .await
+                .is_ok()
+            {
+                ran += 1;
+            }
+        }
+
+        ran
+    }
+
+    pub async fn run_plugin_schedule(
+        &self,
+        plugin_id: &str,
+        schedule_id: &str,
+    ) -> Result<Value, String> {
+        validate_plugin_id(plugin_id)?;
+        let scheduler = self
+            .services
+            .scheduler
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| "plugin scheduler service is not available".to_string())?;
+        let plugin = self
+            .get_plugin(plugin_id)
+            .await
+            .ok_or_else(|| format!("plugin '{}' not found", plugin_id))?;
+
+        if !plugin.manifest.enabled {
+            return Err(format!("plugin '{}' is disabled", plugin_id));
+        }
+
+        let schedule = scheduler
+            .status(plugin_id, Some(schedule_id))?
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                format!(
+                    "schedule '{}' not found for plugin '{}'",
+                    schedule_id, plugin_id
+                )
+            })?;
+
+        self.execute_scheduled_hook(scheduler, plugin, schedule, "schedule:manual", false)
+            .await
+    }
+
+    async fn execute_scheduled_hook(
+        &self,
+        scheduler: PluginScheduler,
+        plugin: LoadedPlugin,
+        schedule: PluginScheduleStatus,
+        trigger: &str,
+        reschedule: bool,
+    ) -> Result<Value, String> {
+        let plugin_id = plugin.manifest.id.clone();
+        let schedule_id = schedule.id.clone();
+        let hook = schedule.hook.clone();
+
+        if !plugin
+            .manifest
+            .hooks
+            .iter()
+            .any(|declared| declared == &hook)
+        {
+            let err = format!("scheduled hook '{}' is not declared in plugin.json", hook);
+            let finished_at = chrono::Utc::now().timestamp();
+            let schedule = scheduler
+                .mark_error_with_reschedule(
+                    &plugin_id,
+                    &schedule_id,
+                    finished_at,
+                    err.clone(),
+                    reschedule,
+                )
+                .ok()
+                .flatten();
+            let _ = self.append_plugin_log(
+                &plugin_id,
+                "error",
+                json!({
+                    "hook": hook,
+                    "status": "error",
+                    "trigger": trigger,
+                    "scheduleId": schedule_id,
+                    "schedule": schedule,
+                    "error": err,
+                }),
+            );
+            return Err(err);
+        }
+
+        if !plugin.entry_path.exists() {
+            let err = format!("entry file not found: {}", plugin.entry_path.display());
+            let finished_at = chrono::Utc::now().timestamp();
+            let schedule = scheduler
+                .mark_error_with_reschedule(
+                    &plugin_id,
+                    &schedule_id,
+                    finished_at,
+                    err.clone(),
+                    reschedule,
+                )
+                .ok()
+                .flatten();
+            let _ = self.append_plugin_log(
+                &plugin_id,
+                "error",
+                json!({
+                    "hook": hook,
+                    "status": "error",
+                    "trigger": trigger,
+                    "scheduleId": schedule_id,
+                    "schedule": schedule,
+                    "error": err,
+                }),
+            );
+            return Err(err);
+        }
+
+        let now = chrono::Utc::now().timestamp();
+        let running_schedule = scheduler
+            .mark_running(&plugin_id, &schedule_id, now)?
+            .ok_or_else(|| {
+                format!(
+                    "schedule '{}' for plugin '{}' is already running or not found",
+                    schedule_id, plugin_id
+                )
+            })?;
+
+        let payload = json!({
+            "trigger": trigger,
+            "hook": hook,
+            "pluginId": plugin_id,
+            "schedule": running_schedule,
+            "manual": trigger == "schedule:manual",
+        });
+        let _ = self.append_plugin_log(
+            &plugin_id,
+            "hook",
+            json!({
+                "hook": hook,
+                "status": "running",
+                "trigger": trigger,
+                "scheduleId": schedule_id,
+            }),
+        );
+
+        let plugin_clone = plugin.clone();
+        let ctx = PluginContext::default_for_test();
+        let services = self.services.clone();
+        let config = self.config.clone();
+        let hook_str = hook.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            lua_runtime::execute_hook(&plugin_clone, &hook_str, &ctx, &payload, &services, &config)
+        })
+        .await;
+
+        let finished_at = chrono::Utc::now().timestamp();
+        match result {
+            Ok(Ok(value)) => {
+                self.update_runtime_status(&plugin_id, PluginRuntimeStatus::Loaded, None)
+                    .await;
+                let schedule = scheduler
+                    .mark_success_with_reschedule(&plugin_id, &schedule_id, finished_at, reschedule)
+                    .ok()
+                    .flatten();
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "hook",
+                    json!({
+                        "hook": hook,
+                        "status": "ok",
+                        "trigger": trigger,
+                        "scheduleId": schedule_id,
+                        "schedule": schedule,
+                        "result": value,
+                    }),
+                );
+                Ok(json!({
+                    "hook": hook,
+                    "schedule": schedule,
+                    "result": value,
+                }))
+            }
+            Ok(Err(err)) => {
+                self.update_runtime_status(
+                    &plugin_id,
+                    PluginRuntimeStatus::Error,
+                    Some(err.clone()),
+                )
+                .await;
+                let schedule = scheduler
+                    .mark_error_with_reschedule(
+                        &plugin_id,
+                        &schedule_id,
+                        finished_at,
+                        err.clone(),
+                        reschedule,
+                    )
+                    .ok()
+                    .flatten();
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "error",
+                    json!({
+                        "hook": hook,
+                        "status": "error",
+                        "trigger": trigger,
+                        "scheduleId": schedule_id,
+                        "schedule": schedule,
+                        "error": err,
+                    }),
+                );
+                Err(err)
+            }
+            Err(join_err) => {
+                let err = format!("plugin task panicked: {}", join_err);
+                self.update_runtime_status(
+                    &plugin_id,
+                    PluginRuntimeStatus::Error,
+                    Some(err.clone()),
+                )
+                .await;
+                let schedule = scheduler
+                    .mark_error_with_reschedule(
+                        &plugin_id,
+                        &schedule_id,
+                        finished_at,
+                        err.clone(),
+                        reschedule,
+                    )
+                    .ok()
+                    .flatten();
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "error",
+                    json!({
+                        "hook": hook,
+                        "status": "panic",
+                        "trigger": trigger,
+                        "scheduleId": schedule_id,
+                        "schedule": schedule,
+                        "error": err,
+                    }),
+                );
+                Err(err)
+            }
+        }
+    }
+
+    async fn cleanup_disabled_plugin(&self, plugin: &LoadedPlugin) {
+        let plugin_id = plugin.manifest.id.as_str();
+
+        if let Some(registry) = self.services.profile_avatars.as_ref() {
+            registry.clear_plugin(plugin_id).await;
+        }
+        if let Some(registry) = self.services.ui_registry.as_ref() {
+            registry.clear_plugin(plugin_id).await;
+        }
+
+        let permissions = PermissionSet::new(plugin.manifest.permissions.clone());
+        if permissions.allows("discord:rpc") {
+            if let Some(discord) = self.services.discord_rpc.as_ref() {
+                match discord.clear_and_disconnect() {
+                    Ok(()) => {
+                        let _ = self.append_plugin_log(
+                            plugin_id,
+                            "hook",
+                            json!({
+                                "hook": PLUGIN_DISABLED_HOOK,
+                                "status": "ok",
+                                "trigger": "manager-cleanup",
+                                "resource": "discord:rpc"
+                            }),
+                        );
+                    }
+                    Err(err) => {
+                        warn!(
+                            plugin = %plugin_id,
+                            error = %err,
+                            "Discord RPC cleanup failed while disabling plugin"
+                        );
+                        let _ = self.append_plugin_log(
+                            plugin_id,
+                            "error",
+                            json!({
+                                "hook": PLUGIN_DISABLED_HOOK,
+                                "status": "error",
+                                "trigger": "manager-cleanup",
+                                "resource": "discord:rpc",
+                                "error": err
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    async fn execute_lifecycle_hook(&self, plugin: LoadedPlugin, hook: &str, payload: Value) {
+        if !plugin.entry_path.exists() {
+            return;
+        }
+
+        let plugin_id = plugin.manifest.id.clone();
+        let hook_str = hook.to_string();
+        let ctx = PluginContext::default_for_test();
+        let services = self.services.clone();
+        let config = self.config.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            lua_runtime::execute_hook(&plugin, &hook_str, &ctx, &payload, &services, &config)
+        })
+        .await;
+
+        match result {
+            Ok(Ok(value)) => {
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "hook",
+                    json!({ "hook": hook, "status": "ok", "trigger": "lifecycle", "result": value }),
+                );
+            }
+            Ok(Err(err)) => {
+                warn!(
+                    plugin = %plugin_id,
+                    hook = %hook,
+                    error = %err,
+                    "Plugin lifecycle hook failed; continuing"
+                );
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "error",
+                    json!({ "hook": hook, "status": "error", "trigger": "lifecycle", "error": err }),
+                );
+            }
+            Err(err) => {
+                warn!(
+                    plugin = %plugin_id,
+                    hook = %hook,
+                    error = %err,
+                    "Plugin lifecycle task panicked; continuing"
+                );
+                let _ = self.append_plugin_log(
+                    &plugin_id,
+                    "error",
+                    json!({ "hook": hook, "status": "panic", "trigger": "lifecycle", "error": err.to_string() }),
+                );
+            }
+        }
+    }
+
+    /// Emite hook para todos os plugins inscritos. Cada execucao Lua roda em
+    /// `tokio::task::spawn_blocking` para nao travar o runtime async durante
+    /// scripts longos.
+    pub async fn emit_hook(&self, hook: &str, ctx: PluginContext, payload: Value) -> usize {
+        if self.hook_bus.receiver_count() > 0 {
+            self.hook_bus.emit(HookEvent {
+                hook: hook.to_string(),
+                ctx: ctx.clone(),
+                payload: payload.clone(),
+            });
+        }
+
+        if !self.has_hook_subscriber(hook).await {
+            return 0;
+        }
+
+        let plugins: Vec<LoadedPlugin> = self
+            .plugins
+            .read()
+            .await
+            .values()
+            .filter(|plugin| {
+                plugin.manifest.enabled && plugin.manifest.hooks.iter().any(|h| h == hook)
+            })
+            .cloned()
+            .collect();
+
+        let emit_started = Instant::now();
+        let mut interested = 0;
+        for plugin in plugins {
+            interested += 1;
+            let plugin_started = Instant::now();
+
+            let plugin_clone = plugin.clone();
+            let hook_str = hook.to_string();
+            let ctx_clone = ctx.clone();
+            let payload_clone = payload.clone();
+            let services = self.services.clone();
+            let config = self.config.clone();
+
+            // Lua e bloqueante: rodar em pool dedicado para nao travar o runtime async.
+            let result = tokio::task::spawn_blocking(move || {
+                lua_runtime::execute_hook(
+                    &plugin_clone,
+                    &hook_str,
+                    &ctx_clone,
+                    &payload_clone,
+                    &services,
+                    &config,
+                )
+            })
+            .await;
+
+            match result {
+                Ok(Ok(value)) => {
+                    let elapsed_ms = plugin_started.elapsed().as_millis() as u64;
+                    self.update_runtime_status(
+                        &plugin.manifest.id,
+                        PluginRuntimeStatus::Loaded,
+                        None,
+                    )
+                    .await;
+                    let _ = self.append_plugin_log(
+                        &plugin.manifest.id,
+                        "hook",
+                        json!({ "hook": hook, "status": "ok", "elapsedMs": elapsed_ms, "result": value }),
+                    );
+                    debug!(
+                        plugin = %plugin.manifest.id,
+                        hook = %hook,
+                        elapsed_ms,
+                        "Plugin hook completed"
+                    );
+                }
+                Ok(Err(err)) => {
+                    let elapsed_ms = plugin_started.elapsed().as_millis() as u64;
+                    self.update_runtime_status(
+                        &plugin.manifest.id,
+                        PluginRuntimeStatus::Error,
+                        Some(err.clone()),
+                    )
+                    .await;
+                    let _ = self.append_plugin_log(
+                        &plugin.manifest.id,
+                        "error",
+                        json!({ "hook": hook, "status": "error", "elapsedMs": elapsed_ms, "error": err }),
+                    );
+                    warn!(
+                        plugin = %plugin.manifest.id,
+                        hook = %hook,
+                        elapsed_ms,
+                        "Plugin hook failed"
+                    );
+                }
+                Err(join_err) => {
+                    let elapsed_ms = plugin_started.elapsed().as_millis() as u64;
+                    let err = format!("plugin task panicked: {}", join_err);
+                    self.update_runtime_status(
+                        &plugin.manifest.id,
+                        PluginRuntimeStatus::Error,
+                        Some(err.clone()),
+                    )
+                    .await;
+                    let _ = self.append_plugin_log(
+                        &plugin.manifest.id,
+                        "error",
+                        json!({ "hook": hook, "status": "panic", "elapsedMs": elapsed_ms, "error": err }),
+                    );
+                    warn!(
+                        plugin = %plugin.manifest.id,
+                        hook = %hook,
+                        elapsed_ms,
+                        "Plugin hook panicked"
+                    );
+                }
+            }
+        }
+        debug!(
+            hook = %hook,
+            plugins = interested,
+            elapsed_ms = emit_started.elapsed().as_millis() as u64,
+            "Plugin hook emitted"
+        );
+        interested
+    }
+
+    /// Executa um hook em um unico plugin (usado por `POST /plugins/:id/test-hook`).
+    /// Retorna `(runtime_status, result_or_error)`. Nao depende do plugin estar
+    /// inscrito no hook.
+    pub async fn execute_test_hook(
+        &self,
+        plugin_id: &str,
+        hook: &str,
+        ctx: PluginContext,
+        payload: Value,
+    ) -> Result<Value, String> {
+        let plugin = self
+            .get_plugin(plugin_id)
+            .await
+            .ok_or_else(|| format!("plugin '{}' not found", plugin_id))?;
+
+        if !plugin.manifest.enabled {
+            return Err(format!("plugin '{}' is disabled", plugin_id));
+        }
+
+        let plugin_clone = plugin.clone();
+        let hook_str = hook.to_string();
+        let services = self.services.clone();
+        let config = self.config.clone();
+
+        let _ = self.append_plugin_log(
+            &plugin.manifest.id,
+            "hook",
+            json!({ "hook": hook, "status": "running", "trigger": "test" }),
+        );
+
+        let result = tokio::task::spawn_blocking(move || {
+            lua_runtime::execute_hook(&plugin_clone, &hook_str, &ctx, &payload, &services, &config)
+        })
+        .await
+        .map_err(|err| format!("plugin task panicked: {}", err))?;
+
+        match &result {
+            Ok(value) => {
+                self.update_runtime_status(plugin_id, PluginRuntimeStatus::Loaded, None)
+                    .await;
+                let _ = self.append_plugin_log(
+                    plugin_id,
+                    "hook",
+                    json!({ "hook": hook, "status": "ok", "trigger": "test", "result": value }),
+                );
+            }
+            Err(err) => {
+                self.update_runtime_status(
+                    plugin_id,
+                    PluginRuntimeStatus::Error,
+                    Some(err.clone()),
+                )
+                .await;
+                let _ = self.append_plugin_log(
+                    plugin_id,
+                    "error",
+                    json!({ "hook": hook, "status": "error", "trigger": "test", "error": err }),
+                );
+            }
+        }
+        result
+    }
+
+    async fn update_runtime_status(
+        &self,
+        plugin_id: &str,
+        status: PluginRuntimeStatus,
+        last_error: Option<String>,
+    ) {
+        let mut plugins = self.plugins.write().await;
+        if let Some(plugin) = plugins.get_mut(plugin_id) {
+            plugin.runtime_status = status;
+            plugin.last_error = last_error;
+        }
+    }
+
+    pub fn plugin_storage_file(&self, plugin_id: &str, key: &str) -> Result<PathBuf, String> {
+        validate_plugin_id(plugin_id)?;
+        let safe_key = sanitize_storage_key(key)?;
+        Ok(self
+            .storage_root
+            .join(plugin_id)
+            .join(format!("{}.json", safe_key)))
+    }
+
+    pub fn append_plugin_log(
+        &self,
+        plugin_id: &str,
+        level: &str,
+        payload: Value,
+    ) -> Result<(), String> {
+        validate_plugin_id(plugin_id)?;
+        let log_path = self.log_root.join(format!("{}.log", plugin_id));
+        append_bounded_log_line(&log_path, level, payload, self.config.log_max_bytes)
+    }
+
+    pub fn clear_plugin_logs(&self, plugin_id: &str) -> Result<(), String> {
+        validate_plugin_id(plugin_id)?;
+        let log_path = self.log_root.join(format!("{}.log", plugin_id));
+        if log_path.exists() {
+            fs::write(&log_path, "").map_err(|err| err.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn read_plugin_log_tail(
+        &self,
+        plugin_id: &str,
+        max_lines: usize,
+    ) -> Result<Vec<String>, String> {
+        validate_plugin_id(plugin_id)?;
+        let log_path = self.log_root.join(format!("{}.log", plugin_id));
+        if !log_path.exists() {
+            return Ok(Vec::new());
+        }
+        read_tail_lines(&log_path, max_lines, self.config.log_max_bytes)
+    }
+
+    pub fn delete_plugin_storage(
+        &self,
+        plugin_id: &str,
+        key: Option<&str>,
+    ) -> Result<usize, String> {
+        validate_plugin_id(plugin_id)?;
+        let dir = self.storage_root.join(plugin_id);
+        if !dir.exists() {
+            return Ok(0);
+        }
+
+        if let Some(key) = key {
+            let file = self.plugin_storage_file(plugin_id, key)?;
+            if file.exists() {
+                fs::remove_file(file).map_err(|err| err.to_string())?;
+                return Ok(1);
+            }
+            return Ok(0);
+        }
+
+        let mut removed = 0;
+        for entry in fs::read_dir(&dir).map_err(|err| err.to_string())?.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            // Keep scheduled job definitions intact unless a single key is explicitly removed.
+            if path.file_name().and_then(|s| s.to_str()) == Some("__schedules.json") {
+                continue;
+            }
+            if fs::remove_file(path).is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    pub fn list_plugin_storage(&self, plugin_id: &str) -> Result<Vec<(String, Value)>, String> {
+        validate_plugin_id(plugin_id)?;
+        let dir = self.storage_root.join(plugin_id);
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut items = Vec::new();
+        for entry in fs::read_dir(&dir).map_err(|err| err.to_string())?.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let value = fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .unwrap_or(Value::Null);
+            items.push((name, value));
+        }
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(items)
+    }
+}
+
+pub(crate) fn append_bounded_log_line(
+    log_path: &Path,
+    level: &str,
+    payload: Value,
+    max_bytes: u64,
+) -> Result<(), String> {
+    if let Some(parent) = log_path.parent() {
+        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+
+    let line = json!({
+        "ts": chrono::Utc::now().to_rfc3339(),
+        "level": level,
+        "payload": payload,
+    })
+    .to_string();
+
+    if max_bytes > 0 {
+        if let Ok(meta) = fs::metadata(log_path) {
+            if meta.len() > max_bytes {
+                compact_log_file(log_path, (max_bytes / 2).max(8 * 1024));
+            }
+        }
+    }
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .map_err(|err| err.to_string())?;
+    writeln!(file, "{}", line).map_err(|err| err.to_string())
+}
+
+fn compact_log_file(log_path: &Path, keep_bytes: u64) {
+    let Ok(tail) = read_tail_bytes(log_path, keep_bytes) else {
+        return;
+    };
+    let start = tail
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map(|idx| idx + 1)
+        .unwrap_or(0);
+    let _ = fs::write(log_path, &tail[start..]);
+}
+
+fn read_tail_bytes(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let mut file = File::open(path).map_err(|err| err.to_string())?;
+    let len = file.metadata().map_err(|err| err.to_string())?.len();
+    let window = len.min(max_bytes.max(1));
+    let offset = len.saturating_sub(window);
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|err| err.to_string())?;
+    let mut buf = Vec::with_capacity(window as usize);
+    file.read_to_end(&mut buf).map_err(|err| err.to_string())?;
+    Ok(buf)
+}
+
+fn read_tail_lines(
+    path: &Path,
+    max_lines: usize,
+    max_bytes: u64,
+) -> Result<Vec<String>, String> {
+    let tail_window = max_bytes.clamp(64 * 1024, 512 * 1024);
+    let bytes = read_tail_bytes(path, tail_window)?;
+    let raw = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<String> = raw.lines().map(str::to_string).collect();
+    if bytes.len() as u64 >= tail_window && !lines.is_empty() {
+        // First partial line at seek offset could be truncated mid-JSON.
+        lines.remove(0);
+    }
+    if lines.len() > max_lines {
+        let drop = lines.len() - max_lines;
+        lines.drain(0..drop);
+    }
+    Ok(lines)
+}
+
+fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dest)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dest.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+fn sanitize_storage_key(key: &str) -> Result<String, String> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        return Err("storage key is required".to_string());
+    }
+
+    let sanitized: String = trimmed
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    if sanitized == "." || sanitized == ".." || sanitized.contains("..") {
+        Err("storage key cannot traverse directories".to_string())
+    } else {
+        Ok(sanitized)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+    use crate::plugins::services::PluginScheduler;
+
+    fn temp_root(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "waluna-plugin-manager-{}-{}-{}",
+            label,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn write_plugin(plugin_dir: &Path, manifest: Value, lua: &str) {
+        fs::create_dir_all(plugin_dir).unwrap();
+        fs::write(
+            plugin_dir.join("plugin.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        fs::write(plugin_dir.join("plugin.lua"), lua).unwrap();
+    }
+
+    #[tokio::test]
+    async fn loads_manifest_and_executes_real_lua_plugin_hook() {
+        let root = temp_root("smoke");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+
+        write_plugin(
+            &plugins_root.join("real"),
+            json!({
+                "id": "real",
+                "name": "Real Plugin",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["log:write", "storage:write", "time:read"],
+                "hooks": ["on_app_start"]
+            }),
+            r#"
+function on_app_start(ctx, payload)
+  waluna.log.info({ message = "started", desktop = ctx.app.desktop })
+  waluna.storage.set("last_hook", { hook = payload.hook, at = waluna.time.now() })
+  return { ok = true, plugin = waluna.plugin.id }
+end
+"#,
+        );
+
+        let manager = PluginManager::new(
+            plugins_root,
+            storage_root.clone(),
+            log_root.clone(),
+            HookBus::default(),
+        );
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.loaded, 1);
+        assert_eq!(report.failed, 0);
+
+        let ran = manager
+            .emit_hook(
+                "on_app_start",
+                PluginContext::app_start("test", true),
+                json!({ "hook": "on_app_start" }),
+            )
+            .await;
+
+        assert_eq!(ran, 1);
+        assert!(storage_root.join("real").join("last_hook.json").exists());
+        assert!(log_root.join("real.log").exists());
+
+        let plugins = manager.list_plugins().await;
+        assert!(matches!(
+            plugins[0].runtime_status,
+            PluginRuntimeStatus::Loaded
+        ));
+        assert!(plugins[0].last_error.is_none());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn due_schedule_executes_real_lua_hook() {
+        let root = temp_root("schedule-due");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let scheduler = PluginScheduler::new(&storage_root);
+
+        write_plugin(
+            &plugins_root.join("timer"),
+            json!({
+                "id": "timer",
+                "name": "Timer",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["log:write", "schedule:write", "assets:write"],
+                "hooks": ["on_app_start", "on_timer_tick"]
+            }),
+            r#"
+function on_app_start(ctx, payload)
+  waluna.schedule.every({
+    id = "minute",
+    hook = "on_timer_tick",
+    intervalSeconds = 60,
+    runOnRegister = true
+  })
+  return { ok = true }
+end
+
+function on_timer_tick(ctx, payload)
+  waluna.assets.write_json("timer-ran.json", {
+    ok = true,
+    trigger = payload.trigger,
+    scheduleId = payload.schedule.id
+  })
+  return { ok = true, trigger = payload.trigger }
+end
+"#,
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_services(PluginRuntimeServices::new().with_scheduler(scheduler.clone()));
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.loaded, 1);
+        assert_eq!(report.failed, 0);
+
+        let registered = manager
+            .emit_hook(
+                "on_app_start",
+                PluginContext::app_start("test", true),
+                json!({ "hook": "on_app_start" }),
+            )
+            .await;
+        assert_eq!(registered, 1);
+
+        let ran = manager.run_due_schedules_once().await;
+        assert_eq!(ran, 1);
+        assert!(plugins_root.join("timer").join("timer-ran.json").exists());
+
+        let status = scheduler
+            .status("timer", Some("minute"))
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(status.success_count, 1);
+        assert_eq!(status.failure_count, 0);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn manual_schedule_run_preserves_next_run_at() {
+        let root = temp_root("schedule-manual");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let scheduler = PluginScheduler::new(&storage_root);
+
+        write_plugin(
+            &plugins_root.join("timer"),
+            json!({
+                "id": "timer",
+                "name": "Timer",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["log:write", "schedule:write", "assets:write"],
+                "hooks": ["on_app_start", "on_timer_tick"]
+            }),
+            r#"
+function on_app_start(ctx, payload)
+  waluna.schedule.every({
+    id = "monthly",
+    hook = "on_timer_tick",
+    every = "1mo",
+    runOnRegister = false
+  })
+  return { ok = true }
+end
+
+function on_timer_tick(ctx, payload)
+  waluna.assets.write_json("manual-ran.json", {
+    ok = true,
+    trigger = payload.trigger,
+    manual = payload.manual
+  })
+  return { ok = true, trigger = payload.trigger, manual = payload.manual }
+end
+"#,
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_services(PluginRuntimeServices::new().with_scheduler(scheduler.clone()));
+
+        manager.load_installed().await;
+        manager
+            .emit_hook(
+                "on_app_start",
+                PluginContext::app_start("test", true),
+                json!({ "hook": "on_app_start" }),
+            )
+            .await;
+
+        let before = scheduler
+            .status("timer", Some("monthly"))
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap()
+            .next_run_at;
+
+        let result = manager
+            .run_plugin_schedule("timer", "monthly")
+            .await
+            .unwrap();
+        assert_eq!(result["result"]["manual"], json!(true));
+        assert!(plugins_root.join("timer").join("manual-ran.json").exists());
+
+        let after = scheduler
+            .status("timer", Some("monthly"))
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(after.next_run_at, before);
+        assert_eq!(after.success_count, 1);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn set_plugin_enabled_persists_to_manifest() {
+        let root = temp_root("toggle");
+        let plugins_root = root.join("plugins");
+
+        write_plugin(
+            &plugins_root.join("toggle"),
+            json!({
+                "id": "toggle",
+                "name": "Toggle",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": []
+            }),
+            "function on_app_start() end",
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            root.join("storage"),
+            root.join("logs"),
+            HookBus::default(),
+        );
+        manager.load_installed().await;
+
+        manager.set_plugin_enabled("toggle", false).await.unwrap();
+        let raw = fs::read_to_string(plugins_root.join("toggle").join("plugin.json")).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["enabled"], false);
+
+        let plugin = manager.get_plugin("toggle").await.unwrap();
+        assert!(matches!(
+            plugin.runtime_status,
+            PluginRuntimeStatus::Disabled
+        ));
+
+        manager.set_plugin_enabled("toggle", true).await.unwrap();
+        let plugin = manager.get_plugin("toggle").await.unwrap();
+        assert!(matches!(
+            plugin.runtime_status,
+            PluginRuntimeStatus::ManifestLoaded
+        ));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn set_plugin_enabled_runs_disable_lifecycle_hook() {
+        let root = temp_root("disable-hook");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+
+        write_plugin(
+            &plugins_root.join("toggle"),
+            json!({
+                "id": "toggle",
+                "name": "Toggle",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["storage:write"],
+                "hooks": []
+            }),
+            r#"
+function on_plugin_disabled(ctx, payload)
+  waluna.storage.set("teardown", {
+    pluginId = payload.pluginId,
+    reason = payload.reason,
+    enabled = payload.enabled
+  })
+end
+"#,
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            root.join("logs"),
+            HookBus::default(),
+        );
+        manager.load_installed().await;
+
+        let plugin = manager.set_plugin_enabled("toggle", false).await.unwrap();
+        assert!(matches!(
+            plugin.runtime_status,
+            PluginRuntimeStatus::Disabled
+        ));
+
+        let raw = fs::read_to_string(storage_root.join("toggle").join("teardown.json")).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["pluginId"], "toggle");
+        assert_eq!(value["reason"], "disabled");
+        assert_eq!(value["enabled"], false);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn seeds_bundled_plugins_into_root_dir() {
+        let root = temp_root("seed");
+        let bundled = root.join("bundled");
+        let plugins_root = root.join("plugins");
+
+        write_plugin(
+            &bundled.join("seedy"),
+            json!({
+                "id": "seedy",
+                "name": "Seedy",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": []
+            }),
+            "function on_app_start() end",
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            root.join("storage"),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_bundled_dir(Some(bundled));
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.failed, 0);
+        assert!(plugins_root.join("seedy").join("plugin.json").exists());
+        assert!(plugins_root.join("seedy").join("plugin.lua").exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
+}

@@ -318,7 +318,7 @@ function Check-DiskSpace {
 
 function Check-Runtimes {
     Section "Runtimes"
-    # Visual C++ Redistributable (x64) — required by FFmpeg and many native libs
+    # Visual C++ Redistributable (x64) — needed by native Windows libraries
     $vcRedist = $false
     $vcKeys = @(
         "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
@@ -329,7 +329,7 @@ function Check-Runtimes {
         if ($reg -and $reg.Installed -eq 1) { Ok "VC++ Redistributable x64 v$($reg.Version)"; $vcRedist = $true; break }
     }
     if (!$vcRedist) {
-        Warn "VC++ Redistributable x64 nao encontrado. Necessario para FFmpeg/HLS."
+        Warn "VC++ Redistributable x64 nao encontrado. Bibliotecas nativas podem nao iniciar."
         Info "Download: https://aka.ms/vs/17/release/vc_redist.x64.exe"
         Open-Url "https://aka.ms/vs/17/release/vc_redist.x64.exe"
     }

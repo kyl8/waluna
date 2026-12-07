@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "target/bundle-runtime/libmpv-2.dll": "mpv/libmpv-2.dll",
+      "target/bundle-runtime/LICENSE.LGPL": "mpv/LICENSE.LGPL",
+      "THIRD_PARTY.md": "THIRD_PARTY.md"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    }
+  }
+}

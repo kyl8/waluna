@@ -24,7 +24,7 @@ Streaming de anime **local-first**. Desktop (Tauri + React) e Android (Kotlin) u
 Veja o [INSTALLATION.md](INSTALLATION.md). Para criar sources e plugins, veja o [DOCS.md](DOCS.md).
 
 ```powershell
-cd front
+cd apps/desktop/ui
 npm install
 npm run desktop:dev
 ```
@@ -33,11 +33,13 @@ npm run desktop:dev
 
 | Pasta | O que é |
 | --- | --- |
-| `front/` | Desktop (Tauri 2 + React) |
-| `server/` | Backend em Rust |
-| `WalunaMobile/` | App Android |
-| `sources/` | Sources JS |
-| `plugins/` | Plugins Lua |
+| `core/` | Núcleo Rust: API, catálogo, dados, streaming e extensões |
+| `apps/desktop/ui/` | Interface React do desktop |
+| `apps/desktop/native/` | Aplicativo Tauri e integração libmpv |
+| `apps/android/` | Aplicativo Android em Kotlin |
+| `core/bundled/` | Sources JS e plugins Lua distribuídos com o Waluna |
+
+O `Cargo.toml` da raiz configura o núcleo, o servidor sem interface e o desktop.
 
 ## Aviso
 
