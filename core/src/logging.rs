@@ -189,10 +189,6 @@ impl Visit for ObservabilityEventVisitor {
     }
 }
 
-pub fn active_log_dir() -> Option<PathBuf> {
-    ACTIVE_LOG_DIR.get().cloned()
-}
-
 pub fn default_filter() -> &'static str {
     if cfg!(debug_assertions) {
         "waluna=debug,waluna_back=debug,waluna_desktop=debug,tauri=info,wry=warn,librqbit=warn,librqbit_core=warn,tower_http=warn,hyper=warn,sqlx=warn"

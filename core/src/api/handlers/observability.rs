@@ -3,7 +3,6 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::json;
 use std::fmt::Write as _;
 
 #[derive(Debug, Deserialize)]
@@ -12,74 +11,8 @@ pub struct ExportQuery {
     format: Option<String>,
 }
 
-pub async fn status() -> Json<serde_json::Value> {
-    let snapshot = crate::observability::manager().snapshot();
-    let active = snapshot
-        .tasks
-        .iter()
-        .filter(|task| {
-            !matches!(
-                task.status,
-                crate::observability::TaskStatus::Completed
-                    | crate::observability::TaskStatus::Failed
-                    | crate::observability::TaskStatus::Cancelled
-            )
-        })
-        .collect::<Vec<_>>();
-    Json(json!({
-        "state": snapshot.state,
-        "sessionId": snapshot.session_id,
-        "uptimeMs": snapshot.uptime_ms,
-        "revision": snapshot.revision,
-        "globalProgress": snapshot.global_progress,
-        "activeTasks": active,
-    }))
-}
-
 pub async fn analytics() -> Json<crate::observability::ObservabilitySnapshot> {
     Json(crate::observability::manager().snapshot())
-}
-
-pub async fn tasks() -> Json<serde_json::Value> {
-    let snapshot = crate::observability::manager().snapshot();
-    Json(json!({
-        "sessionId": snapshot.session_id,
-        "revision": snapshot.revision,
-        "globalProgress": snapshot.global_progress,
-        "tasks": snapshot.tasks,
-        "taskDurations": snapshot.task_durations,
-    }))
-}
-
-pub async fn metrics() -> Json<serde_json::Value> {
-    let snapshot = crate::observability::manager().snapshot();
-    Json(json!({
-        "sessionId": snapshot.session_id,
-        "revision": snapshot.revision,
-        "resources": snapshot.resources,
-        "requests": snapshot.requests,
-        "cache": snapshot.cache,
-        "database": snapshot.database,
-        "taskDurations": snapshot.task_durations,
-    }))
-}
-
-pub async fn errors() -> Json<serde_json::Value> {
-    let snapshot = crate::observability::manager().snapshot();
-    Json(json!({
-        "sessionId": snapshot.session_id,
-        "revision": snapshot.revision,
-        "errors": snapshot.errors,
-    }))
-}
-
-pub async fn resources() -> Json<serde_json::Value> {
-    let snapshot = crate::observability::manager().snapshot();
-    Json(json!({
-        "sessionId": snapshot.session_id,
-        "revision": snapshot.revision,
-        "resources": snapshot.resources,
-    }))
 }
 
 pub async fn export(Query(query): Query<ExportQuery>) -> Response {

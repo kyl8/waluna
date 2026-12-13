@@ -1,8 +1,4 @@
-import {
-	queryOptions,
-	useInfiniteQuery,
-	useQuery,
-} from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
 	normalizeAnimeList,
@@ -35,27 +31,6 @@ function mapMoreLikeThisItems(
 			matchReasons: Array.isArray(raw?.matchReasons) ? raw.matchReasons : [],
 		};
 	});
-}
-
-const moreLikeThisOptions = (id: number | string, limit = 18) =>
-	queryOptions({
-		queryKey: ["anime", "more-like-this", id, limit],
-		queryFn: async (): Promise<MoreLikeThisItem[]> => {
-			const payload = (await getMoreLikeThisFn({
-				data: { id, limit },
-			})) as MoreLikeThisResponse;
-			return mapMoreLikeThisItems(payload);
-		},
-		enabled: Boolean(id),
-		staleTime: 1000 * 60 * 5,
-		gcTime: 1000 * 60 * 30,
-		refetchOnWindowFocus: false,
-		refetchOnReconnect: true,
-		retry: 1,
-	});
-
-export function useMoreLikeThis(id: number | string, limit = 18) {
-	return useQuery(moreLikeThisOptions(id, limit));
 }
 
 export function useMoreLikeThisInfinite(

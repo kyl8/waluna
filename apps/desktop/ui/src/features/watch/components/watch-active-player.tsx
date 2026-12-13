@@ -4,7 +4,6 @@ import type { PlaybackProgressSnapshot } from "@/components/player/player-contra
 import { getPrimarySrc } from "@/components/player/utils/source-utils";
 import { usePluginPlayerBridge } from "@/hooks/usePluginPlayerBridge";
 import { usePlayerOperationLifecycle } from "@/lib/observability-store";
-import { walunaSocket } from "@/lib/waluna-socket";
 import { testSourceAuthFn } from "@/server/sources";
 import type { useWatchScreen } from "../hooks/use-watch-screen";
 import { useWatchSourceAuth } from "../hooks/use-watch-source-auth";
@@ -74,18 +73,41 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 		[currentSrc, queryClient, watch.isTorrent, watch.search.source],
 	);
 	const lastEventRef = useRef<string>("");
+	const lastPlaybackRef = useRef<{
+		currentTime: number;
+		duration: number;
+		paused: boolean;
+	} | null>(null);
+	const metadataSyncedRef = useRef(false);
+	const syncedAnimeKeyRef = useRef<string>("");
 
-	const pluginContext = useMemo(
-		() => ({
-			anime: watch.anime
-				? {
-						title: watch.anime.title,
-						anilistId: watch.anime.id,
-						coverImage: watch.anime.coverImage,
-						format: watch.anime.format,
-						totalEpisodes: watch.anime.episodes,
-					}
-				: null,
+	const pluginContext = useMemo(() => {
+		const animeMeta = watch.anime
+			? {
+					title: watch.anime.titles?.display || watch.anime.title,
+					romajiTitle: watch.anime.titles?.romaji || watch.anime.romajiTitle,
+					englishTitle: watch.anime.titles?.english,
+					anilistId: watch.anime.ids?.anilist || watch.anime.id,
+					coverImage:
+						watch.anime.artwork?.poster ||
+						watch.anime.artwork?.coverLarge ||
+						watch.anime.artwork?.cover ||
+						watch.anime.coverImage,
+					bannerImage:
+						watch.anime.artwork?.banner || watch.anime.bannerImage,
+					format: watch.anime.format,
+					totalEpisodes: watch.anime.episodes,
+					trailerUrl:
+						watch.anime.trailer?.site === "youtube" && watch.anime.trailer?.id
+							? `https://www.youtube.com/watch?v=${watch.anime.trailer.id}`
+							: watch.anime.trailerUrl,
+				}
+			: watch.title && watch.title !== "Unknown Anime"
+				? { title: watch.title }
+				: null;
+
+		return {
+			anime: animeMeta,
 			episode: watch.currentEpData
 				? {
 						number: watch.currentEpData.number,
@@ -93,19 +115,20 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 							watch.currentEpData.title,
 							watch.currentEpData.number,
 						),
+						image: watch.currentEpData.image || undefined,
 						source: watch.search.source,
 					}
 				: { number: watch.search.ep, source: watch.search.source },
 			stream: watch.resolvedSrc ? { type: "direct" } : null,
-		}),
-		[
-			watch.anime,
-			watch.currentEpData,
-			watch.search.ep,
-			watch.search.source,
-			watch.resolvedSrc,
-		],
-	);
+		};
+	}, [
+		watch.anime,
+		watch.title,
+		watch.currentEpData,
+		watch.search.ep,
+		watch.search.source,
+		watch.resolvedSrc,
+	]);
 
 	const bridge = usePluginPlayerBridge({
 		context: pluginContext,
@@ -113,39 +136,86 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 
 	useEffect(() => {
 		lastEventRef.current = "";
+		lastPlaybackRef.current = null;
+		metadataSyncedRef.current = false;
+		syncedAnimeKeyRef.current = "";
 	}, [watch.search.ep, watch.torrentId, watch.resolvedSrc]);
+
+	useEffect(() => {
+		const pb = lastPlaybackRef.current;
+		const title = pluginContext.anime?.title;
+		if (!pb || !title) return;
+		if (lastEventRef.current !== "play" && lastEventRef.current !== "pause") {
+			return;
+		}
+		const key = [
+			title,
+			pluginContext.anime?.anilistId ?? "",
+			pluginContext.anime?.coverImage ?? "",
+			pluginContext.episode?.number ?? "",
+			pluginContext.episode?.title ?? "",
+			pluginContext.episode?.image ?? "",
+		].join("|");
+		if (syncedAnimeKeyRef.current === key) return;
+		syncedAnimeKeyRef.current = key;
+		bridge.sendMetadataReady(pb.currentTime, pb.duration, pb.paused);
+	}, [pluginContext, bridge]);
 
 	const handlePlaybackProgress = useCallback(
 		(snapshot: PlaybackProgressSnapshot) => {
 			watch.handlePlaybackProgress(snapshot);
-			const socketPayload = {
-				session_id: String(
-					watch.torrentId ||
-						`${watch.search.source || "source"}:${watch.search.animeId || watch.search.name || "watch"}:${watch.search.ep || 1}`,
-				),
-				position_seconds: snapshot.currentTime,
-				duration_seconds: snapshot.duration,
-				event: snapshot.event,
-			};
 
 			switch (snapshot.event) {
 				case "play":
-					walunaSocket.send("playback.play", socketPayload);
-					if (lastEventRef.current !== "play") {
+					lastPlaybackRef.current = {
+						currentTime: snapshot.currentTime,
+						duration: snapshot.duration,
+						paused: false,
+					};
+					if (lastEventRef.current === "pause") {
+						bridge.sendResume(snapshot.currentTime, snapshot.duration);
+					} else if (lastEventRef.current !== "play") {
 						bridge.sendPlay(snapshot.currentTime, snapshot.duration);
-						lastEventRef.current = "play";
+					}
+					lastEventRef.current = "play";
+					if (snapshot.duration > 0) {
+						metadataSyncedRef.current = true;
+					}
+					break;
+				case "loadedmetadata":
+					lastPlaybackRef.current = {
+						currentTime: snapshot.currentTime,
+						duration: snapshot.duration,
+						paused: lastEventRef.current === "pause",
+					};
+					if (
+						snapshot.duration > 0 &&
+						!metadataSyncedRef.current &&
+						(lastEventRef.current === "play" || lastEventRef.current === "pause")
+					) {
+						metadataSyncedRef.current = true;
+						bridge.sendMetadataReady(
+							snapshot.currentTime,
+							snapshot.duration,
+							lastEventRef.current === "pause",
+						);
 					}
 					break;
 				case "pause":
-					walunaSocket.send("playback.pause", socketPayload);
+					lastPlaybackRef.current = {
+						currentTime: snapshot.currentTime,
+						duration: snapshot.duration,
+						paused: true,
+					};
 					bridge.sendPause(snapshot.currentTime, snapshot.duration);
 					lastEventRef.current = "pause";
 					break;
 				case "seek":
-					walunaSocket.send("playback.seek", {
-						...socketPayload,
-						position_seconds: snapshot.currentTime,
-					});
+					lastPlaybackRef.current = {
+						currentTime: snapshot.currentTime,
+						duration: snapshot.duration,
+						paused: lastEventRef.current === "pause",
+					};
 					bridge.sendSeek(
 						snapshot.currentTime,
 						snapshot.duration,
@@ -153,23 +223,37 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 					);
 					break;
 				case "ended":
-					walunaSocket.send("playback.stop", socketPayload);
+					lastPlaybackRef.current = null;
 					bridge.sendEnded();
 					lastEventRef.current = "ended";
 					break;
-				case "timeupdate":
-					walunaSocket.send("client.report_progress", socketPayload);
-					bridge.sendTimeupdate(snapshot.currentTime, snapshot.duration, false);
+				case "timeupdate": {
+					const isPaused = lastEventRef.current === "pause";
+					lastPlaybackRef.current = {
+						currentTime: snapshot.currentTime,
+						duration: snapshot.duration,
+						paused: isPaused,
+					};
+					if (snapshot.duration > 0 && !metadataSyncedRef.current) {
+						metadataSyncedRef.current = true;
+						bridge.sendMetadataReady(
+							snapshot.currentTime,
+							snapshot.duration,
+							isPaused,
+						);
+					} else {
+						bridge.sendTimeupdate(
+							snapshot.currentTime,
+							snapshot.duration,
+							isPaused,
+						);
+					}
 					break;
+				}
 			}
 		},
 		[
 			watch.handlePlaybackProgress,
-			watch.torrentId,
-			watch.search.source,
-			watch.search.animeId,
-			watch.search.name,
-			watch.search.ep,
 			bridge,
 		],
 	);
@@ -197,7 +281,12 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 			playerSrc={watch.resolvedSrc}
 			poster={watch.currentEpData?.image}
 			title={watch.title}
-			season={watch.torrentSeason}
+			season={
+				watch.torrentSeason ||
+				(watch.title && watch.title !== "Unknown Anime"
+					? watch.title
+					: undefined)
+			}
 			episodeTitle={watch.subtitle}
 			episodes={watch.playerEpisodes}
 			currentEpisodeIndex={watch.playerEpisodeIndex}

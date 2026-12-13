@@ -9,7 +9,7 @@ pub const NAMESPACE: &str = "anime_metadata";
 pub const RESPONSE_NAMESPACE: &str = "anime_responses";
 const CACHE_KEY_VERSION: &str = "v2";
 const TMDB_CACHE_KEY_VERSION: &str = "v3";
-const MERGED_CACHE_KEY_VERSION: &str = "v10";
+const MERGED_CACHE_KEY_VERSION: &str = "v11";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CachePolicy {
@@ -265,7 +265,7 @@ mod tests {
         );
         assert_eq!(
             merged_anime_cache_key(21, "pt-BR"),
-            "v10:anime:merged:21:pt-BR"
+            "v11:anime:merged:21:pt-BR"
         );
     }
 

@@ -527,7 +527,7 @@ pub(super) fn install_downloads_api(
             let client = block_on_async(crate::api::handlers::torrent::get_client())
                 .map_err(mlua::Error::RuntimeError)?
                 .map_err(mlua::Error::RuntimeError)?;
-            block_on_async(client.pause_torrent(&id))
+            block_on_async(client.set_paused(&id, true))
                 .map_err(mlua::Error::RuntimeError)?
                 .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
         })
@@ -542,7 +542,7 @@ pub(super) fn install_downloads_api(
             let client = block_on_async(crate::api::handlers::torrent::get_client())
                 .map_err(mlua::Error::RuntimeError)?
                 .map_err(mlua::Error::RuntimeError)?;
-            block_on_async(client.start_torrent(&id))
+            block_on_async(client.set_paused(&id, false))
                 .map_err(mlua::Error::RuntimeError)?
                 .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
         })

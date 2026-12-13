@@ -1,4 +1,3 @@
-use serde::Serialize;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -32,11 +31,11 @@ macro_rules! run_catalog_operation {
                             "primary catalog provider unavailable; fallback selected"
                         );
                     }
-                    return Ok((results, Self::selection_for($provider.as_ref())));
+                    return Ok((results, provider_name));
                 }
                 Ok(_) => {
                     if empty_selection.is_none() {
-                        empty_selection = Some(Self::selection_for($provider.as_ref()));
+                        empty_selection = Some(provider_name);
                     }
                 }
                 Err(error) => {
@@ -51,18 +50,6 @@ macro_rules! run_catalog_operation {
         return Err(last_error
             .unwrap_or_else(|| AppError::ExternalApi("No anime sources available".into())));
     }};
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SourceComparison {
-    pub anilist: Option<u128>,
-    pub tmdb: Option<u128>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SourceSelection {
-    pub chosen: String,
-    pub comparison: SourceComparison,
 }
 
 impl AnimeSearchService {
@@ -87,34 +74,31 @@ impl AnimeSearchService {
         }
     }
 
-    fn selection_for(provider: &dyn AnimeProvider) -> SourceSelection {
-        SourceSelection {
-            chosen: provider.name().to_string(),
-            comparison: SourceComparison {
-                anilist: None,
-                tmdb: None,
-            },
-        }
-    }
-
-    pub async fn search(
+    fn provider_candidates_for_search(
         &self,
-        query: &str,
+        filters: &SearchFilters,
         forced_source: Option<&str>,
-        pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
-        run_catalog_operation!(
-            self,
-            forced_source,
-            provider => provider.search(query, pagination).await
-        )
+    ) -> Vec<Arc<dyn AnimeProvider>> {
+        let mut candidates = self.provider_candidates(forced_source);
+        if forced_source.is_none()
+            && filters
+                .search
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        {
+            // TMDB collapses multi-season anime (e.g. Durarara!! + x2 Shou/Ten/Ketsu,
+            // Mushishi) into a single TV show entry. Prefer AniList for text search so
+            // all seasons/entries appear, keeping TMDB as fallback and shelf primary.
+            candidates.sort_by_key(|provider| if provider.name() == "anilist" { 0 } else { 1 });
+        }
+        candidates
     }
 
     pub async fn get_popular(
         &self,
         forced_source: Option<&str>,
         pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
         run_catalog_operation!(
             self,
             forced_source,
@@ -126,7 +110,7 @@ impl AnimeSearchService {
         &self,
         forced_source: Option<&str>,
         pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
         run_catalog_operation!(
             self,
             forced_source,
@@ -138,7 +122,7 @@ impl AnimeSearchService {
         &self,
         forced_source: Option<&str>,
         pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
         run_catalog_operation!(
             self,
             forced_source,
@@ -150,7 +134,7 @@ impl AnimeSearchService {
         &self,
         forced_source: Option<&str>,
         pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
         run_catalog_operation!(
             self,
             forced_source,
@@ -158,31 +142,39 @@ impl AnimeSearchService {
         )
     }
 
-    pub async fn search_by_genre(
-        &self,
-        genres: &[String],
-        forced_source: Option<&str>,
-        pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
-        run_catalog_operation!(
-            self,
-            forced_source,
-            provider => provider.search_by_genre(genres, pagination).await
-        )
-    }
-
-    /// Flexible search combining the filters supported by the selected provider.
     pub async fn advanced_search(
         &self,
         filters: &SearchFilters,
         forced_source: Option<&str>,
         pagination: Pagination,
-    ) -> AppResult<(Vec<AnimeSummary>, SourceSelection)> {
-        run_catalog_operation!(
-            self,
-            forced_source,
-            provider => provider.advanced_search(filters, pagination).await
-        )
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
+        let candidates = self.provider_candidates_for_search(filters, forced_source);
+        if candidates.is_empty() {
+            return Err(AppError::ExternalApi("No anime sources available".into()));
+        }
+        let mut last_error = None;
+        let mut empty_selection = None;
+        for provider in candidates {
+            let provider_name = provider.name();
+            match provider.advanced_search(filters, pagination).await {
+                Ok(results) if !results.is_empty() => {
+                    return Ok((results, provider_name));
+                }
+                Ok(_) => {
+                    if empty_selection.is_none() {
+                        empty_selection = Some(provider_name);
+                    }
+                }
+                Err(error) => {
+                    warn!(provider = provider_name, %error, "catalog provider failed");
+                    last_error = Some(error);
+                }
+            }
+        }
+        if let Some(selection) = empty_selection {
+            return Ok((Vec::new(), selection));
+        }
+        Err(last_error.unwrap_or_else(|| AppError::ExternalApi("No anime sources available".into())))
     }
 }
 
@@ -201,5 +193,28 @@ mod tests {
 
         assert_eq!(providers, vec!["tmdb", "anilist"]);
         assert_eq!(PRIMARY_CATALOG_PROVIDER, "tmdb");
+    }
+
+    #[tokio::test]
+    async fn text_search_prefers_anilist_to_preserve_multi_season_entries() {
+        let service = AnimeSearchService::new().await;
+        let text_filters = SearchFilters {
+            search: Some("durarara".to_string()),
+            ..SearchFilters::default()
+        };
+        let text_order: Vec<_> = service
+            .provider_candidates_for_search(&text_filters, None)
+            .into_iter()
+            .map(|p| p.name())
+            .collect();
+        assert_eq!(text_order, vec!["anilist", "tmdb"]);
+
+        let shelf_filters = SearchFilters::default();
+        let shelf_order: Vec<_> = service
+            .provider_candidates_for_search(&shelf_filters, None)
+            .into_iter()
+            .map(|p| p.name())
+            .collect();
+        assert_eq!(shelf_order, vec!["tmdb", "anilist"]);
     }
 }

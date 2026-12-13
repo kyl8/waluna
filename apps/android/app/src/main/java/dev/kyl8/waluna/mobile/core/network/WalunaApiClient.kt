@@ -1,6 +1,5 @@
 package dev.kyl8.waluna.mobile.core.network
 
-import android.os.Build
 import android.util.Log
 import android.os.SystemClock
 import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
@@ -86,50 +85,11 @@ sealed class WalunaNetworkException(message: String, cause: Throwable? = null) :
 }
 
 @Serializable
-private data class PairClaimRequest(
-    val sessionId: String,
-    val secret: String,
-    val deviceName: String,
-)
-
-@Serializable
-private data class PairClaimResponse(
-    val ok: Boolean = false,
-    val deviceId: String? = null,
-    val error: String? = null,
-)
-
-@Serializable
-private data class NativePlaybackCapabilities(
-    @SerialName("native_player") val nativePlayer: Boolean = true,
-    @SerialName("direct_stream") val directStream: Boolean = true,
-    val hls: Boolean = false,
-    val webview: Boolean = false,
-)
-
-@Serializable
 private data class NativePlaybackTicketRequest(
     @SerialName("playback_id") val playbackId: String,
-    @SerialName("preferred_mode") val preferredMode: String,
     @SerialName("stream_path") val streamPath: String,
     @SerialName("mode_hint") val modeHint: String,
     @SerialName("resume_ms") val resumeMs: Long,
-    @SerialName("client_type") val clientType: String = "android",
-    @SerialName("playback_engine") val playbackEngine: String,
-    val capabilities: NativePlaybackCapabilities = NativePlaybackCapabilities(),
-)
-
-@Serializable
-private data class NativePlaybackTicketResponse(
-    val ok: Boolean = false,
-    @SerialName("playback_id") val playbackId: String = "",
-    val mode: String = "",
-    @SerialName("stream_path") val streamPath: String = "",
-    @SerialName("mime_type") val mimeType: String = "application/octet-stream",
-    val headers: Map<String, String> = emptyMap(),
-    @SerialName("expires_in") val expiresIn: Long = 0,
-    @SerialName("resume_ms") val resumeMs: Long = 0,
-    val message: String? = null,
 )
 
 @Serializable
@@ -170,37 +130,15 @@ class WalunaApiClient(
     private val client: HttpClient,
     private val preferences: WalunaPreferences,
 ) {
-    suspend fun validate(target: ServerTarget) {
+    suspend fun validate(baseUrl: String) {
         val response = safely {
-            client.get("${target.baseUrl}/api/health") {
+            client.get("$baseUrl/api/health") {
                 header(HttpHeaders.Accept, ContentType.Application.Json)
                 header(CLIENT_HEADER, "android-native")
             }
         }
         ensureSuccess(response)
-        var cookie: String? = null
-        if (target.pairSession != null && target.pairSecret != null) {
-            val claim = safely {
-                client.post("${target.baseUrl}/api/pair/claim") {
-                    contentType(ContentType.Application.Json)
-                    header(CLIENT_HEADER, "android-native")
-                    setBody(
-                        PairClaimRequest(
-                            sessionId = target.pairSession,
-                            secret = target.pairSecret,
-                            deviceName = "Waluna Mobile ${Build.MODEL}",
-                        ),
-                    )
-                }
-            }
-            ensureSuccess(claim)
-            val payload = decode<PairClaimResponse>(claim)
-            if (!payload.ok) throw WalunaNetworkException.Http(claim.status.value, payload.error ?: "Pareamento recusado")
-            cookie = claim.headers.getAll(HttpHeaders.SetCookie)
-                ?.firstOrNull()
-                ?.substringBefore(';')
-        }
-        preferences.setServer(target.baseUrl, cookie)
+
     }
 
     suspend fun trending(limit: Int = 30): AnimeListResponse = get("/anime/trending") { parameter("per_page", limit) }
@@ -264,7 +202,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.patch(absolute("/app/settings", prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(SettingsPatchRequest(patch))
             }
@@ -287,7 +225,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.patch(absolute("/profiles/${id.pathSegment()}", prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(ProfileMutationRequest(name.trim(), avatar?.takeIf(String::isNotBlank), accentColor?.takeIf(String::isNotBlank)))
             }
@@ -299,7 +237,7 @@ class WalunaApiClient(
     suspend fun deleteProfile(id: String) {
         val prefs = preferences.state.first()
         val response = request {
-            client.delete(absolute("/profiles/${id.pathSegment()}", prefs.serverUrl)) { addCommonHeaders(prefs.sessionCookie) }
+            client.delete(absolute("/profiles/${id.pathSegment()}", prefs.serverUrl)) { addCommonHeaders() }
         }
         ensureSuccess(response)
     }
@@ -341,7 +279,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.patch(absolute("/library/anime/$id", prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(PatchLibraryAnimeRequest(status = status, favorite = favorite))
             }
@@ -354,7 +292,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.delete(absolute("/library/anime/$id", prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
             }
         }
         ensureSuccess(response)
@@ -616,43 +554,30 @@ class WalunaApiClient(
         post("/sources/${id.pathSegment()}/auth/test", JsonObject(emptyMap()))
     suspend fun playbackTicket(
         payload: NativePlayerOpenPayload,
-        preferredMode: String,
-        engine: String,
     ): PlaybackTicket {
         val prefs = preferences.state.first()
         val response = request {
             client.post(absolute("/api/native/playback-ticket", prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
-                header("X-Waluna-Playback-Engine", engine)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(
                     NativePlaybackTicketRequest(
                         playbackId = NativePlayerOpenPayload.normalizePlaybackId(payload.playbackId),
-                        preferredMode = preferredMode,
                         streamPath = payload.streamPath,
                         modeHint = payload.modeHint,
                         resumeMs = payload.startMs,
-                        playbackEngine = engine,
                     ),
                 )
             }
         }
         ensureSuccess(response)
-        val ticket = decode<NativePlaybackTicketResponse>(response)
+        val ticket = decode<PlaybackTicket>(response)
         if (!ticket.ok || ticket.streamPath.isBlank()) {
             throw WalunaNetworkException.InvalidResponse(
                 IllegalStateException(ticket.message ?: "Ticket de reprodução recusado"),
             )
         }
-        return PlaybackTicket(
-            playbackId = ticket.playbackId,
-            mode = ticket.mode,
-            streamPath = ticket.streamPath,
-            mimeType = ticket.mimeType,
-            headers = ticket.headers,
-            expiresIn = ticket.expiresIn,
-            resumeMs = ticket.resumeMs,
-        )
+        return ticket
     }
 
     suspend fun absoluteUrl(path: String): String {
@@ -686,7 +611,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.get(absolute(path, prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 block()
             }
         }
@@ -698,7 +623,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.post(absolute(path, prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
@@ -714,7 +639,7 @@ class WalunaApiClient(
         val prefs = preferences.state.first()
         val response = request {
             client.post(absolute(path, prefs.serverUrl)) {
-                addCommonHeaders(prefs.sessionCookie)
+                addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
@@ -733,10 +658,9 @@ class WalunaApiClient(
         return ApiRoute.resolve(base, path)
     }
 
-    private fun io.ktor.client.request.HttpRequestBuilder.addCommonHeaders(sessionCookie: String?) {
+    private fun io.ktor.client.request.HttpRequestBuilder.addCommonHeaders() {
         header(HttpHeaders.Accept, ContentType.Application.Json)
         header(CLIENT_HEADER, "android-native")
-        sessionCookie?.let { header(HttpHeaders.Cookie, it) }
     }
 
     private suspend fun request(block: suspend () -> HttpResponse): HttpResponse {

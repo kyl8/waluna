@@ -79,10 +79,6 @@ pub fn write_nekobt_api_key(
     })
 }
 
-pub fn user_keys_path() -> PathBuf {
-    user_keys_path_from(None)
-}
-
 fn parse_torrent_bootstrap_config(root: &Value) -> Option<TorrentBootstrapConfig> {
     let torrent = root.get("torrent")?;
     let provider = torrent

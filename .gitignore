@@ -102,6 +102,13 @@ userkeys.json
 /docs/*
 !/docs/screenshots/
 
+# Unused local art drafts & pose references
+/apps/assets/_drafts/
+/apps/assets/**/model-poses/
+/apps/assets/**/pose-studies/
+/apps/assets/**/poses-studies/
+/apps/assets/**/splash-layers/
+
 # Vite / Rollup / caches
 .vite/
 .rollup.cache

@@ -4,6 +4,7 @@ import type { CatalogFilters } from "@/features/catalog/types/catalog.types";
 import { useDeferredVisibility } from "@/features/home/hooks/useDeferredVisibility";
 import {
 	createExclusionSets,
+	fillGenreRow,
 	filterUniqueHomeItems,
 } from "@/features/home/utils/home-dedup";
 import { useCatalogAnime, useCatalogGenres } from "@/hooks/useCatalog";
@@ -25,7 +26,6 @@ const CURATED_GENRES = [
 const EXCLUDED_HOME_GENRES = new Set(["ecchi", "hentai"]);
 const GENRE_ROW_LIMIT = 18;
 const MIN_UNIQUE_GENRE_ITEMS = 12;
-const GENRE_ROW_INTRINSIC_HEIGHT_PX = 330;
 
 export function GenreBrowseSection({
 	excludedItems = [],
@@ -63,11 +63,8 @@ export function GenreBrowseSection({
 		return (
 			<div
 				ref={visibility.ref}
-				className="waluna-offscreen-section"
+				className="waluna-offscreen-section min-h-[1680px]"
 				aria-hidden="true"
-				style={{
-					minHeight: `${Math.min(6, CURATED_GENRES.length) * GENRE_ROW_INTRINSIC_HEIGHT_PX}px`,
-				}}
 			/>
 		);
 	}
@@ -131,8 +128,7 @@ function GenreMediaRow({
 	);
 	const needsPage2 =
 		isActive &&
-		!page1.isLoading &&
-		!page1.isError &&
+		page1.data?.ok === true &&
 		uniquePage1.length < MIN_UNIQUE_GENRE_ITEMS;
 	const page2 = useCatalogAnime(filters, 2, needsPage2);
 	const page2Items = useMemo(
@@ -140,43 +136,27 @@ function GenreMediaRow({
 		[page2.data],
 	);
 	const items = useMemo(() => {
-		const combined = filterUniqueHomeItems(
-			[...uniquePage1, ...page2Items],
+		const candidates = [...page1Items, ...page2Items];
+		const preferred = filterUniqueHomeItems(
+			candidates,
 			exclusions.ids,
 			exclusions.titles,
 			GENRE_ROW_LIMIT,
 		);
-		if (combined.length > 0) return combined;
-		return filterUniqueHomeItems(
-			page1Items,
-			new Set(),
-			new Set(),
-			GENRE_ROW_LIMIT,
-		);
-	}, [uniquePage1, page2Items, page1Items, exclusions]);
+		return fillGenreRow(candidates, preferred, MIN_UNIQUE_GENRE_ITEMS);
+	}, [page2Items, page1Items, exclusions]);
 
 	useEffect(() => {
 		if (!isActive || page1.isLoading) return;
 		onItemsChange(genre, items);
 	}, [genre, isActive, items, onItemsChange, page1.isLoading]);
 
-	if (!isActive) {
-		return (
-			<div
-				ref={visibility.ref}
-				className="waluna-offscreen-section"
-				aria-hidden="true"
-				style={{ minHeight: `${GENRE_ROW_INTRINSIC_HEIGHT_PX}px` }}
-			/>
-		);
-	}
-
 	return (
 		<div ref={visibility.ref} className="waluna-offscreen-section">
 			<MediaRow
 				title={genre}
 				items={items}
-				isLoading={page1.isLoading || (needsPage2 && page2.isLoading)}
+				isLoading={!isActive || page1.isPending || (needsPage2 && page2.isPending)}
 			/>
 		</div>
 	);

@@ -38,7 +38,7 @@ export function StartupSetup({ onComplete }: { onComplete: () => void }) {
 			<main className="w-full max-w-lg space-y-6">
 				<header className="flex items-center gap-3.5">
 					<img
-						src="/lain.png"
+						src="/brand/icon.svg"
 						alt="Waluna"
 						className="size-10 rounded-xl object-cover"
 					/>

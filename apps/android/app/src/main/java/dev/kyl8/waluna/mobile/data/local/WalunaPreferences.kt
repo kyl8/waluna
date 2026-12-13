@@ -22,7 +22,6 @@ enum class PlayerEnginePreference(val wireValue: String) {
 
 data class NativePreferences(
     val serverUrl: String = "",
-    val sessionCookie: String? = null,
     val playerEngine: PlayerEnginePreference = PlayerEnginePreference.LIBMPV,
 )
 
@@ -30,22 +29,13 @@ class WalunaPreferences(private val context: Context) {
     val state: Flow<NativePreferences> = context.walunaDataStore.data.map { values ->
         NativePreferences(
             serverUrl = values[SERVER_URL].orEmpty(),
-            sessionCookie = values[SESSION_COOKIE],
             playerEngine = PlayerEnginePreference.from(values[PLAYER_ENGINE]),
         )
     }
 
-    suspend fun setServer(url: String, sessionCookie: String? = null) {
+    suspend fun setServer(url: String) {
         val normalized = url.trimEnd('/')
-        context.walunaDataStore.edit { values ->
-            val previousUrl = values[SERVER_URL]?.trimEnd('/')
-            values[SERVER_URL] = normalized
-            if (!sessionCookie.isNullOrBlank()) {
-                values[SESSION_COOKIE] = sessionCookie
-            } else if (previousUrl != normalized) {
-                values.remove(SESSION_COOKIE)
-            }
-        }
+        context.walunaDataStore.edit { it[SERVER_URL] = normalized }
     }
 
     suspend fun setPlayerEngine(engine: PlayerEnginePreference) {
@@ -55,7 +45,6 @@ class WalunaPreferences(private val context: Context) {
     suspend fun disconnect() {
         context.walunaDataStore.edit {
             it.remove(SERVER_URL)
-            it.remove(SESSION_COOKIE)
         }
     }
 
@@ -70,7 +59,6 @@ class WalunaPreferences(private val context: Context) {
 
     private companion object {
         val SERVER_URL = stringPreferencesKey("server_url")
-        val SESSION_COOKIE = stringPreferencesKey("server_session_cookie")
         val PLAYER_ENGINE = stringPreferencesKey("player_engine")
     }
 }

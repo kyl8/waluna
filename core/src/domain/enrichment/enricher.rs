@@ -35,16 +35,8 @@ pub async fn enrich_detail_locale(
         mal_id: None,
     };
 
-    let mapping_type = match anizip.fetch_metadata(query).await {
-        Ok(Some(meta)) => {
-            let mapping_type = meta
-                .mappings
-                .as_ref()
-                .and_then(|mapping| mapping.anime_type.clone());
-            adapters::anizip::apply_anizip_to_detail(&mut detail, &meta);
-            mapping_type
-        }
-        Ok(None) => None,
+    let anizip_meta = match anizip.fetch_metadata(query).await {
+        Ok(meta) => meta,
         Err(e) => {
             warn!(
                 "AniZip enrichment failed for detail id {}: {}",
@@ -53,6 +45,16 @@ pub async fn enrich_detail_locale(
             None
         }
     };
+    let mapping_type = anizip_meta
+        .as_ref()
+        .and_then(|meta| meta.mappings.as_ref())
+        .and_then(|mapping| mapping.anime_type.clone());
+    let primary_season = anizip_meta
+        .as_ref()
+        .and_then(adapters::anizip::infer_primary_season);
+    if let Some(meta) = anizip_meta.as_ref() {
+        adapters::anizip::apply_mappings_to_detail(&mut detail, meta);
+    }
 
     let tmdb_id = detail.ids.tmdb.clone();
     let format_hint = match detail.format {
@@ -61,27 +63,37 @@ pub async fn enrich_detail_locale(
     };
     let title_candidates = title_candidates_for(&detail.titles);
     let media_type = tmdb_media_type(mapping_type.as_deref(), detail.format);
+    let is_subsequent_season_hint = primary_season.is_some_and(|season| season > 1);
 
     // These resources are independent once Ani.zip has supplied the exact IDs.
-    // Loading them together keeps hover previews responsive even during AniList outages.
+    // Subsequent seasons (e.g. Mushi-Shi Zoku Shou) must not pull Season 1's series logo,
+    // backdrop, poster, or trailer from shared Fanart.tv/TMDB/AniZip series IDs.
     let (
         fanart_artwork,
         localized_metadata,
+        season_metadata,
         poster,
         poster_no_logo,
         fanart_urls,
         tmdb_logo,
         tmdb_trailer,
     ) = tokio::join!(
-        fetch_fanart_artwork(
-            &fanarttv,
-            &tmdb,
-            detail.ids.tvdb,
-            tmdb_id.as_deref(),
-            format_hint,
-            &title_candidates,
-            detail.year,
-        ),
+        async {
+            if is_subsequent_season_hint {
+                crate::infra::external::fanarttv::FanartTvArtwork::default()
+            } else {
+                fetch_fanart_artwork(
+                    &fanarttv,
+                    &tmdb,
+                    detail.ids.tvdb,
+                    tmdb_id.as_deref(),
+                    format_hint,
+                    &title_candidates,
+                    detail.year,
+                )
+                .await
+            }
+        },
         async {
             match tmdb_id.as_deref() {
                 Some(tmdb_id) => {
@@ -91,16 +103,61 @@ pub async fn enrich_detail_locale(
                 None => None,
             }
         },
-        tmdb.fetch_best_poster(tmdb_id.as_deref(), media_type.as_str()),
-        tmdb.fetch_best_textless_poster(tmdb_id.as_deref(), media_type.as_str()),
-        tmdb.fetch_best_fanarts(tmdb_id.as_deref(), media_type.as_str()),
-        tmdb.fetch_best_logo(tmdb_id.as_deref(), media_type.as_str()),
-        tmdb.fetch_best_trailer(tmdb_id.as_deref(), media_type.as_str()),
+        async {
+            match primary_season.filter(|&season| season > 1) {
+                Some(season) => {
+                    tmdb.fetch_localized_season_metadata(
+                        tmdb_id.as_deref(),
+                        media_type.as_str(),
+                        season,
+                        locale,
+                    )
+                    .await
+                }
+                None => None,
+            }
+        },
+        async {
+            if is_subsequent_season_hint {
+                None
+            } else {
+                tmdb.fetch_best_poster(tmdb_id.as_deref(), media_type.as_str())
+                    .await
+            }
+        },
+        async {
+            if is_subsequent_season_hint {
+                None
+            } else {
+                tmdb.fetch_best_textless_poster(tmdb_id.as_deref(), media_type.as_str())
+                    .await
+            }
+        },
+        async {
+            if is_subsequent_season_hint {
+                Vec::new()
+            } else {
+                tmdb.fetch_best_fanarts(tmdb_id.as_deref(), media_type.as_str())
+                    .await
+            }
+        },
+        async {
+            if is_subsequent_season_hint {
+                None
+            } else {
+                tmdb.fetch_best_logo(tmdb_id.as_deref(), media_type.as_str())
+                    .await
+            }
+        },
+        async {
+            if is_subsequent_season_hint {
+                None
+            } else {
+                tmdb.fetch_best_trailer(tmdb_id.as_deref(), media_type.as_str())
+                    .await
+            }
+        },
     );
-
-    if adapters::fanarttv::apply_to_detail(&mut detail, &fanart_artwork) {
-        push_enriched_from(&mut detail.meta, "fanarttv");
-    }
 
     let validation_titles = [
         detail.titles.display.as_str(),
@@ -123,7 +180,24 @@ pub async fn enrich_detail_locale(
             .and_then(|metadata| metadata.year),
         media_type == TmdbMediaType::Movie,
     );
-    if validation.safe_to_apply {
+
+    let matches_root_series = should_use_series_root_assets(
+        primary_season,
+        &detail.titles,
+        detail.year,
+        localized_metadata.as_ref(),
+    );
+
+    if matches_root_series {
+        if let Some(meta) = anizip_meta.as_ref() {
+            adapters::anizip::apply_images_to_detail(&mut detail, meta);
+        }
+        if adapters::fanarttv::apply_to_detail(&mut detail, &fanart_artwork) {
+            push_enriched_from(&mut detail.meta, "fanarttv");
+        }
+    }
+
+    if validation.safe_to_apply && matches_root_series {
         adapters::tmdb::fill_artwork(&mut detail.artwork, poster, poster_no_logo, fanart_urls);
 
         if detail.artwork.logo.is_none() {
@@ -145,6 +219,37 @@ pub async fn enrich_detail_locale(
             localized_metadata.as_ref(),
             locale,
         ) {
+            push_enriched_from(&mut detail.meta, "tmdb");
+        }
+    } else if !matches_root_series {
+        if let Some(season_meta) = season_metadata {
+            if let Some(overview) = season_meta.overview {
+                detail.synopsis = Some(overview.clone());
+                detail.description = Some(overview);
+                detail.meta.language = locale.to_string();
+                detail.meta.translation_validated = true;
+                if !detail
+                    .meta
+                    .localized_fields
+                    .iter()
+                    .any(|field| field == "synopsis")
+                {
+                    detail.meta.localized_fields.push("synopsis".to_string());
+                }
+                push_enriched_from(&mut detail.meta, "tmdb");
+            }
+            if let Some(season_poster) = season_meta.poster {
+                detail.artwork.poster = Some(season_poster);
+                push_enriched_from(&mut detail.meta, "tmdb");
+            }
+        }
+        if validation.safe_to_apply
+            && adapters::tmdb::apply_localized_genres_and_studios_to_detail(
+                &mut detail,
+                localized_metadata.as_ref(),
+                locale,
+            )
+        {
             push_enriched_from(&mut detail.meta, "tmdb");
         }
     }
@@ -246,6 +351,28 @@ fn title_candidates_for(titles: &Titles) -> Vec<String> {
     .collect()
 }
 
+fn should_use_series_root_assets(
+    primary_season: Option<i32>,
+    titles: &Titles,
+    anilist_year: Option<i32>,
+    localized_metadata: Option<&crate::infra::external::tmdb::TmdbLocalizedMetadata>,
+) -> bool {
+    if primary_season.is_some_and(|season| season > 1) {
+        return false;
+    }
+
+    localized_metadata.is_none_or(|meta| {
+        let year_matches = match (anilist_year, meta.year) {
+            (Some(al_year), Some(tm_year)) => (al_year - tm_year).abs() <= 1,
+            _ => true,
+        };
+        let title_matches = meta.title.as_deref().is_none_or(|tmdb_title| {
+            adapters::tmdb::is_series_root_title_match(titles, anilist_year, tmdb_title, meta.year)
+        });
+        year_matches && title_matches
+    })
+}
+
 fn push_enriched_from(meta: &mut AnimeMeta, source: &str) {
     if !meta.enriched_from.iter().any(|item| item == source) {
         meta.enriched_from.push(source.to_string());
@@ -285,5 +412,48 @@ mod tests {
             TmdbMediaType::Movie
         );
         assert_eq!(tmdb_media_type(None, AnimeFormat::Ona), TmdbMediaType::Tv);
+    }
+
+    #[test]
+    fn subsequent_seasons_reject_parent_series_root_assets() {
+        let sequel_titles = Titles {
+            display: "MUSHI-SHI The Next Passage".to_string(),
+            romaji: Some("Mushishi Zoku Shou".to_string()),
+            english: Some("MUSHI-SHI The Next Passage".to_string()),
+            native: Some("蟲師 続章".to_string()),
+            portuguese: None,
+        };
+        let parent_meta = crate::infra::external::tmdb::TmdbLocalizedMetadata {
+            title: Some("Mushi-Shi".to_string()),
+            year: Some(2005),
+            ..Default::default()
+        };
+
+        assert!(!should_use_series_root_assets(
+            Some(2),
+            &sequel_titles,
+            Some(2014),
+            Some(&parent_meta),
+        ));
+        assert!(!should_use_series_root_assets(
+            Some(1),
+            &sequel_titles,
+            Some(2014),
+            Some(&parent_meta),
+        ));
+
+        let s1_titles = Titles {
+            display: "Mushishi".to_string(),
+            romaji: Some("Mushishi".to_string()),
+            english: Some("MUSHI-SHI".to_string()),
+            native: Some("蟲師".to_string()),
+            portuguese: None,
+        };
+        assert!(should_use_series_root_assets(
+            Some(1),
+            &s1_titles,
+            Some(2005),
+            Some(&parent_meta),
+        ));
     }
 }

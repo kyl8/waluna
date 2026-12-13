@@ -14,19 +14,6 @@ import { cn } from "@/lib/utils";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 import { TrendingCard } from "./trendingcard";
 
-const skeletonSlots = [
-	"slot-1",
-	"slot-2",
-	"slot-3",
-	"slot-4",
-	"slot-5",
-	"slot-6",
-	"slot-7",
-	"slot-8",
-	"slot-9",
-	"slot-10",
-];
-
 interface MediaRowProps {
 	title: string;
 	items: UnifiedAnimeItem[];
@@ -46,6 +33,7 @@ export function MediaRow({
 }: MediaRowProps) {
 	const settings = useInfoSettings();
 	const displayItems = useDisambiguatedItems(items);
+	const showSkeletons = isLoading && displayItems.length === 0;
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const scrollBusyRef = useRef(false);
 	const {
@@ -55,8 +43,12 @@ export function MediaRow({
 		leftMaskWidth,
 		railGap,
 		rightMaskWidth,
+		visibleSlots,
 		update: updateScrollState,
-	} = useRowScrollState(scrollRef, { itemCount: displayItems.length });
+	} = useRowScrollState(scrollRef, {
+		itemCount: displayItems.length,
+		loading: showSkeletons,
+	});
 	const scrollRow = useCallback(
 		(direction: -1 | 1) => {
 			if (scrollBusyRef.current) return;
@@ -79,13 +71,13 @@ export function MediaRow({
 		[updateScrollState],
 	);
 
-	const showSkeletons = isLoading && displayItems.length === 0;
 	if (!showSkeletons && displayItems.length === 0) return null;
 
 	return (
 		<section
 			className="group/row animate-in fade-in duration-300"
 			aria-label={title}
+			aria-busy={showSkeletons}
 			style={
 				eagerPosterCount > 0
 					? undefined
@@ -137,20 +129,24 @@ export function MediaRow({
 				)}
 				<div
 					ref={scrollRef}
-					className="home-row-scroll relative flex snap-x snap-mandatory scroll-px-1 overflow-x-auto scroll-smooth px-1 pb-4 pt-1 [--poster-target:132px] sm:[--poster-target:144px] lg:[--poster-target:152px] 2xl:[--poster-target:160px]"
+					className={cn(
+						"home-row-scroll relative flex snap-x snap-mandatory scroll-px-1 scroll-smooth px-1 pb-4 pt-1 [--poster-target:132px] sm:[--poster-target:144px] lg:[--poster-target:152px] 2xl:[--poster-target:160px]",
+						showSkeletons ? "overflow-hidden" : "overflow-x-auto",
+					)}
 					style={{ columnGap: railGap }}
 				>
 					{showSkeletons
-						? skeletonSlots.map((slot) => (
+						? Array.from({ length: visibleSlots || 10 }, (_, index) => `slot-${index}`).map((slot) => (
 								<div
 									key={slot}
 									data-media-row-item
+									aria-hidden="true"
 									className="shrink-0 snap-start"
 									style={{ width: posterWidth ?? "var(--poster-target)" }}
 								>
 									<Skeleton
 										containerClassName="block"
-										className="aspect-[2/3] rounded-lg"
+										className="aspect-[2/3] rounded-xl"
 									/>
 								</div>
 							))
@@ -217,10 +213,11 @@ export function RowArrowButton({
 
 export function useRowScrollState(
 	scrollRef: RefObject<HTMLDivElement | null>,
-	options?: { fixedGap?: number; itemCount?: number },
+	options?: { fixedGap?: number; itemCount?: number; loading?: boolean },
 ) {
 	const fixedGap = options?.fixedGap;
 	const itemCount = options?.itemCount ?? 0;
+	const loading = options?.loading ?? false;
 	const [state, setState] = useState({
 		canScrollLeft: false,
 		canScrollRight: false,
@@ -228,6 +225,7 @@ export function useRowScrollState(
 		leftMaskWidth: 0,
 		railGap: fixedGap ?? 16,
 		rightMaskWidth: 0,
+		visibleSlots: 0,
 	});
 
 	const update = useCallback(() => {
@@ -258,12 +256,15 @@ export function useRowScrollState(
 		const targetWidth = Number.parseFloat(
 			styles.getPropertyValue("--poster-target"),
 		);
+		const visibleSlots = targetWidth > 0
+			? getPosterSlots(availableWidth, targetWidth, railGap)
+			: 0;
 		const posterWidth =
 			fixedGap === undefined && targetWidth > 0
 				? getFittedPosterWidth(
 						availableWidth,
 						targetWidth,
-						items.length,
+						loading ? visibleSlots : items.length,
 						railGap,
 					)
 				: undefined;
@@ -273,6 +274,7 @@ export function useRowScrollState(
 				canScrollRight:
 					lastBounds.right > viewportBounds.right - rightInset + 4,
 				posterWidth,
+				visibleSlots,
 				leftMaskWidth:
 					typeof fixedGap === "number"
 						? 0
@@ -297,6 +299,7 @@ export function useRowScrollState(
 				current.canScrollLeft === next.canScrollLeft &&
 				current.canScrollRight === next.canScrollRight &&
 				current.posterWidth === next.posterWidth &&
+				current.visibleSlots === next.visibleSlots &&
 				current.leftMaskWidth === next.leftMaskWidth &&
 				current.railGap === next.railGap &&
 				current.rightMaskWidth === next.rightMaskWidth
@@ -305,7 +308,7 @@ export function useRowScrollState(
 			}
 			return next;
 		});
-	}, [fixedGap, scrollRef]);
+	}, [fixedGap, loading, scrollRef]);
 
 	useEffect(() => {
 		update();
@@ -356,12 +359,13 @@ export function getFittedPosterWidth(
 	itemCount: number,
 	gap: number,
 ) {
-	const slots = Math.max(
-		1,
-		Math.round((availableWidth + gap) / (targetWidth + gap)),
-	);
+	const slots = getPosterSlots(availableWidth, targetWidth, gap);
 	if (itemCount < slots) return targetWidth;
 	return Math.max(1, (availableWidth - (slots - 1) * gap) / slots);
+}
+
+export function getPosterSlots(availableWidth: number, targetWidth: number, gap: number) {
+	return Math.max(1, Math.round((availableWidth + gap) / (targetWidth + gap)));
 }
 
 export function getRowScrollTarget(node: HTMLDivElement, direction: -1 | 1) {

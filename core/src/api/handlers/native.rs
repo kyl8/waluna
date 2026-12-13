@@ -6,7 +6,6 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 const PLAYBACK_TICKET_TTL_SECONDS: u64 = 300;
@@ -17,13 +16,9 @@ pub struct PlaybackTicketRequest {
     playback_id: String,
     preferred_mode: Option<String>,
     stream_path: Option<String>,
-    fallback_hls_path: Option<String>,
     mode_hint: Option<String>,
     mime_type: Option<String>,
     resume_ms: Option<u64>,
-    client_type: Option<String>,
-    playback_engine: Option<String>,
-    capabilities: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -98,11 +93,7 @@ fn build_playback_ticket(
 ) -> Result<PlaybackTicketResponse, PlaybackTicketError> {
     let playback_id = validate_playback_id(&request.playback_id)?;
     let preferred_mode = normalize_mode(request.preferred_mode.as_deref())?;
-    let _client_type = request.client_type.as_deref().unwrap_or("unknown");
-    let _playback_engine = request.playback_engine.as_deref().unwrap_or("unknown");
-    let _capabilities = request.capabilities.as_ref();
-
-    let primary_path = request
+    let stream_path = request
         .stream_path
         .as_deref()
         .ok_or_else(|| {
@@ -113,25 +104,12 @@ fn build_playback_ticket(
         })
         .and_then(validate_local_stream_path)?;
 
-    let fallback_hls_path = request
-        .fallback_hls_path
-        .as_deref()
-        .map(validate_local_stream_path)
-        .transpose()?;
-
-    let stream_path = match preferred_mode {
-        "hls" => match fallback_hls_path {
-            Some(path) if is_hls_path(&path) => path,
-            _ if is_hls_path(&primary_path) => primary_path,
-            _ => {
-                return Err(PlaybackTicketError::conflict(
-                    "HLS_FALLBACK_UNAVAILABLE",
-                    "HLS ainda nao esta disponivel para este playback.",
-                ))
-            }
-        },
-        _ => primary_path,
-    };
+    if preferred_mode == "hls" && !is_hls_path(&stream_path) {
+        return Err(PlaybackTicketError::conflict(
+            "HLS_FALLBACK_UNAVAILABLE",
+            "A fonte não forneceu uma playlist HLS para este vídeo.",
+        ));
+    }
 
     let mode = detect_mode(&stream_path, request.mode_hint.as_deref());
     let mime_type = detect_mime_type(&stream_path, mode, request.mime_type.as_deref());
@@ -203,9 +181,6 @@ fn validate_local_stream_path(value: &str) -> Result<String, PlaybackTicketError
     };
     let route_path = route.split('?').next().unwrap_or(route.as_str());
     let allowed = route_path == "/stream"
-        || route_path.starts_with("/stream/")
-        || route_path.starts_with("/streams/")
-        || route_path.starts_with("/hls/")
         || route_path.starts_with("/sources/")
         || route_path.starts_with("/torrents/");
 
@@ -231,7 +206,7 @@ fn detect_mode(path: &str, hint: Option<&str>) -> &'static str {
 
 fn is_hls_path(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
-    path.contains(".m3u8") || path.contains("/hls/") || path.contains("/playlist")
+    path.contains(".m3u8") || path.contains("/playlist")
 }
 
 fn detect_mime_type(path: &str, mode: &str, provided: Option<&str>) -> String {
@@ -272,9 +247,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_api_prefixed_local_routes() {
-        let path = validate_local_stream_path("/api/hls/playlist/abc?fileIndex=0").unwrap();
-        assert_eq!(path, "/api/hls/playlist/abc?fileIndex=0");
+    fn accepts_api_prefixed_torrent_streams() {
+        let path = validate_local_stream_path("/api/torrents/abc/stream/0").unwrap();
+        assert_eq!(path, "/api/torrents/abc/stream/0");
+    }
+
+    #[test]
+    fn rejects_legacy_transcoding_routes() {
+        assert!(validate_local_stream_path("/api/hls/playlist/abc").is_err());
     }
 
     #[test]

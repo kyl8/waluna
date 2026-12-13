@@ -1,24 +1,9 @@
-import { recordNativeIpcExchange } from "@/lib/runtime-performance-counters";
-
 const DEFAULT_API_PORT = "8080";
 const DEFAULT_API_URL = `http://127.0.0.1:${DEFAULT_API_PORT}`;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 // Candidate ports the backend may fall back to (mirrors network.rs 8080..=8090).
 const DEV_CANDIDATE_PORTS = Array.from({ length: 11 }, (_, i) => 8080 + i);
 const DEV_API_PORT_STORAGE_KEY = "waluna:dev-api-port";
-
-interface WalunaBackendCandidate {
-	host?: string;
-	url?: string;
-}
-
-interface WalunaBackendInfo {
-	apiUrl?: string;
-	api_url?: string;
-	portReport?: {
-		candidates?: WalunaBackendCandidate[];
-	};
-}
 
 interface NativeApiResponse {
 	status: number;
@@ -32,7 +17,6 @@ declare global {
 		__TAURI_INTERNALS__?: unknown;
 		__WALUNA_DESKTOP?: boolean;
 		__WALUNA_DESKTOP_API_URL__?: string;
-		__WALUNA_BACKEND_INFO__?: WalunaBackendInfo;
 	}
 }
 
@@ -44,11 +28,6 @@ function isRemoteBrowserHost(): boolean {
 	if (typeof window === "undefined" || isDesktopRuntime()) return false;
 	const hostname = window.location.hostname || "";
 	return Boolean(hostname) && !isLoopbackHost(hostname);
-}
-
-function getInjectedBackendInfo() {
-	if (typeof window === "undefined") return undefined;
-	return window.__WALUNA_BACKEND_INFO__;
 }
 
 function getSameOriginApiUrl(): string | null {
@@ -67,42 +46,6 @@ function getDesktopApiUrl(): string {
 	const desktopApiUrl =
 		typeof window !== "undefined" ? window.__WALUNA_DESKTOP_API_URL__ : null;
 	if (!desktopApiUrl) return DEFAULT_API_URL;
-
-	// Aggressive override: if backend injected explicit api_url, prefer it
-	// when it doesn't resolve to loopback. This fixes cases where backend
-	// exposes LAN IP (192.168.x.x) but client still used 127.0.0.1.
-	try {
-		const info = getInjectedBackendInfo();
-		if (info) {
-			const injectedApi = info?.apiUrl || info?.api_url || null;
-			if (injectedApi && typeof injectedApi === "string") {
-				try {
-					const parsed = new URL(injectedApi);
-					if (!isLoopbackHost(parsed.hostname)) {
-						return injectedApi.replace(/\/$/, "");
-					}
-				} catch {}
-			}
-
-			// Fallback: prefer first non-loopback candidate from portReport
-			const candidates = info?.portReport?.candidates;
-			if (Array.isArray(candidates)) {
-				for (const c of candidates) {
-					if (
-						c &&
-						typeof c.host === "string" &&
-						!isLoopbackHost(c.host) &&
-						c.url &&
-						typeof c.url === "string"
-					) {
-						return c.url.replace(/\/$/, "");
-					}
-				}
-			}
-		}
-	} catch {}
-
-	// Last resort: use desktop-injected value even if loopback
 	return desktopApiUrl.replace(/\/$/, "");
 }
 
@@ -263,10 +206,6 @@ export async function rustFetch(
 			body: typeof observedInit.body === "string" ? observedInit.body : null,
 		},
 	});
-	recordNativeIpcExchange(
-		typeof observedInit.body === "string" ? observedInit.body.length * 2 : 0,
-		response.body.length * 2,
-	);
 
 	if (observedInit.signal?.aborted) throw createAbortError();
 	return new Response(response.body, {
@@ -289,7 +228,6 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 	if (
 		path === "/ws" ||
 		path === "/stream" ||
-		path.startsWith("/pair") ||
 		path.startsWith("/images/") ||
 		path.startsWith("/api/images/") ||
 		path.includes("/stream/") ||
@@ -315,11 +253,7 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 		"/plugins",
 		"/app/",
 		"/config",
-		"/debug/",
 		"/system/",
-		"/desktop/",
-		"/stats",
-		"/dht/",
 		"/nyaa",
 	].some((prefix) =>
 		prefix.endsWith("/")
@@ -340,44 +274,6 @@ export function resolveClientApiUrl(pathOrUrl: string): string {
 	try {
 		const baseUrl = new URL(base);
 		const parsed = new URL(pathOrUrl, baseUrl);
-
-		// Desktop runtime: map loopback addresses to backend-injected host when
-		// backend exposes a non-loopback candidate (e.g. LAN IP via proxy).
-		if (
-			typeof window !== "undefined" &&
-			isDesktopRuntime() &&
-			isLoopbackHost(parsed.hostname)
-		) {
-			try {
-				const desktopApi = getDesktopApiUrl();
-				const injected = desktopApi ? new URL(desktopApi) : null;
-				// If injected API not loopback, rewrite parsed host/port/protocol.
-				if (injected && !isLoopbackHost(injected.hostname)) {
-					parsed.protocol = injected.protocol;
-					parsed.hostname = injected.hostname;
-					parsed.port = injected.port;
-				} else if (getInjectedBackendInfo()) {
-					const info = getInjectedBackendInfo();
-					const candidates = info?.portReport?.candidates;
-					if (Array.isArray(candidates)) {
-						for (const c of candidates) {
-							if (
-								c &&
-								typeof c.host === "string" &&
-								!isLoopbackHost(c.host) &&
-								c.url
-							) {
-								const cand = new URL(c.url);
-								parsed.protocol = cand.protocol;
-								parsed.hostname = cand.hostname;
-								parsed.port = cand.port;
-								break;
-							}
-						}
-					}
-				}
-			} catch {}
-		}
 
 		if (
 			typeof window !== "undefined" &&

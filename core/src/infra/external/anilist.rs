@@ -396,96 +396,8 @@ impl AnimeProvider for AnilistClient {
     }
 
     async fn search(&self, query: &str, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
-        debug!(
-            "Searching AniList for: {} (page={}, per_page={})",
-            query, pagination.page, pagination.per_page
-        );
-
-        let gql = format!(
-            r#"
-            query ($search: String, $page: Int, $perPage: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(search: $search, type: ANIME, sort: POPULARITY_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
-        );
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "search": query, "page": pagination.page, "perPage": pagination.per_page }
-            }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi("AniList search failed".into()));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList returned {} results", media.len());
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
-    }
-
-    async fn search_by_genre(
-        &self,
-        genres: &[String],
-        pagination: Pagination,
-    ) -> AppResult<Vec<AnimeSummary>> {
-        let gql = format!(
-            r#"
-            query ($genres: [String], $page: Int, $perPage: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(type: ANIME, isAdult: false, genre_in: $genres, sort: POPULARITY_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
-        );
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "genres": genres, "page": pagination.page, "perPage": pagination.per_page }
-            }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi("AniList genre search failed".into()));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!(
-            "AniList returned {} results for genres {:?}",
-            media.len(),
-            genres
-        );
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
+        self.catalog_page(", $search: String", "search: $search, type: ANIME, sort: POPULARITY_DESC",
+            json!({ "search": query }), pagination, "search").await
     }
 
     async fn advanced_search(
@@ -549,269 +461,88 @@ impl AnimeProvider for AnilistClient {
             None => "POPULARITY_DESC".to_string(),
         };
 
+        let text = |value: &Option<String>| value.as_ref().filter(|s| !s.is_empty()).cloned();
+        // AniList range bounds are exclusive; keep the user's endpoints included.
         let mut variables = json!({
-            "page": pagination.page,
-            "perPage": pagination.per_page,
-            "sort": [sort],
+            "page": pagination.page, "perPage": pagination.per_page, "sort": [sort],
+            "search": trimmed_search,
+            "genres": (!filters.genres.is_empty()).then_some(&filters.genres),
+            "tags": (!filters.tags.is_empty()).then_some(&filters.tags),
+            "year": filters.year, "season": text(&filters.season), "format": text(&filters.format),
+            "status": text(&filters.status), "source": text(&filters.source_material), "country": text(&filters.country),
+            "epGreater": filters.episodes_min.map(|min| (min - 1).max(0)),
+            "epLesser": filters.episodes_max.map(|max| max + 1),
+            "durGreater": filters.duration_min.map(|min| (min - 1).max(0)),
+            "durLesser": filters.duration_max.map(|max| max + 1),
         });
-        let obj = variables.as_object_mut().unwrap();
-        if let Some(search) = trimmed_search {
-            obj.insert("search".into(), json!(search));
+        if let Some(fields) = variables.as_object_mut() {
+            fields.retain(|_, value| !value.is_null());
         }
-        if !filters.genres.is_empty() {
-            obj.insert("genres".into(), json!(filters.genres));
-        }
-        if !filters.tags.is_empty() {
-            obj.insert("tags".into(), json!(filters.tags));
-        }
-        if let Some(year) = filters.year {
-            obj.insert("year".into(), json!(year));
-        }
-        if let Some(season) = filters.season.as_deref().filter(|s| !s.is_empty()) {
-            obj.insert("season".into(), json!(season));
-        }
-        if let Some(format) = filters.format.as_deref().filter(|s| !s.is_empty()) {
-            obj.insert("format".into(), json!(format));
-        }
-        if let Some(status) = filters.status.as_deref().filter(|s| !s.is_empty()) {
-            obj.insert("status".into(), json!(status));
-        }
-        if let Some(source) = filters.source_material.as_deref().filter(|s| !s.is_empty()) {
-            obj.insert("source".into(), json!(source));
-        }
-        if let Some(country) = filters.country.as_deref().filter(|s| !s.is_empty()) {
-            obj.insert("country".into(), json!(country));
-        }
-        // episodes_greater/lesser are exclusive bounds on AniList; widen the
-        // user's inclusive range by one so the endpoints are included.
-        if let Some(min) = filters.episodes_min {
-            obj.insert("epGreater".into(), json!((min - 1).max(0)));
-        }
-        if let Some(max) = filters.episodes_max {
-            obj.insert("epLesser".into(), json!(max + 1));
-        }
-        if let Some(min) = filters.duration_min {
-            obj.insert("durGreater".into(), json!((min - 1).max(0)));
-        }
-        if let Some(max) = filters.duration_max {
-            obj.insert("durLesser".into(), json!(max + 1));
-        }
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({ "query": gql, "variables": variables }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi(
-                "AniList advanced search failed".into(),
-            ));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList advanced search returned {} results", media.len());
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
+        self.request_catalog(gql, variables, "advanced search").await
     }
 
     async fn popular(&self, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
-        debug!(
-            "Fetching popular anime from AniList (page={}, per_page={})",
-            pagination.page, pagination.per_page
-        );
-
-        let gql = format!(
-            r#"
-            query ($page: Int, $perPage: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(type: ANIME, sort: POPULARITY_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
-        );
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "page": pagination.page, "perPage": pagination.per_page }
-            }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi("AniList popular fetch failed".into()));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList returned {} popular anime", media.len());
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
+        self.catalog_page("", "type: ANIME, sort: POPULARITY_DESC", json!({}), pagination, "popular").await
     }
 
     async fn trending_now(&self, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
-        debug!(
-            "Fetching trending now anime from AniList (page={}, per_page={})",
-            pagination.page, pagination.per_page
-        );
-
-        let gql = format!(
-            r#"
-            query ($page: Int, $perPage: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(type: ANIME, isAdult: false, countryOfOrigin: JP, status_in: [RELEASING, FINISHED], sort: TRENDING_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
-        );
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "page": pagination.page, "perPage": pagination.per_page }
-            }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi(
-                "AniList trending fetch failed".into(),
-            ));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList returned {} trending anime", media.len());
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
+        self.catalog_page(
+            "",
+            "type: ANIME, isAdult: false, countryOfOrigin: JP, status_in: [RELEASING, FINISHED], sort: TRENDING_DESC",
+            json!({}), pagination, "trending",
+        ).await
     }
 
     async fn popular_this_season(&self, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
-        debug!(
-            "Fetching popular this season anime from AniList (page={}, per_page={})",
-            pagination.page, pagination.per_page
-        );
-
-        let gql = format!(
-            r#"
-            query ($page: Int, $perPage: Int, $season: MediaSeason, $year: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(type: ANIME, isAdult: false, countryOfOrigin: JP, season: $season, seasonYear: $year, status_in: [RELEASING, FINISHED], sort: POPULARITY_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
-        );
-
-        let current_month = chrono::Local::now().month();
-        let year = chrono::Local::now().year();
-        let season = match current_month {
+        let now = chrono::Local::now();
+        let season = match now.month() {
             1..=3 => "WINTER",
             4..=6 => "SPRING",
             7..=9 => "SUMMER",
             _ => "FALL",
         };
-
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "page": pagination.page, "perPage": pagination.per_page, "season": season, "year": year }
-            }))
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(AppError::ExternalApi("AniList season fetch failed".into()));
-        }
-
-        let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList returned {} popular this season anime", media.len());
-
-        Ok(media.into_iter().map(to_anime_summary).collect())
+        self.catalog_page(
+            ", $season: MediaSeason, $year: Int",
+            "type: ANIME, isAdult: false, countryOfOrigin: JP, season: $season, seasonYear: $year, status_in: [RELEASING, FINISHED], sort: POPULARITY_DESC",
+            json!({ "season": season, "year": now.year() }), pagination, "season",
+        ).await
     }
 
     async fn upcoming_next_season(&self, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
-        debug!(
-            "Fetching upcoming next season anime from AniList (page={}, per_page={})",
-            pagination.page, pagination.per_page
-        );
+        self.catalog_page(
+            "", "type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC",
+            json!({}), pagination, "upcoming",
+        ).await
+    }
 
+}
+
+impl AnilistClient {
+    async fn catalog_page(
+        &self, extra_params: &str, media_args: &str, mut variables: serde_json::Value,
+        pagination: Pagination, listing: &str,
+    ) -> AppResult<Vec<AnimeSummary>> {
         let gql = format!(
-            r#"
-            query ($page: Int, $perPage: Int) {{
-                Page(page: $page, perPage: $perPage) {{
-                    media(type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC) {{
-                        {}
-                    }}
-                }}
-            }}
-            "#,
-            MEDIA_FRAGMENT
+            "query ($page: Int, $perPage: Int{extra_params}) {{ \
+             Page(page: $page, perPage: $perPage) {{ media({media_args}) {{ {MEDIA_FRAGMENT} }} }} }}"
         );
+        variables["page"] = json!(pagination.page);
+        variables["perPage"] = json!(pagination.per_page);
+        self.request_catalog(gql, variables, listing).await
+    }
 
-        let response = self
-            .http
-            .post(ENDPOINT)
-            .json(&json!({
-                "query": gql,
-                "variables": { "page": pagination.page, "perPage": pagination.per_page }
-            }))
-            .send()
-            .await?;
-
+    async fn request_catalog(
+        &self, gql: String, variables: serde_json::Value, listing: &str,
+    ) -> AppResult<Vec<AnimeSummary>> {
+        let response = self.http.post(ENDPOINT)
+            .json(&json!({ "query": gql, "variables": variables }))
+            .send().await?;
         if !response.status().is_success() {
-            return Err(AppError::ExternalApi(
-                "AniList upcoming fetch failed".into(),
-            ));
+            return Err(AppError::ExternalApi(format!("AniList {listing} fetch failed")));
         }
-
         let json: AnilistResponse = response.json().await?;
-        let media = json
-            .data
-            .and_then(|d| d.page)
-            .and_then(|p| p.media)
-            .unwrap_or_default();
-
-        info!("AniList returned {} upcoming anime", media.len());
-
+        let media = json.data.and_then(|d| d.page).and_then(|p| p.media).unwrap_or_default();
+        info!(listing, count = media.len(), "AniList catalog results");
         Ok(media.into_iter().map(to_anime_summary).collect())
     }
 }

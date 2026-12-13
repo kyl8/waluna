@@ -23,58 +23,7 @@ const sizeClass = {
 };
 
 const loadedAvatarSources = new Set<string>();
-const pendingAvatarSources = new Map<string, Promise<boolean>>();
-const AVATAR_PRELOAD_TIMEOUT_MS = 15_000;
 const MAX_AVATAR_CACHE_KEYS = 128;
-
-export function preloadProfileAvatar(avatar?: string) {
-	if (
-		typeof window === "undefined" ||
-		!avatar ||
-		avatar.startsWith("waluna://avatar/")
-	) {
-		return Promise.resolve(true);
-	}
-
-	const imageSrc = resolveAvatarSource(avatar);
-	if (loadedAvatarSources.has(imageSrc)) {
-		return Promise.resolve(true);
-	}
-	const pending = pendingAvatarSources.get(imageSrc);
-	if (pending) return pending;
-
-	const request = new Promise<boolean>((resolve) => {
-		const image = new Image();
-		let settled = false;
-		const finish = (loaded: boolean) => {
-			if (settled) return;
-			settled = true;
-			window.clearTimeout(timeout);
-			image.onload = null;
-			image.onerror = null;
-			image.removeAttribute("src");
-			if (loaded) {
-				loadedAvatarSources.add(imageSrc);
-				while (loadedAvatarSources.size > MAX_AVATAR_CACHE_KEYS) {
-					const oldest = loadedAvatarSources.values().next().value;
-					if (!oldest) break;
-					loadedAvatarSources.delete(oldest);
-				}
-			}
-			resolve(loaded);
-		};
-		const timeout = window.setTimeout(
-			() => finish(false),
-			AVATAR_PRELOAD_TIMEOUT_MS,
-		);
-		image.decoding = "async";
-		image.onload = () => finish(true);
-		image.onerror = () => finish(false);
-		image.src = imageSrc;
-	}).finally(() => pendingAvatarSources.delete(imageSrc));
-	pendingAvatarSources.set(imageSrc, request);
-	return request;
-}
 
 export function ProfileAvatarView({
 	name,
@@ -133,7 +82,13 @@ export function ProfileAvatarView({
 						loading={size === "xs" ? "eager" : "lazy"}
 						decoding="async"
 						onLoad={() => {
-							if (imageSrc) loadedAvatarSources.add(imageSrc);
+							if (imageSrc) {
+								loadedAvatarSources.add(imageSrc);
+								if (loadedAvatarSources.size > MAX_AVATAR_CACHE_KEYS) {
+									const oldest = loadedAvatarSources.values().next().value;
+									if (oldest) loadedAvatarSources.delete(oldest);
+								}
+							}
 							setImageLoaded(true);
 						}}
 						className={cn(

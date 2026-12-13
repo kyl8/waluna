@@ -9,6 +9,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 @Serializable
+data class AnimeIds(
+    val anilist: Int = 0,
+    val mal: Int? = null,
+)
+
+@Serializable
 data class AnimeTitles(
     val display: String = "",
     val romaji: String? = null,
@@ -77,6 +83,7 @@ data class AnimeDateParts(
 @Serializable
 data class AnimeDto(
     val id: JsonElement = JsonPrimitive(0),
+    val ids: AnimeIds? = null,
     val title: JsonElement = JsonPrimitive(""),
     val titles: AnimeTitles? = null,
     val coverImage: AnimeImageSet? = null,
@@ -110,7 +117,10 @@ data class AnimeDto(
     val trailer: JsonElement? = null,
 ) {
     val anilistId: Int
-        get() = (id as? JsonPrimitive)?.intOrNull ?: 0
+        get() = (id as? JsonPrimitive)?.intOrNull ?: ids?.anilist ?: 0
+
+    val malId: Int?
+        get() = ids?.mal?.takeIf { it > 0 }
 
     val displayTitle: String
         get() = titles?.portuguese?.takeIf(String::isNotBlank)

@@ -54,3 +54,19 @@ export function filterUniqueHomeItems<T extends HomeItemIdentity>(
 
 	return result;
 }
+
+export function fillGenreRow<T extends HomeItemIdentity>(
+	candidates: readonly T[],
+	preferred: readonly T[],
+	minimum: number,
+): T[] {
+	if (preferred.length >= minimum) return [...preferred];
+	const { ids, titles } = createExclusionSets(preferred);
+	const fill = filterUniqueHomeItems(
+		candidates,
+		ids,
+		titles,
+		minimum - preferred.length,
+	);
+	return [...preferred, ...fill];
+}

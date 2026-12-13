@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { LunaTopControls } from "../luna/luna-top-controls";
 import type { ResumePrompt } from "../player-contract";
 
+const mascotLoading = "/brand/loading.webp";
+
 export function useMpvLoadingImage(key: string, enabled: boolean) {
 	const [selected, setSelected] = useState<{ key: string; src?: string }>();
 	useEffect(() => {
@@ -22,7 +24,8 @@ export function useMpvLoadingImage(key: string, enabled: boolean) {
 				if (!Array.isArray(files) || controller.signal.aborted) return;
 				const paths = files.filter(
 					(item): item is string =>
-						typeof item === "string" && /^\/loading\/[^/]+$/.test(item),
+						typeof item === "string" &&
+						/^\/brand\/emotes\/[a-z0-9-]+\.webp$/.test(item),
 				);
 				setSelected({
 					key,
@@ -46,6 +49,10 @@ export function MpvLoadingIndicator({
 	imageSrc?: string;
 }) {
 	const [failedSrc, setFailedSrc] = useState<string>();
+	const [mascotFailed, setMascotFailed] = useState(false);
+	const custom = imageSrc && imageSrc !== failedSrc ? imageSrc : undefined;
+	const src = custom ?? (!mascotFailed ? mascotLoading : undefined);
+
 	return (
 		<output
 			className={cn(
@@ -54,18 +61,28 @@ export function MpvLoadingIndicator({
 			)}
 		>
 			<div className="grid size-28 max-h-[35dvh] max-w-[35dvh] shrink-0 place-items-center sm:size-32">
-				{imageSrc && imageSrc !== failedSrc ? (
+				{src ? (
 					<picture className="block size-full min-h-0 min-w-0">
-						<source
-							media="(prefers-reduced-motion: reduce)"
-							srcSet="/lain.png"
-						/>
+						{custom && (
+							<source
+								media="(prefers-reduced-motion: reduce)"
+								srcSet={mascotLoading}
+							/>
+						)}
 						<img
-							src={imageSrc}
+							src={src}
 							width={112}
 							height={112}
 							alt=""
-							onError={() => setFailedSrc(imageSrc)}
+							onError={(event) => {
+								if (custom) setFailedSrc(custom);
+								if (
+									!custom ||
+									event.currentTarget.currentSrc.endsWith(mascotLoading)
+								) {
+									setMascotFailed(true);
+								}
+							}}
 							className="block size-full rounded-xl object-contain object-center"
 						/>
 					</picture>

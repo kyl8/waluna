@@ -3,3 +3,15 @@
 /apps/desktop/native/target/
 /apps/desktop/native/cache/
 /apps/android/
+
+# Plugins, sources, tests, cache and docs do not require rebuilding Rust during tauri dev.
+/apps/assets/_drafts/
+/core/bundled/
+/core/cache/
+/core/tests/
+/docs/
+/performance/
+/scripts/
+/WalunaMobile/
+*.lua
+*.md

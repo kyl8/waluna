@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -10,8 +10,9 @@ use std::{
     time::Instant,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
@@ -27,6 +28,14 @@ use super::{
 
 const APP_START_HOOK: &str = "on_app_start";
 const PLUGIN_DISABLED_HOOK: &str = "on_plugin_disabled";
+const BUNDLED_STATE_FILE: &str = ".waluna-bundled.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BundledPluginState {
+    version: String,
+    files: BTreeMap<String, String>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,8 +237,9 @@ impl PluginManager {
     }
 
     /// Copia plugins bundled (ex: ./plugins/api-showcase) para `root_dir` se
-    /// ainda nao existirem. Util para distribuir plugins de exemplo sem
-    /// pisar em customizacoes do usuario.
+    /// ainda nao existirem e atualiza copias stock quando uma nova versao do
+    /// Waluna traz alteracoes, sem sobrescrever customizacoes do usuario nem
+    /// perder `enabled` ou o `plugin-storage`.
     fn seed_bundled_plugins(&self, report: &mut PluginLoadReport) {
         let Some(bundled) = self.bundled_dir.as_ref() else {
             return;
@@ -253,26 +263,141 @@ impl PluginManager {
             if !src.is_dir() {
                 continue;
             }
-            let manifest = src.join("plugin.json");
-            if !manifest.exists() {
+            let manifest_path = src.join("plugin.json");
+            if !manifest_path.exists() {
                 continue;
             }
             let Some(name) = src.file_name() else {
                 continue;
             };
-            let dest = self.root_dir.join(name);
-            if dest.exists() {
+            let Ok(bundled_raw) = fs::read_to_string(&manifest_path) else {
+                continue;
+            };
+            let Ok(bundled_manifest) = serde_json::from_str::<PluginManifest>(&bundled_raw) else {
+                continue;
+            };
+            if bundled_manifest.validate().is_err() {
                 continue;
             }
+            let Ok(bundled_hashes) = collect_plugin_file_hashes(&src) else {
+                continue;
+            };
+
+            let dest = self.root_dir.join(name);
+            if !dest.exists() {
+                if let Err(err) = copy_dir_recursive(&src, &dest) {
+                    report.errors.push(format!(
+                        "failed to seed bundled plugin {}: {}",
+                        src.display(),
+                        err
+                    ));
+                } else {
+                    let _ = write_bundled_state(
+                        &dest.join(BUNDLED_STATE_FILE),
+                        &BundledPluginState {
+                            version: bundled_manifest.version.clone(),
+                            files: bundled_hashes,
+                        },
+                    );
+                    info!(plugin = ?name, "Seeded bundled plugin");
+                }
+                continue;
+            }
+
+            let dest_manifest_path = dest.join("plugin.json");
+            let Ok(dest_raw) = fs::read_to_string(&dest_manifest_path) else {
+                continue;
+            };
+            let Ok(installed_manifest) = serde_json::from_str::<PluginManifest>(&dest_raw) else {
+                continue;
+            };
+            if installed_manifest.id != bundled_manifest.id {
+                continue;
+            }
+
+            let state_path = dest.join(BUNDLED_STATE_FILE);
+            let existing_state = fs::read_to_string(&state_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<BundledPluginState>(&raw).ok());
+
+            let obsolete_files: Vec<String>;
+            if let Some(state) = existing_state {
+                if state.version == bundled_manifest.version && state.files == bundled_hashes {
+                    continue;
+                }
+                if !tracked_files_match(&dest, &state.files) {
+                    debug!(
+                        plugin = %bundled_manifest.id,
+                        "Skipping bundled plugin update because user customized installed files"
+                    );
+                    continue;
+                }
+                obsolete_files = state
+                    .files
+                    .keys()
+                    .filter(|rel| !bundled_hashes.contains_key(*rel))
+                    .cloned()
+                    .collect();
+            } else if tracked_files_match(&dest, &bundled_hashes) {
+                let _ = write_bundled_state(
+                    &state_path,
+                    &BundledPluginState {
+                        version: bundled_manifest.version.clone(),
+                        files: bundled_hashes,
+                    },
+                );
+                continue;
+            } else {
+                let entry_path = installed_manifest.entry_path(&dest);
+                let Ok(entry_bytes) = fs::read(&entry_path) else {
+                    continue;
+                };
+                let entry_hash = hash_plugin_file(&installed_manifest.entry, &entry_bytes);
+                if installed_manifest.version == bundled_manifest.version
+                    || !is_known_legacy_bundled_entry(&bundled_manifest.id, &entry_hash)
+                {
+                    debug!(
+                        plugin = %bundled_manifest.id,
+                        "Skipping legacy bundled plugin update because it differs from known stock releases"
+                    );
+                    continue;
+                }
+                obsolete_files = Vec::new();
+            }
+
+            let installed_enabled = installed_manifest.enabled;
             if let Err(err) = copy_dir_recursive(&src, &dest) {
                 report.errors.push(format!(
-                    "failed to seed bundled plugin {}: {}",
+                    "failed to update bundled plugin {}: {}",
                     src.display(),
                     err
                 ));
-            } else {
-                info!(plugin = ?name, "Seeded bundled plugin");
+                continue;
             }
+            for rel in obsolete_files {
+                let _ = fs::remove_file(dest.join(&rel));
+            }
+            if installed_enabled != bundled_manifest.enabled {
+                if let Err(err) = patch_manifest_enabled(&dest_manifest_path, installed_enabled) {
+                    report.errors.push(format!(
+                        "failed to preserve enabled flag for plugin {}: {}",
+                        bundled_manifest.id, err
+                    ));
+                }
+            }
+            let _ = write_bundled_state(
+                &state_path,
+                &BundledPluginState {
+                    version: bundled_manifest.version.clone(),
+                    files: bundled_hashes,
+                },
+            );
+            info!(
+                plugin = %bundled_manifest.id,
+                from = %installed_manifest.version,
+                to = %bundled_manifest.version,
+                "Updated bundled plugin"
+            );
         }
     }
 
@@ -1221,6 +1346,121 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn canonicalize_json(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let sorted: BTreeMap<&String, &Value> = map.iter().collect();
+            let mut out = serde_json::Map::new();
+            for (k, v) in sorted {
+                out.insert((*k).clone(), canonicalize_json(v));
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonicalize_json).collect()),
+        _ => value.clone(),
+    }
+}
+
+fn hash_plugin_file(rel_path: &str, bytes: &[u8]) -> String {
+    if rel_path == "plugin.json" {
+        if let Ok(mut value) = serde_json::from_slice::<Value>(bytes) {
+            if let Some(obj) = value.as_object_mut() {
+                obj.remove("enabled");
+            }
+            let canonical = canonicalize_json(&value);
+            if let Ok(serialized) = serde_json::to_vec(&canonical) {
+                return sha256_hex(&serialized);
+            }
+        }
+    }
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.ends_with(".lua")
+        || lower.ends_with(".luau")
+        || lower.ends_with(".json")
+        || lower.ends_with(".txt")
+        || lower.ends_with(".md")
+    {
+        let text = String::from_utf8_lossy(bytes);
+        let normalized = text.replace("\r\n", "\n");
+        return sha256_hex(normalized.as_bytes());
+    }
+    sha256_hex(bytes)
+}
+
+fn collect_plugin_file_hashes_inner(
+    root: &Path,
+    dir: &Path,
+    out: &mut BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_plugin_file_hashes_inner(root, &path, out)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = fs::read(&path)?;
+            out.insert(rel.clone(), hash_plugin_file(&rel, &bytes));
+        }
+    }
+    Ok(())
+}
+
+fn collect_plugin_file_hashes(dir: &Path) -> std::io::Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    collect_plugin_file_hashes_inner(dir, dir, &mut out)?;
+    Ok(out)
+}
+
+fn tracked_files_match(dir: &Path, files: &BTreeMap<String, String>) -> bool {
+    files.iter().all(|(rel, expected_hash)| {
+        let Ok(bytes) = fs::read(dir.join(rel)) else {
+            return false;
+        };
+        hash_plugin_file(rel, &bytes) == *expected_hash
+    })
+}
+
+fn is_known_legacy_bundled_entry(plugin_id: &str, entry_hash: &str) -> bool {
+    plugin_id == "discord-rpc"
+        && matches!(
+            entry_hash,
+            "70c1b6cb4b32bdc7f53bba6d013fd01ebeb33fddea807b7bed7427517fad0f9d"
+                | "268efb9fb2ab065f6e621aba362dae0e2b685000636730786ed27e6cfa083d8d"
+        )
+}
+
+fn write_bundled_state(path: &Path, state: &BundledPluginState) -> std::io::Result<()> {
+    let pretty = serde_json::to_vec_pretty(state)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+    fs::write(path, pretty)
+}
+
+fn patch_manifest_enabled(manifest_path: &Path, enabled: bool) -> std::io::Result<()> {
+    let raw = fs::read_to_string(manifest_path)?;
+    let mut value: Value = serde_json::from_str(&raw)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("enabled".to_string(), Value::Bool(enabled));
+    }
+    let pretty = serde_json::to_string_pretty(&value)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+    fs::write(manifest_path, pretty)
+}
+
 fn sanitize_storage_key(key: &str) -> Result<String, String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
@@ -1626,7 +1866,292 @@ end
         assert_eq!(report.failed, 0);
         assert!(plugins_root.join("seedy").join("plugin.json").exists());
         assert!(plugins_root.join("seedy").join("plugin.lua").exists());
+        assert!(plugins_root
+            .join("seedy")
+            .join(BUNDLED_STATE_FILE)
+            .exists());
 
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn updates_unmodified_bundled_plugin_preserving_enabled_and_storage() {
+        let root = temp_root("bundled-update");
+        let bundled = root.join("bundled");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+
+        write_plugin(
+            &bundled.join("seedy"),
+            json!({
+                "id": "seedy",
+                "name": "Seedy",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": []
+            }),
+            "function on_app_start() return { v = 1 } end",
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_bundled_dir(Some(bundled.clone()));
+
+        manager.load_installed().await;
+        manager.set_plugin_enabled("seedy", false).await.unwrap();
+        fs::create_dir_all(storage_root.join("seedy")).unwrap();
+        fs::write(
+            storage_root.join("seedy").join("config.json"),
+            r#"{"privacyMode":true}"#,
+        )
+        .unwrap();
+
+        write_plugin(
+            &bundled.join("seedy"),
+            json!({
+                "id": "seedy",
+                "name": "Seedy",
+                "version": "1.1.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": ["on_player_timeupdate"]
+            }),
+            "function on_app_start() return { v = 2 } end",
+        );
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.failed, 0);
+        let loaded = manager.get_plugin("seedy").await.unwrap();
+        assert_eq!(loaded.manifest.version, "1.1.0");
+        assert!(!loaded.manifest.enabled);
+        assert!(loaded
+            .manifest
+            .hooks
+            .contains(&"on_player_timeupdate".to_string()));
+        let lua = fs::read_to_string(plugins_root.join("seedy").join("plugin.lua")).unwrap();
+        assert!(lua.contains("v = 2"));
+        let config_raw =
+            fs::read_to_string(storage_root.join("seedy").join("config.json")).unwrap();
+        assert_eq!(config_raw, r#"{"privacyMode":true}"#);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn skips_bundled_update_when_user_customized_plugin() {
+        let root = temp_root("bundled-custom-skip");
+        let bundled = root.join("bundled");
+        let plugins_root = root.join("plugins");
+
+        write_plugin(
+            &bundled.join("seedy"),
+            json!({
+                "id": "seedy",
+                "name": "Seedy",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": []
+            }),
+            "function on_app_start() return { v = 1 } end",
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            root.join("storage"),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_bundled_dir(Some(bundled.clone()));
+
+        manager.load_installed().await;
+        fs::write(
+            plugins_root.join("seedy").join("plugin.lua"),
+            "function on_app_start() return { custom = true } end",
+        )
+        .unwrap();
+
+        write_plugin(
+            &bundled.join("seedy"),
+            json!({
+                "id": "seedy",
+                "name": "Seedy",
+                "version": "1.1.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": [],
+                "hooks": []
+            }),
+            "function on_app_start() return { v = 2 } end",
+        );
+
+        manager.load_installed().await;
+        let loaded = manager.get_plugin("seedy").await.unwrap();
+        assert_eq!(loaded.manifest.version, "1.0.0");
+        let lua = fs::read_to_string(plugins_root.join("seedy").join("plugin.lua")).unwrap();
+        assert!(lua.contains("custom = true"));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn upgrades_legacy_unmarked_discord_rpc_without_losing_privacy_config() {
+        let root = temp_root("legacy-discord-rpc");
+        let bundled = root.join("bundled");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+
+        let legacy_lua = include_str!("../../tests/fixtures/discord-rpc-0.4.3.lua");
+        write_plugin(
+            &plugins_root.join("discord-rpc"),
+            json!({
+                "id": "discord-rpc",
+                "name": "Discord RPC",
+                "version": "0.4.3",
+                "entry": "plugin.lua",
+                "enabled": false,
+                "permissions": ["discord:rpc", "storage:read", "storage:write"],
+                "hooks": ["on_app_start"]
+            }),
+            legacy_lua,
+        );
+        fs::create_dir_all(storage_root.join("discord-rpc")).unwrap();
+        fs::write(
+            storage_root.join("discord-rpc").join("config.json"),
+            r#"{"privacyMode":true}"#,
+        )
+        .unwrap();
+
+        write_plugin(
+            &bundled.join("discord-rpc"),
+            json!({
+                "id": "discord-rpc",
+                "name": "Discord RPC",
+                "version": "0.5.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["discord:rpc", "storage:read", "storage:write"],
+                "hooks": ["on_app_start", "on_player_timeupdate"]
+            }),
+            "function on_app_start() return { upgraded = true } end",
+        );
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            root.join("logs"),
+            HookBus::default(),
+        )
+        .with_bundled_dir(Some(bundled));
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.failed, 0);
+
+        let loaded = manager.get_plugin("discord-rpc").await.unwrap();
+        assert_eq!(loaded.manifest.version, "0.5.0");
+        assert!(!loaded.manifest.enabled);
+        assert!(loaded
+            .manifest
+            .hooks
+            .contains(&"on_player_timeupdate".to_string()));
+        assert!(plugins_root
+            .join("discord-rpc")
+            .join(BUNDLED_STATE_FILE)
+            .exists());
+        let config_raw =
+            fs::read_to_string(storage_root.join("discord-rpc").join("config.json")).unwrap();
+        assert_eq!(config_raw, r#"{"privacyMode":true}"#);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn executes_bundled_discord_rpc_hooks_under_lua_sandbox() {
+        let root = temp_root("discord-rpc-smoke");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+
+        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("core/bundled/plugins/discord-rpc");
+        let manifest_raw = fs::read_to_string(bundled_dir.join("plugin.json")).unwrap();
+        let manifest: Value = serde_json::from_str(&manifest_raw).unwrap();
+        let lua = fs::read_to_string(bundled_dir.join("plugin.lua")).unwrap();
+        write_plugin(&plugins_root.join("discord-rpc"), manifest, &lua);
+
+        let player_state = crate::plugins::services::PlayerStateProvider::new();
+        let discord_rpc = Arc::new(crate::plugins::services::DiscordRpcService::new(None));
+        let services = PluginRuntimeServices::new()
+            .with_player_state(player_state.clone())
+            .with_discord(discord_rpc);
+
+        let manager = PluginManager::new(
+            plugins_root,
+            storage_root.clone(),
+            log_root,
+            HookBus::default(),
+        )
+        .with_services(services);
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.loaded, 1);
+        assert_eq!(report.failed, 0);
+
+        let ctx = PluginContext::app_start("0.1.5", true);
+        let start_res = manager
+            .execute_test_hook("discord-rpc", "on_app_start", ctx.clone(), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(start_res["ok"], true);
+
+        player_state.update_page(json!({ "route": "/calendar", "search": "?tab=episodes" }));
+        let page_res = manager
+            .execute_test_hook(
+                "discord-rpc",
+                "on_page_changed",
+                ctx.clone(),
+                json!({ "page": { "route": "/calendar", "search": "?tab=episodes" } }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page_res["ok"], true);
+
+        player_state.update_page(json!({ "route": "/watch/1", "watching": true }));
+        player_state.update_anime(json!({ "title": "Frieren", "anilistId": 154587 }));
+        player_state.update_episode(json!({ "number": 1, "title": "O Fim da Jornada" }));
+        player_state.update_playback(json!({
+            "currentTime": 120.0,
+            "duration": 1440.0,
+            "paused": false
+        }));
+
+        let watch_res = manager
+            .execute_test_hook("discord-rpc", "on_stream_started", ctx.clone(), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(watch_res["ok"], true);
+
+        let time_res = manager
+            .execute_test_hook("discord-rpc", "on_player_timeupdate", ctx.clone(), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(time_res["ok"], true);
+
+        let end_res = manager
+            .execute_test_hook("discord-rpc", "on_player_ended", ctx, json!({}))
+            .await
+            .unwrap();
+        assert_eq!(end_res["ok"], true);
+
+        assert!(storage_root.join("discord-rpc").join("config.json").exists());
         let _ = fs::remove_dir_all(root);
     }
 }

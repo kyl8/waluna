@@ -22,19 +22,12 @@ import {
 import { PROFILE_SELECTION_SESSION_KEY } from "@/features/profiles/constants/profile-session";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
-import {
-	recordRuntimeReactCommit,
-	registerRuntimePerformanceQueryClient,
-	startRuntimePerformanceDebug,
-} from "@/lib/runtime-performance-debug";
 import { loadSettings } from "@/lib/settings";
 import { ensureDevApiPort } from "@/server/utils";
 import { ThemeProvider } from "../components/theme-provider";
 
 import "react-loading-skeleton/dist/skeleton.css";
 import "../styles.css";
-
-startRuntimePerformanceDebug();
 
 // Keep diagnostic panels entirely outside production chunks. Vite replaces
 // import.meta.env.DEV at build time and tree-shakes this import in release.
@@ -88,10 +81,6 @@ function RootComponent() {
 		focusManager.setFocused(performanceLifecycle.uiActive);
 		return () => focusManager.setFocused(undefined);
 	}, [performanceLifecycle.uiActive]);
-	useEffect(() => {
-		registerRuntimePerformanceQueryClient(queryClient);
-		return () => registerRuntimePerformanceQueryClient(null);
-	}, [queryClient]);
 	const desktopRouteKey = useRouterState({
 		select: (state) => state.location.pathname,
 	});
@@ -357,7 +346,8 @@ function RootComponent() {
 					}}
 				/>
 				<HeadContent />
-				<link rel="icon" type="image/png" href="/lain.png" />
+				<link rel="icon" type="image/svg+xml" href="/brand/icon.svg" />
+				<link rel="stylesheet" href="/startup.css" />
 				<meta
 					name="viewport"
 					content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -403,17 +393,7 @@ function RootComponent() {
 									<div className="relative flex min-w-0 flex-col">
 										<main className="flex h-full min-w-0 flex-1 flex-col">
 											<div className="desktop-route-enter flex min-h-0 min-w-0 flex-1 flex-col">
-												{import.meta.env.DEV &&
-												import.meta.env.VITE_RUNTIME_PERF_DEBUG === "true" ? (
-													<React.Profiler
-														id={desktopRouteKey}
-														onRender={recordRuntimeReactCommit}
-													>
-														<Outlet />
-													</React.Profiler>
-												) : (
-													<Outlet />
-												)}
+												<Outlet />
 											</div>
 										</main>
 									</div>

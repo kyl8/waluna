@@ -15,34 +15,44 @@ export function WalunaBootSplash({
 			data-tauri-drag-region=""
 			aria-busy={!exiting}
 			className={cn(
-				"flex select-none flex-col items-center justify-center bg-zinc-950 text-zinc-100",
+				"flex select-none flex-col items-center justify-center",
 				overlay
 					? "fixed inset-0 z-[65] transition-opacity duration-200 ease-out"
 					: "min-h-dvh w-full",
 				overlay && exiting ? "pointer-events-none opacity-0" : "opacity-100",
 			)}
 		>
-			<div
-				data-tauri-drag-region=""
-				className="flex flex-col items-center justify-center"
-			>
-				<img
-					src="/lain.png"
-					alt="Waluna"
-					draggable={false}
-					className="h-16 w-16 rounded-2xl object-cover shadow-[0_12px_32px_-8px_rgba(0,0,0,0.65)]"
-				/>
-
-				<h1 className="mt-4 text-lg font-semibold tracking-[-0.025em] text-zinc-100">
-					Waluna
-				</h1>
-
-				<div
+			<div className="waluna-boot-art">
+				<video
 					aria-hidden="true"
-					className="mt-5 h-[2px] w-28 overflow-hidden rounded-full bg-white/[0.08]"
+					poster="/brand/startup.webp"
+					autoPlay={!exiting}
+					loop
+					muted
+					playsInline
+					width={160}
+					height={160}
+					draggable={false}
+					className="waluna-boot-portrait"
 				>
-					<div className="waluna-boot-progress-bar h-full rounded-full bg-zinc-200/90" />
-				</div>
+					{!exiting && (
+						<source
+							media="(prefers-reduced-motion: no-preference)"
+							src="/brand/startup.webm"
+							type="video/webm"
+						/>
+					)}
+				</video>
+
+				<img
+					className="waluna-boot-logo"
+					src="/brand/logo.svg"
+					alt="Waluna"
+					width={686}
+					height={274}
+					draggable={false}
+				/>
+				<div className="waluna-boot-signal" aria-hidden="true" />
 			</div>
 			<output aria-live="polite" className="sr-only">
 				Carregando Waluna

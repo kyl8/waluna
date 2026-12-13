@@ -20,7 +20,7 @@ export function LunaTopControls({
 		<div
 			data-controls
 			className={cn(
-				"absolute inset-x-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent px-5 py-4 transition-[transform,opacity] duration-300 pointer-events-auto",
+				"absolute inset-x-0 top-[var(--waluna-titlebar-height,0px)] z-40 flex items-center justify-between px-5 py-4 transition-[transform,opacity] duration-300 pointer-events-auto",
 				visible
 					? "translate-y-0 opacity-100"
 					: "pointer-events-none -translate-y-4 opacity-0",

@@ -4,14 +4,19 @@ import { rustFetch as fetch, getApiUrl } from "@/server/utils";
 interface PluginPlayerContext {
 	anime?: {
 		title?: string;
+		romajiTitle?: string;
+		englishTitle?: string;
 		anilistId?: number | string;
 		coverImage?: string;
+		bannerImage?: string;
 		format?: string;
 		totalEpisodes?: number;
+		trailerUrl?: string;
 	} | null;
 	episode?: {
 		number?: number;
 		title?: string;
+		image?: string;
 		source?: string;
 	} | null;
 	stream?: {
@@ -86,6 +91,21 @@ export function usePluginPlayerBridge(options: {
 		[sendEvent],
 	);
 
+	const sendResume = useCallback(
+		(currentTime: number, duration: number) => {
+			sendEvent("playback:resume", { currentTime, duration, paused: false });
+		},
+		[sendEvent],
+	);
+
+	const sendMetadataReady = useCallback(
+		(currentTime: number, duration: number, paused: boolean) => {
+			lastTimeupdateRef.current = Date.now();
+			sendEvent("playback:timeupdate", { currentTime, duration, paused });
+		},
+		[sendEvent],
+	);
+
 	const sendSeek = useCallback(
 		(currentTime: number, duration: number, paused = false) => {
 			sendEvent("playback:seek", { currentTime, duration, paused });
@@ -106,6 +126,8 @@ export function usePluginPlayerBridge(options: {
 			sendTimeupdate,
 			sendPlay,
 			sendPause,
+			sendResume,
+			sendMetadataReady,
 			sendSeek,
 			sendEnded,
 			sendEpisodeChanged,
@@ -115,6 +137,8 @@ export function usePluginPlayerBridge(options: {
 			sendTimeupdate,
 			sendPlay,
 			sendPause,
+			sendResume,
+			sendMetadataReady,
 			sendSeek,
 			sendEnded,
 			sendEpisodeChanged,

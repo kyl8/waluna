@@ -3,6 +3,8 @@ package dev.kyl8.waluna.mobile.player
 import android.content.Context
 import android.view.View
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 data class PlaybackMediaSource(
     val uri: String,
@@ -42,14 +44,14 @@ enum class VideoScaleMode(val label: String) {
     fun next(): VideoScaleMode = entries[(ordinal + 1) % entries.size]
 }
 
+@Serializable
 data class PlaybackTicket(
-    val playbackId: String,
-    val mode: String,
-    val streamPath: String,
-    val mimeType: String,
-    val headers: Map<String, String>,
-    val expiresIn: Long,
-    val resumeMs: Long,
+    val ok: Boolean = false,
+    val mode: String = "",
+    @SerialName("stream_path") val streamPath: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    @SerialName("resume_ms") val resumeMs: Long = 0,
+    val message: String? = null,
 )
 
 data class PlaybackCapabilities(

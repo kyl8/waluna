@@ -41,12 +41,6 @@ impl Drop for TaskSpan {
     }
 }
 
-pub type PerformanceSnapshot = crate::observability::ObservabilitySnapshot;
-
-pub fn snapshot() -> PerformanceSnapshot {
-    manager().snapshot()
-}
-
 pub fn start_process_sampler() {
     crate::observability::start_resource_monitor();
 }

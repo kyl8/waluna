@@ -42,8 +42,8 @@ local function format_time(seconds)
   return string.format("%02d:%02d", m, s)
 end
 
-local function now_ms()
-  return math.floor((tonumber(waluna.time.now()) or 0) * 1000)
+local function now_sec()
+  return math.floor(tonumber(waluna.time.now()) or 0)
 end
 
 local function starts_with(value, prefix)
@@ -123,6 +123,23 @@ local function get_cover_url(anime)
     or safe_get_field(anime, "thumbnail")
     or safe_get_field(anime, "bannerImage")
     or safe_get_field(anime, "banner_image")
+  if type(url) ~= "string" then return nil end
+  if url:sub(1, 7) == "http://" or url:sub(1, 8) == "https://" then
+    return url
+  end
+  return nil
+end
+
+local function get_episode_image_url(episode)
+  if episode == nil then return nil end
+  local url = safe_get_field(episode, "image")
+    or safe_get_field(episode, "thumbnail")
+  if url == nil then
+    local artwork = safe_get_field(episode, "artwork")
+    if is_object(artwork) then
+      url = safe_get_field(artwork, "thumbnail") or safe_get_field(artwork, "image")
+    end
+  end
   if type(url) ~= "string" then return nil end
   if url:sub(1, 7) == "http://" or url:sub(1, 8) == "https://" then
     return url
@@ -281,7 +298,7 @@ local function build_buttons(config, options)
   end
   if include_waluna and config.showWalunaButton and config.walunaButtonUrl and #buttons < 2 then
     buttons[#buttons + 1] = {
-      label = "Baixar Waluna",
+      label = "Baixar",
       url = tostring(config.walunaButtonUrl)
     }
   end
@@ -340,21 +357,36 @@ local function activity_signature(activity)
   return hash_signature(table.concat(parts, "\31"))
 end
 
-local function get_last_presence_signature()
+local function get_last_presence()
   local ok, saved = pcall(function() return waluna.storage.get("last_presence") end)
   if ok and type(saved) == "table" then
+    return saved
+  end
+  return nil
+end
+
+local function get_last_presence_signature()
+  local saved = get_last_presence()
+  if saved then
     return saved.signature
   end
   return nil
 end
 
-local function set_last_presence_signature(signature, reason)
+local function set_last_presence(signature, reason, meta)
   pcall(function()
-    waluna.storage.set("last_presence", {
+    local record = {
       signature = signature,
       reason = reason,
       updatedAt = waluna.time.now()
-    })
+    }
+    if type(meta) == "table" then
+      record.mode = meta.mode
+      record.status = meta.status
+      record.startTs = meta.startTs
+      record.endTs = meta.endTs
+    end
+    waluna.storage.set("last_presence", record)
   end)
 end
 
@@ -395,7 +427,7 @@ end
 
 local function invalidate_presence(reason)
   if get_last_presence_signature() ~= "" then
-    set_last_presence_signature("", reason)
+    set_last_presence("", reason, nil)
   end
 end
 
@@ -420,35 +452,39 @@ local function get_page_text(page, anime)
 
   local route = get_page_route(page) or ""
   if route == "/" then
-    return "Início", "O que ver hoje?"
+    return "Na tela inicial"
   elseif route == "/library" then
     local tab = get_search_param(page, "tab")
     if tab == "history" then
-      return "Biblioteca", "Retomando algo do histórico."
+      return "Na biblioteca"
     elseif tab == "favorites" then
-      return "Biblioteca", "Explorando meus favoritos."
+      return "Na biblioteca", "Vendo meus favoritos."
     elseif tab == "planned" then
-      return "Biblioteca", "Vendo o que planejo assistir."
+      return "Na biblioteca", "Planejando algo para assistir."
     end
-    return "Biblioteca", "Minha coleção."
+    return "Na biblioteca"
   elseif route == "/plugins" then
-    return "Plugins", "Customização total."
+    return "Gerenciando plugins."
   elseif route == "/catalog" then
     local genre = get_search_param(page, "q")
     if genre and genre ~= "" and genre ~= "all" then
-      return "Catálogo", "Explorando o gênero " .. genre
+      return "No catálogo", "Explorando o gênero " .. genre
     end
-    return "Catálogo", "Procurando algo bom..."
+    return "No catálogo"
   elseif route == "/calendar" then
-    return "Calendário", "Vendo os próximos lançamentos."
+    local tab = get_search_param(page, "tab")
+    if tab == "episodes" then
+      return "No calendário"
+    end
+    return "No calendário"
   elseif route == "/settings" then
-    return "Ajustes", "Do meu jeito."
+    return "Nas configurações"
   elseif route == "/sources" then
-    return "Fontes", "Configurando meus providers!"
+    return "Gerenciando providers"
   elseif route == "/torrents" then
-    return "Downloads", "Gerenciando meus torrents."
+    return "Em downloads"
   elseif route == "/profiles" then
-    return "Perfis", "Personalizando meu perfil!"
+    return "Personalizando perfil"
   elseif starts_with(route, "/info/") then
     local title = get_title(anime)
     if title and title ~= "" then
@@ -459,7 +495,7 @@ local function get_page_text(page, anime)
     return "Assistindo", "Esperando o player carregar..."
   end
 
-  return "Waluna", "Anime, sem stress."
+  return "Anime, sem estresse."
 end
 
 local function build_page_activity(page)
@@ -468,6 +504,7 @@ local function build_page_activity(page)
   local route = get_page_route(page) or ""
   local title = get_title(anime)
   local cover_url = get_cover_url(anime)
+  local episode_image = get_episode_image_url(episode)
   local anilist_id = get_anilist_id(anime)
   local trailer_url = get_trailer_url(anime)
   local details, state_text = get_page_text(page, anime)
@@ -477,14 +514,16 @@ local function build_page_activity(page)
     state_text = "Modo privado."
   end
 
-  local small_image = "waluna"
-  if type(page) == "table" and page.idle == true then
-    small_image = "paused"
-  end
-
   local large_image = config.fallbackLargeImageKey or "waluna"
   if starts_with(route, "/info/") and cover_url and not config.privacyMode then
     large_image = cover_url
+  end
+
+  local small_image = nil
+  if type(page) == "table" and page.idle == true then
+    small_image = "paused"
+  elseif large_image ~= "waluna" then
+    small_image = "waluna"
   end
 
   local is_info_route = starts_with(route, "/info/")
@@ -509,15 +548,29 @@ local function build_page_activity(page)
   return attach_buttons(activity, build_buttons(config, {
     anilistId = is_info_route and anilist_id or nil,
     trailerUrl = is_info_route and trailer_url or nil,
-    includeWaluna = not is_info_route,
+    includeWaluna = config.privacyMode or not is_info_route,
   }))
+end
+
+local function compute_watch_timestamps(playback, status, config)
+  if config.showProgress ~= false and status == "playing" and playback.duration > 0 then
+    local duration = math.floor(playback.duration)
+    local current_time = math.max(0, math.min(math.floor(playback.currentTime), duration))
+    local remaining = math.max(0, duration - current_time)
+    if remaining > 0 then
+      local now = now_sec()
+      local start_ts = now - current_time
+      local end_ts = start_ts + duration
+      return start_ts, end_ts
+    end
+  end
+  return nil, nil
 end
 
 local function build_watch_activity(status_override)
   local config = get_config()
   local anime = get_current_anime()
   local episode = get_current_episode()
-  local stream = get_current_stream()
   local playback = get_playback_info()
 
   local status = status_override or playback.status
@@ -528,6 +581,7 @@ local function build_watch_activity(status_override)
     ep_title = nil
   end
   local cover_url = get_cover_url(anime)
+  local episode_image = get_episode_image_url(episode)
   local anilist_id = get_anilist_id(anime)
   local trailer_url = get_trailer_url(anime)
   local media_url = nil
@@ -560,30 +614,35 @@ local function build_watch_activity(status_override)
   end
 
   local large_image = config.fallbackLargeImageKey or "waluna"
+  local large_text = nil
   if cover_url and not config.privacyMode then
     large_image = cover_url
+    large_text = title
   end
 
   local small_image
-  if status == "paused" then
+  local small_text = nil
+  if episode_image and not config.privacyMode then
+    small_image = episode_image
+    if ep_num and ep_title and ep_title ~= "" then
+      small_text = "Ep. " .. tostring(ep_num) .. " - " .. tostring(ep_title)
+    elseif ep_num then
+      small_text = "Episódio " .. tostring(ep_num)
+    else
+      small_text = ep_title
+    end
+  elseif status == "paused" then
     small_image = "paused"
+    small_text = "Pausado"
   elseif status == "buffering" then
     small_image = "buffering"
+    small_text = "Carregando"
   elseif status == "ended" then
     small_image = "anime"
   else
     small_image = "playing"
   end
-  local start_ts, end_ts
-  if config.showProgress ~= false and status == "playing" and playback.duration > 0 then
-    local current_time = math.max(0, math.min(playback.currentTime, playback.duration))
-    local remaining = math.max(0, playback.duration - current_time)
-    if remaining > 0 then
-      local now = now_ms()
-      start_ts = now - math.floor(current_time * 1000)
-      end_ts = now + math.floor(remaining * 1000)
-    end
-  end
+  local start_ts, end_ts = compute_watch_timestamps(playback, status, config)
 
   local activity = {
     name = config.watchActivityName or DEFAULT_CONFIG.watchActivityName,
@@ -594,8 +653,11 @@ local function build_watch_activity(status_override)
     state = state_text,
     stateUrl = media_url,
     largeImageKey = large_image,
+    largeImageText = large_text,
     largeImageUrl = media_url,
     smallImageKey = small_image,
+    smallImageText = small_text,
+    smallImageUrl = episode_image and not config.privacyMode and media_url or nil,
     startTimestamp = start_ts,
     endTimestamp = end_ts,
   }
@@ -603,10 +665,10 @@ local function build_watch_activity(status_override)
   return attach_buttons(activity, build_buttons(config, {
     anilistId = anilist_id,
     trailerUrl = trailer_url,
-  }))
+  })), status
 end
 
-local function apply_presence(activity, reason)
+local function apply_presence(activity, reason, meta)
   if not is_discord_running() then
     invalidate_presence("discord_closed")
     return
@@ -630,16 +692,37 @@ local function apply_presence(activity, reason)
     })
   else
     set_cached_discord_running(true)
-    set_last_presence_signature(signature, reason)
+    set_last_presence(signature, reason, meta)
   end
 end
 
 local function update_watch_presence(status_override)
-  apply_presence(build_watch_activity(status_override), status_override or "watch")
+  local activity, status = build_watch_activity(status_override)
+  apply_presence(activity, status_override or "watch", {
+    mode = "watch",
+    status = status,
+    startTs = activity.startTimestamp,
+    endTs = activity.endTimestamp,
+  })
 end
 
 local function update_page_presence(page)
-  apply_presence(build_page_activity(page or get_page()), "page")
+  apply_presence(build_page_activity(page or get_page()), "page", {
+    mode = "page",
+  })
+end
+
+local function sync_from_page(page)
+  local target_page = page or get_page()
+  if target_page == nil then
+    return
+  end
+  local route = get_page_route(target_page) or ""
+  if is_watch_route(route) and get_current_anime() ~= nil then
+    update_watch_presence(nil)
+    return
+  end
+  update_page_presence(target_page)
 end
 
 local function clear_presence(reason)
@@ -660,13 +743,15 @@ local function clear_presence(reason)
     })
   else
     set_cached_discord_running(true)
-    set_last_presence_signature("", reason)
+    set_last_presence("", reason, nil)
   end
 end
 
 function on_app_start(ctx, payload)
   waluna.log.info({ message = "Discord RPC plugin loaded", version = waluna.plugin.version })
   get_config()
+  invalidate_presence("app_start")
+  sync_from_page(nil)
   return { ok = true }
 end
 
@@ -696,7 +781,41 @@ function on_player_seek(ctx, payload)
 end
 
 function on_player_ended(ctx, payload)
-  clear_presence("clear")
+  update_watch_presence("ended")
+  return { ok = true }
+end
+
+function on_player_timeupdate(ctx, payload)
+  local playback = get_playback_info()
+  local config = get_config()
+  local last = get_last_presence()
+
+  if playback.status == "playing" then
+    local start_ts, end_ts = compute_watch_timestamps(playback, "playing", config)
+    local should_update = last == nil
+      or last.mode ~= "watch"
+      or last.status ~= "playing"
+      or (
+        config.showProgress ~= false
+        and playback.duration > 0
+        and start_ts ~= nil
+        and end_ts ~= nil
+        and (
+          last.startTs == nil
+          or last.endTs == nil
+          or math.abs(start_ts - last.startTs) >= 3
+          or math.abs(end_ts - last.endTs) >= 3
+        )
+      )
+    if should_update then
+      update_watch_presence("playing")
+    end
+  elseif playback.status == "paused" then
+    if last == nil or last.mode ~= "watch" or last.status ~= "paused" then
+      update_watch_presence("paused")
+    end
+  end
+
   return { ok = true }
 end
 
@@ -710,11 +829,6 @@ function on_page_changed(ctx, payload)
   if type(payload) == "table" and type(payload.page) == "table" then
     page = payload.page
   end
-  local route = get_page_route(page or get_page()) or ""
-  if is_watch_route(route) and get_current_anime() ~= nil then
-    update_watch_presence(nil)
-    return { ok = true }
-  end
-  update_page_presence(page)
+  sync_from_page(page)
   return { ok = true }
 end

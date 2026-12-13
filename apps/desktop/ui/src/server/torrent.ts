@@ -139,24 +139,6 @@ export const getSeedListFn = createServerFn({ method: "GET" }).handler(
 	},
 );
 
-export const getDownloadProgressFn = createServerFn({ method: "GET" })
-	.inputValidator((data: string) => data)
-	.handler(async ({ data: id }) => {
-		try {
-			const res = await fetch(
-				`${getApiUrl()}/torrent/progress?id=${encodeURIComponent(id)}`,
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
-		} catch (err) {
-			console.error("Error getDownloadProgressFn:", err);
-			return {
-				ok: false,
-				error: err instanceof Error ? err.message : "Unknown error",
-			};
-		}
-	});
-
 export const startDownloadFn = createServerFn({ method: "POST" })
 	.inputValidator(
 		(data: { magnet: string; selectFiles?: boolean; operationId?: string }) =>
@@ -279,95 +261,30 @@ export const getTorrentPeersFn = createServerFn({ method: "GET" })
 		}
 	});
 
+async function changeTorrent(id: string, action: string, body?: object, operationId?: string) {
+	const res = await fetch(`${getApiUrl()}/torrents/${encodeURIComponent(id)}/${action}`, {
+		method: "POST",
+		...(body === undefined ? {} : {
+			headers: { "Content-Type": "application/json", ...(operationId ? { "x-waluna-operation-id": operationId } : {}) },
+			body: JSON.stringify(body),
+		}),
+	});
+	const payload: { ok?: boolean; error?: string } = await res.json().catch(() => ({}));
+	if (!res.ok || payload?.ok === false) throw new Error(payload?.error || `HTTP ${res.status}`);
+	return payload;
+}
+
 export const pauseTorrentFn = createServerFn({ method: "POST" })
 	.inputValidator((data: string) => data)
-	.handler(async ({ data: id }) => {
-		const res = await fetch(
-			`${getApiUrl()}/torrents/${encodeURIComponent(id)}/pause`,
-			{ method: "POST" },
-		);
-		let payload: { ok?: boolean; error?: string } = {};
-		try {
-			payload = await res.json();
-		} catch {}
-		if (!res.ok || payload?.ok === false) {
-			throw new Error(payload?.error || `HTTP ${res.status}`);
-		}
-		return payload;
-	});
+	.handler(({ data: id }) => changeTorrent(id, "pause"));
 
 export const resumeTorrentFn = createServerFn({ method: "POST" })
 	.inputValidator((data: string) => data)
-	.handler(async ({ data: id }) => {
-		const res = await fetch(
-			`${getApiUrl()}/torrents/${encodeURIComponent(id)}/start`,
-			{ method: "POST" },
-		);
-		let payload: { ok?: boolean; error?: string } = {};
-		try {
-			payload = await res.json();
-		} catch {}
-		if (!res.ok || payload?.ok === false) {
-			throw new Error(payload?.error || `HTTP ${res.status}`);
-		}
-		return payload;
-	});
-
-export const deleteFullCacheFn = createServerFn({ method: "POST" })
-	.inputValidator((data: string) => data)
-	.handler(async ({ data: id }) => {
-		try {
-			// This endpoint clears the cache for a specific torrent
-			// Mapping to the delete endpoint
-			const res = await fetch(
-				`${getApiUrl()}/torrents/${encodeURIComponent(id)}/delete`,
-				{
-					method: "POST",
-				},
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
-		} catch (err) {
-			console.error("Error deleteFullCacheFn:", err);
-			return {
-				ok: false,
-				error: err instanceof Error ? err.message : "Unknown error",
-			};
-		}
-	});
+	.handler(({ data: id }) => changeTorrent(id, "start"));
 
 export const updateOnlyFilesFn = createServerFn({ method: "POST" })
-	.inputValidator(
-		(data: { id: string; onlyFiles: number[]; operationId?: string }) => data,
-	)
-	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/torrents/${encodeURIComponent(data.id)}/update_only_files`,
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					...(data.operationId
-						? { "x-waluna-operation-id": data.operationId }
-						: {}),
-				},
-				body: JSON.stringify({
-					only_files: data.onlyFiles,
-				}),
-			},
-		);
-
-		let payload: { ok?: boolean; error?: string } = {};
-		try {
-			payload = await res.json();
-		} catch {}
-
-		if (!res.ok || payload?.ok === false) {
-			throw new Error(payload?.error || `HTTP ${res.status}`);
-		}
-
-		return payload;
-	});
+	.inputValidator((data: { id: string; onlyFiles: number[]; operationId?: string }) => data)
+	.handler(({ data }) => changeTorrent(data.id, "update_only_files", { only_files: data.onlyFiles }, data.operationId));
 
 export function getTorrentStreamUrl(
 	torrentId: string,

@@ -2,6 +2,7 @@ import type { Window as TauriWindow } from "@tauri-apps/api/window";
 import { Cpu, Maximize2, MemoryStick, Minus, Server, Thermometer, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { pickNetworkAddress, useNetworkAddresses } from "@/hooks/useNetworkAddresses";
 import {
 	type AppearancePreferences,
 	getAppearancePreferences,
@@ -70,6 +71,7 @@ export function WindowControls() {
 	);
 	const [clock, setClock] = useState(() => formatTopBarClock(new Date()));
 	const [metrics, setMetrics] = useState<SystemMetricsSnapshot | null>(null);
+	const { data: networkAddresses } = useNetworkAddresses(desktop && topBar.serverEnabled);
 
 	const clockActive = topBar.clockEnabled && (topBar.showDate || topBar.showTime);
 	const metricsActive =
@@ -184,7 +186,7 @@ export function WindowControls() {
 	if (!desktop) return null;
 
 	const serverAddress = topBar.serverEnabled
-		? formatServerAddress(window.__WALUNA_DESKTOP_API_URL__)
+		? pickNetworkAddress(networkAddresses ?? [], topBar.serverIp)
 		: null;
 
 	const clockNode: ReactNode = clockActive ? (
@@ -272,11 +274,11 @@ export function WindowControls() {
 				key="server"
 				data-tauri-drag-region
 				className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-				title="Endereço do servidor Waluna"
+				title={`IP na rede · ${serverAddress.name}`}
 			>
 				<Server aria-hidden="true" className="size-3.5 text-zinc-300/85" />
-				<span className="sr-only">Servidor: </span>
-				{serverAddress}
+				<span className="sr-only">IP na rede: </span>
+				{serverAddress.ip}
 			</span>,
 		);
 	}
@@ -341,16 +343,6 @@ export function WindowControls() {
 			</div>
 		</div>
 	);
-}
-
-export function formatServerAddress(apiUrl: string | undefined): string | null {
-	if (!apiUrl) return null;
-	try {
-		const url = new URL(apiUrl);
-		return url.protocol === "http:" || url.protocol === "https:" ? url.host : null;
-	} catch {
-		return null;
-	}
 }
 
 function shouldStartWindowDrag(event: MouseEvent) {

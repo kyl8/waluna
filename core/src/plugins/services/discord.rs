@@ -208,15 +208,17 @@ impl DiscordRpcService {
     }
 
     pub fn clear_activity(&self) -> Result<(), String> {
-        if self.app_id.is_none() {
+        {
             let mut state = self
                 .state
                 .lock()
                 .map_err(|err| format!("discord rpc lock poisoned: {}", err))?;
-            state.client = None;
-            state.connected = false;
-            state.last_activity_signature = None;
-            return Ok(());
+            if self.app_id.is_none() || !state.connected || state.client.is_none() {
+                state.client = None;
+                state.connected = false;
+                state.last_activity_signature = None;
+                return Ok(());
+            }
         }
 
         self.connect()?;
@@ -295,8 +297,11 @@ fn build_activity(input: &DiscordActivityInput) -> Activity<'_> {
     if let Some(state_url) = clean_http_url(input.state_url.as_deref()) {
         activity = activity.state_url(state_url);
     }
-    let start_timestamp = input.start_timestamp.filter(|value| *value > 0);
-    let end_timestamp = input.end_timestamp.filter(|value| *value > 0);
+    let start_timestamp = input.start_timestamp.and_then(normalize_unix_seconds);
+    let end_timestamp = input
+        .end_timestamp
+        .and_then(normalize_unix_seconds)
+        .filter(|end| start_timestamp.map_or(true, |start| *end > start));
     if start_timestamp.is_some() || end_timestamp.is_some() {
         let mut ts = Timestamps::new();
         if let Some(start) = start_timestamp {
@@ -411,6 +416,17 @@ fn build_activity(input: &DiscordActivityInput) -> Activity<'_> {
     activity
 }
 
+fn normalize_unix_seconds(value: i64) -> Option<i64> {
+    if value <= 0 {
+        return None;
+    }
+    if value >= 1_000_000_000_000 {
+        Some(value / 1000)
+    } else {
+        Some(value)
+    }
+}
+
 fn clean_text(value: Option<&str>, limit: usize) -> Option<String> {
     let trimmed = value?.trim();
     if trimmed.is_empty() {
@@ -461,5 +477,73 @@ impl Drop for DiscordRpcService {
                 let _ = client.close();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_input() -> DiscordActivityInput {
+        DiscordActivityInput {
+            name: Some("Waluna".to_string()),
+            activity_type: Some("watching".to_string()),
+            status_display_type: Some("details".to_string()),
+            details: Some("Sousou no Frieren".to_string()),
+            details_url: None,
+            state: Some("Ep. 1".to_string()),
+            state_url: None,
+            large_image_key: None,
+            large_image_text: None,
+            large_image_url: None,
+            small_image_key: None,
+            small_image_text: None,
+            small_image_url: None,
+            start_timestamp: None,
+            end_timestamp: None,
+            party_id: None,
+            party_current_size: None,
+            party_max_size: None,
+            join_secret: None,
+            spectate_secret: None,
+            match_secret: None,
+            buttons: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn normalizes_timestamps_to_unix_seconds() {
+        let mut secs_input = base_input();
+        secs_input.start_timestamp = Some(1_765_100_000);
+        secs_input.end_timestamp = Some(1_765_101_440);
+        let serialized = serde_json::to_value(build_activity(&secs_input)).unwrap();
+        assert_eq!(serialized["timestamps"]["start"], 1_765_100_000);
+        assert_eq!(serialized["timestamps"]["end"], 1_765_101_440);
+
+        let mut ms_input = base_input();
+        ms_input.start_timestamp = Some(1_765_100_000_999);
+        ms_input.end_timestamp = Some(1_765_101_440_500);
+        let serialized_ms = serde_json::to_value(build_activity(&ms_input)).unwrap();
+        assert_eq!(serialized_ms["timestamps"]["start"], 1_765_100_000);
+        assert_eq!(serialized_ms["timestamps"]["end"], 1_765_101_440);
+
+        let mut non_positive = base_input();
+        non_positive.start_timestamp = Some(0);
+        non_positive.end_timestamp = Some(-50);
+        let serialized_zero = serde_json::to_value(build_activity(&non_positive)).unwrap();
+        assert!(serialized_zero.get("timestamps").is_none());
+
+        let mut inverted = base_input();
+        inverted.start_timestamp = Some(1_765_100_500);
+        inverted.end_timestamp = Some(1_765_100_500);
+        let serialized_inv = serde_json::to_value(build_activity(&inverted)).unwrap();
+        assert_eq!(serialized_inv["timestamps"]["start"], 1_765_100_500);
+        assert!(serialized_inv["timestamps"].get("end").is_none());
+    }
+
+    #[test]
+    fn clear_activity_is_noop_when_disconnected() {
+        let service = DiscordRpcService::new(Some("123456789012345678".to_string()));
+        assert!(service.clear_activity().is_ok());
     }
 }

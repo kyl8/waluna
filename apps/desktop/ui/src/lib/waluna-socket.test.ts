@@ -123,7 +123,6 @@ describe("getWalunaSocketUrl", () => {
 			(payload) => (JSON.parse(payload) as { type: string }).type,
 		);
 		expect(sentTypes).toEqual([
-			"client.hello",
 			"client.subscribe",
 			"observability.player.milestone",
 		]);

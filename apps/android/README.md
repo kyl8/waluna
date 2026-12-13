@@ -42,9 +42,6 @@ http://192.168.1.12:3000
 https://waluna.local:3000
 ```
 
-Também é aceito o QR de pareamento `waluna.kyl8.dev/pair#...`. O fragmento é
-interpretado somente no dispositivo, e o app se conecta diretamente ao IP LAN.
-
 ## Executar
 
 ```powershell

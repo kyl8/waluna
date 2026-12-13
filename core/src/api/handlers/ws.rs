@@ -18,47 +18,19 @@ use tracing::{debug, warn};
 
 const SOCKET_VERSION: u8 = 1;
 const MAX_CLIENT_MESSAGE_BYTES: usize = 16 * 1024;
-const MAX_SUBSCRIPTIONS: usize = 9;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 static EVENT_COUNTER: AtomicU64 = AtomicU64::new(1);
 static SOCKET_HUB: OnceLock<WalunaSocketHub> = OnceLock::new();
 
-const DEFAULT_TOPICS: &[&str] = &[
-    "server",
-    "player",
-    "stream",
-    "downloads",
-    "library",
-    "history",
-    "plugins",
-];
-
-const VALID_TOPICS: &[&str] = &[
-    "player",
-    "stream",
-    "downloads",
-    "library",
-    "history",
-    "server",
-    "plugins",
-    "observability",
-];
+const DEFAULT_TOPICS: &[&str] = &["downloads", "plugins"];
+const VALID_TOPICS: &[&str] = &["downloads", "plugins", "observability"];
 
 const CLIENT_MESSAGE_TYPES: &[&str] = &[
-    "client.hello",
     "client.subscribe",
     "client.unsubscribe",
     "client.heartbeat",
-    "playback.play",
-    "playback.pause",
-    "playback.seek",
-    "playback.stop",
-    "playback.set_audio",
-    "playback.set_subtitle",
-    "stream.cancel",
-    "client.report_progress",
     "observability.player.open",
     "observability.player.milestone",
     "observability.player.failed",
@@ -150,21 +122,14 @@ pub async fn websocket_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    if !is_private_addr(addr.ip()) {
-        warn!(client = %addr.ip(), "rejected websocket from non-private address");
+    if !addr.ip().is_loopback() {
+        warn!(client = %addr.ip(), "rejected desktop websocket from non-loopback address");
         return StatusCode::FORBIDDEN.into_response();
     }
 
     if !origin_is_allowed(&headers) {
         warn!(client = %addr.ip(), "rejected websocket with non-local origin");
         return StatusCode::FORBIDDEN.into_response();
-    }
-
-    if !addr.ip().is_loopback()
-        && !crate::api::handlers::pair::validate_local_session_cookie(&headers).await
-    {
-        warn!(client = %addr.ip(), "rejected websocket without local session cookie");
-        return StatusCode::UNAUTHORIZED.into_response();
     }
 
     ws.max_message_size(MAX_CLIENT_MESSAGE_BYTES)
@@ -179,9 +144,6 @@ async fn socket_task(mut socket: WebSocket, addr: SocketAddr) {
     heartbeat.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut last_client_message = Instant::now();
 
-    if send_json(&mut socket, server_hello()).await.is_err() {
-        return;
-    }
     if send_json(&mut socket, state_snapshot()).await.is_err() {
         return;
     }
@@ -196,7 +158,7 @@ async fn socket_task(mut socket: WebSocket, addr: SocketAddr) {
                             let _ = socket.send(Message::Close(None)).await;
                             return;
                         }
-                        match handle_client_text(&mut socket, &hub, &mut subscriptions, &text).await {
+                        match handle_client_text(&mut socket, &mut subscriptions, &text).await {
                             Ok(()) => {}
                             Err(err) => {
                                 let _ = send_json(&mut socket, socket_message(
@@ -257,7 +219,6 @@ async fn socket_task(mut socket: WebSocket, addr: SocketAddr) {
 
 async fn handle_client_text(
     socket: &mut WebSocket,
-    hub: &WalunaSocketHub,
     subscriptions: &mut HashSet<String>,
     text: &str,
 ) -> Result<(), String> {
@@ -271,14 +232,6 @@ async fn handle_client_text(
     }
 
     match message.message_type.as_str() {
-        "client.hello" => {
-            send_json(socket, server_hello())
-                .await
-                .map_err(|_| "Falha ao enviar server.hello".to_string())?;
-            send_json(socket, state_snapshot())
-                .await
-                .map_err(|_| "Falha ao enviar snapshot".to_string())?;
-        }
         "client.subscribe" => {
             update_subscriptions(subscriptions, &message.payload, true)?;
             send_json(
@@ -319,68 +272,6 @@ async fn handle_client_text(
             )
             .await
             .map_err(|_| "Falha ao responder heartbeat".to_string())?;
-        }
-        "playback.play" | "playback.pause" | "playback.stop" => {
-            validate_session_payload(&message.payload)?;
-            hub.emit(
-                "playback.state",
-                message.correlation_id,
-                json!({
-                    "state": message.message_type.trim_start_matches("playback."),
-                    "session_id": session_id(&message.payload),
-                }),
-            );
-        }
-        "playback.seek" => {
-            validate_session_payload(&message.payload)?;
-            let position = number_field(&message.payload, "position_seconds")
-                .or_else(|| number_field(&message.payload, "seconds"))
-                .ok_or_else(|| "position_seconds obrigatorio".to_string())?;
-            hub.emit(
-                "playback.progress",
-                message.correlation_id,
-                json!({
-                    "event": "seek",
-                    "session_id": session_id(&message.payload),
-                    "position_seconds": position.max(0.0),
-                }),
-            );
-        }
-        "playback.set_audio" | "playback.set_subtitle" => {
-            validate_session_payload(&message.payload)?;
-            hub.emit(
-                "playback.state",
-                message.correlation_id,
-                json!({
-                    "state": message.message_type.trim_start_matches("playback."),
-                    "session_id": session_id(&message.payload),
-                    "track_id": string_field(&message.payload, "track_id").unwrap_or_default(),
-                }),
-            );
-        }
-        "client.report_progress" => {
-            validate_session_payload(&message.payload)?;
-            hub.emit(
-                "playback.progress",
-                message.correlation_id,
-                json!({
-                    "session_id": session_id(&message.payload),
-                    "position_seconds": number_field(&message.payload, "position_seconds").unwrap_or(0.0).max(0.0),
-                    "duration_seconds": number_field(&message.payload, "duration_seconds").unwrap_or(0.0).max(0.0),
-                    "event": string_field(&message.payload, "event").unwrap_or_else(|| "timeupdate".to_string()),
-                }),
-            );
-        }
-        "stream.cancel" => {
-            validate_session_payload(&message.payload)?;
-            hub.emit(
-                "stream.cancelled",
-                message.correlation_id,
-                json!({
-                    "session_id": session_id(&message.payload),
-                    "request_id": string_field(&message.payload, "request_id"),
-                }),
-            );
         }
         "observability.player.open" => {
             let operation_id = required_string_field(&message.payload, "operation_id")?;
@@ -423,9 +314,6 @@ fn update_subscriptions(
             return Err("Topico invalido".to_string());
         }
         if subscribe {
-            if subscriptions.len() >= MAX_SUBSCRIPTIONS && !subscriptions.contains(topic) {
-                return Err("Limite de subscriptions excedido".to_string());
-            }
             subscriptions.insert(topic.to_string());
         } else {
             subscriptions.remove(topic);
@@ -433,19 +321,6 @@ fn update_subscriptions(
     }
 
     Ok(())
-}
-
-fn validate_session_payload(payload: &Value) -> Result<(), String> {
-    if session_id(payload).is_empty() {
-        return Err("session_id obrigatorio".to_string());
-    }
-    Ok(())
-}
-
-fn session_id(payload: &Value) -> String {
-    string_field(payload, "session_id")
-        .or_else(|| string_field(payload, "sessionId"))
-        .unwrap_or_default()
 }
 
 fn string_field(payload: &Value, key: &str) -> Option<String> {
@@ -675,10 +550,6 @@ fn player_milestone_prerequisites(milestone: &str) -> &'static [&'static str] {
     }
 }
 
-fn number_field(payload: &Value, key: &str) -> Option<f64> {
-    payload.get(key).and_then(Value::as_f64)
-}
-
 async fn send_json(
     socket: &mut WebSocket,
     message: WalunaSocketMessage,
@@ -690,37 +561,12 @@ async fn send_json(
         .await
 }
 
-fn server_hello() -> WalunaSocketMessage {
-    socket_message(
-        "server.hello",
-        None,
-        json!({
-            "name": "Waluna Desktop",
-            "version": env!("CARGO_PKG_VERSION"),
-            "status": "online",
-            "transport": "websocket",
-        }),
-    )
-}
-
 fn state_snapshot() -> WalunaSocketMessage {
     socket_message(
         "state.snapshot",
         None,
         json!({
-            "server": {
-                "status": "online",
-                "version": env!("CARGO_PKG_VERSION"),
-            },
-            "session": null,
-            "episode": null,
-            "player": {
-                "state": "idle",
-                "position_seconds": 0,
-                "duration_seconds": 0,
-            },
             "downloads": socket_hub().download_snapshot(),
-            "errors": [],
         }),
     )
 }
@@ -749,27 +595,18 @@ fn default_subscriptions() -> HashSet<String> {
 }
 
 fn topic_for_event(message_type: &str) -> &str {
-    match message_type.split('.').next().unwrap_or_default() {
-        "server" | "auth" | "device" | "source" => "server",
+    let prefix = message_type.split('.').next().unwrap_or_default();
+    match prefix {
         "plugin" => "plugins",
-        "stream" => "stream",
-        "playback" => "player",
         "download" => "downloads",
-        "library" | "favorites" => "library",
-        "history" => "history",
-        "observability" => "observability",
-        _ => "server",
+        _ => prefix,
     }
 }
 
 fn origin_is_allowed(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers
+    headers
         .get(axum::http::header::ORIGIN)
-        .and_then(|value| value.to_str().ok())
-    else {
-        return true;
-    };
-    is_allowed_origin_str(origin)
+        .is_none_or(|value| value.to_str().is_ok_and(is_allowed_origin_str))
 }
 
 pub(crate) fn is_allowed_origin_str(origin: &str) -> bool {
@@ -805,71 +642,6 @@ fn is_private_addr(addr: IpAddr) -> bool {
     }
 }
 
-pub fn emit_stream_resolving(correlation_id: Option<String>, source_id: &str, title: &str) {
-    socket_hub().emit(
-        "stream.resolving",
-        correlation_id,
-        json!({
-            "request_id": null,
-            "source": source_id,
-            "anime_title": title,
-            "phase": "resolving_source",
-            "message": "Resolvendo fonte do episodio...",
-        }),
-    );
-}
-
-pub fn emit_stream_ready(
-    correlation_id: Option<String>,
-    source_id: &str,
-    stream_url: Option<&str>,
-    stream_type: Option<&str>,
-) {
-    socket_hub().emit(
-        "stream.ready",
-        correlation_id,
-        json!({
-            "source": source_id,
-            "stream_path": local_stream_path(stream_url),
-            "stream_type": stream_type,
-        }),
-    );
-}
-
-pub fn emit_stream_failed(
-    correlation_id: Option<String>,
-    source_id: &str,
-    code: impl ToString,
-    message: impl ToString,
-) {
-    socket_hub().emit(
-        "stream.failed",
-        correlation_id,
-        json!({
-            "source": source_id,
-            "code": code.to_string(),
-            "message": message.to_string(),
-        }),
-    );
-}
-
-fn local_stream_path(stream_url: Option<&str>) -> Option<String> {
-    let value = stream_url?.trim();
-    if value.is_empty() {
-        return None;
-    }
-    if value.starts_with('/') {
-        return Some(value.to_string());
-    }
-    let parsed = url::Url::parse(value).ok()?;
-    let mut path = parsed.path().to_string();
-    if let Some(query) = parsed.query() {
-        path.push('?');
-        path.push_str(query);
-    }
-    Some(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -893,6 +665,14 @@ mod tests {
         assert!(!origin_is_allowed(&headers_with_origin(
             "https://example.com"
         )));
+    }
+
+    #[test]
+    fn invalid_origin_is_not_treated_as_an_absent_origin() {
+        let mut headers = HeaderMap::new();
+        headers.insert(ORIGIN, HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert!(!origin_is_allowed(&headers));
+        assert!(origin_is_allowed(&HeaderMap::new()));
     }
 
     #[test]

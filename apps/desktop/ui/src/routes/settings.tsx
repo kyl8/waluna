@@ -52,6 +52,7 @@ import {
 	type SettingsTabId,
 	SettingsTabs,
 } from "@/features/settings/components/SettingsTabs";
+import { useNetworkAddresses } from "@/hooks/useNetworkAddresses";
 import {
 	type AppearancePreferences,
 	type AppearancePreferencesPatch,
@@ -92,6 +93,15 @@ export function Settings() {
 	const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
 	const { setTheme } = useTheme();
 	const queryClient = useQueryClient();
+	const { data: addresses = [], isError: networkError, isLoading: loadingAddresses } =
+		useNetworkAddresses(activeTab === "appearance" && appearance.topBar.serverEnabled);
+	const preferredIp = appearance.topBar.serverIp;
+	const missingIp = preferredIp && !addresses.some(({ ip }) => ip === preferredIp);
+	const ipOptions: Array<[string, string]> = [
+		["auto", addresses.length ? `Automático · ${addresses[0].ip}` : "Automático"],
+		...addresses.map(({ ip }): [string, string] => [ip, ip]),
+	];
+	if (missingIp) ipOptions.push([preferredIp, `${preferredIp} · indisponível`]);
 
 	useEffect(() => {
 		let mounted = true;
@@ -256,8 +266,8 @@ export function Settings() {
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
-											label="Endereço do servidor"
-											description="Mostra o endereço e a porta usados pelo Waluna nesta janela."
+											label="IP na rede"
+											description="Mostra o IP deste computador sem habilitar acesso ao servidor pela rede."
 										/>
 										<Switch
 											aria-label="Exibir endereço do servidor"
@@ -266,10 +276,26 @@ export function Settings() {
 										/>
 									</div>
 									<PositionSelectorRow
-										label="Posição do endereço do servidor"
+										label="Posição do IP na rede"
 										value={appearance.topBar.serverPosition}
 										disabled={!appearance.topBar.serverEnabled}
 										onChange={(serverPosition) => patchTopBar({ serverPosition })}
+									/>
+									<SelectRow
+										label="Endereço exibido"
+										description={loadingAddresses
+											? "Buscando endereços na rede…"
+											: networkError
+												? "Não foi possível ler as interfaces de rede."
+												: !addresses.length
+													? "Nenhum endereço de rede detectado."
+													: missingIp
+														? `IP indisponível. Exibindo ${addresses[0].ip} por enquanto.`
+														: "Escolha um IP ou deixe o Waluna dar preferência à rede 192.168.x.x."}
+										value={preferredIp ?? "auto"}
+										options={ipOptions}
+										disabled={!appearance.topBar.serverEnabled || addresses.length === 0}
+										onChange={(ip) => patchTopBar({ serverIp: ip === "auto" ? null : ip })}
 									/>
 								</div>
 								<div className="space-y-4 py-4">

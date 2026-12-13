@@ -130,12 +130,6 @@ impl PluginEventBus {
             .cloned()
             .collect()
     }
-
-    /// Cursor atual (maior id ja emitido). Usado pelo frontend para
-    /// inicializar `since` na primeira chamada.
-    pub fn current_cursor(&self) -> u64 {
-        self.inner.next_id.load(Ordering::Relaxed).saturating_sub(1)
-    }
 }
 
 #[cfg(test)]

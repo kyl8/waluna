@@ -119,7 +119,7 @@ Base: `http://127.0.0.1:8080` (no Android/Vite também via `/api`).
 | `GET /sources/:id/proxy/:token/playlist.m3u8` | proxy HLS |
 | `POST /plugins/context/update` | contexto do player para plugins |
 | `GET /images/proxy?url=` | proxy de imagens |
-| `GET /ws` | WebSocket de eventos |
+| `GET /ws` | Eventos locais do desktop: downloads, plugins e diagnóstico |
 
 ## Configuração
 

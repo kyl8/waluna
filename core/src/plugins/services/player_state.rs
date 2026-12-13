@@ -61,19 +61,6 @@ impl PlayerStateProvider {
         Self::default()
     }
 
-    pub fn set_snapshot(&self, value: Value) {
-        if let Ok(parsed) = serde_json::from_value::<PlayerContextSnapshot>(value.clone()) {
-            if let Ok(mut state) = self.snapshot.write() {
-                *state = parsed;
-            }
-        } else {
-            // Fallback: trata como playback-only para compatibilidade
-            if let Ok(mut state) = self.snapshot.write() {
-                state.playback = value;
-            }
-        }
-    }
-
     pub fn update_playback(&self, playback: Value) {
         if let Ok(mut state) = self.snapshot.write() {
             state.playback = playback;

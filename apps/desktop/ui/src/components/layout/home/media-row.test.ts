@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getFittedPosterWidth, getRowScrollTarget } from "./media-row";
+import { getFittedPosterWidth, getPosterSlots, getRowScrollTarget } from "./media-row";
 
 describe("home media row paging", () => {
 	it("moves between complete card-aligned pages", () => {
@@ -19,6 +19,16 @@ describe("home media row paging", () => {
 });
 
 describe("home media row spacing", () => {
+	it("uses the same complete poster slots for skeletons and loaded rows", () => {
+		for (const [viewport, target, expected] of [[304, 132, 2], [1150, 152, 7], [1696, 160, 10]]) {
+			const slots = getPosterSlots(viewport, target, 16);
+			expect(slots).toBe(expected);
+			expect(getFittedPosterWidth(viewport, target, slots, 16)).toBe(
+				getFittedPosterWidth(viewport, target, 18, 16),
+			);
+		}
+	});
+
 	it("fits ten full posters at desktop width with compact gaps", () => {
 		const width = getFittedPosterWidth(1696, 160, 18, 16);
 		expect(10 * width + 9 * 16).toBeCloseTo(1696);

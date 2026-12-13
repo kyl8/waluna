@@ -420,9 +420,26 @@ fn mapping_resolution(mapping: Option<&ZipMappings>) -> MappingResolution {
 }
 
 fn metadata_from_payload(payload: &AnizipResponse) -> AnizipMetadata {
+    let mut season_counts = BTreeMap::<i32, usize>::new();
+    if let Some(items) = payload.episodes.as_ref() {
+        for (key, episode) in items {
+            if !key.chars().all(|ch| ch.is_ascii_digit()) {
+                continue;
+            }
+            if let Some(season) = episode.season_number.filter(|&s| s > 0) {
+                *season_counts.entry(season).or_default() += 1;
+            }
+        }
+    }
+    let primary_season = season_counts
+        .into_iter()
+        .max_by(|(sa, ca), (sb, cb)| ca.cmp(cb).then_with(|| sb.cmp(sa)))
+        .map(|(season, _)| season);
+
     AnizipMetadata {
         images: payload.images.clone().unwrap_or_default(),
         mappings: payload.mappings.as_ref().map(AnimeMappings::from),
+        primary_season,
     }
 }
 
@@ -609,6 +626,7 @@ struct LocalizedTitles {
 pub struct AnizipMetadata {
     pub images: Vec<PosterImage>,
     pub mappings: Option<AnimeMappings>,
+    pub primary_season: Option<i32>,
 }
 
 #[cfg(test)]

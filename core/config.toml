@@ -5,9 +5,6 @@ port = 8080
 [cache]
 base_dir = "./cache"
 downloads_dir = "./cache/downloads"
-hls_dir = "./cache/hls"
-ttl_seconds = 3600
-max_size_gb = 100
 anilist_ttl_seconds = 21600
 anizip_ttl_seconds = 86400
 anizip_mapping_ttl_seconds = 1209600

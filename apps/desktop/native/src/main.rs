@@ -4,6 +4,8 @@ mod source_auth;
 mod source_auth_pkce;
 mod mpv;
 mod system_metrics;
+mod network_addresses;
+mod tray_menu;
 
 use std::{
     fs,
@@ -17,8 +19,6 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     window::Color,
     webview::PageLoadEvent,
     AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder,
@@ -33,19 +33,11 @@ use waluna_back::infra::torrent::providers::{
     secrets::{self, TorrentBootstrapConfig},
     NekoBtConnectionStatus, NekoBtProvider, TorrentProviderId,
 };
-use waluna_back::logging;
-use waluna_back::network::PortInspectionReport;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopBackendInfo {
     api_url: String,
-    data_dir: String,
-    cache_dir: String,
-    logs_dir: String,
-    database_path: String,
-    plugins_dir: String,
-    port_report: PortInspectionReport,
 }
 
 #[derive(Debug)]
@@ -655,7 +647,7 @@ fn main() {
                 native_api: Mutex::new(None),
                 preferences_path: preferences_path.clone(),
             });
-            setup_tray(app)?;
+            tray_menu::setup(app)?;
 
             if let Some(cache_dir) = startup_cache_dir {
                 create_splash_window(app)?;
@@ -694,12 +686,14 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tray_menu::waluna_tray_action,
             mpv::waluna_mpv_open,
             mpv::waluna_mpv_frame,
             mpv::waluna_mpv_state,
             mpv::waluna_mpv_control,
             mpv::waluna_mpv_close,
             system_metrics::waluna_system_metrics,
+            network_addresses::waluna_network_addresses,
             waluna_native_api,
             waluna_reveal_main_window,
             waluna_cache_setup_info,
@@ -721,69 +715,6 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Waluna desktop");
-}
-
-fn setup_tray(app: &mut tauri::App) -> anyhow::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Abrir Waluna", true, None::<&str>)?;
-    let library = MenuItem::with_id(app, "library", "Biblioteca", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Configurações", true, None::<&str>)?;
-    let separator_one = PredefinedMenuItem::separator(app)?;
-    let hide = MenuItem::with_id(app, "hide", "Ocultar", true, None::<&str>)?;
-    let separator_two = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Sair do Waluna", true, None::<&str>)?;
-
-    let menu = Menu::with_items(
-        app,
-        &[
-            &open,
-            &library,
-            &settings,
-            &separator_one,
-            &hide,
-            &separator_two,
-            &quit,
-        ],
-    )?;
-
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("default window icon unavailable"))?;
-
-    TrayIconBuilder::with_id("waluna-tray")
-        .icon(icon)
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_main_window(app),
-            "library" => show_main_route(app, "/library"),
-            "settings" => show_main_route(app, "/settings"),
-            "hide" => {
-                suspend_and_hide_main_window(app);
-            }
-            "quit" => {
-                tauri::async_runtime::block_on(waluna_back::api::handlers::torrent::shutdown());
-                app.exit(0);
-            }
-            _ => {}
-        })
-        .build(app)?;
-
-    // Future custom Steam-like quick-menu hook:
-    // create a hidden, borderless `quick-menu` WebviewWindow here and toggle it
-    // from `on_tray_icon_event` instead of relying only on the native tray menu.
-
-    Ok(())
 }
 
 fn suspend_and_hide_main_window<R: Runtime>(app: &AppHandle<R>) {
@@ -1019,10 +950,10 @@ fn create_splash_window<R: Runtime, M: Manager<R>>(app: &M) -> anyhow::Result<()
         .inner_size(340.0, 260.0)
         .resizable(false)
         .center()
-        .background_color(Color(9, 9, 11, 255))
+        .background_color(Color(0, 0, 0, 0))
         .decorations(false)
-        .transparent(false)
-        .shadow(true);
+        .transparent(true)
+        .shadow(false);
 
     apply_windows_webview_args(builder).build()?;
 
@@ -1038,7 +969,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
     }
 
     let init_script = format!(
-        r#"window.__WALUNA_DESKTOP = true; window.__WALUNA_DESKTOP_SETUP_DONE__ = true; window.__WALUNA_DESKTOP_API_URL__ = {}; window.__WALUNA_BACKEND_INFO__ = {};
+        r#"window.__WALUNA_DESKTOP = true; window.__WALUNA_DESKTOP_SETUP_DONE__ = true; window.__WALUNA_DESKTOP_API_URL__ = {};
 // Inject window controls immediately before React loads
 (function(){{
   var interactiveSel = "button,a,input,textarea,select,summary,[role='button'],[role='link'],[contenteditable='true'],[data-waluna-no-window-drag]";
@@ -1105,8 +1036,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
   if (document.documentElement && document.body) mountEarlyControls();
   else document.addEventListener('DOMContentLoaded', mountEarlyControls, {{once:true}});
 }})();"#,
-        serde_json::to_string(&backend_info.api_url)?,
-        serde_json::to_string(backend_info)?
+        serde_json::to_string(&backend_info.api_url)?
     );
 
     MAIN_WINDOW_REVEALED.store(false, Ordering::SeqCst);
@@ -1213,20 +1143,12 @@ async fn start_integrated_backend<R: Runtime, M: Manager<R>>(
     }
 
     let paths = resolve_core_paths(app, storage_dir)?;
-    migrate_legacy_desktop_database(app, &paths)?;
     let options = CoreOptions::desktop(config, paths.clone());
     let server = core::spawn_integrated_http(options).await?;
-    let logs_dir = logging::active_log_dir().unwrap_or_else(|| paths.data_dir.join("logs"));
 
     Ok(StartedDesktopBackend {
         info: DesktopBackendInfo {
             api_url: server.api_url.clone(),
-            data_dir: paths.data_dir.to_string_lossy().to_string(),
-            cache_dir: paths.cache_dir.to_string_lossy().to_string(),
-            logs_dir: logs_dir.to_string_lossy().to_string(),
-            database_path: paths.database_path.to_string_lossy().to_string(),
-            plugins_dir: paths.plugins_dir.to_string_lossy().to_string(),
-            port_report: server.port_report.clone(),
         },
         native_api: server.native_api,
     })
@@ -1852,45 +1774,6 @@ fn find_project_dir(name: &str) -> Option<PathBuf> {
 }
 
 // ─── Migration & Misc ───────────────────────────────────────────────────────────
-
-fn migrate_legacy_desktop_database<R: Runtime, M: Manager<R>>(
-    app: &M,
-    paths: &CoreRuntimePaths,
-) -> anyhow::Result<()> {
-    if !legacy_data_import_enabled() {
-        return Ok(());
-    }
-    let legacy_db = app.path().app_data_dir()?.join("data").join("waluna.db");
-    if normalize_path(legacy_db.clone()) == normalize_path(paths.database_path.clone()) {
-        return Ok(());
-    }
-    if paths.database_path.exists() || !legacy_db.exists() {
-        return Ok(());
-    }
-    if let Some(parent) = paths.database_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::copy(&legacy_db, &paths.database_path)?;
-    for suffix in ["-wal", "-shm"] {
-        let src = PathBuf::from(format!("{}{}", legacy_db.to_string_lossy(), suffix));
-        let dst = PathBuf::from(format!(
-            "{}{}",
-            paths.database_path.to_string_lossy(),
-            suffix
-        ));
-        if src.exists() && !dst.exists() {
-            let _ = fs::copy(src, dst);
-        }
-    }
-    Ok(())
-}
-
-fn legacy_data_import_enabled() -> bool {
-    std::env::var("WALUNA_IMPORT_LEGACY_DATA")
-        .ok()
-        .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
-        .unwrap_or(false)
-}
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;

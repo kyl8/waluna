@@ -28,12 +28,23 @@ pub fn apply_localized_text_to_detail(
     localized: Option<&TmdbLocalizedMetadata>,
     locale: &str,
 ) -> bool {
+    let allow_title = localized
+        .and_then(|meta| meta.title.as_deref())
+        .is_some_and(|tmdb_title| {
+            is_series_root_title_match(
+                &detail.titles,
+                detail.year,
+                tmdb_title,
+                localized.and_then(|meta| meta.year),
+            )
+        });
     let text_changed = apply_localized_text(
         &mut detail.titles,
         &mut detail.synopsis,
         Some(&mut detail.description),
         localized,
         locale,
+        allow_title,
     );
     let genres_changed = apply_localized_genres(&mut detail.genres, localized);
     let studios_changed = apply_studio_metadata(&mut detail.studios, localized);
@@ -44,6 +55,68 @@ pub fn apply_localized_text_to_detail(
         detail.meta.localized_fields = localized_field_names(localized);
     }
     changed
+}
+
+/// Apply localized TMDB genres and studio identities without replacing a sequel's title or synopsis.
+pub fn apply_localized_genres_and_studios_to_detail(
+    detail: &mut AnimeDetail,
+    localized: Option<&TmdbLocalizedMetadata>,
+    locale: &str,
+) -> bool {
+    let genres_changed = apply_localized_genres(&mut detail.genres, localized);
+    let studios_changed = apply_studio_metadata(&mut detail.studios, localized);
+    let changed = genres_changed || studios_changed;
+    if changed {
+        detail.meta.language = locale.to_string();
+        detail.meta.translation_validated = true;
+        if genres_changed && !detail.meta.localized_fields.iter().any(|f| f == "genres") {
+            detail.meta.localized_fields.push("genres".to_string());
+        }
+    }
+    changed
+}
+
+pub fn is_series_root_title_match(
+    titles: &Titles,
+    anilist_year: Option<i32>,
+    tmdb_title: &str,
+    tmdb_year: Option<i32>,
+) -> bool {
+    let tmdb_trimmed = tmdb_title.trim();
+    if tmdb_trimmed.is_empty() {
+        return false;
+    }
+    if let (Some(al_y), Some(tm_y)) = (anilist_year, tmdb_year) {
+        if (al_y - tm_y).abs() > 1 {
+            return false;
+        }
+    }
+    let norm_tmdb = normalize_title_tokens(tmdb_trimmed);
+    if norm_tmdb.is_empty() {
+        return false;
+    }
+    for candidate in [
+        Some(titles.display.as_str()),
+        titles.romaji.as_deref(),
+        titles.english.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let norm_existing = normalize_title_tokens(candidate);
+        if norm_existing.starts_with(&norm_tmdb) && norm_existing.len() > norm_tmdb.len() + 1 {
+            return false;
+        }
+    }
+    true
+}
+
+fn normalize_title_tokens(value: &str) -> String {
+    value
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .collect()
 }
 
 fn apply_studio_metadata(
@@ -134,29 +207,32 @@ fn apply_localized_text(
     mut description: Option<&mut Option<String>>,
     localized: Option<&TmdbLocalizedMetadata>,
     locale: &str,
+    allow_title: bool,
 ) -> bool {
     let mut changed = false;
-    if let Some(title) = localized
-        .and_then(|metadata| metadata.title.as_deref())
+    if allow_title {
+        if let Some(title) = localized
+            .and_then(|metadata| metadata.title.as_deref())
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            if locale.eq_ignore_ascii_case("pt-BR") || locale.eq_ignore_ascii_case("pt") {
+                titles.portuguese = Some(title.to_string());
+            }
+            titles.display = title.to_string();
+            changed = true;
+        } else if let Some(fallback) = [
+            titles.english.as_deref(),
+            titles.romaji.as_deref(),
+            titles.native.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
         .map(str::trim)
-        .filter(|title| !title.is_empty())
-    {
-        if locale.eq_ignore_ascii_case("pt-BR") || locale.eq_ignore_ascii_case("pt") {
-            titles.portuguese = Some(title.to_string());
+        .find(|title| !title.is_empty())
+        {
+            titles.display = fallback.to_string();
         }
-        titles.display = title.to_string();
-        changed = true;
-    } else if let Some(fallback) = [
-        titles.english.as_deref(),
-        titles.romaji.as_deref(),
-        titles.native.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .map(str::trim)
-    .find(|title| !title.is_empty())
-    {
-        titles.display = fallback.to_string();
     }
 
     if let Some(overview) = localized
@@ -300,6 +376,7 @@ mod tests {
             Some(&mut description),
             Some(&localized),
             "pt-BR",
+            true,
         );
         assert!(changed);
         assert_eq!(titles.display, "Título brasileiro");
@@ -318,7 +395,7 @@ mod tests {
         };
 
         let changed =
-            apply_localized_text(&mut titles, &mut synopsis, None, Some(&localized), "pt-BR");
+            apply_localized_text(&mut titles, &mut synopsis, None, Some(&localized), "pt-BR", true);
         assert!(!changed);
         assert_eq!(titles.display, "English");
         assert_eq!(synopsis.as_deref(), Some("AniList synopsis"));
@@ -433,5 +510,31 @@ mod tests {
             detail.artwork.poster.as_deref(),
             Some("https://assets.fanart.tv/hd-poster.jpg")
         );
+    }
+
+    #[test]
+    fn sequel_title_is_not_overwritten_by_parent_tmdb_series_title() {
+        let raw = serde_json::json!({
+            "id": 20652,
+            "title": { "romaji": "Durarara!!x2 Shou", "english": "Durarara!! x2" },
+            "seasonYear": 2015,
+            "format": "TV"
+        });
+        let mut detail = crate::domain::adapters::anilist::to_anime_detail(&raw).unwrap();
+        let localized = TmdbLocalizedMetadata {
+            title: Some("Durarara!!".to_string()),
+            overview: Some("Sinopse em português".to_string()),
+            year: Some(2010),
+            ..Default::default()
+        };
+
+        assert!(apply_localized_text_to_detail(
+            &mut detail,
+            Some(&localized),
+            "pt-BR"
+        ));
+        assert_eq!(detail.titles.display, "Durarara!! x2");
+        assert_eq!(detail.titles.portuguese, None);
+        assert_eq!(detail.synopsis.as_deref(), Some("Sinopse em português"));
     }
 }

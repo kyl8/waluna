@@ -14,11 +14,6 @@ export const PLUGIN_LIST_STALE_MS = readNumber(
 	30 * SECOND_MS,
 );
 
-export const PLUGIN_LIST_REFETCH_MS = readNumber(
-	"VITE_WALUNA_PLUGIN_LIST_REFETCH_MS",
-	60 * SECOND_MS,
-);
-
 export const PLUGIN_INSPECT_STALE_MS = readNumber(
 	"VITE_WALUNA_PLUGIN_INSPECT_STALE_MS",
 	5 * SECOND_MS,

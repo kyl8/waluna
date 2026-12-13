@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
 	createExclusionSets,
+	fillGenreRow,
 	filterUniqueHomeItems,
 	normalizeHomeTitleKey,
 } from "./home-dedup";
 
 describe("home-dedup", () => {
+	it("fills a short genre row without duplicating a title inside it", () => {
+		const adventure = { id: 1, title: "Golden Kamuy" };
+		const alreadyShown = { id: 2, title: "Hunter × Hunter" };
+		const candidates = [alreadyShown, adventure, { id: 3, title: "HUNTER × HUNTER" }];
+
+		expect(fillGenreRow(candidates, [adventure], 12)).toEqual([
+			adventure,
+			alreadyShown,
+		]);
+		expect(fillGenreRow(candidates, [adventure], 1)).toEqual([adventure]);
+	});
+
 	it("normalizes diacritics and punctuation across title variants", () => {
 		expect(normalizeHomeTitleKey("Doraemon (2005)")).toBe("doraemon 2005");
 		expect(normalizeHomeTitleKey("Pokémon: A Série!")).toBe("pokemon a serie");

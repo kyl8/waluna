@@ -7,7 +7,7 @@ import viteReact from "@vitejs/plugin-react";
 import type { Plugin, ViteDevServer } from "vite";
 import { defineConfig } from "vite";
 import viteTsConfigPaths from "vite-tsconfig-paths";
-import { loadingAssetsPlugin } from "./scripts/loading-assets";
+import { brandAssetsPlugin } from "./scripts/brand-assets";
 
 function isPrivateClientAddress(rawAddress?: string | null): boolean {
 	const value = (rawAddress || "").trim().toLowerCase();
@@ -97,10 +97,6 @@ const config = defineConfig(async () => {
 					ws: true,
 					changeOrigin: false,
 				},
-				"/pair": {
-					target: apiTarget,
-					changeOrigin: true,
-				},
 				"/plugins": {
 					target: apiTarget,
 					changeOrigin: true,
@@ -127,16 +123,20 @@ const config = defineConfig(async () => {
 		plugins: [
 			...optionalDevtools,
 			privateNetworkGuard(),
-			loadingAssetsPlugin(),
+			brandAssetsPlugin(),
 
 			// Serve root static HTML entrypoints directly from public/ before TanStack Start intercepts
 			{
-				name: "waluna-setup-html",
+				name: "waluna-static-window-html",
 				configureServer(server: ViteDevServer) {
 					server.middlewares.use(
 						(req: IncomingMessage, res: ServerResponse, next: () => void) => {
 							const pathname = req.url?.split("?")[0];
-							if (pathname === "/setup.html" || pathname === "/splash.html") {
+							if (
+								pathname === "/setup.html" ||
+								pathname === "/splash.html" ||
+								pathname === "/tray.html"
+							) {
 								const file = fileURLToPath(
 									new URL(`./public${pathname}`, import.meta.url),
 								);

@@ -135,6 +135,7 @@ describe("settings audit contracts", () => {
 		expect(initial.topBar).toEqual({
 			serverEnabled: true,
 			serverPosition: "left",
+			serverIp: null,
 			clockEnabled: true,
 			clockPosition: "center",
 			showDate: true,
@@ -151,6 +152,7 @@ describe("settings audit contracts", () => {
 			topBar: {
 				serverEnabled: false,
 				serverPosition: "right",
+				serverIp: "192.168.1.7",
 				clockPosition: "left",
 				metricsPosition: "center",
 				showDate: false,
@@ -161,6 +163,7 @@ describe("settings audit contracts", () => {
 		expect(updated.topBar).toEqual({
 			serverEnabled: false,
 			serverPosition: "right",
+			serverIp: "192.168.1.7",
 			clockEnabled: true,
 			clockPosition: "left",
 			showDate: false,

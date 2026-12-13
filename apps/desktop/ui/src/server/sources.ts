@@ -158,12 +158,26 @@ export interface UnifiedSearchResponse {
 	>;
 }
 
+async function sourceRequest(path: string | URL, method = "GET", body?: unknown, failure?: string) {
+	const response = await fetch(typeof path === "string" ? `${getApiUrl()}/sources${path}` : path.toString(), {
+		method,
+		...(body === undefined ? {} : {
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	const data = await response.json();
+	if (failure && data?.ok === false) throw new Error(data.error || failure);
+	return data;
+}
+
+const sourcePath = (id: string, suffix = "") => `/${encodeURIComponent(id)}${suffix}`;
+
 export const listSourcesFn = createServerFn({ method: "GET" }).handler(
 	async (): Promise<SourceListResponse> => {
 		try {
-			const res = await fetch(`${getApiUrl()}/sources`);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
+			return await sourceRequest("");
 		} catch (err) {
 			console.error("Error listSourcesFn:", err);
 			return { ok: false, count: 0, statistics: {}, data: [] };
@@ -174,40 +188,19 @@ export const listSourcesFn = createServerFn({ method: "GET" }).handler(
 export const enableSourceFn = createServerFn({ method: "POST" })
 	.inputValidator((id: string) => id)
 	.handler(async ({ data: id }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(id)}/enable`,
-			{
-				method: "POST",
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(id, "/enable"), "POST");
 	});
 
 export const disableSourceFn = createServerFn({ method: "POST" })
 	.inputValidator((id: string) => id)
 	.handler(async ({ data: id }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(id)}/disable`,
-			{
-				method: "POST",
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(id, "/disable"), "POST");
 	});
 
 export const deleteSourceFn = createServerFn({ method: "POST" })
 	.inputValidator((id: string) => id)
 	.handler(async ({ data: id }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(id)}`,
-			{
-				method: "DELETE",
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(id), "DELETE");
 	});
 
 export const unifiedSearchFn = createServerFn({ method: "GET" })
@@ -221,9 +214,7 @@ export const unifiedSearchFn = createServerFn({ method: "GET" })
 			if (data.sources) url.searchParams.append("sources", data.sources);
 			if (data.limit) url.searchParams.append("limit", String(data.limit));
 
-			const res = await fetch(url.toString());
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
+			return await sourceRequest(url);
 		} catch (err) {
 			console.error("Error unifiedSearchFn:", err);
 			return {
@@ -246,19 +237,10 @@ export const searchContentSourceFn = createServerFn({ method: "POST" })
 		(params: ContentSourceCall & { query: string; limit?: number }) => params,
 	)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/search`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					query: data.query,
-					limit: data.limit ?? 20,
-				}),
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data.sourceId, "/search"), "POST", {
+			query: data.query,
+			limit: data.limit ?? 20,
+		});
 	});
 
 export const getContentSourceInfoFn = createServerFn({ method: "POST" })
@@ -266,18 +248,9 @@ export const getContentSourceInfoFn = createServerFn({ method: "POST" })
 		(params: ContentSourceCall & { result: Record<string, unknown> }) => params,
 	)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/info`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					result: data.result,
-				}),
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data.sourceId, "/info"), "POST", {
+			result: data.result,
+		});
 	});
 
 export const getContentSourceEpisodesFn = createServerFn({ method: "POST" })
@@ -286,20 +259,11 @@ export const getContentSourceEpisodesFn = createServerFn({ method: "POST" })
 	)
 	.handler(async ({ data }) => {
 		const info = data.info;
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/episodes`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					anime: info.raw || info,
-					animeTitle: info.title,
-					aliases: info.searchAliases || [],
-				}),
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data.sourceId, "/episodes"), "POST", {
+			anime: info.raw || info,
+			animeTitle: info.title,
+			aliases: info.searchAliases || [],
+		});
 	});
 
 export const listSourceAuthFn = createServerFn({ method: "GET" }).handler(
@@ -308,9 +272,7 @@ export const listSourceAuthFn = createServerFn({ method: "GET" }).handler(
 		count: number;
 		data: SourceAuthStatus[];
 	}> => {
-		const res = await fetch(`${getApiUrl()}/sources/auth`);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest("/auth");
 	},
 );
 
@@ -319,83 +281,41 @@ export const saveSourceSessionFn = createServerFn({ method: "POST" })
 		(payload: { sourceId: string; session: SourceSessionInput }) => payload,
 	)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/auth/session`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					profileId: data.session.profileId || "",
-					sourceId: data.sourceId,
-					cookies: data.session.cookies || [],
-					rawCookie: data.session.rawCookie,
-					accessToken: data.session.accessToken,
-					refreshToken: data.session.refreshToken,
-					headers: data.session.headers,
-					expiresAt: data.session.expiresAt,
-					metadata: {
-						createdAt: Date.now(),
-						updatedAt: Date.now(),
-						renewFailures: 0,
-						...(data.session.metadata || {}),
-					},
-				}),
+		return sourceRequest(sourcePath(data.sourceId, "/auth/session"), "POST", {
+			profileId: data.session.profileId || "",
+			sourceId: data.sourceId,
+			cookies: data.session.cookies || [],
+			rawCookie: data.session.rawCookie,
+			accessToken: data.session.accessToken,
+			refreshToken: data.session.refreshToken,
+			headers: data.session.headers,
+			expiresAt: data.session.expiresAt,
+			metadata: {
+				createdAt: Date.now(),
+				updatedAt: Date.now(),
+				renewFailures: 0,
+				...(data.session.metadata || {}),
 			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		const payload = await res.json();
-		if (payload?.ok === false)
-			throw new Error(payload.error || "Failed to save source session");
-		return payload;
+		}, "Failed to save source session");
 	});
 
 export const removeSourceSessionFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data)}/auth/session`,
-			{
-				method: "DELETE",
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		const payload = await res.json();
-		if (payload?.ok === false)
-			throw new Error(payload.error || "Failed to remove source session");
-		return payload;
+		return sourceRequest(sourcePath(data, "/auth/session"), "DELETE", undefined, "Failed to remove source session");
 	});
 
 export const testSourceAuthFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data)}/auth/test`,
-			{
-				method: "POST",
-			},
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		const payload = await res.json();
-		if (payload?.ok === false)
-			throw new Error(payload.error || "Source auth test failed");
-		return payload;
+		return sourceRequest(sourcePath(data, "/auth/test"), "POST", undefined, "Source auth test failed");
 	});
 
 export const startSourceBrowserAuthFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(
 		async ({ data }): Promise<{ ok: boolean; data: BrowserAuthStart }> => {
-			const res = await fetch(
-				`${getApiUrl()}/sources/${encodeURIComponent(data)}/auth/browser/start`,
-				{
-					method: "POST",
-				},
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const payload = await res.json();
-			if (payload?.ok === false)
-				throw new Error(payload.error || "Failed to start browser auth");
-			return payload;
+			return sourceRequest(sourcePath(data, "/auth/browser/start"), "POST", undefined, "Failed to start browser auth");
 		},
 	);
 
@@ -403,17 +323,7 @@ export const captureSourceBrowserAuthFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(
 		async ({ data }): Promise<{ ok: boolean; data: BrowserAuthCapture }> => {
-			const res = await fetch(
-				`${getApiUrl()}/sources/${encodeURIComponent(data)}/auth/browser/capture`,
-				{
-					method: "POST",
-				},
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const payload = await res.json();
-			if (payload?.ok === false)
-				throw new Error(payload.error || "Failed to capture browser session");
-			return payload;
+			return sourceRequest(sourcePath(data, "/auth/browser/capture"), "POST", undefined, "Failed to capture browser session");
 		},
 	);
 
@@ -430,20 +340,11 @@ export const searchSourceCandidatesFn = createServerFn({ method: "POST" })
 		async ({
 			data,
 		}): Promise<{ ok: boolean; data: SourceCandidate[]; error?: string }> => {
-			const res = await fetch(
-				`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/candidates`,
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						query: data.query,
-						limit: data.limit ?? 50,
-						context: data.context || {},
-					}),
-				},
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
+			return sourceRequest(sourcePath(data.sourceId, "/candidates"), "POST", {
+				query: data.query,
+				limit: data.limit ?? 50,
+				context: data.context || {},
+			});
 		},
 	);
 
@@ -453,11 +354,7 @@ export const getSourceMatchFn = createServerFn({ method: "GET" })
 		async ({
 			data,
 		}): Promise<{ ok: boolean; data: SourceMatch | null; error?: string }> => {
-			const res = await fetch(
-				`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/matches/${encodeURIComponent(String(data.anilistId))}`,
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return await res.json();
+			return sourceRequest(sourcePath(data.sourceId, `/matches/${encodeURIComponent(String(data.anilistId))}`));
 		},
 	);
 
@@ -476,57 +373,30 @@ export const saveSourceMatchFn = createServerFn({ method: "POST" })
 		async ({
 			data,
 		}): Promise<{ ok: boolean; data: SourceMatch; error?: string }> => {
-			const res = await fetch(
-				`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/matches`,
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						anilistId: data.anilistId,
-						sourceAnimeId: data.sourceAnimeId,
-						sourceTitle: data.sourceTitle,
-						matchedTitle: data.matchedTitle,
-						sourcePayload: data.sourcePayload,
-					}),
-				},
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const payload = await res.json();
-			if (payload?.ok === false)
-				throw new Error(payload.error || "Failed to save source match");
-			return payload;
+			return sourceRequest(sourcePath(data.sourceId, "/matches"), "POST", {
+				anilistId: data.anilistId,
+				sourceAnimeId: data.sourceAnimeId,
+				sourceTitle: data.sourceTitle,
+				matchedTitle: data.matchedTitle,
+				sourcePayload: data.sourcePayload,
+			}, "Failed to save source match");
 		},
 	);
 
 export const removeSourceMatchFn = createServerFn({ method: "POST" })
 	.inputValidator((params: { sourceId: string; anilistId: number }) => params)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data.sourceId)}/matches/${encodeURIComponent(String(data.anilistId))}`,
-			{ method: "DELETE" },
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data.sourceId, `/matches/${encodeURIComponent(String(data.anilistId))}`), "DELETE");
 	});
 
 export const clearSourceMatchesFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data)}/matches`,
-			{ method: "DELETE" },
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data, "/matches"), "DELETE");
 	});
 
 export const clearSourceCacheFn = createServerFn({ method: "POST" })
 	.inputValidator((sourceId: string) => sourceId)
 	.handler(async ({ data }) => {
-		const res = await fetch(
-			`${getApiUrl()}/sources/${encodeURIComponent(data)}/cache`,
-			{ method: "DELETE" },
-		);
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		return await res.json();
+		return sourceRequest(sourcePath(data, "/cache"), "DELETE");
 	});

@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -9,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{debug, info, warn};
@@ -19,19 +18,16 @@ use crate::process::std_command_no_window;
 
 const SESSION_TMP_STALE_SECS: u64 = 30 * 60;
 const TMP_TTL_SECS: u64 = 6 * 60 * 60;
-const FAILED_HLS_TTL_SECS: u64 = 24 * 60 * 60;
-const HLS_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
 static GLOBAL_CACHE_MANAGER: OnceLock<CacheManager> = OnceLock::new();
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct CachePaths {
     pub base: PathBuf,
     pub downloads: PathBuf,
     pub download_files: PathBuf,
     pub session: PathBuf,
     pub torrents: PathBuf,
-    pub hls: PathBuf,
     pub tmp: PathBuf,
     pub logs: PathBuf,
 }
@@ -39,69 +35,6 @@ pub struct CachePaths {
 #[derive(Clone, Debug)]
 pub struct CacheManager {
     paths: CachePaths,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CachePermissionReport {
-    pub path: String,
-    pub exists: bool,
-    pub writable: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CacheDebugReport {
-    pub base_dir: String,
-    pub paths: CachePaths,
-    pub total_size_bytes: u64,
-    pub downloads_active: usize,
-    pub downloads_complete: usize,
-    pub hls_generated: usize,
-    pub tmp_files: usize,
-    pub saved_sessions: usize,
-    pub corrupt_sessions: usize,
-    pub orphan_files: Vec<String>,
-    pub locks_active: Vec<SessionLockInfo>,
-    pub permissions: Vec<CachePermissionReport>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CacheCleanupRequest {
-    #[serde(default = "default_true")]
-    pub clean_tmp: bool,
-    #[serde(default = "default_true")]
-    pub clean_old_hls: bool,
-    #[serde(default = "default_true")]
-    pub clean_failed_hls: bool,
-    #[serde(default)]
-    pub clean_orphan_downloads: bool,
-    #[serde(default = "default_true")]
-    pub clean_corrupt_sessions: bool,
-    #[serde(default = "default_true")]
-    pub keep_active_torrents: bool,
-}
-
-impl Default for CacheCleanupRequest {
-    fn default() -> Self {
-        Self {
-            clean_tmp: true,
-            clean_old_hls: true,
-            clean_failed_hls: true,
-            clean_orphan_downloads: false,
-            clean_corrupt_sessions: true,
-            keep_active_torrents: true,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct CacheCleanupReport {
-    pub removed_files: usize,
-    pub removed_dirs: usize,
-    pub freed_bytes: u64,
-    pub removed: Vec<String>,
-    pub skipped: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -142,29 +75,6 @@ pub struct TorrentCacheState {
     pub last_accessed_at: String,
     pub status: String,
     pub real_file_path: Option<String>,
-    pub hls_sessions: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HlsCacheState {
-    pub stream_id: String,
-    pub infohash: String,
-    pub file_index: Option<usize>,
-    pub input_path: String,
-    pub status: String,
-    pub tracks_detected: Vec<String>,
-    pub conversion_mode: Option<String>,
-    pub playlists_generated: Vec<String>,
-    pub segments_generated: usize,
-    pub created_at: String,
-    pub updated_at: String,
-    pub last_accessed_at: String,
-    pub error: Option<String>,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Default for CacheManager {
@@ -187,23 +97,17 @@ impl CacheManager {
     pub fn from_config(config: &CacheConfig) -> Self {
         let base = normalize_path(&config.base_dir);
         let downloads = normalize_path(&config.downloads_dir);
-        let hls = normalize_path(&config.hls_dir);
 
-        Self::from_resolved_dirs(base, downloads, hls)
+        Self::from_resolved_dirs(base, downloads)
     }
 
     pub fn from_base(base: impl AsRef<Path>) -> Self {
         let base = normalize_path(base);
         let downloads = base.join("downloads");
-        let hls = base.join("hls");
-        Self::from_resolved_dirs(base, downloads, hls)
+        Self::from_resolved_dirs(base, downloads)
     }
 
-    fn from_resolved_dirs(
-        base: PathBuf,
-        downloads: PathBuf,
-        hls: PathBuf,
-    ) -> Self {
+    fn from_resolved_dirs(base: PathBuf, downloads: PathBuf) -> Self {
         Self {
             paths: CachePaths {
                 download_files: downloads.join("files"),
@@ -213,17 +117,12 @@ impl CacheManager {
                 logs: base.join("logs"),
                 base,
                 downloads,
-                hls,
             },
         }
     }
 
     pub fn paths(&self) -> &CachePaths {
         &self.paths
-    }
-
-    pub fn hls_stream_dir(&self, stream_id: &str) -> PathBuf {
-        self.paths.hls.join(sanitize_cache_key(stream_id))
     }
 
     pub fn torrent_dir(&self, infohash: &str) -> PathBuf {
@@ -252,27 +151,13 @@ impl CacheManager {
         self.recover_session_tmp()?;
         self.validate_session_json()?;
         self.cleanup_stale_tmp_files()?;
-        self.recover_hls_states()?;
 
-        let permissions = self.permissions_report();
         info!(
             cache_dir = %self.paths.base.display(),
             session_dir = %self.paths.session.display(),
             downloads_dir = %self.paths.download_files.display(),
-            hls_dir = %self.paths.hls.display(),
             "CacheManager inicializado"
         );
-        for permission in permissions {
-            if permission.writable {
-                debug!(path = %permission.path, "Cache path gravável");
-            } else {
-                warn!(
-                    path = %permission.path,
-                    error = ?permission.error,
-                    "Cache path sem permissão de escrita"
-                );
-            }
-        }
 
         Ok(())
     }
@@ -284,7 +169,6 @@ impl CacheManager {
             &self.paths.download_files,
             &self.paths.session,
             &self.paths.torrents,
-            &self.paths.hls,
             &self.paths.tmp,
             &self.paths.logs,
         ] {
@@ -509,132 +393,6 @@ impl CacheManager {
         Ok(())
     }
 
-    pub fn save_hls_state(&self, state: &HlsCacheState) -> Result<()> {
-        let dir = self.hls_stream_dir(&state.stream_id);
-        fs::create_dir_all(&dir)?;
-        self.atomic_write_json(&dir.join("state.json"), state)
-    }
-
-    pub fn debug_report(
-        &self,
-        downloads_active: usize,
-        downloads_complete: usize,
-    ) -> CacheDebugReport {
-        let locks_active = self
-            .session_lock_info()
-            .into_iter()
-            .filter(|info| process_is_alive(info.pid))
-            .collect();
-
-        CacheDebugReport {
-            base_dir: self.paths.base.to_string_lossy().to_string(),
-            paths: self.paths.clone(),
-            total_size_bytes: dir_size(&self.paths.base),
-            downloads_active,
-            downloads_complete,
-            hls_generated: count_child_dirs(&self.paths.hls),
-            tmp_files: count_files(&self.paths.tmp)
-                + count_matching_files(&self.paths.session, ".tmp"),
-            saved_sessions: usize::from(self.paths.session.join("session.json").exists()),
-            corrupt_sessions: count_matching_files(&self.paths.session, ".corrupt."),
-            orphan_files: self.list_orphans(),
-            locks_active,
-            permissions: self.permissions_report(),
-        }
-    }
-
-    pub fn cleanup(
-        &self,
-        options: &CacheCleanupRequest,
-        active_torrents: &HashSet<String>,
-        active_hls: &HashSet<String>,
-    ) -> CacheCleanupReport {
-        let mut report = CacheCleanupReport {
-            removed_files: 0,
-            removed_dirs: 0,
-            freed_bytes: 0,
-            removed: Vec::new(),
-            skipped: Vec::new(),
-        };
-
-        if options.clean_tmp {
-            self.cleanup_dir_files_older_than(&self.paths.tmp, TMP_TTL_SECS, &mut report);
-            self.cleanup_session_tmp(&mut report);
-        }
-
-        if options.clean_corrupt_sessions {
-            self.cleanup_corrupt_sessions(&mut report);
-        }
-
-        if options.clean_old_hls || options.clean_failed_hls {
-            self.cleanup_hls(options, active_hls, &mut report);
-        }
-
-        if options.clean_orphan_downloads {
-            self.cleanup_orphan_torrent_metadata(options, active_torrents, &mut report);
-        }
-
-        info!(
-            removed_files = report.removed_files,
-            removed_dirs = report.removed_dirs,
-            freed_bytes = report.freed_bytes,
-            "Limpeza segura de cache concluída"
-        );
-
-        report
-    }
-
-    fn recover_hls_states(&self) -> Result<()> {
-        let Ok(entries) = fs::read_dir(&self.paths.hls) else {
-            return Ok(());
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-
-            let state_path = path.join("state.json");
-            let Some(stream_id) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-
-            if !state_path.exists() {
-                continue;
-            }
-
-            let Ok(content) = fs::read_to_string(&state_path) else {
-                continue;
-            };
-            let Ok(mut state) = serde_json::from_str::<HlsCacheState>(&content) else {
-                self.backup_corrupt_file(&state_path)?;
-                continue;
-            };
-
-            if matches!(
-                state.status.as_str(),
-                "preparing" | "downloading" | "transcoding"
-            ) {
-                state.status = if path.join("playlist.m3u8").exists() {
-                    "preparing".to_string()
-                } else {
-                    "failed".to_string()
-                };
-                state.error = Some("Processo anterior encerrou antes de finalizar HLS".to_string());
-                state.updated_at = Utc::now().to_rfc3339();
-                warn!(
-                    stream_id,
-                    status = %state.status,
-                    "Sessão HLS incompleta recuperada no startup"
-                );
-                self.save_hls_state(&state)?;
-            }
-        }
-
-        Ok(())
-    }
-
     fn cleanup_stale_tmp_files(&self) -> Result<()> {
         self.cleanup_stale_tmp_in_dir(&self.paths.tmp, TMP_TTL_SECS)?;
         self.cleanup_stale_tmp_in_dir(&self.paths.session, SESSION_TMP_STALE_SECS)?;
@@ -667,225 +425,7 @@ impl CacheManager {
         Ok(())
     }
 
-    fn backup_corrupt_file(&self, path: &Path) -> Result<()> {
-        let backup = path.with_file_name(format!(
-            "{}.corrupt.{}",
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("state.json"),
-            Utc::now().format("%Y%m%d%H%M%S")
-        ));
-        fs::rename(path, backup)?;
-        Ok(())
-    }
 
-    fn permissions_report(&self) -> Vec<CachePermissionReport> {
-        [
-            &self.paths.base,
-            &self.paths.downloads,
-            &self.paths.download_files,
-            &self.paths.session,
-            &self.paths.torrents,
-            &self.paths.hls,
-            &self.paths.tmp,
-            &self.paths.logs,
-        ]
-        .into_iter()
-        .map(|path| match ensure_writable_dir(path) {
-            Ok(()) => CachePermissionReport {
-                path: path.to_string_lossy().to_string(),
-                exists: path.exists(),
-                writable: true,
-                error: None,
-            },
-            Err(err) => CachePermissionReport {
-                path: path.to_string_lossy().to_string(),
-                exists: path.exists(),
-                writable: false,
-                error: Some(err.to_string()),
-            },
-        })
-        .collect()
-    }
-
-    fn session_lock_info(&self) -> Vec<SessionLockInfo> {
-        read_lock_info(&self.paths.session.join("lock"))
-            .into_iter()
-            .collect()
-    }
-
-    fn list_orphans(&self) -> Vec<String> {
-        let mut orphans = Vec::new();
-
-        if let Ok(entries) = fs::read_dir(&self.paths.hls) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() && !path.join("state.json").exists() {
-                    orphans.push(path.to_string_lossy().to_string());
-                }
-            }
-        }
-
-        if let Ok(entries) = fs::read_dir(&self.paths.torrents) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() && !path.join("state.json").exists() {
-                    orphans.push(path.to_string_lossy().to_string());
-                }
-            }
-        }
-
-        orphans
-    }
-
-    fn cleanup_dir_files_older_than(
-        &self,
-        dir: &Path,
-        ttl_secs: u64,
-        report: &mut CacheCleanupReport,
-    ) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return;
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                self.cleanup_dir_files_older_than(&path, ttl_secs, report);
-                continue;
-            }
-
-            let old_enough = file_age(&path)
-                .map(|age| age.as_secs() >= ttl_secs)
-                .unwrap_or(false);
-            if old_enough {
-                remove_path(&path, false, report);
-            }
-        }
-    }
-
-    fn cleanup_session_tmp(&self, report: &mut CacheCleanupReport) {
-        let Ok(entries) = fs::read_dir(&self.paths.session) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if name.ends_with(".tmp")
-                && file_age(&path)
-                    .map(|age| age.as_secs() >= SESSION_TMP_STALE_SECS)
-                    .unwrap_or(false)
-            {
-                remove_path(&path, false, report);
-            }
-        }
-    }
-
-    fn cleanup_corrupt_sessions(&self, report: &mut CacheCleanupReport) {
-        let Ok(entries) = fs::read_dir(&self.paths.session) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if path.is_file() && name.contains(".corrupt.") {
-                remove_path(&path, false, report);
-            }
-        }
-    }
-
-    fn cleanup_hls(
-        &self,
-        options: &CacheCleanupRequest,
-        active_hls: &HashSet<String>,
-        report: &mut CacheCleanupReport,
-    ) {
-        let Ok(entries) = fs::read_dir(&self.paths.hls) else {
-            return;
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let stream_id = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            if active_hls.contains(&stream_id) {
-                report
-                    .skipped
-                    .push(format!("HLS ativo: {}", path.display()));
-                continue;
-            }
-
-            let state = fs::read_to_string(path.join("state.json"))
-                .ok()
-                .and_then(|content| serde_json::from_str::<HlsCacheState>(&content).ok());
-            let status = state
-                .as_ref()
-                .map(|state| state.status.as_str())
-                .unwrap_or("");
-            let last_accessed = state
-                .as_ref()
-                .and_then(|state| parse_rfc3339(&state.last_accessed_at))
-                .map(|dt| Utc::now().signed_duration_since(dt).num_seconds().max(0) as u64);
-            let dir_age = file_age(&path).map(|age| age.as_secs()).unwrap_or(0);
-            let age_secs = last_accessed.unwrap_or(dir_age);
-
-            let remove_failed =
-                options.clean_failed_hls && status == "failed" && age_secs >= FAILED_HLS_TTL_SECS;
-            let remove_old = options.clean_old_hls && age_secs >= HLS_TTL_SECS;
-
-            if remove_failed || remove_old {
-                remove_path(&path, true, report);
-            }
-        }
-    }
-
-    fn cleanup_orphan_torrent_metadata(
-        &self,
-        options: &CacheCleanupRequest,
-        active_torrents: &HashSet<String>,
-        report: &mut CacheCleanupReport,
-    ) {
-        let Ok(entries) = fs::read_dir(&self.paths.torrents) else {
-            return;
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let infohash = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            if options.keep_active_torrents && active_torrents.contains(&infohash) {
-                report
-                    .skipped
-                    .push(format!("Torrent ativo: {}", path.display()));
-                continue;
-            }
-
-            if !path.join("state.json").exists() {
-                remove_path(&path, true, report);
-            }
-        }
-    }
 }
 
 impl Drop for SessionLockGuard {
@@ -1024,97 +564,6 @@ fn replace_file(tmp: &Path, final_path: &Path) -> Result<()> {
     }
     fs::rename(tmp, final_path)?;
     Ok(())
-}
-
-fn dir_size(path: &Path) -> u64 {
-    if path.is_file() {
-        return fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    }
-
-    let Ok(entries) = fs::read_dir(path) else {
-        return 0;
-    };
-
-    entries.flatten().map(|entry| dir_size(&entry.path())).sum()
-}
-
-fn count_child_dirs(path: &Path) -> usize {
-    fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.path().is_dir())
-                .count()
-        })
-        .unwrap_or(0)
-}
-
-fn count_files(path: &Path) -> usize {
-    fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .map(|entry| {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        count_files(&path)
-                    } else {
-                        1
-                    }
-                })
-                .sum()
-        })
-        .unwrap_or(0)
-}
-
-fn count_matching_files(path: &Path, needle: &str) -> usize {
-    fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| {
-                    entry.path().is_file()
-                        && entry
-                            .file_name()
-                            .to_str()
-                            .map(|name| name.contains(needle))
-                            .unwrap_or(false)
-                })
-                .count()
-        })
-        .unwrap_or(0)
-}
-
-fn remove_path(path: &Path, recursive_dir: bool, report: &mut CacheCleanupReport) {
-    let size = dir_size(path);
-    let result = if path.is_dir() {
-        if recursive_dir {
-            fs::remove_dir_all(path)
-        } else {
-            fs::remove_dir(path)
-        }
-    } else {
-        fs::remove_file(path)
-    };
-
-    match result {
-        Ok(()) => {
-            if path.is_dir() {
-                report.removed_dirs += 1;
-            } else {
-                report.removed_files += 1;
-            }
-            report.freed_bytes += size;
-            report.removed.push(path.to_string_lossy().to_string());
-        }
-        Err(err) => report.skipped.push(format!("{} ({})", path.display(), err)),
-    }
-}
-
-fn parse_rfc3339(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|dt| dt.with_timezone(&Utc))
 }
 
 #[cfg(test)]

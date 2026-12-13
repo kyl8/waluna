@@ -79,7 +79,15 @@ class MpvPlaybackEngine(private val context: Context) : PlaybackEngine, MPVLib.E
             instance.setOptionString("force-seekable", "yes")
             instance.setOptionString("sub-pos", desiredSubtitlePos.toString())
             instance.setOptionString("sub-use-margins", "yes")
-            instance.setOptionString("sub-ass-force-margins", "yes")
+            instance.setOptionString("sub-ass-force-margins", "no")
+            instance.setOptionString("embeddedfonts", "yes")
+            instance.setOptionString("sub-ass-vsfilter-aspect-compat", "yes")
+            runCatching { instance.setOptionString("sub-ass-justify", "no") }
+            val systemFontsDir = java.io.File("/system/fonts")
+            if (systemFontsDir.isDirectory) {
+                runCatching { instance.setOptionString("sub-fonts-dir", systemFontsDir.absolutePath) }
+                runCatching { instance.setOptionString("sub-font", "Roboto") }
+            }
             instance.setOptionString("ytdl", "no")
             // Resume via the `start` option: a `seek` sent right after async `loadfile` is dropped.
             if (source.startPositionMs > 0) instance.setOptionString("start", (source.startPositionMs / 1000.0).toString())

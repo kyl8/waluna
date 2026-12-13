@@ -1,19 +1,11 @@
 package dev.kyl8.waluna.mobile.core.network
 
 import java.net.URI
-import java.net.URLDecoder
-
-data class ServerTarget(
-    val baseUrl: String,
-    val pairSession: String? = null,
-    val pairSecret: String? = null,
-)
 
 object ServerAddress {
-    fun parse(raw: String): ServerTarget {
+    fun parse(raw: String): String {
         val trimmed = raw.trim()
         require(trimmed.isNotEmpty()) { "Informe o endereço do Waluna" }
-        parsePairUrl(trimmed)?.let { return it }
 
         val value = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             trimmed
@@ -31,40 +23,8 @@ object ServerAddress {
             else -> 8080
         }
         require(port in 1..65535) { "Porta inválida" }
-        return ServerTarget("$scheme://$host:$port")
+        return "$scheme://$host:$port"
     }
-
-    private fun parsePairUrl(value: String): ServerTarget? {
-        val uri = runCatching { URI(value) }.getOrNull() ?: return null
-        if (uri.host?.lowercase() != "waluna.kyl8.dev" || !uri.path.orEmpty().startsWith("/pair")) {
-            return null
-        }
-        val params = uri.rawFragment.orEmpty().split('&').mapNotNull { part ->
-            val separator = part.indexOf('=')
-            if (separator <= 0) null else decode(part.take(separator)) to decode(part.drop(separator + 1))
-        }.toMap()
-        val hostValue = params["ip"] ?: params["host"] ?: error("QR sem host local")
-        val hostUri = runCatching {
-            URI(if (hostValue.contains("://")) hostValue else "http://$hostValue")
-        }.getOrElse { throw IllegalArgumentException("QR com host inválido") }
-        val host = hostUri.host ?: hostValue.substringBefore(':')
-        require(host.isNotBlank() && isAllowedHost(host)) { "QR não aponta para a rede local" }
-        val portParam = params["port"]
-        val port = when {
-            portParam != null -> portParam.toIntOrNull()?.takeIf { it in 1..65535 }
-                ?: throw IllegalArgumentException("QR com porta inválida")
-            hostUri.port > 0 -> hostUri.port.takeIf { it in 1..65535 }
-                ?: throw IllegalArgumentException("QR com porta inválida")
-            else -> 8080
-        }
-        return ServerTarget(
-            baseUrl = "http://$host:$port",
-            pairSession = params["session"] ?: error("QR sem sessão"),
-            pairSecret = params["secret"] ?: error("QR sem segredo"),
-        )
-    }
-
-    private fun decode(value: String): String = URLDecoder.decode(value, Charsets.UTF_8.name())
 
     private fun isAllowedHost(host: String): Boolean {
         val value = host.lowercase()

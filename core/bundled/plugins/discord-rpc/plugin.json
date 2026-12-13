@@ -1,7 +1,7 @@
 {
   "id": "discord-rpc",
   "name": "Discord RPC",
-  "version": "0.4.3",
+  "version": "0.5.1",
   "entry": "plugin.lua",
   "description": "Mostra no Discord o que voce esta assistindo ou navegando no Waluna com capa, botoes e progresso.",
   "author": "Waluna",
@@ -26,6 +26,7 @@
     "on_player_resume",
     "on_player_seek",
     "on_player_ended",
+    "on_player_timeupdate",
     "on_episode_change",
     "on_page_changed"
   ]

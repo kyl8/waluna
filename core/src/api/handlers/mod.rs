@@ -1,12 +1,9 @@
 pub mod anime;
 pub mod config;
-pub mod debug_cache;
-pub mod debug_performance;
 pub mod images;
 pub mod library;
 pub mod native;
 pub mod observability;
-pub mod pair;
 pub mod plugins;
 pub mod profiles;
 pub mod recommendations;

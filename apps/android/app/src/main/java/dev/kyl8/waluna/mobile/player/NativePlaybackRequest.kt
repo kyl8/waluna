@@ -44,6 +44,7 @@ data class NativeAudioTrack(
 data class NativePlayerOpenPayload(
     val playbackId: String,
     val anilistId: Int = 0,
+    val malId: Int? = null,
     val sourceId: String? = null,
     val poster: String? = null,
     val banner: String? = null,

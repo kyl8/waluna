@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use futures::StreamExt;
 use librqbit::api::{TorrentIdOrHash, TorrentStats};
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ListOnlyResponse, ManagedTorrent,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent,
     PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig, TorrentMetadata,
     TorrentStatsState,
 };
@@ -37,8 +37,6 @@ const READ_WRITE_TIMEOUT_SECS: u64 = 30;
 const KEEP_ALIVE_INTERVAL_SECS: u64 = 15;
 const PROGRESS_CHECK_INTERVAL_SECS: u64 = 2;
 const SEEDING_PROGRESS_CHECK_INTERVAL_SECS: u64 = 30;
-const METADATA_WAIT_ATTEMPTS: u32 = 50;
-const METADATA_WAIT_DELAY_MS: u64 = 100;
 const LOG_INTERVAL_SECS: u64 = 10;
 const STALL_WARNING_SECS: u64 = 30;
 const MAPPING_DELAY_SECS: u64 = 1;
@@ -193,28 +191,6 @@ pub struct PeerInfo {
     pub errors: u32,
 }
 
-#[derive(Serialize, Clone, Debug)]
-pub struct CompatTorrentFile {
-    pub index: usize,
-    pub path: String,
-    pub size: u64,
-}
-
-#[derive(Serialize, Debug)]
-pub struct CompatTorrentDetails {
-    pub id: String,
-    pub name: String,
-    pub info_hash: String,
-    pub stats: TorrentStats,
-    pub files: Vec<CompatTorrentFile>,
-}
-
-#[derive(Clone, Debug)]
-pub struct ResolvedMagnet {
-    pub torrent_bytes: Vec<u8>,
-    pub suggested_name: Option<String>,
-}
-
 #[derive(Clone)]
 struct ActiveDownload {
     torrent_id: usize,
@@ -330,7 +306,7 @@ impl Client {
         );
         for (torrent_id, handle) in restored {
             let download_id = Self::info_hash_hex(&handle);
-            let torrent_name = Self::compat_torrent_name(&handle);
+            let torrent_name = Self::torrent_name_from_handle(&handle);
             self.register_download(
                 download_id.clone(),
                 "restored-session",
@@ -1012,25 +988,6 @@ impl Client {
         }
     }
 
-    /// Aguarda metadados e retorna o nome do torrent (usa handle diretamente)
-    async fn wait_for_torrent_name(
-        &self,
-        download_id: &str,
-        handle: &ManagedTorrentHandle,
-    ) -> String {
-        for _ in 0..METADATA_WAIT_ATTEMPTS {
-            if let Some(metadata) = handle.metadata.load_full() {
-                if let Some(name) = &metadata.name {
-                    info!(download_id = %download_id, "Nome do torrent: {}", name);
-                    return name.clone();
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(METADATA_WAIT_DELAY_MS)).await;
-        }
-
-        download_id.to_string()
-    }
-
     fn peer_list_from_handle(handle: &ManagedTorrentHandle) -> Option<Vec<PeerInfo>> {
         let live = handle.live()?;
         let filter = serde_json::from_value(serde_json::json!({ "state": "All" })).ok()?;
@@ -1095,25 +1052,7 @@ impl Client {
             .collect()
     }
 
-    fn compat_torrent_files(handle: &ManagedTorrentHandle) -> Vec<CompatTorrentFile> {
-        handle
-            .metadata
-            .load_full()
-            .map(|m| {
-                m.file_infos
-                    .iter()
-                    .enumerate()
-                    .map(|(index, file_info)| CompatTorrentFile {
-                        index,
-                        path: file_info.relative_filename.to_string_lossy().to_string(),
-                        size: file_info.len,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    }
-
-    fn compat_torrent_name(handle: &ManagedTorrentHandle) -> String {
+    fn torrent_name_from_handle(handle: &ManagedTorrentHandle) -> String {
         handle
             .metadata
             .load_full()
@@ -1207,128 +1146,14 @@ impl Client {
         anyhow::bail!("Torrent not found or not live")
     }
 
-    pub async fn add_from_bytes_or_url(
-        &self,
-        data: Vec<u8>,
-        is_url: Option<bool>,
-    ) -> Result<String> {
-        let payload = data;
-        self.ensure_torrent_cache_layout()?;
-        let add = match is_url {
-            Some(true) => {
-                let url = String::from_utf8(payload).context("invalid utf-8 for URL payload")?;
-                AddTorrent::Url(url.trim().to_string().into())
-            }
-            Some(false) => AddTorrent::TorrentFileBytes(payload.into()),
-            None => {
-                let as_utf8 = std::str::from_utf8(&payload)
-                    .ok()
-                    .map(str::trim)
-                    .unwrap_or_default();
-                if as_utf8.starts_with("magnet:")
-                    || as_utf8.starts_with("http://")
-                    || as_utf8.starts_with("https://")
-                {
-                    AddTorrent::Url(as_utf8.to_string().into())
-                } else {
-                    AddTorrent::TorrentFileBytes(payload.into())
-                }
-            }
-        };
-
-        let include_public = match &add {
-            AddTorrent::Url(url) => !Self::magnet_has_private_tracker(url.as_ref()),
-            AddTorrent::TorrentFileBytes(_) => false,
-        };
-        let added = self
-            .session
-            .add_torrent(add, Some(Self::add_torrent_opts(None, &[], include_public)))
-            .await?;
-
-        let (torrent_id, handle) = match added {
-            AddTorrentResponse::Added(id, handle) => (id, handle),
-            AddTorrentResponse::AlreadyManaged(id, handle) => (id, handle),
-            AddTorrentResponse::ListOnly(_) => {
-                anyhow::bail!("unexpected list_only response while adding torrent")
-            }
-        };
-
-        let download_id = Self::info_hash_hex(&handle);
-        let torrent_name = self.wait_for_torrent_name(&download_id, &handle).await;
-        self.register_download(
-            download_id.clone(),
-            "compat-api",
-            torrent_id,
-            &torrent_name,
-            handle,
-        )
-        .await;
-
-        self.start_progress_monitoring(download_id.clone()).await;
-        Ok(download_id)
-    }
-
-    pub async fn list_torrents_compat(&self) -> Vec<CompatTorrentDetails> {
-        self.session.with_torrents(|iter| {
-            iter.map(|(_id, handle)| CompatTorrentDetails {
-                id: Self::info_hash_hex(handle),
-                name: Self::compat_torrent_name(handle),
-                info_hash: Self::info_hash_hex(handle),
-                stats: handle.stats(),
-                files: Self::compat_torrent_files(handle),
-            })
-            .collect::<Vec<_>>()
-        })
-    }
-
-    pub async fn torrent_details_compat(&self, identifier: &str) -> Result<CompatTorrentDetails> {
-        let (_session, handle) = self.resolve_torrent_with_session(identifier).await?;
-        let info_hash = Self::info_hash_hex(&handle);
-        Ok(CompatTorrentDetails {
-            id: info_hash.clone(),
-            name: Self::compat_torrent_name(&handle),
-            info_hash,
-            stats: handle.stats(),
-            files: Self::compat_torrent_files(&handle),
-        })
-    }
-
-    pub async fn torrent_haves(&self, identifier: &str) -> Result<String> {
-        let idx = TorrentIdOrHash::parse(identifier)
-            .or_else(|_| {
-                identifier
-                    .parse::<usize>()
-                    .map(TorrentIdOrHash::from)
-                    .map_err(anyhow::Error::from)
-            })
-            .context("invalid torrent identifier")?;
-
-        let api = Api::new(self.session.clone(), None);
-        if let Ok(haves) = api.api_dump_haves(idx) {
-            return Ok(haves);
+    pub async fn set_paused(&self, identifier: &str, paused: bool) -> Result<()> {
+        let (session, handle) = self.resolve_torrent_with_session(identifier).await?;
+        if paused {
+            session.pause(&handle).await?;
+        } else {
+            session.unpause(&handle).await?;
         }
-
-        anyhow::bail!("failed to collect haves for torrent")
-    }
-
-    pub async fn pause_torrent(&self, identifier: &str) -> Result<()> {
-        let (session, handle) = self.resolve_torrent_with_session(identifier).await?;
-        session.pause(&handle).await?;
         Ok(())
-    }
-
-    pub async fn start_torrent(&self, identifier: &str) -> Result<()> {
-        let (session, handle) = self.resolve_torrent_with_session(identifier).await?;
-        session.unpause(&handle).await?;
-        Ok(())
-    }
-
-    pub async fn forget_torrent(&self, identifier: &str) -> Result<()> {
-        self.stop_download(identifier, false).await
-    }
-
-    pub async fn delete_torrent(&self, identifier: &str) -> Result<()> {
-        self.stop_download(identifier, true).await
     }
 
     pub async fn update_only_files(
@@ -1466,7 +1291,7 @@ impl Client {
                 );
             }
         }
-        let torrent_name = Self::compat_torrent_name(&handle);
+        let torrent_name = Self::torrent_name_from_handle(&handle);
         self.register_download(
             download_id.clone(),
             source,
@@ -1496,70 +1321,6 @@ impl Client {
         });
 
         Ok(download_id)
-    }
-
-    pub fn global_stats(&self) -> Value {
-        serde_json::to_value(self.session.stats_snapshot())
-            .unwrap_or_else(|_| serde_json::json!({}))
-    }
-
-    pub fn dht_stats(&self) -> Option<Value> {
-        self.session
-            .get_dht()
-            .map(|dht| serde_json::to_value(dht.stats()).unwrap_or_else(|_| serde_json::json!({})))
-    }
-
-    pub fn dht_table(&self) -> Option<Value> {
-        self.session.get_dht().and_then(|dht| {
-            let table = dht.with_routing_table(|r| r.clone());
-            serde_json::to_value(table).ok()
-        })
-    }
-
-    pub async fn resolve_magnet(&self, url: &str) -> Result<ResolvedMagnet> {
-        self.ensure_torrent_cache_layout()?;
-        let added = self
-            .session
-            .add_torrent(
-                AddTorrent::from_url(url),
-                Some(AddTorrentOptions {
-                    list_only: true,
-                    ..Default::default()
-                }),
-            )
-            .await?;
-
-        let (info_name, torrent_bytes) = match added {
-            AddTorrentResponse::AlreadyManaged(_, handle) => handle.with_metadata(|r| {
-                (
-                    r.info
-                        .name
-                        .as_ref()
-                        .and_then(|n| std::str::from_utf8(n).ok())
-                        .map(|s| s.to_string()),
-                    r.torrent_bytes.to_vec(),
-                )
-            })?,
-            AddTorrentResponse::ListOnly(ListOnlyResponse {
-                info,
-                torrent_bytes,
-                ..
-            }) => (
-                info.name
-                    .as_ref()
-                    .and_then(|n| std::str::from_utf8(n).ok())
-                    .map(|s| s.to_string()),
-                torrent_bytes.to_vec(),
-            ),
-            AddTorrentResponse::Added(_, _) => {
-                anyhow::bail!("bug: resolve_magnet unexpectedly added torrent to session")
-            }
-        };
-
-        Ok(ResolvedMagnet {
-            torrent_bytes,
-            suggested_name: info_name,
-        })
     }
 
     /// Registra download no mapa de downloads ativos
@@ -1936,7 +1697,6 @@ impl Client {
             last_accessed_at: now,
             status: active_dl.info.status.clone(),
             real_file_path,
-            hls_sessions: existing.map(|state| state.hls_sessions).unwrap_or_default(),
         };
 
         if let Err(err) = cache.save_torrent_state(&state) {

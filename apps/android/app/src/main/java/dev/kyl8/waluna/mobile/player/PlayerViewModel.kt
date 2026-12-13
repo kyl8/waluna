@@ -8,6 +8,7 @@ import dev.kyl8.waluna.mobile.core.cache.SessionRequestCache
 import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface PlayerLoadState {
     data object Idle : PlayerLoadState
@@ -39,15 +41,20 @@ class PlayerViewModel(
     private val preferences: WalunaPreferences,
     private val applicationScope: ApplicationScope,
     private val sessionCache: SessionRequestCache,
+    private val episodeSkipsFetcher: EpisodeSkipsFetcher,
 ) : ViewModel() {
     private val mutableLoadState = MutableStateFlow<PlayerLoadState>(PlayerLoadState.Idle)
     val loadState: StateFlow<PlayerLoadState> = mutableLoadState.asStateFlow()
+    private val mutableRemoteSkipSegments = MutableStateFlow<List<SkipSegment>>(emptyList())
+    val remoteSkipSegments: StateFlow<List<SkipSegment>> = mutableRemoteSkipSegments.asStateFlow()
 
     private var payload: NativePlayerOpenPayload? = null
     private var ticketJob: Job? = null
     private var prepareJob: Job? = null
     private var stateObserver: Job? = null
     private var progressSaver: Job? = null
+    private var skipLookupJob: Job? = null
+    private var skipLookupKey: String? = null
     private var preparedUri: String? = null
     private var allowServerResume = true
     @Volatile private var hasObservedPlayback = false
@@ -58,6 +65,10 @@ class PlayerViewModel(
         if (payload?.playbackId == request.playbackId) return
         payload = request
         preparedUri = null
+        skipLookupJob?.cancel()
+        skipLookupJob = null
+        skipLookupKey = null
+        mutableRemoteSkipSegments.value = emptyList()
         allowServerResume = true
         hasObservedPlayback = false
         lastKnownPositionMs = request.startMs.coerceAtLeast(0L)
@@ -126,6 +137,9 @@ class PlayerViewModel(
                     hasObservedPlayback = true
                     lastKnownPositionMs = state.positionMs
                 }
+                if (state.prepared && state.durationMs > 0) {
+                    maybeFetchRemoteSkips(state.durationMs)
+                }
             }
         }
         progressSaver?.cancel()
@@ -189,13 +203,7 @@ class PlayerViewModel(
                 }
                 val ticket = api.playbackTicket(
                     payload = request.copy(startMs = resumeMs),
-                    preferredMode = "auto",
-                    engine = prefs.playerEngine.wireValue,
                 )
-                val headers = buildMap {
-                    putAll(ticket.headers)
-                    prefs.sessionCookie?.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
-                }
                 val subtitles = request.subtitles.map { subtitle ->
                     ExternalSubtitle(
                         id = subtitle.id,
@@ -211,7 +219,7 @@ class PlayerViewModel(
                         uri = api.absoluteUrl(ticket.streamPath),
                         title = request.title,
                         subtitle = request.episodeTitle,
-                        headers = headers,
+                        headers = ticket.headers,
                         externalSubtitles = subtitles,
                         startPositionMs = effectiveStartMs,
                     ),
@@ -242,11 +250,31 @@ class PlayerViewModel(
             ?: "Não foi possível preparar a reprodução."
     }
 
+    private fun maybeFetchRemoteSkips(durationMs: Long) {
+        val request = payload ?: return
+        val durationSec = (durationMs / 1_000L).coerceAtLeast(0L)
+        if (durationSec <= 0L) return
+        val key = "${request.playbackId}:$durationSec"
+        if (skipLookupKey == key) return
+        skipLookupKey = key
+        skipLookupJob?.cancel()
+        skipLookupJob = viewModelScope.launch {
+            val segments = withContext(Dispatchers.IO) {
+                runCatching { episodeSkipsFetcher.fetchSkips(request, durationMs) }
+                    .getOrDefault(emptyList())
+            }
+            if (payload?.playbackId == request.playbackId) {
+                mutableRemoteSkipSegments.value = segments
+            }
+        }
+    }
+
     override fun onCleared() {
         ticketJob?.cancel()
         prepareJob?.cancel()
         stateObserver?.cancel()
         progressSaver?.cancel()
+        skipLookupJob?.cancel()
         playerManager.releaseAll()
         super.onCleared()
     }

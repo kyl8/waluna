@@ -5,9 +5,28 @@ use crate::infra::external::anizip::AnizipMetadata;
 
 /// Apply AniZip images and mappings to an AnimeDetail.
 pub fn apply_anizip_to_detail(detail: &mut AnimeDetail, metadata: &AnizipMetadata) {
-    apply_images(&mut detail.artwork, &metadata.images);
-    apply_mappings(&mut detail.ids, &metadata.mappings);
+    apply_images_to_detail(detail, metadata);
+    apply_mappings_to_detail(detail, metadata);
+}
 
+/// Infer the primary positive TVDB/TMDB season number from AniZip episode mappings.
+pub fn infer_primary_season(metadata: &AnizipMetadata) -> Option<i32> {
+    metadata.primary_season
+}
+
+/// Apply AniZip external ID mappings without touching artwork.
+pub fn apply_mappings_to_detail(detail: &mut AnimeDetail, metadata: &AnizipMetadata) {
+    apply_mappings(&mut detail.ids, &metadata.mappings);
+    mark_anizip_enriched(detail);
+}
+
+/// Apply AniZip series-level images when the AniList entry matches the root series.
+pub fn apply_images_to_detail(detail: &mut AnimeDetail, metadata: &AnizipMetadata) {
+    apply_images(&mut detail.artwork, &metadata.images);
+    mark_anizip_enriched(detail);
+}
+
+fn mark_anizip_enriched(detail: &mut AnimeDetail) {
     if !detail.meta.enriched_from.contains(&"anizip".to_string()) {
         detail.meta.enriched_from.push("anizip".to_string());
     }
@@ -197,5 +216,36 @@ mod tests {
         apply_images(&mut artwork, &images);
 
         assert_eq!(artwork.logo.as_deref(), Some(logo));
+    }
+
+    #[test]
+    fn infer_primary_season_picks_dominant_positive_season() {
+        let meta = AnizipMetadata {
+            images: vec![PosterImage {
+                cover_type: "Clearlogo".to_string(),
+                url: "https://artworks.thetvdb.com/banners/v4/series/79214/clearlogo/s1.png"
+                    .to_string(),
+            }],
+            mappings: Some(crate::domain::anime::AnimeMappings {
+                thetvdb_id: Some(79214),
+                themoviedb_id: Some("26867".to_string()),
+                ..Default::default()
+            }),
+            primary_season: Some(2),
+        };
+
+        assert_eq!(infer_primary_season(&meta), Some(2));
+
+        let raw = serde_json::json!({
+            "id": 20595,
+            "title": { "romaji": "Mushishi Zoku Shou", "english": "MUSHI-SHI The Next Passage" },
+            "seasonYear": 2014,
+            "format": "TV"
+        });
+        let mut detail = crate::domain::adapters::anilist::to_anime_detail(&raw).unwrap();
+        apply_mappings_to_detail(&mut detail, &meta);
+        assert_eq!(detail.ids.tvdb, Some(79214));
+        assert_eq!(detail.ids.tmdb.as_deref(), Some("26867"));
+        assert_eq!(detail.artwork.logo, None);
     }
 }

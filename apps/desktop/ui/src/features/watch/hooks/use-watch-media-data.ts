@@ -384,7 +384,11 @@ export function useWatchMediaData({
 			const playableSourceEps = sourceEps.filter(
 				(ep) => !isDirectorySourceEpisode(ep) && ep.number > 0,
 			);
-			if (episodes.length > 0) {
+			const compatibleEpisodeCount =
+				episodes.length > 0 &&
+				(playableSourceEps.length === 0 ||
+					Math.abs(episodes.length - playableSourceEps.length) <= 2);
+			if (compatibleEpisodeCount) {
 				return episodes.map((episode, index) => {
 					const srcEp = selectSourceEpisodeForApiEpisode(
 						playableSourceEps,

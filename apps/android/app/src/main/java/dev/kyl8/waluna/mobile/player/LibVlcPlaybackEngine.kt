@@ -31,6 +31,8 @@ class LibVlcPlaybackEngine(private val context: Context) : PlaybackEngine {
     @Volatile private var player: MediaPlayer? = null
     private var ticker: Job? = null
     private var resumeOnForeground = false
+    private var desiredSubtitlePos = 100
+    private var appliedBottomPaddingPx = 0
 
     override fun createVideoView(context: Context): View = VLCVideoLayout(context).apply {
         keepScreenOn = true
@@ -47,7 +49,7 @@ class LibVlcPlaybackEngine(private val context: Context) : PlaybackEngine {
                 "--http-reconnect",
                 "--drop-late-frames",
                 "--skip-frames",
-                "--sub-margin=28",
+                "--sub-margin=42",
             ),
         )
         val mediaPlayer = MediaPlayer(lib)
@@ -65,13 +67,16 @@ class LibVlcPlaybackEngine(private val context: Context) : PlaybackEngine {
                     MediaPlayer.Event.Buffering -> mutableState.value = mutableState.value.copy(isBuffering = event.buffering < 100f)
                     MediaPlayer.Event.Playing -> {
                         refreshTracks()
+                        val skips = readChapterSkips(mediaPlayer)
                         mutableState.value = mutableState.value.copy(
                             prepared = true,
                             isPlaying = true,
                             isBuffering = false,
                             ended = false,
                             error = null,
+                            skipSegments = skips,
                         )
+                        applySubtitlePadding()
                     }
                     MediaPlayer.Event.Paused -> mutableState.value = mutableState.value.copy(isPlaying = false)
                     MediaPlayer.Event.Stopped -> mutableState.value = mutableState.value.copy(isPlaying = false, isBuffering = false)
@@ -195,11 +200,45 @@ class LibVlcPlaybackEngine(private val context: Context) : PlaybackEngine {
         mutableState.value = mutableState.value.copy(playbackSpeed = clamped)
     }
     override fun selectAudioTrack(id: String) { player?.setAudioTrack(id.toIntOrNull() ?: return); refreshTracks() }
-    override fun selectSubtitleTrack(id: String?) { player?.setSpuTrack(id?.toIntOrNull() ?: -1); refreshTracks() }
+    override fun selectSubtitleTrack(id: String?) {
+        player?.setSpuTrack(id?.toIntOrNull() ?: -1)
+        refreshTracks()
+        applySubtitlePadding()
+    }
     override fun setSubtitleDelaySec(seconds: Float) {
         val clamped = seconds.coerceIn(-30f, 30f)
         runCatching { player?.spuDelay = (clamped * 1_000_000L).toLong() }
         mutableState.value = mutableState.value.copy(subtitleDelaySec = clamped)
+    }
+    override fun setSubtitlePosition(positionPercent: Int) {
+        val clamped = positionPercent.coerceIn(65, 100)
+        if (desiredSubtitlePos == clamped) return
+        desiredSubtitlePos = clamped
+        applySubtitlePadding()
+    }
+
+    private fun applySubtitlePadding() {
+        val layout = videoLayout ?: return
+        val hasSubtitle = mutableState.value.selectedSubtitleTrack != null
+        layout.post {
+            val activeLayout = videoLayout ?: return@post
+            val targetPx = if (!hasSubtitle || desiredSubtitlePos >= 100) {
+                0
+            } else {
+                val baseHeight = activeLayout.height
+                val rawPx = if (baseHeight > 0) {
+                    ((100 - desiredSubtitlePos) / 100f * baseHeight).toInt()
+                } else {
+                    ((100 - desiredSubtitlePos) * 2.4f * context.resources.displayMetrics.density).toInt()
+                }
+                val maxPx = if (baseHeight > 0) (baseHeight * 0.28f).toInt() else rawPx
+                rawPx.coerceIn(0, maxPx.coerceAtLeast(0))
+            }
+            if (appliedBottomPaddingPx == targetPx) return@post
+            appliedBottomPaddingPx = targetPx
+            activeLayout.setPadding(0, 0, 0, targetPx)
+            runCatching { player?.updateVideoSurfaces() }
+        }
     }
     override fun selectVideoTrack(id: String) { player?.setVideoTrack(id.toIntOrNull() ?: return); refreshTracks() }
     override fun setVolume(volume: Float) { player?.volume = (volume.coerceIn(0f, 1f) * 100).toInt() }
@@ -221,6 +260,30 @@ class LibVlcPlaybackEngine(private val context: Context) : PlaybackEngine {
         mutableState.value = mutableState.value.copy(videoScaleMode = mode)
     }
     override fun stop() { player?.stop() }
+
+    private fun readChapterSkips(mediaPlayer: MediaPlayer): List<SkipSegment> {
+        val chapters = runCatching { mediaPlayer.getChapters(-1) }.getOrNull() ?: return emptyList()
+        return chapters.mapNotNull { chapter ->
+            val title = chapter.name?.trim().orEmpty()
+            if (title.isBlank()) return@mapNotNull null
+            val startMs = chapter.timeOffset.coerceAtLeast(0L)
+            val lengthMs = chapter.duration.coerceAtLeast(0L)
+            if (lengthMs !in 25_000L..180_000L) return@mapNotNull null
+            val endMs = startMs + lengthMs
+            when {
+                OPENING_CHAPTER_REGEX.containsMatchIn(title) ->
+                    SkipSegment(kind = "op", label = "Pular abertura", startMs = startMs, endMs = endMs)
+                ENDING_CHAPTER_REGEX.containsMatchIn(title) ->
+                    SkipSegment(kind = "ed", label = "Pular encerramento", startMs = startMs, endMs = endMs)
+                else -> null
+            }
+        }
+    }
+
+    private companion object {
+        val OPENING_CHAPTER_REGEX = Regex("""(?i)\b(op|opening|intro|abertura|theme\s*song)\b""")
+        val ENDING_CHAPTER_REGEX = Regex("""(?i)\b(ed|ending|outro|credits|encerramento)\b""")
+    }
 
     override fun collectStats(): PlaybackStats {
         val snapshot = synchronized(nativeLock) {

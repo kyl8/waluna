@@ -8,6 +8,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativePlayerOpenPayloadTest {
+    @org.junit.Test
+    fun `reads tickets from a core that still sends legacy fields`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val ticket = json.decodeFromString<PlaybackTicket>(
+            """{"ok":true,"playback_id":"old","mode":"hls","stream_path":"/sources/a/proxy/t/playlist.m3u8","headers":{"X-Test":"ok"},"resume_ms":1200,"expires_in":300}""",
+        )
+        org.junit.Assert.assertEquals("hls", ticket.mode)
+        org.junit.Assert.assertEquals("/sources/a/proxy/t/playlist.m3u8", ticket.streamPath)
+        org.junit.Assert.assertEquals("ok", ticket.headers["X-Test"])
+        org.junit.Assert.assertEquals(1200L, ticket.resumeMs)
+    }
     @Test
     fun `accepts proxied source stream`() {
         val payload = NativePlayerOpenPayload(

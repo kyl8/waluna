@@ -703,8 +703,6 @@ pub async fn get_source_streams(
             .correlation_id(correlation_id.clone().unwrap_or_else(|| root_id.clone())),
     );
 
-    crate::api::handlers::ws::emit_stream_resolving(correlation_id.clone(), &source_id, &title);
-
     let result = if let Some(episode) = req.episode {
         let is_dir = episode
             .get("isDirectory")
@@ -814,12 +812,6 @@ pub async fn get_source_streams(
                 .map(|stream| stream.url.clone())
                 .or_else(|| best_stream_url(&qualities));
             let stream_type = best_stream.and_then(|stream| stream.stream_type.clone());
-            crate::api::handlers::ws::emit_stream_ready(
-                correlation_id,
-                &source_id,
-                best_url.as_deref(),
-                stream_type.as_deref(),
-            );
 
             let error_message = if best_url.is_none() {
                 Some("Nenhum stream disponível para este episódio nesta fonte. Tente outra fonte ou outro episódio.")
@@ -846,12 +838,6 @@ pub async fn get_source_streams(
         Err(err) => {
             resolve_task.fail(err.message.clone());
             observability.fail_task(&root_id, err.message.clone());
-            crate::api::handlers::ws::emit_stream_failed(
-                correlation_id,
-                &source_id,
-                format!("{:?}", err.code),
-                err.message.clone(),
-            );
             Json(json!({
                 "ok": false,
                 "source": source_id,

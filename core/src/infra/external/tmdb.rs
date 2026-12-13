@@ -701,6 +701,56 @@ impl TmdbClient {
         }
     }
 
+    pub async fn fetch_localized_season_metadata(
+        &self,
+        tmdb_mapping_id: Option<&str>,
+        anime_type_hint: &str,
+        season_number: i32,
+        locale: &str,
+    ) -> Option<TmdbSeasonMetadata> {
+        if !self.is_enabled() || season_number <= 0 {
+            return None;
+        }
+        let raw_tmdb_id = tmdb_mapping_id?;
+        let (media_type, tmdb_id, explicit_type) =
+            parse_tmdb_mapping_id(raw_tmdb_id, anime_type_hint)?;
+        if media_type == TmdbMediaType::Movie && explicit_type {
+            return None;
+        }
+
+        let locale = metadata_cache::normalize_locale(Some(locale));
+        let endpoint = format!("{}/tv/{}/season/{}", TMDB_API_BASE, tmdb_id, season_number);
+        let localized = self
+            .send_season_request(&endpoint, &tmdb_id, season_number, &locale)
+            .await;
+        let english = if locale.eq_ignore_ascii_case("en-US") || locale.eq_ignore_ascii_case("en") {
+            None
+        } else {
+            self.send_season_request(&endpoint, &tmdb_id, season_number, "en-US")
+                .await
+        };
+
+        let overview = localized
+            .as_ref()
+            .and_then(|s| s.overview.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let poster = localized
+            .as_ref()
+            .and_then(|s| s.poster_path.as_deref())
+            .or_else(|| english.as_ref().and_then(|s| s.poster_path.as_deref()))
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|path| format!("https://image.tmdb.org/t/p/w780{path}"));
+
+        if overview.is_none() && poster.is_none() {
+            None
+        } else {
+            Some(TmdbSeasonMetadata { overview, poster })
+        }
+    }
+
     pub async fn fetch_localized_episodes(
         &self,
         tmdb_mapping_id: Option<&str>,
@@ -1255,7 +1305,7 @@ impl TmdbClient {
 
         self.send_cached_json(
             request,
-            &format!("season_tv_{}_{}_{}", tmdb_id, season_number, language),
+            &format!("season_tv_v2_{}_{}_{}", tmdb_id, season_number, language),
             Duration::from_secs(TMDB_SEASON_CACHE_TTL_SECS),
             &format!("season tv {} {} {}", tmdb_id, season_number, language),
         )
@@ -1399,19 +1449,6 @@ impl AnimeProvider for TmdbClient {
     async fn search(&self, query: &str, pagination: Pagination) -> AppResult<Vec<AnimeSummary>> {
         let filters = SearchFilters {
             search: Some(query.to_string()),
-            ..SearchFilters::default()
-        };
-        self.fetch_anime_listing(TmdbListingMode::Popular, Some(&filters), pagination)
-            .await
-    }
-
-    async fn search_by_genre(
-        &self,
-        genres: &[String],
-        pagination: Pagination,
-    ) -> AppResult<Vec<AnimeSummary>> {
-        let filters = SearchFilters {
-            genres: genres.to_vec(),
             ..SearchFilters::default()
         };
         self.fetch_anime_listing(TmdbListingMode::Popular, Some(&filters), pagination)
@@ -2698,8 +2735,18 @@ struct TmdbProductionCompany {
     origin_country: Option<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct TmdbSeasonMetadata {
+    pub overview: Option<String>,
+    pub poster: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct TmdbSeasonResponse {
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    poster_path: Option<String>,
     episodes: Option<Vec<TmdbSeasonEpisodeResponse>>,
 }
 

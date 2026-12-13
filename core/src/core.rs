@@ -23,7 +23,7 @@ use crate::api::handlers;
 use crate::config::AppConfig;
 use crate::db;
 use crate::infra::{self, LibraryManager, ProfileManager, SourceManager};
-use crate::network::{bind_first_free_loopback, inspect_common_local_urls, PortInspectionReport};
+use crate::network::bind_first_free_loopback;
 use crate::plugins::{
     resolve_bundled_plugins_dir, DiscordRpcService, HookBus, PlayerStateProvider, PluginConfig,
     PluginContext, PluginEventBus, PluginManager, PluginRuntimeServices,
@@ -57,7 +57,6 @@ const MAX_NATIVE_API_BODY_BYTES: usize = 8 * 1024 * 1024;
 pub struct CoreServerHandle {
     pub addr: SocketAddr,
     pub api_url: String,
-    pub port_report: PortInspectionReport,
     pub native_api: NativeApiRouter,
 }
 
@@ -220,7 +219,6 @@ impl CoreOptions {
             .join("downloads")
             .to_string_lossy()
             .to_string();
-        config.cache.hls_dir = paths.cache_dir.join("hls").to_string_lossy().to_string();
         Self {
             config,
             paths,
@@ -245,8 +243,8 @@ pub fn init_tracing_with_log_dir(log_dir: PathBuf) -> crate::logging::LoggingIni
     crate::logging::init(crate::logging::LoggingOptions::with_log_dir(log_dir))
 }
 
-pub async fn serve_integrated_http(options: CoreOptions) -> anyhow::Result<()> {
-    let (listener, mut options, port_report) = bind_listener(options).await?;
+pub async fn serve_integrated_http(mut options: CoreOptions) -> anyhow::Result<()> {
+    let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
     let api_url = format!(
         "http://{}:{}",
@@ -261,7 +259,6 @@ pub async fn serve_integrated_http(options: CoreOptions) -> anyhow::Result<()> {
     options.config.server.host = addr.ip().to_string();
     options.config.server.port = addr.port();
     let app = build_router(initialize_core(options).await?).await;
-    info!(?port_report, "Waluna core HTTP port inspection");
     info!("Waluna core HTTP running at http://{}/", addr);
     axum::serve(
         listener,
@@ -277,9 +274,9 @@ pub async fn serve_integrated_http(options: CoreOptions) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn spawn_integrated_http(options: CoreOptions) -> anyhow::Result<CoreServerHandle> {
+pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<CoreServerHandle> {
     crate::observability::manager().set_desktop(options.desktop);
-    let (listener, mut options, port_report) = bind_listener(options).await?;
+    let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
     let api_url = format!("http://{}", addr);
     std::env::set_var("WALUNA_API_URL", &api_url);
@@ -300,13 +297,11 @@ pub async fn spawn_integrated_http(options: CoreOptions) -> anyhow::Result<CoreS
         }
     });
 
-    info!(?port_report, "Waluna core HTTP port inspection");
     info!(%api_url, "Waluna core HTTP spawned");
 
     Ok(CoreServerHandle {
         addr,
         api_url,
-        port_report,
         native_api,
     })
 }
@@ -314,7 +309,6 @@ pub async fn spawn_integrated_http(options: CoreOptions) -> anyhow::Result<CoreS
 fn is_native_control_route(path: &str, _method: &Method) -> bool {
     if path == "/ws"
         || path == "/stream"
-        || path.starts_with("/pair")
         || path.starts_with("/images/")
         || path.starts_with("/api/images/")
         || path.contains("/stream/")
@@ -341,11 +335,7 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         "/plugins",
         "/app/",
         "/config",
-        "/debug/",
         "/system/",
-        "/desktop/",
-        "/stats",
-        "/dht/",
         "/nyaa",
     ]
     .iter()
@@ -361,21 +351,14 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
     })
 }
 
-async fn bind_listener(
-    options: CoreOptions,
-) -> anyhow::Result<(TcpListener, CoreOptions, PortInspectionReport)> {
+async fn bind_listener(options: &CoreOptions) -> anyhow::Result<TcpListener> {
     let requested = options.requested_addr()?;
     if options.desktop {
-        let (listener, report) =
-            bind_first_free_loopback(requested.port(), options.allow_port_fallback).await?;
-        return Ok((listener, options, report));
+        return bind_first_free_loopback(requested.port(), options.allow_port_fallback).await;
     }
 
     match TcpListener::bind(requested).await {
-        Ok(listener) => {
-            let port_report = inspect_common_local_urls(Some(requested.port()), requested.port());
-            Ok((listener, options, port_report))
-        }
+        Ok(listener) => Ok(listener),
         Err(err) if options.allow_port_fallback => {
             warn!(
                 addr = %requested,
@@ -383,10 +366,7 @@ async fn bind_listener(
                 "Requested Waluna desktop API port is unavailable, falling back to a free loopback port"
             );
             let fallback = SocketAddr::from((IpAddr::from([127, 0, 0, 1]), 0));
-            let listener = TcpListener::bind(fallback).await?;
-            let addr = listener.local_addr()?;
-            let port_report = inspect_common_local_urls(Some(addr.port()), requested.port());
-            Ok((listener, options, port_report))
+            Ok(TcpListener::bind(fallback).await?)
         }
         Err(err) => Err(err.into()),
     }
@@ -446,7 +426,6 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
             crate::observability::TaskSpec::new("startup.profiles", "Carregar perfis")
                 .parent(startup_id.clone()),
         );
-        migrate_legacy_profiles(&profile_manager).await;
         profile_manager
             .initialize_or_default()
             .await
@@ -482,7 +461,6 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
                 crate::observability::TaskSpec::new("startup.library", "Carregar biblioteca")
                     .parent(startup_id.clone()),
             );
-            migrate_legacy_library(&library_manager, &profile_manager).await;
             library_manager
                 .initialize_or_default()
                 .await
@@ -490,29 +468,12 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         }
     )?;
 
-    let legacy_cache_dir = options.paths.cache_dir.clone();
-    let maintenance_profiles = profile_manager.clone();
     let maintenance_startup_id = startup_id.clone();
     tokio::spawn(async move {
         {
             let _task = crate::perf::TaskSpan::from_spec(
-                crate::observability::TaskSpec::new("startup.cache_cleanup", "Verificar cache legado")
-                    .parent(maintenance_startup_id.clone())
-                    .criticality(crate::observability::TaskCriticality::Deferred),
-            );
-            if let Err(error) = tokio::task::spawn_blocking(move || {
-                remove_legacy_api_cache_dirs(&legacy_cache_dir)
-            })
-            .await
-            .unwrap_or_else(|err| Err(std::io::Error::other(err)))
-            {
-                tracing::debug!(%error, "Legacy API cache cleanup skipped");
-            }
-        }
-        {
-            let _task = crate::perf::TaskSpan::from_spec(
                 crate::observability::TaskSpec::new("startup.cache_prune", "Manter cache persistente")
-                    .parent(maintenance_startup_id.clone())
+                    .parent(maintenance_startup_id)
                     .criticality(crate::observability::TaskCriticality::Deferred),
             );
             crate::infra::external::metadata_cache::prune_legacy_versions().await;
@@ -520,17 +481,6 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
             if let Err(error) = db::cache_prune_older_than(stale_window).await {
                 tracing::debug!(%error, "SQLite cache pruning skipped");
             }
-        }
-        {
-            let _task = crate::perf::TaskSpan::from_spec(
-                crate::observability::TaskSpec::new(
-                    "startup.source_sessions",
-                    "Migrar sessões de sources",
-                )
-                .parent(maintenance_startup_id)
-                .criticality(crate::observability::TaskCriticality::Deferred),
-            );
-            migrate_legacy_source_sessions(&maintenance_profiles).await;
         }
     });
 
@@ -593,16 +543,6 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         profile_avatar_registry,
         observability: std::sync::Arc::clone(crate::observability::manager()),
     })
-}
-
-fn remove_legacy_api_cache_dirs(cache_dir: &std::path::Path) -> std::io::Result<()> {
-    for name in ["metadata", "tmdb", "recommendations"] {
-        let path = cache_dir.join(name);
-        if path.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        }
-    }
-    Ok(())
 }
 
 fn spawn_plugin_startup(plugin_manager: PluginManager, desktop: bool) {
@@ -684,18 +624,6 @@ async fn build_router(state: CoreState) -> Router {
         .route("/", get(handlers::config::health_check))
         .route("/health", get(handlers::config::health_check))
         .route("/ws", get(handlers::ws::websocket_handler))
-        .route("/pair", get(handlers::pair::pair_page))
-        .route("/pair/session", post(handlers::pair::create_pair_session))
-        .route("/pair/claim", post(handlers::pair::claim_pair_session))
-        .route("/pair/devices", get(handlers::pair::list_devices))
-        .route(
-            "/pair/devices/revoke-all",
-            post(handlers::pair::revoke_all_devices),
-        )
-        .route(
-            "/pair/devices/:id/revoke",
-            post(handlers::pair::revoke_device),
-        )
         .route(
             "/native/playback-ticket",
             post(handlers::native::playback_ticket),
@@ -709,34 +637,15 @@ async fn build_router(state: CoreState) -> Router {
         .route("/api", any(api_root_compat_redirect))
         .route("/api/*path", any(api_compat_redirect))
         .route("/config", get(handlers::config::get_config))
-        .route("/config/cache", get(handlers::config::get_cache_config))
-        .route("/config/test_api_key", post(handlers::config::test_api_key))
         .route(
             "/config/api-keys/status",
             get(handlers::config::get_api_key_status),
         )
-        .route("/config/init-cache", post(handlers::config::init_cache))
         .nest("/app", handlers::settings::settings_router(state.clone()))
-        .route("/desktop/info", get(desktop_info))
-        .route("/desktop/ports", get(desktop_ports))
         .route("/cache/clear", post(handlers::anime::clear_cache))
         .route("/cache/stats", get(handlers::anime::cache_stats))
-        .route("/debug/cache", get(handlers::debug_cache::get_cache_debug))
-        .route(
-            "/debug/performance",
-            get(handlers::debug_performance::get_performance_debug),
-        )
-        .route("/system/status", get(handlers::observability::status))
         .route("/system/analytics", get(handlers::observability::analytics))
-        .route("/system/metrics", get(handlers::observability::metrics))
-        .route("/system/errors", get(handlers::observability::errors))
-        .route("/system/tasks", get(handlers::observability::tasks))
-        .route("/system/resources", get(handlers::observability::resources))
         .route("/system/diagnostics", get(handlers::observability::export))
-        .route(
-            "/debug/cache/cleanup",
-            post(handlers::debug_cache::cleanup_cache),
-        )
         .route("/anime/search", get(handlers::anime::search_anime))
         .route("/anime/trending", get(handlers::anime::get_trending))
         .route("/anime/upcoming", get(handlers::anime::get_upcoming))
@@ -751,10 +660,7 @@ async fn build_router(state: CoreState) -> Router {
         )
         .route("/anime/:id/episodes", get(handlers::anime::get_episodes))
         .route("/torrent/start", post(handlers::torrent::start_download))
-        .route("/torrent/encode", get(handlers::torrent::encode_magnet))
-        .route("/torrent/decode", get(handlers::torrent::decode_magnet))
         .route("/torrent/status", get(handlers::torrent::status))
-        .route("/torrent/progress", get(handlers::torrent::progress))
         .route("/torrent/stop", post(handlers::torrent::stop_download))
         .route("/torrent/list", get(handlers::torrent::list_files))
         .route(
@@ -763,45 +669,17 @@ async fn build_router(state: CoreState) -> Router {
         )
         .route("/torrent/seed", get(handlers::torrent::seed_list))
         .route("/torrent/peers/:id", get(handlers::torrent::get_peers))
-        .route("/stats", get(handlers::torrent::compat_stats))
-        .route("/dht/stats", get(handlers::torrent::compat_dht_stats))
-        .route("/dht/table", get(handlers::torrent::compat_dht_table))
-        .route(
-            "/torrents",
-            get(handlers::torrent::compat_list_torrents)
-                .post(handlers::torrent::compat_add_torrent),
-        )
-        .route(
-            "/torrents/resolve_magnet",
-            post(handlers::torrent::compat_resolve_magnet),
-        )
-        .route(
-            "/torrents/:id",
-            get(handlers::torrent::compat_torrent_details),
-        )
-        .route(
-            "/torrents/:id/haves",
-            get(handlers::torrent::compat_torrent_haves),
-        )
         .route(
             "/torrents/:id/pause",
-            post(handlers::torrent::compat_torrent_pause),
+            post(handlers::torrent::torrent_pause),
         )
         .route(
             "/torrents/:id/start",
-            post(handlers::torrent::compat_torrent_start),
-        )
-        .route(
-            "/torrents/:id/forget",
-            post(handlers::torrent::compat_torrent_forget),
-        )
-        .route(
-            "/torrents/:id/delete",
-            post(handlers::torrent::compat_torrent_delete),
+            post(handlers::torrent::torrent_start),
         )
         .route(
             "/torrents/:id/update_only_files",
-            post(handlers::torrent::compat_torrent_update_only_files),
+            post(handlers::torrent::torrent_update_only_files),
         )
         .route(
             "/torrents/:id/stream/:file_id",
@@ -853,223 +731,9 @@ fn redirect_preserving_query(path: &str, uri: &Uri) -> Redirect {
     Redirect::temporary(&target)
 }
 
-async fn desktop_info() -> axum::Json<serde_json::Value> {
-    let config = AppConfig::active();
-    let ports = inspect_common_local_urls(Some(config.server.port), config.server.port);
-    axum::Json(json!({
-        "ok": true,
-        "desktop": true,
-        "apiUrl": format!("http://{}:{}", config.server.host, config.server.port),
-        "ports": ports,
-        "server": {
-            "host": config.server.host,
-            "port": config.server.port,
-        }
-    }))
-}
-
-async fn desktop_ports() -> axum::Json<serde_json::Value> {
-    let config = AppConfig::active();
-    axum::Json(json!({
-        "ok": true,
-        "data": inspect_common_local_urls(Some(config.server.port), config.server.port),
-    }))
-}
-
 fn plugin_settings_defaults(options: &CoreOptions) -> serde_json::Value {
     let _ = options;
     crate::api::handlers::settings::default_settings()
-}
-
-async fn migrate_legacy_profiles(profile_manager: &ProfileManager) {
-    if !legacy_data_import_enabled() {
-        return;
-    }
-
-    let profiles_json_path = infra::cache::CacheManager::global()
-        .paths()
-        .base
-        .join("profiles")
-        .join("profiles.json");
-    if !profiles_json_path.exists() {
-        return;
-    }
-
-    let existing = profile_manager.list_profiles().await;
-    if !(existing.is_empty() || existing.len() == 1 && existing[0].id == "default") {
-        return;
-    }
-
-    if let Ok(content) = std::fs::read_to_string(&profiles_json_path) {
-        if let Ok(index) = serde_json::from_str::<serde_json::Value>(&content) {
-            if let Some(profiles) = index.get("profiles").and_then(|v| v.as_array()) {
-                use infra::profiles::types::UserProfile;
-                for p in profiles {
-                    if let Ok(profile) = serde_json::from_value::<UserProfile>(p.clone()) {
-                        if profile.id != "default" || existing.is_empty() {
-                            let _ = profile_manager
-                                .create_profile(infra::profiles::types::CreateProfileRequest {
-                                    name: profile.name.clone(),
-                                    avatar: profile.avatar.clone(),
-                                    accent_color: profile.accent_color.clone(),
-                                    preferences: Some(profile.preferences.clone()),
-                                    playback: Some(profile.playback.clone()),
-                                })
-                                .await;
-                        }
-                    }
-                }
-                info!("[migration] Imported {} profiles from JSON", profiles.len());
-            }
-        }
-    }
-}
-
-async fn migrate_legacy_library(
-    library_manager: &LibraryManager,
-    profile_manager: &ProfileManager,
-) {
-    if !legacy_data_import_enabled() {
-        return;
-    }
-
-    let profile_id = profile_manager.active_profile_id().await;
-    let cache_base = infra::cache::CacheManager::global().paths().base.clone();
-    let library_json_path = cache_base
-        .join("profiles")
-        .join(&profile_id)
-        .join("library.json");
-    let legacy_path = cache_base.join("library").join("state.json");
-    let json_path = if library_json_path.exists() {
-        Some(library_json_path)
-    } else if legacy_path.exists() {
-        Some(legacy_path)
-    } else {
-        None
-    };
-
-    let Some(path) = json_path else {
-        return;
-    };
-
-    use infra::library::types::{LibraryProgressRequest, LibraryState, UpsertLibraryAnimeRequest};
-    let existing = library_manager.snapshot().await;
-    if !existing.anime.is_empty() {
-        return;
-    }
-
-    if let Ok(content) = std::fs::read_to_string(&path) {
-        if let Ok(state) = serde_json::from_str::<LibraryState>(&content) {
-            let mut count = 0;
-            for anime in &state.anime {
-                let _ = library_manager
-                    .upsert_anime(UpsertLibraryAnimeRequest {
-                        anilist_id: anime.anilist_id,
-                        title: anime.title.clone(),
-                        poster: anime.poster.clone(),
-                        banner: anime.banner.clone(),
-                        total_episodes: anime.total_episodes,
-                        source_id: anime.source_id.clone(),
-                        status: Some(anime.status),
-                        favorite: Some(anime.favorite),
-                    })
-                    .await;
-                count += 1;
-            }
-            for entry in &state.history {
-                let _ = library_manager
-                    .update_progress(LibraryProgressRequest {
-                        anilist_id: entry.anilist_id,
-                        title: entry.title.clone(),
-                        poster: entry.poster.clone(),
-                        banner: entry.banner.clone(),
-                        total_episodes: None,
-                        source_id: entry.source_id.clone(),
-                        source_episode: entry.source_episode.clone(),
-                        episode_number: entry.episode_number,
-                        episode_title: entry.episode_title.clone(),
-                        current_time: Some(entry.current_time),
-                        duration: Some(entry.duration),
-                        completed: Some(entry.progress_percent >= 90.0),
-                    })
-                    .await;
-            }
-            info!(
-                "[migration] Imported {} anime + {} history entries from JSON",
-                count,
-                state.history.len()
-            );
-        }
-    }
-}
-
-async fn migrate_legacy_source_sessions(profile_manager: &ProfileManager) {
-    if !legacy_data_import_enabled() {
-        return;
-    }
-
-    use infra::profiles::types::SourceSession;
-    let cache_base = infra::cache::CacheManager::global().paths().base.clone();
-    let profiles = profile_manager.list_profiles().await;
-    let mut migrated = 0u32;
-
-    for profile in &profiles {
-        let auth_dir = cache_base
-            .join("profiles")
-            .join(&profile.id)
-            .join("source-auth");
-        if !auth_dir.exists() {
-            continue;
-        }
-        if let Ok(entries) = std::fs::read_dir(&auth_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                    continue;
-                }
-                let filename = path
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string();
-                let source_id = filename.trim_end_matches(".session").to_string();
-                if source_id.is_empty() {
-                    continue;
-                }
-
-                let existing = profile_manager
-                    .read_source_session(&profile.id, &source_id)
-                    .await
-                    .ok()
-                    .flatten();
-                if existing.is_some() {
-                    continue;
-                }
-
-                if let Ok(content) = std::fs::read_to_string(&path) {
-                    if let Ok(session) = serde_json::from_str::<SourceSession>(&content) {
-                        let _ = profile_manager
-                            .write_source_session(&profile.id, &source_id, session)
-                            .await;
-                        migrated += 1;
-                    }
-                }
-            }
-        }
-    }
-    if migrated > 0 {
-        info!(
-            "[migration] Imported {} source auth sessions from JSON",
-            migrated
-        );
-    }
-}
-
-fn legacy_data_import_enabled() -> bool {
-    std::env::var("WALUNA_IMPORT_LEGACY_DATA")
-        .ok()
-        .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
-        .unwrap_or(false)
 }
 
 async fn log_http_requests(
@@ -1093,8 +757,7 @@ async fn log_http_requests(
         .map(ToOwned::to_owned);
     let should_skip_log = path == "/health"
         || path == "/"
-        || path.starts_with("/system/")
-        || path == "/debug/performance";
+        || path.starts_with("/system/");
     let should_sample_request = !should_skip_log && !is_high_frequency_data_path(&path);
     let observed_task = classify_control_operation(&path).map(|(category, label)| {
         let mut spec = crate::observability::TaskSpec::new(category, label).message(label);
@@ -1174,19 +837,17 @@ async fn log_http_requests(
 
 fn is_high_frequency_data_path(path: &str) -> bool {
     path == "/ws"
+        || path == "/stream"
         || path.starts_with("/images/")
         || path.starts_with("/api/images/")
-        || path.starts_with("/hls/")
-        || path.starts_with("/stream/")
+        || (path.starts_with("/torrents/") && path.contains("/stream/"))
         || path.contains("/proxy/")
-        || path.contains("/segments/")
 }
 
 fn classify_control_operation(path: &str) -> Option<(&'static str, &'static str)> {
     if matches!(
         path,
         "/anime/search"
-            | "/anime/advanced-search"
             | "/anime/trending"
             | "/anime/upcoming"
             | "/anime/season"
@@ -1221,6 +882,14 @@ fn classify_control_operation(path: &str) -> Option<(&'static str, &'static str)
 mod native_api_tests {
     use super::*;
     use axum::Json;
+
+    #[test]
+    fn only_active_media_data_paths_are_excluded_from_request_metrics() {
+        assert!(is_high_frequency_data_path("/torrents/abc/stream/1"));
+        assert!(is_high_frequency_data_path("/sources/fire/proxy/id/playlist.m3u8"));
+        assert!(is_high_frequency_data_path("/stream"));
+        assert!(!is_high_frequency_data_path("/torrents/abc"));
+    }
 
     #[test]
     fn observability_classifies_catalog_details_and_torrent_independently() {

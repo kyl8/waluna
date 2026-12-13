@@ -114,7 +114,9 @@ import dev.kyl8.waluna.mobile.player.PlayerLoadState
 import dev.kyl8.waluna.mobile.player.PlayerViewModel
 import dev.kyl8.waluna.mobile.player.VideoScaleMode
 import dev.kyl8.waluna.mobile.player.formatEpisodeNumber
+import dev.kyl8.waluna.mobile.player.SkipSegment
 import dev.kyl8.waluna.mobile.player.formatPlayerEpisodeSubtitle
+import dev.kyl8.waluna.mobile.player.mergeSkipSegments
 import dev.kyl8.waluna.mobile.player.meaningfulEpisodeTitle
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
@@ -324,6 +326,7 @@ private fun PlayerRoute(
     viewModel: PlayerViewModel = koinViewModel(),
 ) {
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
+    val remoteSkipSegments by viewModel.remoteSkipSegments.collectAsStateWithLifecycle()
     DisposableEffect(viewModel) {
         onBindViewModel(viewModel)
         onDispose { }
@@ -352,6 +355,7 @@ private fun PlayerRoute(
         is PlayerLoadState.Ready -> PlayerReady(
             load = load,
             payload = payload,
+            remoteSkipSegments = remoteSkipSegments,
             inPipMode = inPipMode,
             onPlaybackPlayingChanged = onPlaybackPlayingChanged,
             onPrepare = viewModel::prepare,
@@ -443,6 +447,7 @@ private fun PlayerError(message: String, onRetry: () -> Unit, onClose: () -> Uni
 private fun PlayerReady(
     load: PlayerLoadState.Ready,
     payload: NativePlayerOpenPayload,
+    remoteSkipSegments: List<SkipSegment>,
     inPipMode: Boolean,
     onPlaybackPlayingChanged: (Boolean) -> Unit,
     onPrepare: (PlaybackEngine, PlaybackMediaSource) -> Unit,
@@ -629,8 +634,11 @@ private fun PlayerReady(
             }
             // Floating Skip Intro/Outro & Next Episode pills (glides smoothly above bottom progress bar)
             var dismissedSkipKey by remember(payload.playbackId) { mutableStateOf<String?>(null) }
-            val currentChapterSkip = remember(playback.skipSegments, playback.positionMs) {
-                playback.skipSegments.firstOrNull { playback.positionMs in it.startMs until (it.endMs - 1_500L) }
+            val mergedSkips = remember(remoteSkipSegments, playback.skipSegments) {
+                mergeSkipSegments(remoteSkipSegments, playback.skipSegments)
+            }
+            val currentChapterSkip = remember(mergedSkips, playback.positionMs) {
+                mergedSkips.firstOrNull { playback.positionMs in it.startMs until (it.endMs - 1_500L) }
             }
             val activeSkip = currentChapterSkip?.takeUnless { "${it.kind}:${it.startMs}" == dismissedSkipKey }
             LaunchedEffect(currentChapterSkip) {

@@ -94,12 +94,6 @@ impl SearchFilters {
 pub trait AnimeProvider: Send + Sync {
     fn name(&self) -> &'static str;
     async fn search(&self, query: &str, pagination: Pagination) -> AppResult<Vec<AnimeSummary>>;
-    async fn search_by_genre(
-        &self,
-        genres: &[String],
-        pagination: Pagination,
-    ) -> AppResult<Vec<AnimeSummary>>;
-    /// Flexible AniList-style search combining any subset of filters.
     async fn advanced_search(
         &self,
         filters: &SearchFilters,

@@ -20,15 +20,7 @@ export type WalunaSocketStatus =
 type Listener = (message: WalunaSocketMessage) => void;
 type StatusListener = (status: WalunaSocketStatus) => void;
 
-const DEFAULT_TOPICS = [
-	"player",
-	"stream",
-	"downloads",
-	"library",
-	"history",
-	"server",
-	"plugins",
-];
+const DEFAULT_TOPICS = ["downloads", "plugins"];
 const HEARTBEAT_MS = 20_000;
 const STALE_MS = 45_000;
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 10_000];
@@ -52,7 +44,6 @@ export function getWalunaSocketUrl(apiUrl = getApiUrl()) {
 export class WalunaSocketClient {
 	private socket: WebSocket | null = null;
 	private status: WalunaSocketStatus = "idle";
-	private listeners = new Set<Listener>();
 	private typeListeners = new Map<string, Set<Listener>>();
 	private topicListeners = new Map<string, Set<Listener>>();
 	private statusListeners = new Set<StatusListener>();
@@ -92,7 +83,6 @@ export class WalunaSocketClient {
 			this.reconnectAttempt = 0;
 			this.lastMessageAt = Date.now();
 			this.setStatus("connected");
-			this.send("client.hello", { user_agent: navigator.userAgent });
 			this.sendSubscribe();
 			this.flushPendingMessages();
 			this.startHeartbeat();
@@ -103,7 +93,6 @@ export class WalunaSocketClient {
 			this.lastMessageAt = Date.now();
 			const message = parseMessage(event.data);
 			if (!message) return;
-			for (const listener of this.listeners) listener(message);
 			for (const listener of this.typeListeners.get(message.type) ?? [])
 				listener(message);
 			const topic = message.type.split(".", 1)[0] ?? "server";
@@ -177,11 +166,6 @@ export class WalunaSocketClient {
 		for (const message of pending) {
 			this.sendNow(message.type, message.payload, message.correlationId);
 		}
-	}
-
-	onMessage(listener: Listener) {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
 	}
 
 	onType(type: string, listener: Listener) {

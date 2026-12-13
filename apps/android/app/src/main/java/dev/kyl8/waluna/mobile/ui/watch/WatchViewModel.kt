@@ -329,6 +329,7 @@ class WatchViewModel(
                 NativePlayerOpenPayload(
                     playbackId = NativePlayerOpenPayload.buildPlaybackId("source", sourceId, animeId, selected.id, System.currentTimeMillis()),
                     anilistId = animeId,
+                    malId = bundle.anime.malId,
                     sourceId = sourceId,
                     poster = bundle.anime.posterUrl,
                     banner = bundle.anime.backdropUrl,
@@ -646,6 +647,7 @@ class WatchViewModel(
             playerRequest = NativePlayerOpenPayload(
                 playbackId = NativePlayerOpenPayload.buildPlaybackId("torrent", downloadId, file.index, System.currentTimeMillis()),
                 anilistId = animeId,
+                malId = bundle.anime.malId,
                 sourceId = "torrent:${torrent.provider}",
                 poster = bundle.anime.posterUrl,
                 banner = bundle.anime.backdropUrl,

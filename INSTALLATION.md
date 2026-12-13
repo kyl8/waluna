@@ -62,8 +62,7 @@ Cole em **Configurar integrações** na primeira execução, ou crie `userkeys.j
 2. Conecte o celular à mesma rede e abra o app. Ele procura o servidor nas
    portas 8080/3001. Se não achar, use **Outro endereço ou VPN**.
 
-Não encaminhe a porta do core para a internet. O pareamento atual não
-autentica todas as rotas HTTP de um core exposto à rede.
+Não encaminhe a porta do core para a internet. A API é destinada à rede privada.
 
 Para compilar:
 

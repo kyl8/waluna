@@ -197,17 +197,9 @@ html[data-waluna-window-controls="on"] {
   --waluna-titlebar-height: 2.25rem;
 }
 
-html[data-waluna-window-controls="on"][data-waluna-fullscreen="on"] {
-  --waluna-titlebar-height: 0px;
-}
-
-html[data-waluna-window-controls="on"] [data-desktop-mpv-player],
-html[data-waluna-window-controls="on"] [data-desktop-mpv-loading] {
-  top: var(--waluna-titlebar-height, 0px);
-}
-
+html[data-waluna-fullscreen="on"],
 [data-desktop-mpv-player]:fullscreen {
-  top: 0 !important;
+  --waluna-titlebar-height: 0px;
 }
 
 html[data-waluna-window-controls="on"] .waluna-window-safe-top-right {
@@ -914,33 +906,4 @@ html[data-waluna-window-hidden="true"] *::after {
 
 html[data-waluna-fullscreen="on"] .waluna-desktop-chrome {
 	display: none !important;
-}
-
-@keyframes waluna-boot-sweep {
-	0% {
-		transform: translateX(-115%);
-		width: 38%;
-	}
-	50% {
-		transform: translateX(65%);
-		width: 52%;
-	}
-	100% {
-		transform: translateX(275%);
-		width: 38%;
-	}
-}
-
-.waluna-boot-progress-bar {
-	width: 42%;
-	animation: waluna-boot-sweep 1.35s cubic-bezier(0.45, 0.05, 0.25, 0.95) infinite;
-	will-change: transform, width;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.waluna-boot-progress-bar {
-		width: 60%;
-		margin-inline: auto;
-		animation: none;
-	}
 }

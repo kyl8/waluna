@@ -33,4 +33,13 @@ describe("Video Stats floating frame", () => {
 			),
 		).toEqual({ x: 100, y: 80, width: 280, height: 132 });
 	});
+
+	it("respects topInset when clamping position and height", () => {
+		expect(
+			clampPlayerOverlayFrame(
+				{ x: 12, y: 8, width: 500, height: 600 },
+				{ width: 1000, height: 500, topInset: 36 },
+			),
+		).toEqual({ x: 12, y: 36, width: 500, height: 464 });
+	});
 });

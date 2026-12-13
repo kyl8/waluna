@@ -12,6 +12,7 @@ import dev.kyl8.waluna.mobile.data.settings.WalunaSettingsStore
 import dev.kyl8.waluna.mobile.data.external.ExternalContentStore
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepository
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepositoryImpl
+import dev.kyl8.waluna.mobile.player.EpisodeSkipsFetcher
 import dev.kyl8.waluna.mobile.player.LibVlcPlaybackEngine
 import dev.kyl8.waluna.mobile.player.MpvPlaybackEngine
 import dev.kyl8.waluna.mobile.player.PlayerManager
@@ -86,6 +87,7 @@ private val coreModule = module {
     factory { LibVlcPlaybackEngine(androidContext()) }
     factory { MpvPlaybackEngine(androidContext()) }
     factory { PlayerManager(get(), get()) }
+    single { EpisodeSkipsFetcher(get(), get()) }
 }
 
 private val viewModelModule = module {
@@ -97,7 +99,7 @@ private val viewModelModule = module {
     viewModel { ReleaseCalendarViewModel(get(), get(), get()) }
     viewModel { parameters -> DetailsViewModel(parameters.get(), get(), get()) }
     viewModel { parameters -> ExternalDetailsViewModel(parameters.get(), get(), get()) }
-    viewModel { PlayerViewModel(get(), get(), get(), get(), get()) }
+    viewModel { PlayerViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { parameters -> WatchViewModel(parameters.get(), parameters.get(), get(), get(), get(), get()) }
     viewModel { parameters -> ExternalWatchViewModel(parameters.get(), parameters.get(), get(), get(), get()) }
     viewModel { ProfileManagementViewModel(get()) }

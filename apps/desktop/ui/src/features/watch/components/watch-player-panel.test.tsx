@@ -76,11 +76,13 @@ it.each([
 it("picks once per playback and reads a new list when the episode changes", async () => {
 	vi.stubGlobal("__WALUNA_DESKTOP", true);
 	vi.spyOn(Math, "random").mockReturnValue(0.99);
-	const first = "/loading/Lain%20noturna.GIF";
-	const second = "/loading/outro%20nome.webp";
+	const first = "/brand/emotes/uneasy.webp";
+	const second = "/brand/emotes/closed-eyes.webp";
 	const fetch = vi
 		.fn()
-		.mockResolvedValueOnce(Response.json(["/loading/intro.gif", first]))
+		.mockResolvedValueOnce(
+			Response.json(["/brand/emotes/distant.webp", first, "/loading/intro.gif"]),
+		)
 		.mockResolvedValueOnce(Response.json([second]));
 	vi.stubGlobal("fetch", fetch);
 	const opening = { ...panelProps, resolvingStream: true };
@@ -97,6 +99,6 @@ it("picks once per playback and reads a new list when the episode changes", asyn
 	const image = artwork();
 	if (!image) throw new Error("Expected selected loading artwork");
 	fireEvent.error(image);
-	expect(artwork()).toBeNull();
+	expect(artwork()?.getAttribute("src")).toBe("/brand/loading.webp");
 	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
 });

@@ -15,17 +15,12 @@ pub struct AppConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    #[serde(default)]
-    pub worker_threads: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CacheConfig {
     pub base_dir: String,
     pub downloads_dir: String,
-    pub hls_dir: String,
-    pub ttl_seconds: u64,
-    pub max_size_gb: u32,
     #[serde(default = "default_anilist_ttl_seconds")]
     pub anilist_ttl_seconds: u64,
     #[serde(default = "default_anizip_ttl_seconds")]
@@ -105,7 +100,6 @@ impl Default for ServerConfig {
         Self {
             host: "127.0.0.1".to_string(),
             port: 8080,
-            worker_threads: None,
         }
     }
 }
@@ -115,9 +109,6 @@ impl Default for CacheConfig {
         Self {
             base_dir: "./cache".to_string(),
             downloads_dir: "./cache/downloads".to_string(),
-            hls_dir: "./cache/hls".to_string(),
-            ttl_seconds: 3600,
-            max_size_gb: 100,
             anilist_ttl_seconds: default_anilist_ttl_seconds(),
             anizip_ttl_seconds: default_anizip_ttl_seconds(),
             anizip_mapping_ttl_seconds: default_anizip_mapping_ttl_seconds(),
@@ -185,9 +176,6 @@ impl AppConfig {
         serde_json::json!({
             "baseDir": self.cache.base_dir,
             "downloadsDir": self.cache.downloads_dir,
-            "hlsDir": self.cache.hls_dir,
-            "ttlSeconds": self.cache.ttl_seconds,
-            "maxSizeGb": self.cache.max_size_gb,
             "anilistTtlSeconds": self.cache.anilist_ttl_seconds,
             "anizipTtlSeconds": self.cache.anizip_ttl_seconds,
             "anizipMappingTtlSeconds": self.cache.anizip_mapping_ttl_seconds,
@@ -204,7 +192,6 @@ impl AppConfig {
             "server": {
                 "host": self.server.host,
                 "port": self.server.port,
-                "workerThreads": self.server.worker_threads,
             },
             "cache": self.cache_config_json(),
         })
@@ -225,11 +212,14 @@ mod tests {
     fn reads_previous_config_without_using_legacy_fields() {
         let old = include_str!("../config.toml").replace(
             "[cache]",
-            "[media]\nvideo_codec = \"libx264\"\n\n[subtitles]\nenable_ocr = false\n\n[cache]",
+            "worker_threads = 2\n\n[media]\nvideo_codec = \"libx264\"\n\n[subtitles]\nenable_ocr = false\n\n[cache]\nhls_dir = \"./cache/hls\"\nttl_seconds = 3600\nmax_size_gb = 100",
         );
         let config: AppConfig = toml::from_str(&old).unwrap();
+        let json = config.full_config_json();
         assert_eq!(config.server.port, 8080);
-        assert!(config.full_config_json().get("media").is_none());
+        assert!(json.get("media").is_none());
+        assert!(json["cache"].get("hlsDir").is_none());
+        assert!(json["server"].get("workerThreads").is_none());
     }
 
     #[test]

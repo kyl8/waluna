@@ -33,9 +33,9 @@ const TTL_CALENDAR: Duration = Duration::from_secs(30 * 60);
 const TTL_SEARCH: Duration = Duration::from_secs(15 * 60);
 const TTL_EPISODES: Duration = Duration::from_secs(60 * 60);
 const TTL_GENRES: Duration = Duration::from_secs(6 * 60 * 60);
-const ENRICHMENT_CACHE_VERSION: &str = "waluna_v13";
+const ENRICHMENT_CACHE_VERSION: &str = "waluna_v14";
 const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] =
-    &["waluna_v11", "waluna_v10", "waluna_v9", "waluna_v8"];
+    &["waluna_v13", "waluna_v11", "waluna_v10", "waluna_v9", "waluna_v8"];
 const OUTAGE_CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Try to get a cached response. Returns body with cached=true flag.
@@ -364,244 +364,88 @@ pub async fn search_anime(Query(params): Query<SearchAnimeQuery>) -> AppResult<i
             .advanced_search(&filters, forced_source, pagination)
             .await
     };
-    let (results, selection) = match search_result {
+    finish_catalog_response(&key, pagination, forced_source, "search", TTL_SEARCH, search_result).await
+}
+
+async fn finish_catalog_response(
+    key: &str,
+    pagination: Pagination,
+    forced_source: Option<&str>,
+    strategy: &str,
+    ttl: Duration,
+    result: AppResult<(Vec<AnimeSummary>, &'static str)>,
+) -> AppResult<Json<serde_json::Value>> {
+    let (results, provider) = match result {
         Ok(value) => value,
-        Err(error) => {
-            if let Some(stale) = cache_get_stale(&key).await {
-                return Ok(Json(stale));
-            }
-            return Err(error);
-        }
+        Err(error) => return cache_get_stale(key).await.map(Json).ok_or(error),
     };
-
-    let animes = enricher::prepare_catalog_summaries(results);
-    let response_ttl = catalog_cache_ttl(forced_source, &selection.chosen, TTL_SEARCH);
-
+    let data = enricher::prepare_catalog_summaries(results);
     let response = PaginatedAnimeResponse {
         ok: true,
         cached: false,
         page: pagination.page,
         per_page: pagination.per_page,
-        count: animes.len(),
+        count: data.len(),
         total: None,
-        data: animes,
-        source: ResponseSource {
-            primary: selection.chosen,
-            strategy: "search".to_string(),
-        },
+        data,
+        source: ResponseSource { primary: provider.into(), strategy: strategy.into() },
     };
-
-    let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, response_ttl).await;
-    Ok(Json(json_val))
+    let json = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
+    cache_set(key, &json, catalog_cache_ttl(forced_source, provider, ttl)).await;
+    Ok(Json(json))
 }
 
-/// GET /anime/trending
+enum CatalogShelf {
+    Trending,
+    Season,
+    Alltime,
+    Upcoming,
+}
+
+async fn get_catalog_shelf(params: SourceQuery, shelf: CatalogShelf) -> AppResult<Json<serde_json::Value>> {
+    let (strategy, ttl) = match shelf {
+        CatalogShelf::Trending => ("trending", TTL_TRENDING),
+        CatalogShelf::Season => ("season", TTL_SEASON),
+        CatalogShelf::Alltime => ("alltime", TTL_ALLTIME),
+        CatalogShelf::Upcoming => ("upcoming", TTL_UPCOMING),
+    };
+    let pagination = Pagination::new(params.page, params.per_page);
+    let source = params.source.as_deref();
+    let key = cache_key(&[
+        strategy,
+        ENRICHMENT_CACHE_VERSION,
+        source.unwrap_or("auto"),
+        &pagination.page.to_string(),
+        &pagination.per_page.to_string(),
+    ]);
+    let _cache_guard = match cache_get_or_lock(&key).await {
+        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
+        ResponseCacheLoad::Load(guard) => guard,
+    };
+    let service = AnimeSearchService::new().await;
+    let result = match shelf {
+        CatalogShelf::Trending => service.get_trending_now(source, pagination).await,
+        CatalogShelf::Season => service.get_popular_this_season(source, pagination).await,
+        CatalogShelf::Alltime => service.get_popular(source, pagination).await,
+        CatalogShelf::Upcoming => service.get_upcoming_next_season(source, pagination).await,
+    };
+    finish_catalog_response(&key, pagination, source, strategy, ttl, result).await
+}
+
 pub async fn get_trending(Query(params): Query<SourceQuery>) -> AppResult<impl IntoResponse> {
-    let pagination = Pagination::new(params.page, params.per_page);
-    let key = cache_key(&[
-        "trending",
-        ENRICHMENT_CACHE_VERSION,
-        params.source.as_deref().unwrap_or("auto"),
-        &pagination.page.to_string(),
-        &pagination.per_page.to_string(),
-    ]);
-
-    let _cache_guard = match cache_get_or_lock(&key).await {
-        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
-        ResponseCacheLoad::Load(guard) => guard,
-    };
-
-    let service = AnimeSearchService::new().await;
-    let (results, selection) = match service
-        .get_trending_now(params.source.as_deref(), pagination)
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Some(stale) = cache_get_stale(&key).await {
-                return Ok(Json(stale));
-            }
-            return Err(error);
-        }
-    };
-
-    let animes = enricher::prepare_catalog_summaries(results);
-    let response_ttl = catalog_cache_ttl(params.source.as_deref(), &selection.chosen, TTL_TRENDING);
-
-    let response = PaginatedAnimeResponse {
-        ok: true,
-        cached: false,
-        page: pagination.page,
-        per_page: pagination.per_page,
-        count: animes.len(),
-        total: None,
-        data: animes,
-        source: ResponseSource {
-            primary: selection.chosen,
-            strategy: "trending".to_string(),
-        },
-    };
-
-    let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, response_ttl).await;
-    Ok(Json(json_val))
+    get_catalog_shelf(params, CatalogShelf::Trending).await
 }
 
-/// GET /anime/season
 pub async fn get_season(Query(params): Query<SourceQuery>) -> AppResult<impl IntoResponse> {
-    let pagination = Pagination::new(params.page, params.per_page);
-    let key = cache_key(&[
-        "season",
-        ENRICHMENT_CACHE_VERSION,
-        params.source.as_deref().unwrap_or("auto"),
-        &pagination.page.to_string(),
-        &pagination.per_page.to_string(),
-    ]);
-
-    let _cache_guard = match cache_get_or_lock(&key).await {
-        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
-        ResponseCacheLoad::Load(guard) => guard,
-    };
-
-    let service = AnimeSearchService::new().await;
-    let (results, selection) = match service
-        .get_popular_this_season(params.source.as_deref(), pagination)
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Some(stale) = cache_get_stale(&key).await {
-                return Ok(Json(stale));
-            }
-            return Err(error);
-        }
-    };
-
-    let animes = enricher::prepare_catalog_summaries(results);
-    let response_ttl = catalog_cache_ttl(params.source.as_deref(), &selection.chosen, TTL_SEASON);
-
-    let response = PaginatedAnimeResponse {
-        ok: true,
-        cached: false,
-        page: pagination.page,
-        per_page: pagination.per_page,
-        count: animes.len(),
-        total: None,
-        data: animes,
-        source: ResponseSource {
-            primary: selection.chosen,
-            strategy: "season".to_string(),
-        },
-    };
-
-    let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, response_ttl).await;
-    Ok(Json(json_val))
+    get_catalog_shelf(params, CatalogShelf::Season).await
 }
 
-/// GET /anime/alltime
 pub async fn get_alltime(Query(params): Query<SourceQuery>) -> AppResult<impl IntoResponse> {
-    let pagination = Pagination::new(params.page, params.per_page);
-    let key = cache_key(&[
-        "alltime",
-        ENRICHMENT_CACHE_VERSION,
-        params.source.as_deref().unwrap_or("auto"),
-        &pagination.page.to_string(),
-        &pagination.per_page.to_string(),
-    ]);
-
-    let _cache_guard = match cache_get_or_lock(&key).await {
-        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
-        ResponseCacheLoad::Load(guard) => guard,
-    };
-
-    let service = AnimeSearchService::new().await;
-    let (results, selection) = match service
-        .get_popular(params.source.as_deref(), pagination)
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Some(stale) = cache_get_stale(&key).await {
-                return Ok(Json(stale));
-            }
-            return Err(error);
-        }
-    };
-
-    let animes = enricher::prepare_catalog_summaries(results);
-    let response_ttl = catalog_cache_ttl(params.source.as_deref(), &selection.chosen, TTL_ALLTIME);
-
-    let response = PaginatedAnimeResponse {
-        ok: true,
-        cached: false,
-        page: pagination.page,
-        per_page: pagination.per_page,
-        count: animes.len(),
-        total: None,
-        data: animes,
-        source: ResponseSource {
-            primary: selection.chosen,
-            strategy: "alltime".to_string(),
-        },
-    };
-
-    let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, response_ttl).await;
-    Ok(Json(json_val))
+    get_catalog_shelf(params, CatalogShelf::Alltime).await
 }
 
-/// GET /anime/upcoming
 pub async fn get_upcoming(Query(params): Query<SourceQuery>) -> AppResult<impl IntoResponse> {
-    let pagination = Pagination::new(params.page, params.per_page);
-    let key = cache_key(&[
-        "upcoming",
-        ENRICHMENT_CACHE_VERSION,
-        params.source.as_deref().unwrap_or("auto"),
-        &pagination.page.to_string(),
-        &pagination.per_page.to_string(),
-    ]);
-
-    let _cache_guard = match cache_get_or_lock(&key).await {
-        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
-        ResponseCacheLoad::Load(guard) => guard,
-    };
-
-    let service = AnimeSearchService::new().await;
-    let (results, selection) = match service
-        .get_upcoming_next_season(params.source.as_deref(), pagination)
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Some(stale) = cache_get_stale(&key).await {
-                return Ok(Json(stale));
-            }
-            return Err(error);
-        }
-    };
-
-    let animes = enricher::prepare_catalog_summaries(results);
-    let response_ttl = catalog_cache_ttl(params.source.as_deref(), &selection.chosen, TTL_UPCOMING);
-
-    let response = PaginatedAnimeResponse {
-        ok: true,
-        cached: false,
-        page: pagination.page,
-        per_page: pagination.per_page,
-        count: animes.len(),
-        total: None,
-        data: animes,
-        source: ResponseSource {
-            primary: selection.chosen,
-            strategy: "upcoming".to_string(),
-        },
-    };
-
-    let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, response_ttl).await;
-    Ok(Json(json_val))
+    get_catalog_shelf(params, CatalogShelf::Upcoming).await
 }
 
 /// GET /anime/calendar
@@ -1040,6 +884,12 @@ pub async fn get_episodes(
             .then_with(|| a.absolute_number.cmp(&b.absolute_number))
     });
 
+    let episodes_ttl = if episodes.iter().any(|ep| ep.source.translated) {
+        TTL_EPISODES
+    } else {
+        OUTAGE_CACHE_TTL
+    };
+
     let response = EpisodesResponse {
         ok: true,
         cached: false,
@@ -1052,7 +902,7 @@ pub async fn get_episodes(
     };
 
     let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    cache_set(&key, &json_val, TTL_EPISODES).await;
+    cache_set(&key, &json_val, episodes_ttl).await;
     Ok(Json(json_val))
 }
 
@@ -1135,14 +985,16 @@ mod tests {
     #[test]
     fn stale_cache_candidates_include_compatible_response_versions() {
         assert_eq!(
-            stale_cache_candidates("v2:trending:waluna_v13:auto:1:12"),
+            stale_cache_candidates("v2:trending:waluna_v14:auto:1:12"),
             vec![
+                "v2:trending:waluna_v14:auto:1:12",
+                "v2:trending:waluna_v14:auto:1",
                 "v2:trending:waluna_v13:auto:1:12",
-                "v2:trending:waluna_v13:auto:1",
                 "v2:trending:waluna_v11:auto:1:12",
                 "v2:trending:waluna_v10:auto:1:12",
                 "v2:trending:waluna_v9:auto:1:12",
                 "v2:trending:waluna_v8:auto:1:12",
+                "v2:trending:waluna_v13:auto:1",
                 "v2:trending:waluna_v11:auto:1",
                 "v2:trending:waluna_v10:auto:1",
                 "v2:trending:waluna_v9:auto:1",

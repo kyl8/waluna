@@ -126,7 +126,7 @@ impl Client {
 
     fn push_handle_cleanup_candidates(candidates: &mut Vec<String>, handle: &ManagedTorrentHandle) {
         Self::push_cleanup_candidate(candidates, &Self::info_hash_hex(handle));
-        Self::push_cleanup_candidate(candidates, &Self::compat_torrent_name(handle));
+        Self::push_cleanup_candidate(candidates, &Self::torrent_name_from_handle(handle));
     }
 
     pub(super) fn push_cleanup_candidate(candidates: &mut Vec<String>, value: &str) {
@@ -163,7 +163,6 @@ impl Client {
 
     pub(super) async fn cleanup_torrent_artifacts(&self, candidates: &[String]) -> Result<usize> {
         let mut all_candidates = Vec::new();
-        let mut hls_streams = Vec::new();
         let mut concrete_paths = Vec::new();
 
         for candidate in candidates {
@@ -174,10 +173,6 @@ impl Client {
                 if let Ok(state) = serde_json::from_str::<TorrentCacheState>(&content) {
                     Self::push_cleanup_candidate(&mut all_candidates, &state.infohash);
                     Self::push_cleanup_candidate(&mut all_candidates, &state.name);
-
-                    for stream_id in state.hls_sessions {
-                        Self::push_cleanup_candidate(&mut hls_streams, &stream_id);
-                    }
 
                     if let Some(path) = state.real_file_path {
                         concrete_paths.push(PathBuf::from(path));
@@ -205,17 +200,6 @@ impl Client {
             removed += Self::remove_path_within_root(
                 &self.cache.paths().torrents,
                 &self.cache.torrent_dir(candidate),
-            )?;
-            removed += Self::remove_path_within_root(
-                &self.cache.paths().hls,
-                &self.cache.hls_stream_dir(candidate),
-            )?;
-        }
-
-        for stream_id in hls_streams {
-            removed += Self::remove_path_within_root(
-                &self.cache.paths().hls,
-                &self.cache.hls_stream_dir(&stream_id),
             )?;
         }
 

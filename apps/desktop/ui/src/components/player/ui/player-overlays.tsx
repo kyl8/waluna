@@ -170,10 +170,12 @@ export interface PlayerOverlayFrame {
 interface PlayerOverlayBounds {
 	width: number;
 	height: number;
+	topInset?: number;
 }
 
 const STATS_MIN_WIDTH = 280;
 const STATS_MIN_HEIGHT = 132;
+const STATS_FRAME_STORAGE_KEY = "waluna-video-stats-frame-v1";
 const STATS_INITIAL_FRAME: PlayerOverlayFrame = {
 	x: 12,
 	y: 12,
@@ -185,12 +187,86 @@ function clampNumber(value: number, min: number, max: number) {
 	return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
+function getTopSafeInset(): number {
+	if (typeof document === "undefined" || typeof window === "undefined") {
+		return 0;
+	}
+	const root = document.documentElement;
+	if (root.dataset.walunaWindowControls !== "on") return 0;
+	if (root.dataset.walunaFullscreen === "on" || document.fullscreenElement) {
+		return 0;
+	}
+	const raw = window
+		.getComputedStyle(root)
+		.getPropertyValue("--waluna-titlebar-height")
+		.trim();
+	if (!raw) return 36;
+	if (raw.endsWith("rem")) {
+		const rems = Number.parseFloat(raw);
+		const rootFontSize =
+			Number.parseFloat(window.getComputedStyle(root).fontSize) || 16;
+		return Number.isFinite(rems) ? Math.max(0, Math.round(rems * rootFontSize)) : 0;
+	}
+	const px = Number.parseFloat(raw);
+	return Number.isFinite(px) ? Math.max(0, Math.round(px)) : 0;
+}
+
+function loadInitialStatsFrame(): PlayerOverlayFrame {
+	const topInset = getTopSafeInset();
+	const fallback: PlayerOverlayFrame = {
+		...STATS_INITIAL_FRAME,
+		y: topInset + 12,
+	};
+	if (typeof window === "undefined") return fallback;
+	try {
+		const raw = window.localStorage.getItem(STATS_FRAME_STORAGE_KEY);
+		if (!raw) return fallback;
+		const parsed = JSON.parse(raw) as Partial<PlayerOverlayFrame> | null;
+		if (
+			parsed &&
+			typeof parsed.x === "number" &&
+			Number.isFinite(parsed.x) &&
+			typeof parsed.y === "number" &&
+			Number.isFinite(parsed.y) &&
+			typeof parsed.width === "number" &&
+			Number.isFinite(parsed.width) &&
+			typeof parsed.height === "number" &&
+			Number.isFinite(parsed.height)
+		) {
+			return {
+				x: parsed.x,
+				y: parsed.y,
+				width: parsed.width,
+				height: parsed.height,
+			};
+		}
+	} catch {
+		// Ignore corrupted storage entries.
+	}
+	return fallback;
+}
+
+function persistStatsFrame(frame: PlayerOverlayFrame) {
+	if (typeof window === "undefined") return;
+	try {
+		window.localStorage.setItem(STATS_FRAME_STORAGE_KEY, JSON.stringify(frame));
+	} catch {
+		// Ignore storage quota / private mode errors.
+	}
+}
+
 export function clampPlayerOverlayFrame(
 	frame: PlayerOverlayFrame,
 	bounds: PlayerOverlayBounds,
 ): PlayerOverlayFrame {
 	const availableWidth = Math.max(1, bounds.width);
 	const availableHeight = Math.max(1, bounds.height);
+	const minY = clampNumber(
+		bounds.topInset ?? 0,
+		0,
+		Math.max(0, availableHeight - 1),
+	);
+	const usableHeight = Math.max(1, availableHeight - minY);
 	const width = clampNumber(
 		frame.width,
 		Math.min(STATS_MIN_WIDTH, availableWidth),
@@ -198,13 +274,13 @@ export function clampPlayerOverlayFrame(
 	);
 	const height = clampNumber(
 		frame.height,
-		Math.min(STATS_MIN_HEIGHT, availableHeight),
-		availableHeight,
+		Math.min(STATS_MIN_HEIGHT, usableHeight),
+		usableHeight,
 	);
 
 	return {
 		x: clampNumber(frame.x, 0, availableWidth - width),
-		y: clampNumber(frame.y, 0, availableHeight - height),
+		y: clampNumber(frame.y, minY, availableHeight - height),
 		width,
 		height,
 	};
@@ -246,14 +322,19 @@ export function PlayerStatsOverlay({
 	onClose: () => void;
 }) {
 	const overlayRef = useRef<HTMLDivElement>(null);
+	const scrollContainerRef = useRef<HTMLDivElement>(null);
 	const pointerOperationRef = useRef<{
 		mode: "move" | "resize";
 		pointerId: number;
 		startX: number;
 		startY: number;
 		frame: PlayerOverlayFrame;
+		target: HTMLElement | null;
 	} | null>(null);
-	const [frame, setFrame] = useState<PlayerOverlayFrame>(STATS_INITIAL_FRAME);
+	const [isDragging, setIsDragging] = useState(false);
+	const [frame, setFrame] = useState<PlayerOverlayFrame>(loadInitialStatsFrame);
+	const frameRef = useRef(frame);
+	frameRef.current = frame;
 
 	const getBounds = useCallback((): PlayerOverlayBounds => {
 		const overlay = overlayRef.current;
@@ -262,6 +343,7 @@ export function PlayerStatsOverlay({
 		return {
 			width: parent?.clientWidth ?? window.innerWidth,
 			height: parent?.clientHeight ?? window.innerHeight,
+			topInset: getTopSafeInset(),
 		};
 	}, []);
 
@@ -272,80 +354,160 @@ export function PlayerStatsOverlay({
 		if (!parent) return;
 
 		const keepInsidePlayer = () => {
-			const bounds = {
+			const bounds: PlayerOverlayBounds = {
 				width: parent.clientWidth,
 				height: parent.clientHeight,
+				topInset: getTopSafeInset(),
 			};
 			setFrame((current) => clampPlayerOverlayFrame(current, bounds));
 		};
 		keepInsidePlayer();
 
-		if (typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(keepInsidePlayer);
-		observer.observe(parent);
-		return () => observer.disconnect();
+		document.addEventListener("fullscreenchange", keepInsidePlayer);
+		window.addEventListener("resize", keepInsidePlayer);
+
+		const observer =
+			typeof ResizeObserver !== "undefined"
+				? new ResizeObserver(keepInsidePlayer)
+				: null;
+		observer?.observe(parent);
+		return () => {
+			document.removeEventListener("fullscreenchange", keepInsidePlayer);
+			window.removeEventListener("resize", keepInsidePlayer);
+			observer?.disconnect();
+		};
+	}, []);
+
+	const updatePointerOperation = useCallback(
+		(clientX: number, clientY: number) => {
+			const operation = pointerOperationRef.current;
+			if (!operation) return;
+			const deltaX = clientX - operation.startX;
+			const deltaY = clientY - operation.startY;
+			const bounds = getBounds();
+
+			const nextFrame =
+				operation.mode === "move"
+					? clampPlayerOverlayFrame(
+							{
+								...operation.frame,
+								x: operation.frame.x + deltaX,
+								y: operation.frame.y + deltaY,
+							},
+							bounds,
+						)
+					: resizePlayerOverlayFrame(operation.frame, deltaX, deltaY, bounds);
+
+			frameRef.current = nextFrame;
+			setFrame(nextFrame);
+		},
+		[getBounds],
+	);
+
+	const finishPointerOperation = useCallback((pointerId?: number) => {
+		const operation = pointerOperationRef.current;
+		if (!operation) return;
+		if (pointerId !== undefined && operation.pointerId !== pointerId) return;
+		pointerOperationRef.current = null;
+		setIsDragging(false);
+		persistStatsFrame(frameRef.current);
+		if (
+			operation.target &&
+			typeof operation.target.hasPointerCapture === "function" &&
+			operation.target.hasPointerCapture(operation.pointerId)
+		) {
+			operation.target.releasePointerCapture(operation.pointerId);
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!isDragging) return;
+		const onWindowPointerMove = (event: PointerEvent) => {
+			if (pointerOperationRef.current?.pointerId !== event.pointerId) return;
+			updatePointerOperation(event.clientX, event.clientY);
+		};
+		const onWindowPointerEnd = (event: PointerEvent) => {
+			finishPointerOperation(event.pointerId);
+		};
+		window.addEventListener("pointermove", onWindowPointerMove);
+		window.addEventListener("pointerup", onWindowPointerEnd);
+		window.addEventListener("pointercancel", onWindowPointerEnd);
+		return () => {
+			window.removeEventListener("pointermove", onWindowPointerMove);
+			window.removeEventListener("pointerup", onWindowPointerEnd);
+			window.removeEventListener("pointercancel", onWindowPointerEnd);
+		};
+	}, [finishPointerOperation, isDragging, updatePointerOperation]);
+
+	useEffect(() => {
+		return () => {
+			pointerOperationRef.current = null;
+		};
 	}, []);
 
 	const beginPointerOperation = useCallback(
 		(event: ReactPointerEvent<HTMLElement>, mode: "move" | "resize") => {
 			if (event.button !== 0) return;
+			if (mode === "move") {
+				const target = event.target;
+				if (
+					target instanceof Element &&
+					target.closest("button, a, input, [data-no-overlay-drag]")
+				) {
+					return;
+				}
+				const scrollEl = scrollContainerRef.current;
+				if (
+					scrollEl &&
+					target === scrollEl &&
+					scrollEl.scrollHeight > scrollEl.clientHeight &&
+					event.clientX >= scrollEl.getBoundingClientRect().left + scrollEl.clientWidth
+				) {
+					return;
+				}
+			}
+
 			event.preventDefault();
-			event.currentTarget.setPointerCapture(event.pointerId);
+			event.stopPropagation();
+			try {
+				event.currentTarget.setPointerCapture?.(event.pointerId);
+			} catch {
+				// Synthetic pointer events in jsdom may reject pointer capture.
+			}
 			pointerOperationRef.current = {
 				mode,
 				pointerId: event.pointerId,
 				startX: event.clientX,
 				startY: event.clientY,
-				frame,
+				frame: frameRef.current,
+				target: event.currentTarget,
 			};
+			setIsDragging(true);
 		},
-		[frame],
+		[],
 	);
 
 	const movePointerOperation = useCallback(
 		(event: ReactPointerEvent<HTMLElement>) => {
-			const operation = pointerOperationRef.current;
-			if (!operation || operation.pointerId !== event.pointerId) return;
-			const deltaX = event.clientX - operation.startX;
-			const deltaY = event.clientY - operation.startY;
-			const bounds = getBounds();
-
-			if (operation.mode === "move") {
-				setFrame(
-					clampPlayerOverlayFrame(
-						{
-							...operation.frame,
-							x: operation.frame.x + deltaX,
-							y: operation.frame.y + deltaY,
-						},
-						bounds,
-					),
-				);
-				return;
-			}
-
-			setFrame(
-				resizePlayerOverlayFrame(operation.frame, deltaX, deltaY, bounds),
-			);
+			if (pointerOperationRef.current?.pointerId !== event.pointerId) return;
+			updatePointerOperation(event.clientX, event.clientY);
 		},
-		[getBounds],
+		[updatePointerOperation],
 	);
 
 	const endPointerOperation = useCallback(
 		(event: ReactPointerEvent<HTMLElement>) => {
-			if (pointerOperationRef.current?.pointerId !== event.pointerId) return;
-			pointerOperationRef.current = null;
-			if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-				event.currentTarget.releasePointerCapture(event.pointerId);
-			}
+			finishPointerOperation(event.pointerId);
 		},
-		[],
+		[finishPointerOperation],
 	);
 
 	const closeButton = (
 		<button
 			type="button"
+			data-no-overlay-drag
 			onClick={onClose}
+			onMouseDown={(event) => event.stopPropagation()}
 			onPointerDown={(event) => event.stopPropagation()}
 			aria-label="Fechar estatísticas"
 			className="absolute right-1.5 top-1.5 z-10 flex size-8 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/10 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400"
@@ -359,7 +521,16 @@ export function PlayerStatsOverlay({
 			ref={overlayRef}
 			role="dialog"
 			aria-label="Estatísticas de vídeo"
-			className="@container pointer-events-auto absolute z-[60] flex min-h-0 cursor-auto flex-col overflow-hidden rounded-xl bg-black/80 text-zinc-100 shadow-2xl backdrop-blur-sm"
+			data-waluna-no-window-drag
+			onMouseDown={(event) => event.stopPropagation()}
+			onPointerDown={(event) => beginPointerOperation(event, "move")}
+			onPointerMove={movePointerOperation}
+			onPointerUp={endPointerOperation}
+			onPointerCancel={endPointerOperation}
+			className={cn(
+				"@container pointer-events-auto absolute z-[60] flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/80 text-zinc-100 shadow-2xl backdrop-blur-sm select-none touch-none",
+				isDragging ? "cursor-grabbing" : "cursor-grab",
+			)}
 			style={{
 				left: frame.x,
 				top: frame.y,
@@ -367,15 +538,11 @@ export function PlayerStatsOverlay({
 				height: frame.height,
 			}}
 		>
-			<div
-				className="absolute inset-x-0 top-0 z-10 h-3 cursor-move touch-none"
-				onPointerDown={(event) => beginPointerOperation(event, "move")}
-				onPointerMove={movePointerOperation}
-				onPointerUp={endPointerOperation}
-				onPointerCancel={endPointerOperation}
-			/>
 			{closeButton}
-			<div className="player-settings-scrollbar grid min-h-0 flex-1 grid-cols-1 content-start gap-x-5 gap-y-4 overflow-y-auto overscroll-contain py-3 pl-4 pr-10 @min-[36rem]:grid-cols-2">
+			<div
+				ref={scrollContainerRef}
+				className="player-settings-scrollbar grid min-h-0 flex-1 grid-cols-1 content-start gap-x-5 gap-y-4 overflow-y-auto overscroll-contain py-3 pl-4 pr-10 @min-[36rem]:grid-cols-2"
+			>
 				{nativeSections.map(({ title, rows }) => (
 					<section key={title} aria-label={title} className="min-w-0">
 						<h3 className="mb-1.5 text-xs font-semibold text-zinc-100">
@@ -388,7 +555,7 @@ export function PlayerStatsOverlay({
 									className="grid grid-cols-1 items-baseline gap-x-2 @min-[15rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
 								>
 									<dt className="break-words text-zinc-300">{label}</dt>
-									<dd className="select-text break-words font-mono tabular-nums text-zinc-100">
+									<dd className="break-words font-mono tabular-nums text-zinc-100">
 										{value}
 									</dd>
 								</div>
@@ -399,9 +566,14 @@ export function PlayerStatsOverlay({
 			</div>
 			<button
 				type="button"
+				data-no-overlay-drag
 				aria-label="Redimensionar Video Stats"
 				className="absolute bottom-0 right-0 size-5 cursor-se-resize touch-none"
-				onPointerDown={(event) => beginPointerOperation(event, "resize")}
+				onMouseDown={(event) => event.stopPropagation()}
+				onPointerDown={(event) => {
+					event.stopPropagation();
+					beginPointerOperation(event, "resize");
+				}}
 				onPointerMove={movePointerOperation}
 				onPointerUp={endPointerOperation}
 				onPointerCancel={endPointerOperation}

@@ -30,6 +30,7 @@ export function usePluginPageBridge(options: { enabled?: boolean } = {}) {
 	const latestPageRef = useRef<PluginPageContext | null>(null);
 	const idleRef = useRef(false);
 	const lastSentKeyRef = useRef("");
+	const lastRouteRef = useRef("");
 	const lastActivityAtRef = useRef(0);
 
 	const page = useMemo(
@@ -37,28 +38,38 @@ export function usePluginPageBridge(options: { enabled?: boolean } = {}) {
 		[location.pathname, location.searchStr],
 	);
 
-	const sendPage = useCallback((nextPage: PluginPageContext) => {
-		const body: Record<string, unknown> = {
-			type: "page:changed",
-			page: nextPage,
-		};
+	const sendPage = useCallback(
+		(nextPage: PluginPageContext, routeChanged: boolean) => {
+			const body: Record<string, unknown> = {
+				type: "page:changed",
+				page: nextPage,
+			};
 
-		if (!nextPage.watching) {
-			body.playback = null;
-			body.anime = null;
-			body.episode = null;
-			body.stream = null;
-		}
+			if (!nextPage.watching) {
+				body.playback = null;
+				body.episode = null;
+				body.stream = null;
+				if (!nextPage.route.startsWith("/info/") || routeChanged) {
+					body.anime = null;
+				}
+			} else if (routeChanged) {
+				body.playback = null;
+				body.anime = null;
+				body.episode = null;
+				body.stream = null;
+			}
 
-		fetch(`${getApiUrl()}/plugins/context/update`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(body),
-			keepalive: true,
-		})
-			.then((response) => response.body?.cancel())
-			.catch(() => {});
-	}, []);
+			fetch(`${getApiUrl()}/plugins/context/update`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+				keepalive: true,
+			})
+				.then((response) => response.body?.cancel())
+				.catch(() => {});
+		},
+		[],
+	);
 
 	const sendOnce = useCallback(
 		(nextPage: PluginPageContext) => {
@@ -68,8 +79,10 @@ export function usePluginPageBridge(options: { enabled?: boolean } = {}) {
 				nextPage.idle ? "idle" : "active",
 			].join("|");
 			if (lastSentKeyRef.current === key) return;
+			const routeChanged = lastRouteRef.current !== nextPage.route;
 			lastSentKeyRef.current = key;
-			sendPage(nextPage);
+			lastRouteRef.current = nextPage.route;
+			sendPage(nextPage, routeChanged);
 		},
 		[sendPage],
 	);
@@ -171,6 +184,7 @@ function normalizeRoute(pathname: string) {
 function getPageTitle(route: string) {
 	if (route === "/") return "Na tela inicial";
 	if (route === "/library") return "Navegando pela biblioteca";
+	if (route === "/calendar") return "Vendo o calendário";
 	if (route === "/plugins") return "Vendo os plugins";
 	if (route === "/catalog") return "Explorando o catalogo";
 	if (route === "/settings") return "Ajustando configuracoes";

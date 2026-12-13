@@ -1,0 +1,124 @@
+@font-face {
+  font-family: Poppins;
+  src: url("/tray-fonts/poppins-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Poppins;
+  src: url("/tray-fonts/poppins-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; background: transparent; }
+
+body {
+  padding: 8px 12px 16px;
+  color: #f4f4f5;
+  font: 500 12px/1.4 Poppins, "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+.icons { display: none; }
+
+.tray {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  max-height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #27272a transparent;
+  background: #09090b;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.85);
+}
+
+.tray button {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e4e4e7;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tray button:hover,
+.tray button:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fafafa;
+}
+.tray button:focus-visible { outline: 1px solid rgba(255, 255, 255, 0.32); outline-offset: -1px; }
+.tray button:active { background: rgba(255, 255, 255, 0.11); }
+
+.tray button svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: #a1a1aa;
+  transition: color 120ms ease;
+}
+
+.tray button:hover svg,
+.tray button:focus-visible svg { color: #fafafa; }
+
+.tray button.tray-open { min-height: 46px; padding: 6px 8px; }
+.tray-open img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.tray-open span { display: grid; }
+.tray-open strong { font-size: 13px; font-weight: 600; color: #fafafa; }
+.tray-open small { color: #71717a; font-size: 10.5px; }
+.tray-open svg { margin-left: auto; width: 14px; height: 14px; flex-basis: 14px; color: #71717a; }
+
+.tray-group {
+  flex-shrink: 0;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tray button.tray-quit,
+.tray button.tray-quit svg { color: #f87171; }
+.tray button.tray-quit:hover,
+.tray button.tray-quit:focus-visible {
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+.tray button.tray-quit:hover svg,
+.tray button.tray-quit:focus-visible svg { color: #fca5a5; }
+
+.tray-error {
+  position: absolute;
+  inset: auto 7px 7px;
+  padding: 7px 8px;
+  background: #271215;
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 6px;
+  color: #fecaca;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .tray { border-color: CanvasText; }
+  .tray button:focus-visible { outline-color: Highlight; }
+}

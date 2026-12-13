@@ -12,6 +12,7 @@ type PreferredAudio = "sub" | "dub" | "auto";
 export interface TopBarPreferences {
 	serverEnabled: boolean;
 	serverPosition: TopBarSlot;
+	serverIp: string | null;
 	clockEnabled: boolean;
 	clockPosition: TopBarSlot;
 	showDate: boolean;
@@ -76,6 +77,7 @@ const SETTINGS_DEFAULTS: WalunaSettings = {
 const TOP_BAR_DEFAULTS: TopBarPreferences = {
 	serverEnabled: true,
 	serverPosition: "left",
+	serverIp: null,
 	clockEnabled: true,
 	clockPosition: "center",
 	showDate: true,
@@ -224,6 +226,7 @@ function normalizeTopBarPreferences(input: unknown): TopBarPreferences {
 	return {
 		serverEnabled: booleanValue(source.serverEnabled, TOP_BAR_DEFAULTS.serverEnabled),
 		serverPosition: topBarSlotValue(source.serverPosition, TOP_BAR_DEFAULTS.serverPosition),
+		serverIp: typeof source.serverIp === "string" && source.serverIp ? source.serverIp : null,
 		clockEnabled: booleanValue(source.clockEnabled, TOP_BAR_DEFAULTS.clockEnabled),
 		clockPosition: topBarSlotValue(
 			source.clockPosition,

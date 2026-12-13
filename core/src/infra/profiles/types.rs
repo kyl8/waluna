@@ -72,21 +72,6 @@ pub struct ProfilePlayback {
     pub subtitle_style: Option<HashMap<String, Value>>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfilesIndex {
-    pub version: u32,
-    #[serde(default)]
-    pub profiles: Vec<UserProfile>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActiveProfileState {
-    pub profile_id: String,
-    pub updated_at: i64,
-}
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateProfileRequest {
@@ -114,19 +99,6 @@ pub struct UpdateProfileRequest {
     pub preferences: Option<ProfilePreferences>,
     #[serde(default)]
     pub playback: Option<ProfilePlayback>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchProgress {
-    pub profile_id: String,
-    pub anilist_id: i32,
-    pub episode_number: f64,
-    pub position_seconds: f64,
-    pub duration_seconds: f64,
-    pub updated_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
