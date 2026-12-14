@@ -56,6 +56,51 @@
   animation: waluna-boot-signal 1.9s steps(14) infinite;
 }
 
+.waluna-startup-error {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  height: 100%;
+  padding: 1rem;
+  overflow: auto;
+  color: #f4f4f5;
+  background: #09090b;
+  font: 13px/1.45 system-ui, sans-serif;
+  user-select: text;
+}
+
+.waluna-startup-error[hidden] {
+  display: none;
+}
+
+.waluna-startup-error h1,
+.waluna-startup-error p {
+  margin: 0;
+}
+
+.waluna-startup-error h1 {
+  font-size: 1rem;
+}
+
+.waluna-startup-error pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #fca5a5;
+}
+
+.waluna-startup-error button {
+  align-self: flex-end;
+  margin-top: auto;
+  padding: 0.45rem 0.8rem;
+  color: #09090b;
+  background: #e4e4e7;
+  border: 0;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+
 @keyframes waluna-boot-signal {
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }

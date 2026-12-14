@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "desktop:dev": "node scripts/desktop.mjs dev",
     "desktop:build": "node scripts/desktop.mjs build",
+    "desktop:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../../scripts/build-portable.ps1",
     "test": "vitest run",
     "format": "biome format",
     "lint": "biome lint",

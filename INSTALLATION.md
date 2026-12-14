@@ -2,31 +2,20 @@
 
 ## Desktop (Windows)
 
-Para instalar a beta, baixe o `.exe` em [Releases](https://github.com/kyl8/waluna/releases).
-O instalador inclui o core, o libmpv e o instalador offline do WebView2.
+Para usar a versão portable, baixe e extraia `Waluna-*-Windows-x64-Portable.zip` em [Releases](https://github.com/kyl8/waluna/releases) e execute `Waluna.exe`. Não há instalador NSIS. Windows precisa do [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
-### Desenvolvimento
+### Desenvolvimento e build portable
 
-**Requisitos:** Node 20+, Rust estável, [libmpv](https://mpv.io/installation/) (`libmpv-2.dll`).
+**Requisitos:** Node 20+, Rust estável e runtime [libmpv](https://mpv.io/installation/) (`libmpv-2.dll`).
 
 ```powershell
-git clone https://github.com/kyl8/waluna
-cd waluna\apps\desktop\ui
+cd apps/desktop/ui
 npm install
-npm run desktop:dev      # desenvolvimento
-npm run desktop:build    # instalador de desenvolvimento
+npm run desktop:dev       # desenvolvimento
+npm run desktop:portable  # gera ZIP portable em target/release/bundle
 ```
 
-Coloque o `libmpv-2.dll` ao lado do executável ou em `%LOCALAPPDATA%\app.waluna.desktop\mpv`
-(ou defina `WALUNA_LIBMPV` com o caminho completo).
-
-Para reproduzir o instalador público, extraia `libmpv-2.dll` e `LICENSE.LGPL`
-do build LGPL indicado em [THIRD_PARTY.md](THIRD_PARTY.md) para
-`target/bundle-runtime/` na raiz. A partir de `apps/desktop/ui`, execute:
-
-```powershell
-npm run desktop:build -- --config ../../../tauri.release.conf.json
-```
+Antes de gerar o portable, extraia `libmpv-2.dll` e `LICENSE.LGPL` do build LGPL indicado em [THIRD_PARTY.md](THIRD_PARTY.md) para `target/bundle-runtime/` na raiz do repositório. O ZIP inclui esses arquivos e os recursos do app. O build não gera instalador.
 
 O player nativo não exige os executáveis FFmpeg/FFprobe. As faixas de
 áudio e legendas são lidas diretamente pelo player.

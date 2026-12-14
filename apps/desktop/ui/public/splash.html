@@ -14,6 +14,12 @@
     <img class="waluna-boot-logo" src="/brand/logo.svg" alt="Waluna" draggable="false" width="686" height="274" />
     <div class="waluna-boot-signal" aria-hidden="true"></div>
   </main>
+  <section class="waluna-startup-error" id="waluna-startup-error" role="alert" hidden>
+    <h1>Waluna não iniciou</h1>
+    <p>Ocorreu um erro durante a inicialização. Envie esta mensagem para quem mantém o app:</p>
+    <pre id="waluna-startup-error-details"></pre>
+    <button type="button" onclick="window.__TAURI__.window.getCurrentWindow().close()">Fechar Waluna</button>
+  </section>
   <script>
     window.addEventListener("mousedown", function (event) {
       if (event.button !== 0 || event.defaultPrevented) return;

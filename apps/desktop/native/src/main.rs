@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use tauri::{
     window::Color,
@@ -672,12 +673,17 @@ fn main() {
                 create_splash_window(app)?;
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    match start_integrated_backend(&app_handle, Some(cache_dir)).await {
-                        Ok(backend) => {
+                    let startup = std::panic::AssertUnwindSafe(
+                        start_integrated_backend(&app_handle, Some(cache_dir)),
+                    )
+                    .catch_unwind()
+                    .await;
+                    match startup {
+                        Ok(Ok(backend)) => {
                             let state = app_handle.state::<DesktopState>();
                             if let Err(err) = store_backend(&state, backend.info.clone(), backend.native_api) {
                                 tracing::error!(error = %err, "Failed to store integrated backend state");
-                                app_handle.exit(1);
+                                show_startup_error(&app_handle, &err.to_string());
                                 return;
                             }
                             native_cursors::attach_registry(backend.plugin_ui_registry);
@@ -686,16 +692,23 @@ fn main() {
                             if let Err(err) = app_handle.run_on_main_thread(move || {
                                 if let Err(window_err) = create_main_window(&window_handle, &backend_info) {
                                     tracing::error!(error = %window_err, "Failed to create main window");
-                                    window_handle.exit(1);
+                                    show_startup_error(&window_handle, &window_err.to_string());
                                 }
                             }) {
                                 tracing::error!(error = %err, "Failed to schedule main window creation");
-                                app_handle.exit(1);
+                                show_startup_error(&app_handle, &err.to_string());
                             }
                         }
-                        Err(err) => {
+                        Ok(Err(err)) => {
                             tracing::error!(error = %err, "Failed to start integrated backend");
-                            app_handle.exit(1);
+                            show_startup_error(&app_handle, &err.to_string());
+                        }
+                        Err(_) => {
+                            tracing::error!("Integrated backend startup panicked");
+                            show_startup_error(
+                                &app_handle,
+                                "O backend falhou com um erro interno. Consulte waluna-error.log na pasta de dados do app.",
+                            );
                         }
                     }
                 });
@@ -773,6 +786,31 @@ fn show_main_route<R: Runtime>(app: &AppHandle<R>, route: &str) {
         );
         let _ = window.eval(&script);
     }
+}
+
+fn show_startup_error<R: Runtime>(app: &AppHandle<R>, error: &str) {
+    let Some(splash) = app.get_webview_window("splashscreen") else {
+        return;
+    };
+    let error = serde_json::to_string(error).unwrap_or_else(|_| "\"Erro desconhecido\"".into());
+    let script = format!(
+        r#"(function() {{
+  function showError() {{
+    var art = document.querySelector('.waluna-boot-art');
+    var panel = document.getElementById('waluna-startup-error');
+    var details = document.getElementById('waluna-startup-error-details');
+    if (!panel || !details) return;
+    if (art) art.style.display = 'none';
+    details.textContent = {error};
+    panel.hidden = false;
+  }}
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showError, {{ once: true }});
+  else showError();
+}})();"#
+    );
+    let _ = splash.show();
+    let _ = splash.set_focus();
+    let _ = splash.eval(&script);
 }
 
 fn reveal_main_and_close_splash<R: Runtime>(app: &AppHandle<R>) {
