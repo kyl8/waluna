@@ -675,6 +675,10 @@ async fn build_router(state: CoreState) -> Router {
             "/config/api-keys/status",
             get(handlers::config::get_api_key_status),
         )
+        .route(
+            "/config/test_api_key",
+            post(handlers::config::test_api_key),
+        )
         .nest("/app", handlers::settings::settings_router(state.clone()))
         .route("/cache/clear", post(handlers::anime::clear_cache))
         .route("/cache/stats", get(handlers::anime::cache_stats))
@@ -970,6 +974,32 @@ mod native_api_tests {
             serde_json::from_str::<serde_json::Value>(&response.body).unwrap(),
             serde_json::json!({ "ok": true })
         );
+    }
+
+    #[tokio::test]
+    async fn dispatches_metadata_key_test_route_with_json_response() {
+        let native = NativeApiRouter {
+            router: Router::new().route(
+                "/config/test_api_key",
+                post(handlers::config::test_api_key),
+            ),
+        };
+        let response = native
+            .request(NativeApiRequest {
+                method: "POST".to_string(),
+                path: "/config/test_api_key".to_string(),
+                headers: [("content-type".to_string(), "application/json".to_string())]
+                    .into_iter()
+                    .collect(),
+                body: Some(r#"{"provider":"unknown","key":"test-key"}"#.to_string()),
+            })
+            .await
+            .expect("metadata key test response");
+
+        assert_eq!(response.status, 200);
+        let body: serde_json::Value = serde_json::from_str(&response.body).unwrap();
+        assert_eq!(body["ok"], false);
+        assert!(body["error"].is_string());
     }
 
     #[tokio::test]

@@ -80,12 +80,18 @@ export function ApiKeysSettings() {
 		setTesting(name);
 		try {
 			const { invoke } = await import("@tauri-apps/api/core");
-			const result = await invoke<{ ok?: boolean; status?: number }>(
-				"waluna_test_api_key",
-				{ name, value: keys[name]?.trim() || null },
-			);
+			const result = await invoke<{
+				ok?: boolean;
+				status?: number;
+				error?: string;
+			}>("waluna_test_api_key", {
+				name,
+				value: keys[name]?.trim() || null,
+			});
 			if (!result.ok) {
-				throw new Error(`Resposta HTTP ${result.status ?? "inválida"}`);
+				throw new Error(
+					result.error || `Resposta HTTP ${result.status ?? "inválida"}`,
+				);
 			}
 			toast.success("Conexão realizada com sucesso");
 		} catch (error) {
