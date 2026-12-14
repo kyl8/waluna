@@ -182,3 +182,24 @@ it("shows grouped diagnostics with real snapshot data and no engine header", () 
 		screen.queryByRole("dialog", { name: "Estatísticas de vídeo" }),
 	).toBeNull();
 });
+
+it("lets users switch source quality in settings while preserving current timestamp", () => {
+	const onQualityChange = vi.fn();
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/sources/onlinecc/proxy/1/stream.mp4"
+				selectedQuality="720p"
+				qualities={[
+					{ id: "720p", label: "720p", height: 720 },
+					{ id: "360p", label: "360p", height: 360 },
+				]}
+				onQualityChange={onQualityChange}
+			/>
+		</QueryClientProvider>,
+	);
+	fireEvent.click(screen.getByTitle("Configurações"));
+	fireEvent.click(screen.getByText("Qualidade"));
+	fireEvent.click(screen.getByText("360p"));
+	expect(onQualityChange).toHaveBeenCalledWith("360p", 42);
+});

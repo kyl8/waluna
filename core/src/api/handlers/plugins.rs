@@ -42,6 +42,10 @@ pub fn plugins_router(manager: PluginManager) -> Router {
             get(get_plugin_storage).delete(clear_plugin_storage),
         )
         .route("/:id/storage/:key", delete(delete_plugin_storage_key))
+        .route(
+            "/:id/settings",
+            get(get_plugin_settings).put(save_plugin_settings),
+        )
         .route("/:id/schedules/:schedule_id/run", post(run_schedule))
         .route("/:id/test-hook", post(test_hook))
         .with_state(manager)
@@ -205,16 +209,58 @@ async fn get_plugin_ui_slots(State(manager): State<PluginManager>) -> impl IntoR
             "ok": true,
             "count": 0,
             "data": Vec::<Value>::new(),
+            "settings": Vec::<Value>::new(),
+            "styles": Vec::<Value>::new(),
         }))
         .into_response();
     };
-    let slots = registry.list_slots().await;
+    let (slots, settings, styles) = tokio::join!(
+        registry.list_slots(),
+        registry.list_settings_schemas(),
+        registry.list_styles()
+    );
     Json(json!({
         "ok": true,
         "count": slots.len(),
         "data": slots,
+        "settings": settings,
+        "styles": styles,
     }))
     .into_response()
+}
+
+async fn get_plugin_settings(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match manager.get_plugin_settings(&id).await {
+        Ok((schema, values)) => Json(json!({
+            "ok": true,
+            "pluginId": id,
+            "schema": schema,
+            "values": values,
+        }))
+        .into_response(),
+        Err(err) => bad_request(err),
+    }
+}
+
+async fn save_plugin_settings(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let values = body.get("values").cloned().unwrap_or(body);
+    match manager.save_plugin_settings(&id, values).await {
+        Ok((schema, saved)) => Json(json!({
+            "ok": true,
+            "pluginId": id,
+            "schema": schema,
+            "values": saved,
+        }))
+        .into_response(),
+        Err(err) => bad_request(err),
+    }
 }
 
 async fn enable_plugin(
@@ -558,10 +604,13 @@ fn safe_plugin_asset_path(path: &str) -> Option<PathBuf> {
         .map(|value| value.to_ascii_lowercase())?;
     if !matches!(
         ext.as_str(),
-        "avif"
+        "ani"
+            | "avif"
             | "css"
+            | "cur"
             | "gif"
             | "html"
+            | "ico"
             | "jpg"
             | "jpeg"
             | "js"
@@ -584,8 +633,10 @@ fn content_type_for_asset(path: &FsPath) -> &'static str {
         .map(|value| value.to_ascii_lowercase())
         .as_deref()
     {
+        Some("ani") => "application/x-navi-animation",
         Some("avif") => "image/avif",
         Some("css") => "text/css; charset=utf-8",
+        Some("cur" | "ico") => "image/x-icon",
         Some("gif") => "image/gif",
         Some("html") => "text/html; charset=utf-8",
         Some("jpg" | "jpeg") => "image/jpeg",

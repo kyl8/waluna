@@ -234,6 +234,7 @@ data class SourceStream(
     val title: String? = null,
     val headers: Map<String, String> = emptyMap(),
     val subtitles: List<SourceSubtitle> = emptyList(),
+    val raw: kotlinx.serialization.json.JsonObject? = null,
 )
 
 @Serializable

@@ -24,11 +24,20 @@ export interface PlayerProps {
 	onEpisodeSelect?: (episode: Episode, index: number) => void;
 	onNextEpisode?: () => void;
 	skipIntro?: { start: number; end: number } | null;
-	episodeSkipIds?: { malId?: number; anilistId?: number; episode: number };
+	episodeSkipIds?: {
+		malId?: number;
+		anilistId?: number;
+		episode: number;
+		title?: string;
+		romajiTitle?: string;
+		infoSource?: string;
+	};
 	autoPlay?: boolean;
 	subtitles?: SubtitleTrack[];
 	audioTracks?: AudioTrack[];
 	qualities?: QualityLevel[];
+	selectedQuality?: string;
+	onQualityChange?: (qualityId: string, currentTimeSeconds: number) => void;
 	durationSecondsOverride?: number | null;
 	onPlaybackError?: (error: unknown) => void;
 	initialTimeSeconds?: number | null;

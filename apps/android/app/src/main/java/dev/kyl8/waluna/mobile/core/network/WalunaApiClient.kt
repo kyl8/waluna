@@ -70,6 +70,8 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonObject
@@ -129,7 +131,11 @@ private data class PatchLibraryAnimeRequest(
 class WalunaApiClient(
     private val client: HttpClient,
     private val preferences: WalunaPreferences,
+    private val discovery: WalunaServerDiscovery? = null,
 ) {
+    private val rediscoverMutex = Mutex()
+    @Volatile
+    private var lastRediscoverAtMs = 0L
     suspend fun validate(baseUrl: String) {
         val response = safely {
             client.get("$baseUrl/api/health") {
@@ -199,9 +205,8 @@ class WalunaApiClient(
     suspend fun appSettings(): WalunaSettings = get<ApiEnvelope<WalunaSettings>>("/app/settings").data
 
     suspend fun patchAppSettings(patch: SettingsPatch): WalunaSettings {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.patch(absolute("/app/settings", prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.patch(absolute("/app/settings", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(SettingsPatchRequest(patch))
@@ -222,9 +227,8 @@ class WalunaApiClient(
         ).data
 
     suspend fun updateProfile(id: String, name: String, avatar: String? = null, accentColor: String? = null): UserProfile {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.patch(absolute("/profiles/${id.pathSegment()}", prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.patch(absolute("/profiles/${id.pathSegment()}", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(ProfileMutationRequest(name.trim(), avatar?.takeIf(String::isNotBlank), accentColor?.takeIf(String::isNotBlank)))
@@ -235,9 +239,8 @@ class WalunaApiClient(
     }
 
     suspend fun deleteProfile(id: String) {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.delete(absolute("/profiles/${id.pathSegment()}", prefs.serverUrl)) { addCommonHeaders() }
+        val response = request { baseUrl ->
+            client.delete(absolute("/profiles/${id.pathSegment()}", baseUrl)) { addCommonHeaders() }
         }
         ensureSuccess(response)
     }
@@ -276,9 +279,8 @@ class WalunaApiClient(
     ).data
 
     suspend fun patchLibraryAnime(id: Int, status: String? = null, favorite: Boolean? = null): LibraryAnime {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.patch(absolute("/library/anime/$id", prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.patch(absolute("/library/anime/$id", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(PatchLibraryAnimeRequest(status = status, favorite = favorite))
@@ -289,9 +291,8 @@ class WalunaApiClient(
     }
 
     suspend fun deleteLibraryAnime(id: Int) {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.delete(absolute("/library/anime/$id", prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.delete(absolute("/library/anime/$id", baseUrl)) {
                 addCommonHeaders()
             }
         }
@@ -555,9 +556,8 @@ class WalunaApiClient(
     suspend fun playbackTicket(
         payload: NativePlayerOpenPayload,
     ): PlaybackTicket {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.post(absolute("/api/native/playback-ticket", prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.post(absolute("/api/native/playback-ticket", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(
@@ -608,9 +608,8 @@ class WalunaApiClient(
         path: String,
         crossinline block: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {},
     ): T {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.get(absolute(path, prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.get(absolute(path, baseUrl)) {
                 addCommonHeaders()
                 block()
             }
@@ -620,9 +619,8 @@ class WalunaApiClient(
     }
 
     private suspend inline fun <reified T> post(path: String, body: JsonObject): T {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.post(absolute(path, prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.post(absolute(path, baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(body)
@@ -636,9 +634,8 @@ class WalunaApiClient(
         path: String,
         body: Request,
     ): Response {
-        val prefs = preferences.state.first()
-        val response = request {
-            client.post(absolute(path, prefs.serverUrl)) {
+        val response = request { baseUrl ->
+            client.post(absolute(path, baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(body)
@@ -663,14 +660,43 @@ class WalunaApiClient(
         header(CLIENT_HEADER, "android-native")
     }
 
-    private suspend fun request(block: suspend () -> HttpResponse): HttpResponse {
+    private suspend fun request(block: suspend (baseUrl: String) -> HttpResponse): HttpResponse {
         val started = SystemClock.elapsedRealtime()
-        return safely(block).also { response ->
+        val initialBase = preferences.state.first().serverUrl
+        val response = try {
+            safely { block(initialBase) }
+        } catch (error: WalunaNetworkException) {
+            if (error !is WalunaNetworkException.Offline && error !is WalunaNetworkException.Timeout) {
+                throw error
+            }
+            val recoveredBase = tryRediscover(initialBase) ?: throw error
+            safely { block(recoveredBase) }
+        }
+        return response.also { res ->
             WalunaPerf.event(
                 "api_request",
                 SystemClock.elapsedRealtime() - started,
-                "method=${response.call.request.method.value} path=${response.call.request.url.encodedPath}",
+                "method=${res.call.request.method.value} path=${res.call.request.url.encodedPath}",
             )
+        }
+    }
+
+    private suspend fun tryRediscover(failedBase: String): String? {
+        val discoverer = discovery ?: return null
+        return rediscoverMutex.withLock {
+            val currentBase = preferences.state.first().serverUrl.trim().trimEnd('/')
+            val normalizedFailed = failedBase.trim().trimEnd('/')
+            if (currentBase.isNotBlank() && currentBase != normalizedFailed) {
+                return@withLock currentBase
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastRediscoverAtMs < REDISCOVER_COOLDOWN_MS) {
+                return@withLock null
+            }
+            lastRediscoverAtMs = now
+            val discovered = discoverer.discover(savedUrl = null) ?: return@withLock null
+            preferences.setServer(discovered)
+            discovered
         }
     }
 
@@ -715,6 +741,7 @@ class WalunaApiClient(
 
     companion object {
         private const val CLIENT_HEADER = "X-Waluna-Client"
+        private const val REDISCOVER_COOLDOWN_MS = 8_000L
         private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "0.0.0.0", "::1")
         private val ALLOWED_PATH_PREFIXES = listOf("/sources/", "/stream", "/torrents/")
     }

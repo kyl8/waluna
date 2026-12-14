@@ -1,5 +1,9 @@
 package dev.kyl8.waluna.mobile.player
 
+import dev.kyl8.waluna.mobile.domain.model.SourceStream
+import dev.kyl8.waluna.mobile.domain.model.SourceStreamsResponse
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -102,5 +106,77 @@ class EpisodeSkipsFetcherTest {
             episodeTitle = "Especial",
         )
         assertNull(resolveEpisodeNumber(unknown))
+    }
+
+    @Test
+    fun parseAnimeSkipResponse_picksClosestDurationWhenMultipleEntriesExist() {
+        val body = """
+            {
+              "data": {
+                "findShowsByExternalId": [
+                  {
+                    "episodes": [
+                      {
+                        "number": "1",
+                        "baseDuration": 1412.0,
+                        "timestamps": [
+                          { "at": 20.0, "type": { "name": "Intro" } },
+                          { "at": 110.0, "type": { "name": "Canon" } }
+                        ]
+                      },
+                      {
+                        "number": "1",
+                        "baseDuration": 1421.0,
+                        "timestamps": [
+                          { "at": 85.0, "type": { "name": "Intro" } },
+                          { "at": 175.0, "type": { "name": "Canon" } }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val skips = parseAnimeSkipResponse(body, episode = 1, durationSec = 1420.0)
+        assertEquals(listOf(SkipSegment("op", "Pular abertura", 85_000L, 175_000L)), skips)
+    }
+
+    @Test
+    fun buildNativeQualityOptions_and_extractSourceSkips_workForMultiStreamSources() {
+        val raw = Json.parseToJsonElement("""{"chapters":[{"start":90,"end":180,"title":"Opening"}]}""")
+        val response = SourceStreamsResponse(
+            ok = true,
+            url = "http://127.0.0.1:8080/sources/onlinecc/proxy/1/720.mp4",
+            streams = listOf(
+                SourceStream(
+                    url = "http://127.0.0.1:8080/sources/onlinecc/proxy/1/360.mp4",
+                    quality = "360p",
+                    streamType = "direct",
+                ),
+                SourceStream(
+                    url = "http://127.0.0.1:8080/sources/onlinecc/proxy/1/720.mp4",
+                    quality = "720p",
+                    streamType = "direct",
+                    raw = raw as kotlinx.serialization.json.JsonObject,
+                ),
+            ),
+            qualities = mapOf(
+                "360p" to "http://127.0.0.1:8080/sources/onlinecc/proxy/1/360.mp4",
+                "720p" to "http://127.0.0.1:8080/sources/onlinecc/proxy/1/720.mp4",
+            ),
+        )
+        val (options, selected) = runBlocking {
+            buildNativeQualityOptions(response) { url ->
+                url.removePrefix("http://127.0.0.1:8080")
+            }
+        }
+        assertEquals("720p", selected)
+        assertEquals(listOf("720p", "360p"), options.map { it.label })
+        assertEquals(
+            listOf(NativeSkipSegment("op", "Pular abertura", 90_000L, 180_000L)),
+            extractSourceSkips(response.streams),
+        )
     }
 }

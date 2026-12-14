@@ -1,14 +1,16 @@
+import { useI18n } from "@/lib/i18n";
 import type { InfoAnime } from "../types/info.types";
 import { formatPersonRole } from "../utils/person-role";
 import { AboutAnime } from "./AboutAnime";
 import { PeopleRail } from "./PeopleRail";
 
 export function RelationsTab({ anime }: { anime: InfoAnime }) {
+	const { t } = useI18n();
 	return (
 		<div className="animate-in fade-in slide-in-from-bottom-4 space-y-14 pb-16 duration-500">
 			<PeopleRail
 				items={anime.characters}
-				title="Cast"
+				title={t("info.cast")}
 				limit={15}
 				getId={(character, index) => character.id ?? `character-${index}`}
 				getImage={(character) => character.image}
@@ -17,7 +19,7 @@ export function RelationsTab({ anime }: { anime: InfoAnime }) {
 			/>
 			<PeopleRail
 				items={anime.staff}
-				title="Creators"
+				title={t("info.creators")}
 				limit={10}
 				getId={(person, index) => `${person.id}-${index}`}
 				getImage={(person) => person.image}

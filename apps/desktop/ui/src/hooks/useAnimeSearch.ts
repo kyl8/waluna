@@ -139,7 +139,7 @@ export function useAnimeSearch(
 
 			if (!apiPromise) {
 				apiPromise = searchAnimeFn({
-					data: { name: trimmed },
+					data: { name: trimmed, locale: "pt-BR" },
 				});
 				pendingSearches.set(searchKey, apiPromise);
 			}

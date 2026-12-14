@@ -162,34 +162,39 @@ html:not([data-waluna-scrollbars="on"]) body::-webkit-scrollbar {
 }
 
 html[data-waluna-scrollbars="on"],
-html[data-waluna-scrollbars="on"] body {
+html[data-waluna-scrollbars="on"] body,
+html[data-waluna-scrollbars="on"] * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 html[data-waluna-scrollbars="on"]::-webkit-scrollbar,
-html[data-waluna-scrollbars="on"] body::-webkit-scrollbar {
+html[data-waluna-scrollbars="on"] body::-webkit-scrollbar,
+html[data-waluna-scrollbars="on"] *::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 
 html[data-waluna-scrollbars="on"]::-webkit-scrollbar-track,
-html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-track {
+html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-track,
+html[data-waluna-scrollbars="on"] *::-webkit-scrollbar-track {
   background: transparent;
 }
 
 html[data-waluna-scrollbars="on"]::-webkit-scrollbar-thumb,
-html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-thumb {
+html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-thumb,
+html[data-waluna-scrollbars="on"] *::-webkit-scrollbar-thumb {
   min-height: 36px;
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   background-clip: padding-box;
 }
 
 html[data-waluna-scrollbars="on"]::-webkit-scrollbar-thumb:hover,
-html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.26);
+html[data-waluna-scrollbars="on"] body::-webkit-scrollbar-thumb:hover,
+html[data-waluna-scrollbars="on"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
   background-clip: padding-box;
 }
 

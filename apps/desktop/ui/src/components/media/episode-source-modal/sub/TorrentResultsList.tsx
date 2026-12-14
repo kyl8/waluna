@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { t } from "@/lib/i18n";
 import type { TorrentResult } from "../types/episode-source.types";
 import { ResultRow } from "./ResultRow";
 
@@ -33,16 +34,16 @@ export function TorrentResultsList({
 		return (
 			<div className="flex min-h-[300px] flex-col items-center justify-center gap-2 text-center px-6">
 				<Search className="size-10 text-zinc-700" />
-				<p className="text-sm font-semibold text-zinc-300">No torrents found</p>
-				<p className="text-xs text-zinc-600">
-					Try removing the structured filters or adjusting the episode number.
+				<p className="text-sm font-semibold text-zinc-300">
+					{t("torrents.noneFound")}
 				</p>
+				<p className="text-xs text-zinc-600">{t("torrents.noneFoundHint")}</p>
 				<button
 					type="button"
 					onClick={onClearFilters}
 					className="mt-2 text-xs font-semibold text-zinc-100 hover:text-white transition-colors"
 				>
-					Clear filters
+					{t("common.clearFilters")}
 				</button>
 			</div>
 		);

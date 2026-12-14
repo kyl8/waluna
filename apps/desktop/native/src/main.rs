@@ -2,7 +2,9 @@
 
 mod source_auth;
 mod source_auth_pkce;
+mod source_browser;
 mod mpv;
+mod native_cursors;
 mod system_metrics;
 mod network_addresses;
 mod tray_menu;
@@ -51,6 +53,7 @@ struct DesktopState {
 struct StartedDesktopBackend {
     info: DesktopBackendInfo,
     native_api: NativeApiRouter,
+    plugin_ui_registry: waluna_back::plugins::services::PluginUiRegistry,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -605,17 +608,33 @@ static MAIN_WINDOW_REVEALED: AtomicBool = AtomicBool::new(false);
 static MAIN_PAGE_LOADED: AtomicBool = AtomicBool::new(false);
 
 fn main() {
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        native_cursors::restore_system_cursors();
+        prev_hook(info);
+    }));
+
     if let Err(error) = bind_children_to_process_lifetime() {
         eprintln!("Warning: could not attach child-lifetime job: {error}");
     }
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    api.prevent_close();
-                    suspend_and_hide_main_window(window.app_handle());
-                    return;
+            if window.label() == "main" {
+                match event {
+                    WindowEvent::Focused(_) => {
+                        native_cursors::wake_watcher();
+                    }
+                    WindowEvent::Destroyed => {
+                        native_cursors::restore_system_cursors();
+                    }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        native_cursors::restore_system_cursors();
+                        api.prevent_close();
+                        suspend_and_hide_main_window(window.app_handle());
+                        return;
+                    }
+                    _ => {}
                 }
             }
 
@@ -661,6 +680,7 @@ fn main() {
                                 app_handle.exit(1);
                                 return;
                             }
+                            native_cursors::attach_registry(backend.plugin_ui_registry);
                             let window_handle = app_handle.clone();
                             let backend_info = backend.info;
                             if let Err(err) = app_handle.run_on_main_thread(move || {
@@ -713,11 +733,21 @@ fn main() {
             setup_validate_path,
             setup_run_diagnostics
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Waluna desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building Waluna desktop");
+
+    app.run(|_app_handle, event| {
+        if matches!(
+            event,
+            tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
+        ) {
+            native_cursors::restore_system_cursors();
+        }
+    });
 }
 
 fn suspend_and_hide_main_window<R: Runtime>(app: &AppHandle<R>) {
+    native_cursors::restore_system_cursors();
     // Closing to tray must not leave a hidden player, CSS animation, or media
     // pipeline consuming CPU. Dispatch normal pause events so React/player
     // lifecycle handlers persist progress before the WebView is hidden.
@@ -979,13 +1009,32 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
     var t = e.target;
     return !(t && t.closest && t.closest(interactiveSel));
   }}
-  function onEarlyMouseDown(e) {{
-    if (e.detail > 1 || !canEarlyDrag(e)) return;
-    e.preventDefault();
+  var dragStart = null;
+  function clearEarlyDrag() {{
+    if (!dragStart) return;
+    window.removeEventListener('mousemove', onEarlyMouseMove, true);
+    window.removeEventListener('mouseup', clearEarlyDrag, true);
+    window.removeEventListener('blur', clearEarlyDrag);
+    dragStart = null;
+  }}
+  function onEarlyMouseMove(e) {{
+    if (!dragStart) return;
+    if ((e.buttons & 1) !== 1) {{ clearEarlyDrag(); return; }}
+    if (Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) < 5) return;
+    clearEarlyDrag();
     var w = window.__TAURI__ && window.__TAURI__.window;
     if (w && w.getCurrentWindow) w.getCurrentWindow().startDragging();
   }}
+  function onEarlyMouseDown(e) {{
+    if (e.detail > 1 || !canEarlyDrag(e)) return;
+    clearEarlyDrag();
+    dragStart = {{ x: e.clientX, y: e.clientY }};
+    window.addEventListener('mousemove', onEarlyMouseMove, true);
+    window.addEventListener('mouseup', clearEarlyDrag, true);
+    window.addEventListener('blur', clearEarlyDrag);
+  }}
   function onEarlyDblClick(e) {{
+    clearEarlyDrag();
     if (!canEarlyDrag(e)) return;
     e.preventDefault();
     var w = window.__TAURI__ && window.__TAURI__.window;
@@ -993,6 +1042,90 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
   }}
   window.addEventListener('mousedown', onEarlyMouseDown, true);
   window.addEventListener('dblclick', onEarlyDblClick, true);
+
+  // Replace Chromium's hardcoded middle-click panning bitmap with native OS 'move' cursor scrolling.
+  var panState = null;
+  function stopMiddlePan() {{
+    if (!panState) return;
+    cancelAnimationFrame(panState.raf);
+    document.documentElement.style.removeProperty('cursor');
+    window.removeEventListener('mousemove', onMiddleMove, true);
+    window.removeEventListener('mouseup', onMiddleUp, true);
+    window.removeEventListener('keydown', onMiddleKey, true);
+    window.removeEventListener('blur', stopMiddlePan);
+    panState = null;
+  }}
+  function tickMiddlePan() {{
+    if (!panState) return;
+    var dx = panState.curX - panState.startX;
+    var dy = panState.curY - panState.startY;
+    var sx = Math.abs(dx) > 6 ? (dx - Math.sign(dx) * 6) * 0.22 : 0;
+    var sy = Math.abs(dy) > 6 ? (dy - Math.sign(dy) * 6) * 0.22 : 0;
+    if (sx || sy) {{
+      if (panState.scroller === document.scrollingElement || panState.scroller === document.documentElement || panState.scroller === document.body) {{
+        window.scrollBy(sx, sy);
+      }} else {{
+        panState.scroller.scrollBy(sx, sy);
+      }}
+    }}
+    panState.raf = requestAnimationFrame(tickMiddlePan);
+  }}
+  function onMiddleMove(ev) {{
+    if (!panState) return;
+    panState.curX = ev.clientX;
+    panState.curY = ev.clientY;
+    if (Math.hypot(ev.clientX - panState.startX, ev.clientY - panState.startY) > 6) {{
+      panState.moved = true;
+    }}
+  }}
+  function onMiddleUp(ev) {{
+    if (!panState) return;
+    if (ev.button === 1 && !panState.moved && !panState.toggleMode) {{
+      panState.toggleMode = true;
+      return;
+    }}
+    stopMiddlePan();
+  }}
+  function onMiddleKey(ev) {{
+    if (ev.key === 'Escape') stopMiddlePan();
+  }}
+  function findScrollTarget(el) {{
+    var node = el;
+    while (node && node !== document.documentElement) {{
+      if (node.nodeType === 1) {{
+        var cs = getComputedStyle(node);
+        var canY = /(auto|scroll)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight;
+        var canX = /(auto|scroll)/.test(cs.overflowX) && node.scrollWidth > node.clientWidth;
+        if (canY || canX) return node;
+      }}
+      node = node.parentElement;
+    }}
+    return document.scrollingElement || document.documentElement;
+  }}
+  window.addEventListener('mousedown', function(e) {{
+    if (panState && e.button !== 1) {{ stopMiddlePan(); return; }}
+    if (e.button !== 1) return;
+    if (panState) {{ stopMiddlePan(); e.preventDefault(); return; }}
+    var t = e.target;
+    if (t && t.closest && t.closest('a[href],input,textarea')) return;
+    e.preventDefault();
+    panState = {{
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      moved: false,
+      toggleMode: false,
+      scroller: findScrollTarget(t),
+      raf: 0,
+    }};
+    document.documentElement.style.setProperty('cursor', 'move', 'important');
+    window.addEventListener('mousemove', onMiddleMove, true);
+    window.addEventListener('mouseup', onMiddleUp, true);
+    window.addEventListener('keydown', onMiddleKey, true);
+    window.addEventListener('blur', stopMiddlePan);
+    panState.raf = requestAnimationFrame(tickMiddlePan);
+  }}, true);
 
   function mountEarlyControls() {{
     if (window.__walunaEarlyMounted || !document.documentElement || !document.body) return;
@@ -1047,6 +1180,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         .inner_size(1280.0, 720.0)
         .min_inner_size(960.0, 600.0)
         .visible(false)
+        .skip_taskbar(false)
         .background_color(Color(9, 9, 11, 255))
         .decorations(false)
         .transparent(false)
@@ -1060,7 +1194,11 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         })
         .initialization_script(init_script);
 
-    apply_windows_webview_args(builder).build()?;
+    let window = apply_windows_webview_args(builder).build()?;
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        native_cursors::set_main_hwnd(hwnd.0 as isize);
+    }
 
     let handle = app.app_handle().clone();
     std::thread::spawn(move || {
@@ -1143,7 +1281,10 @@ async fn start_integrated_backend<R: Runtime, M: Manager<R>>(
     }
 
     let paths = resolve_core_paths(app, storage_dir)?;
-    let options = CoreOptions::desktop(config, paths.clone());
+    let inspector = std::sync::Arc::new(source_browser::TauriBrowserInspector::new(
+        app.app_handle().clone(),
+    ));
+    let options = CoreOptions::desktop(config, paths.clone()).with_browser_inspector(inspector);
     let server = core::spawn_integrated_http(options).await?;
 
     Ok(StartedDesktopBackend {
@@ -1151,6 +1292,7 @@ async fn start_integrated_backend<R: Runtime, M: Manager<R>>(
             api_url: server.api_url.clone(),
         },
         native_api: server.native_api,
+        plugin_ui_registry: server.plugin_ui_registry,
     })
 }
 

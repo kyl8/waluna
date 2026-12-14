@@ -94,7 +94,7 @@ const APPEARANCE_DEFAULTS: AppearancePreferences = {
 	theme: "system",
 	animations: true,
 	fontScale: 1,
-	showScrollbars: false,
+	showScrollbars: true,
 	topBar: TOP_BAR_DEFAULTS,
 };
 
@@ -216,7 +216,7 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 		theme: themeValue(source.theme),
 		animations: booleanValue(source.animations, true),
 		fontScale: clamp(numberValue(source.fontScale, 1), 0.95, 1.1),
-		showScrollbars: booleanValue(source.showScrollbars, false),
+		showScrollbars: booleanValue(source.showScrollbars, true),
 		topBar: normalizeTopBarPreferences(source.topBar),
 	};
 }

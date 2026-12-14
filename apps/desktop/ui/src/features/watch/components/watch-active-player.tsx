@@ -81,18 +81,35 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 	const metadataSyncedRef = useRef(false);
 	const syncedAnimeKeyRef = useRef<string>("");
 
+	const isTmdbPrimary =
+		watch.search.infoSource?.toLowerCase() === "tmdb" ||
+		watch.anime?.meta?.source === "tmdb";
+
 	const pluginContext = useMemo(() => {
+		const rawAnilistId = watch.anime?.ids?.anilist ?? watch.anime?.id;
+		const numericAnilistId =
+			!isTmdbPrimary &&
+			rawAnilistId !== undefined &&
+			Number(rawAnilistId) > 0 &&
+			String(rawAnilistId) !== String(watch.anime?.ids?.tmdb ?? "")
+				? Number(rawAnilistId)
+				: undefined;
+		const coverImage =
+			watch.anime?.artwork?.poster ||
+			watch.anime?.artwork?.coverLarge ||
+			watch.anime?.artwork?.coverMedium ||
+			watch.anime?.artwork?.cover ||
+			watch.anime?.coverImage ||
+			watch.anime?.artwork?.banner ||
+			watch.anime?.bannerImage ||
+			undefined;
 		const animeMeta = watch.anime
 			? {
 					title: watch.anime.titles?.display || watch.anime.title,
 					romajiTitle: watch.anime.titles?.romaji || watch.anime.romajiTitle,
 					englishTitle: watch.anime.titles?.english,
-					anilistId: watch.anime.ids?.anilist || watch.anime.id,
-					coverImage:
-						watch.anime.artwork?.poster ||
-						watch.anime.artwork?.coverLarge ||
-						watch.anime.artwork?.cover ||
-						watch.anime.coverImage,
+					anilistId: numericAnilistId,
+					coverImage,
 					bannerImage:
 						watch.anime.artwork?.banner || watch.anime.bannerImage,
 					format: watch.anime.format,
@@ -106,6 +123,9 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 				? { title: watch.title }
 				: null;
 
+		const episodeImage =
+			watch.currentEpisodeImage || watch.currentEpData?.image || undefined;
+
 		return {
 			anime: animeMeta,
 			episode: watch.currentEpData
@@ -115,19 +135,35 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 							watch.currentEpData.title,
 							watch.currentEpData.number,
 						),
-						image: watch.currentEpData.image || undefined,
+						image: episodeImage,
 						source: watch.search.source,
 					}
-				: { number: watch.search.ep, source: watch.search.source },
-			stream: watch.resolvedSrc ? { type: "direct" } : null,
+				: {
+						number: watch.search.ep ?? watch.currentEpisodeNumber,
+						image: episodeImage,
+						source: watch.search.source,
+					},
+			stream: watch.resolvedSrc
+				? {
+						type: "direct",
+						quality:
+							watch.selectedQuality !== "auto"
+								? watch.selectedQuality
+								: undefined,
+					}
+				: null,
 		};
 	}, [
+		isTmdbPrimary,
 		watch.anime,
 		watch.title,
 		watch.currentEpData,
+		watch.currentEpisodeImage,
+		watch.currentEpisodeNumber,
 		watch.search.ep,
 		watch.search.source,
 		watch.resolvedSrc,
+		watch.selectedQuality,
 	]);
 
 	const bridge = usePluginPlayerBridge({
@@ -270,16 +306,25 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 			onRetryExternalStream={retryExternalStream}
 			sourceLabel={watch.search.source}
 			embedUrl={watch.externalEmbedUrl}
-			initialTimeSeconds={watch.initialTimeSeconds}
+			initialTimeSeconds={watch.qualityResumeTime ?? watch.initialTimeSeconds}
+			skipIntro={watch.sourceSkipIntro}
 			episodeSkipIds={{
 				malId: watch.anime?.ids?.mal ?? undefined,
-				anilistId: watch.anime?.ids?.anilist ?? undefined,
+				anilistId: isTmdbPrimary
+					? undefined
+					: (watch.anime?.ids?.anilist ?? undefined),
 				episode: watch.currentEpisodeNumber,
+				title:
+					watch.anime?.titles?.display || watch.anime?.title || watch.title,
+				romajiTitle:
+					watch.anime?.titles?.romaji || watch.anime?.romajiTitle || undefined,
+				infoSource:
+					watch.search.infoSource || watch.anime?.meta?.source || undefined,
 			}}
 			resumeCheckPending={watch.resumeCheckPending}
 			resumePrompt={watch.resumePrompt}
 			playerSrc={watch.resolvedSrc}
-			poster={watch.currentEpData?.image}
+			poster={watch.currentEpisodeImage || watch.currentEpData?.image}
 			title={watch.title}
 			season={
 				watch.torrentSeason ||
@@ -293,6 +338,8 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 			subtitles={watch.playerSubtitles}
 			audioTracks={watch.playerAudioTracks}
 			qualities={watch.playerQualities}
+			selectedQuality={watch.selectedQuality}
+			onQualityChange={watch.selectQuality}
 			durationSecondsOverride={watch.durationOverride}
 			autoPlay={!watch.playbackBlockedByResume && watch.autoPlayEnabled}
 			onBack={watch.goBack}

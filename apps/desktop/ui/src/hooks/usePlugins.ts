@@ -5,18 +5,21 @@ import {
 	PLUGIN_LIST_STALE_MS,
 	PLUGIN_LOG_LINES_DEFAULT,
 } from "@/features/plugins/constants";
+import type { JsonValue } from "@/server/json";
 import {
 	clearPluginLogsFn,
 	deletePluginStorageFn,
 	disablePluginFn,
 	enablePluginFn,
 	getPluginLogsFn,
+	getPluginSettingsFn,
 	getPluginStorageFn,
 	listPluginsFn,
 	type PluginListResponse,
 	type RunScheduleInput,
 	reloadPluginsFn,
 	runPluginScheduleFn,
+	savePluginSettingsFn,
 	type TestHookInput,
 	testPluginHookFn,
 } from "@/server/plugins";
@@ -142,6 +145,32 @@ export function useDeletePluginStorage() {
 			queryClient.invalidateQueries({
 				queryKey: [...PLUGINS_QUERY_KEY, "storage", params.id],
 			});
+		},
+	});
+}
+
+export function usePluginSettings(id?: string, enabled = true) {
+	return useQuery({
+		queryKey: [...PLUGINS_QUERY_KEY, "settings", id],
+		queryFn: () => {
+			if (!id) throw new Error("plugin id required");
+			return getPluginSettingsFn({ data: id });
+		},
+		enabled: Boolean(id) && enabled,
+		staleTime: PLUGIN_INSPECT_STALE_MS,
+	});
+}
+
+export function useSavePluginSettings() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (params: { id: string; values: Record<string, JsonValue> }) =>
+			savePluginSettingsFn({ data: params }),
+		onSuccess: (_data, params) => {
+			queryClient.invalidateQueries({
+				queryKey: [...PLUGINS_QUERY_KEY, "settings", params.id],
+			});
+			invalidatePluginRuntimeData(queryClient);
 		},
 	});
 }

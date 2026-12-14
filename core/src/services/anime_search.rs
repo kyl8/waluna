@@ -1,6 +1,8 @@
 use std::sync::Arc;
+use std::time::Duration;
 use tracing::warn;
 
+use crate::domain::enrichment::{enricher, localization};
 use crate::domain::models::AnimeSummary;
 use crate::error::{AppError, AppResult};
 use crate::infra::external::{
@@ -8,6 +10,8 @@ use crate::infra::external::{
 };
 
 pub struct AnimeSearchService {
+    tmdb: Arc<TmdbClient>,
+    anilist: Arc<AnilistClient>,
     providers: Vec<Arc<dyn AnimeProvider>>,
 }
 
@@ -54,11 +58,12 @@ macro_rules! run_catalog_operation {
 
 impl AnimeSearchService {
     pub async fn new() -> Self {
+        let tmdb = Arc::new(TmdbClient::new().await);
+        let anilist = Arc::new(AnilistClient::new().await);
         Self {
-            providers: vec![
-                Arc::new(TmdbClient::new().await),
-                Arc::new(AnilistClient::new().await),
-            ],
+            providers: vec![tmdb.clone(), anilist.clone()],
+            tmdb,
+            anilist,
         }
     }
 
@@ -148,6 +153,73 @@ impl AnimeSearchService {
         forced_source: Option<&str>,
         pagination: Pagination,
     ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
+        self.advanced_search_with_locale(filters, forced_source, pagination, "pt-BR")
+            .await
+    }
+
+    pub async fn advanced_search_with_locale(
+        &self,
+        filters: &SearchFilters,
+        forced_source: Option<&str>,
+        pagination: Pagination,
+        locale: &str,
+    ) -> AppResult<(Vec<AnimeSummary>, &'static str)> {
+        let text_query = filters
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        if forced_source.is_none()
+            && text_query.is_some()
+            && localization::is_portuguese_locale(locale)
+        {
+            let query = text_query.unwrap_or_default();
+            let (anilist_res, tmdb_hits_res) = tokio::join!(
+                self.anilist.advanced_search(filters, pagination),
+                tokio::time::timeout(
+                    Duration::from_millis(1800),
+                    self.tmdb.search_localized_titles(query, locale),
+                )
+            );
+            let tmdb_hits = tmdb_hits_res.unwrap_or_default();
+
+            let mut resolved_anilist = match anilist_res {
+                Ok(results) if !results.is_empty() => Some(results),
+                Ok(_) => None,
+                Err(err) => {
+                    warn!(provider = "anilist", %err, "catalog provider failed");
+                    None
+                }
+            };
+
+            // If user searched using a localized Portuguese title that AniList doesn't index
+            // (e.g. "Diários de uma Apotecária"), re-query AniList using TMDB's original_title
+            // so all multi-season entries appear and then get localized back to PT-BR.
+            if resolved_anilist.is_none() {
+                if let Some(orig) = tmdb_hits
+                    .iter()
+                    .find_map(|hit| hit.original_title.as_deref())
+                    .map(str::trim)
+                    .filter(|orig| !orig.is_empty() && !orig.eq_ignore_ascii_case(query))
+                {
+                    let mut mapped_filters = filters.clone();
+                    mapped_filters.search = Some(orig.to_string());
+                    if let Ok(results) = self.anilist.advanced_search(&mapped_filters, pagination).await
+                    {
+                        if !results.is_empty() {
+                            resolved_anilist = Some(results);
+                        }
+                    }
+                }
+            }
+
+            if let Some(mut results) = resolved_anilist {
+                enricher::localize_search_summaries(&mut results, &tmdb_hits, locale).await;
+                return Ok((results, "anilist"));
+            }
+        }
+
         let candidates = self.provider_candidates_for_search(filters, forced_source);
         if candidates.is_empty() {
             return Err(AppError::ExternalApi("No anime sources available".into()));

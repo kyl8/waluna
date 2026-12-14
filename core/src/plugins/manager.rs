@@ -71,6 +71,7 @@ pub struct PluginManager {
     hook_bus: HookBus,
     services: PluginRuntimeServices,
     config: PluginConfig,
+    desktop: bool,
 }
 
 impl PluginManager {
@@ -91,7 +92,13 @@ impl PluginManager {
             hook_bus,
             services: PluginRuntimeServices::default(),
             config: PluginConfig::default(),
+            desktop: false,
         }
+    }
+
+    pub fn with_desktop(mut self, desktop: bool) -> Self {
+        self.desktop = desktop;
+        self
     }
 
     pub fn with_services(mut self, services: PluginRuntimeServices) -> Self {
@@ -555,6 +562,106 @@ impl PluginManager {
         });
     }
 
+    pub fn storage_path(&self, plugin_id: &str) -> PathBuf {
+        self.storage_root.join(plugin_id)
+    }
+
+    pub async fn save_plugin_settings(
+        &self,
+        plugin_id: &str,
+        values: Value,
+    ) -> Result<(Option<crate::plugins::services::PluginSettingsSchema>, Value), String> {
+        validate_plugin_id(plugin_id)?;
+        let Some(plugin) = self.get_plugin(plugin_id).await else {
+            return Err(format!("plugin '{}' not found", plugin_id));
+        };
+        let mut merged = serde_json::Map::new();
+        let schema = match self.services.ui_registry.as_ref() {
+            Some(reg) => reg.get_settings_schema(plugin_id).await,
+            None => None,
+        };
+        if let Some(ref s) = schema {
+            for field in &s.fields {
+                if let Some(default_val) = &field.default {
+                    merged.insert(field.id.clone(), default_val.clone());
+                }
+            }
+        }
+        let settings_file = plugin.storage_dir.join("settings.json");
+        if settings_file.exists() {
+            if let Ok(raw) = fs::read_to_string(&settings_file) {
+                if let Ok(Value::Object(existing)) = serde_json::from_str::<Value>(&raw) {
+                    for (k, v) in existing {
+                        merged.insert(k, v);
+                    }
+                }
+            }
+        }
+        let incoming = values
+            .as_object()
+            .ok_or_else(|| "settings payload must be a JSON object".to_string())?;
+        for (k, v) in incoming {
+            merged.insert(k.clone(), v.clone());
+        }
+        let final_value = Value::Object(merged);
+        if let Some(parent) = settings_file.parent() {
+            fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        let bytes = serde_json::to_vec_pretty(&final_value).map_err(|err| err.to_string())?;
+        fs::write(&settings_file, bytes).map_err(|err| err.to_string())?;
+
+        if plugin.manifest.enabled
+            && plugin
+                .manifest
+                .hooks
+                .iter()
+                .any(|hook| hook == "on_settings_change")
+        {
+            let payload = json!({
+                "pluginId": plugin_id,
+                "values": final_value.clone(),
+                "settings": final_value.clone(),
+            });
+            self.execute_lifecycle_hook(plugin, "on_settings_change", payload)
+                .await;
+        }
+
+        Ok((schema, final_value))
+    }
+
+    pub async fn get_plugin_settings(
+        &self,
+        plugin_id: &str,
+    ) -> Result<(Option<crate::plugins::services::PluginSettingsSchema>, Value), String> {
+        validate_plugin_id(plugin_id)?;
+        let Some(plugin) = self.get_plugin(plugin_id).await else {
+            return Err(format!("plugin '{}' not found", plugin_id));
+        };
+        let mut merged = serde_json::Map::new();
+        let schema = match self.services.ui_registry.as_ref() {
+            Some(reg) => reg.get_settings_schema(plugin_id).await,
+            None => None,
+        };
+        if let Some(ref s) = schema {
+            for field in &s.fields {
+                if let Some(default_val) = &field.default {
+                    merged.insert(field.id.clone(), default_val.clone());
+                }
+            }
+        }
+        let settings_file = plugin.storage_dir.join("settings.json");
+        if settings_file.exists() {
+            if let Ok(raw) = fs::read_to_string(&settings_file) {
+                if let Ok(Value::Object(existing)) = serde_json::from_str::<Value>(&raw) {
+                    for (k, v) in existing {
+                        merged.insert(k, v);
+                    }
+                }
+            }
+        }
+        Ok((schema, Value::Object(merged)))
+    }
+
     pub async fn has_hook_subscriber(&self, hook: &str) -> bool {
         self.subscribed_hooks.read().await.contains(hook)
     }
@@ -854,6 +961,14 @@ impl PluginManager {
         if let Some(registry) = self.services.ui_registry.as_ref() {
             registry.clear_plugin(plugin_id).await;
         }
+        if let Some(bus) = self.services.events.as_ref() {
+            bus.publish(
+                "ui.style.updated",
+                plugin_id.to_string(),
+                None,
+                json!({ "clearAll": true }),
+            );
+        }
 
         let permissions = PermissionSet::new(plugin.manifest.permissions.clone());
         if permissions.allows("discord:rpc") {
@@ -901,7 +1016,7 @@ impl PluginManager {
 
         let plugin_id = plugin.manifest.id.clone();
         let hook_str = hook.to_string();
-        let ctx = PluginContext::default_for_test();
+        let ctx = PluginContext::app_start(env!("CARGO_PKG_VERSION"), self.desktop);
         let services = self.services.clone();
         let config = self.config.clone();
         let result = tokio::task::spawn_blocking(move || {
@@ -2152,6 +2267,117 @@ end
         assert_eq!(end_res["ok"], true);
 
         assert!(storage_root.join("discord-rpc").join("config.json").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn executes_bundled_custom_cursors_and_parses_inf_and_ani() {
+        let root = temp_root("bundled-custom-cursors");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+        let bundled_src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("core")
+            .join("bundled")
+            .join("plugins")
+            .join("custom-cursors");
+        let plugin_dest = plugins_root.join("custom-cursors");
+        copy_dir_recursive(&bundled_src, &plugin_dest).unwrap();
+
+        let ui_registry = crate::plugins::services::PluginUiRegistry::default();
+        let events = crate::plugins::services::PluginEventBus::with_limits(64, 65_536);
+        let services = PluginRuntimeServices::new()
+            .with_ui_registry(ui_registry.clone())
+            .with_events(events);
+
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            log_root,
+            HookBus::default(),
+        )
+        .with_desktop(true)
+        .with_services(services);
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.loaded, 1);
+        assert_eq!(report.failed, 0);
+
+        let ctx = PluginContext::app_start("0.1.5", true);
+        let start_res = manager
+            .execute_test_hook("custom-cursors", "on_app_start", ctx, json!({}))
+            .await
+            .unwrap();
+        assert_eq!(start_res["ok"], true);
+        assert_eq!(start_res["packCount"], 4);
+        assert_eq!(start_res["applied"]["pack"], "classic");
+        assert_eq!(start_res["applied"]["name"], "Classic Navi");
+        assert_eq!(start_res["applied"]["mode"], "native");
+        assert_eq!(start_res["applied"]["size"], 32);
+
+        let schemas = ui_registry.list_settings_schemas().await;
+        assert_eq!(schemas.len(), 1);
+        let pack_field = schemas[0]
+            .fields
+            .iter()
+            .find(|f| f.id == "pack")
+            .expect("pack field");
+        let labels: Vec<&str> = pack_field
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            vec!["Classic Navi", "Pixel Cyber", "Navi Refined", "Mini Lains"]
+        );
+        for opt in &pack_field.options {
+            let images = &opt.preview.as_ref().expect("preview").images;
+            assert!(
+                !images.is_empty(),
+                "expected preview images for {}",
+                opt.label
+            );
+        }
+
+        assert!(plugin_dest
+            .join("assets")
+            .join("cache")
+            .join("mini-lains")
+            .join("pointer.cur")
+            .exists());
+
+        let native_classic = ui_registry
+            .current_native_cursors()
+            .expect("native cursor profile");
+        assert_eq!(native_classic.size, 32);
+        assert!(native_classic.roles["pointer"].ends_with("01_normal.cur"));
+
+        let styles = ui_registry.list_styles().await;
+        assert_eq!(styles.len(), 1);
+        assert!(styles[0].css.contains(".cursor-none"));
+
+        let saved = manager
+            .save_plugin_settings(
+                "custom-cursors",
+                json!({ "enabled": true, "pack": "mini lains", "size": 48, "applyTextCursor": false }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved.1["pack"], "mini lains");
+        assert_eq!(saved.1["size"], 48);
+
+        let native_lain = ui_registry
+            .current_native_cursors()
+            .expect("updated native cursor profile");
+        assert_eq!(native_lain.size, 48);
+        assert!(native_lain.roles["pointer"].ends_with("normal select.ani"));
+        assert_eq!(native_lain.roles["text"], native_lain.roles["pointer"]);
+
+        manager.set_plugin_enabled("custom-cursors", false).await.unwrap();
+        assert!(ui_registry.list_styles().await.is_empty());
+        assert!(ui_registry.current_native_cursors().is_none());
+
         let _ = fs::remove_dir_all(root);
     }
 }

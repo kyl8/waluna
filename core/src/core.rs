@@ -1,7 +1,7 @@
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Path, Request};
-use axum::http::{Method, Uri};
-use axum::response::Redirect;
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Redirect};
 use axum::{
     middleware,
     routing::{any, get, post},
@@ -13,6 +13,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
@@ -22,8 +23,9 @@ use tracing::{info, warn};
 use crate::api::handlers;
 use crate::config::AppConfig;
 use crate::db;
+use crate::infra::sources::SourceBrowserInspector;
 use crate::infra::{self, LibraryManager, ProfileManager, SourceManager};
-use crate::network::bind_first_free_loopback;
+use crate::network::{bind_first_free, is_private_ip, spawn_lan_discovery_responder};
 use crate::plugins::{
     resolve_bundled_plugins_dir, DiscordRpcService, HookBus, PlayerStateProvider, PluginConfig,
     PluginContext, PluginEventBus, PluginManager, PluginRuntimeServices,
@@ -43,12 +45,13 @@ pub struct CoreRuntimePaths {
     pub sources_dir: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CoreOptions {
     pub config: AppConfig,
     pub paths: CoreRuntimePaths,
     pub desktop: bool,
     pub allow_port_fallback: bool,
+    pub browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
 }
 
 const MAX_NATIVE_API_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -58,6 +61,7 @@ pub struct CoreServerHandle {
     pub addr: SocketAddr,
     pub api_url: String,
     pub native_api: NativeApiRouter,
+    pub plugin_ui_registry: crate::plugins::services::PluginUiRegistry,
 }
 
 #[derive(Clone)]
@@ -166,6 +170,7 @@ pub struct CoreState {
     pub source_manager: SourceManager,
     pub library_manager: LibraryManager,
     pub plugin_manager: PluginManager,
+    pub plugin_ui_registry: crate::plugins::services::PluginUiRegistry,
     pub profile_avatar_registry: crate::plugins::services::ProfileAvatarRegistry,
     pub observability: std::sync::Arc<crate::observability::ObservabilityManager>,
 }
@@ -208,11 +213,12 @@ impl CoreOptions {
             config,
             desktop: false,
             allow_port_fallback: false,
+            browser_inspector: None,
         }
     }
 
     pub fn desktop(mut config: AppConfig, paths: CoreRuntimePaths) -> Self {
-        config.server.host = "127.0.0.1".to_string();
+        config.server.host = "0.0.0.0".to_string();
         config.cache.base_dir = paths.cache_dir.to_string_lossy().to_string();
         config.cache.downloads_dir = paths
             .cache_dir
@@ -224,7 +230,13 @@ impl CoreOptions {
             paths,
             desktop: true,
             allow_port_fallback: true,
+            browser_inspector: None,
         }
+    }
+
+    pub fn with_browser_inspector(mut self, inspector: Arc<dyn SourceBrowserInspector>) -> Self {
+        self.browser_inspector = Some(inspector);
+        self
     }
 
     fn requested_addr(&self) -> anyhow::Result<SocketAddr> {
@@ -243,22 +255,24 @@ pub fn init_tracing_with_log_dir(log_dir: PathBuf) -> crate::logging::LoggingIni
     crate::logging::init(crate::logging::LoggingOptions::with_log_dir(log_dir))
 }
 
+fn local_connect_url(addr: SocketAddr) -> String {
+    let host = if addr.ip().is_unspecified() {
+        IpAddr::from([127, 0, 0, 1])
+    } else {
+        addr.ip()
+    };
+    format!("http://{host}:{}", addr.port())
+}
+
 pub async fn serve_integrated_http(mut options: CoreOptions) -> anyhow::Result<()> {
     let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
-    let api_url = format!(
-        "http://{}:{}",
-        if addr.ip().is_unspecified() {
-            "127.0.0.1".to_string()
-        } else {
-            addr.ip().to_string()
-        },
-        addr.port()
-    );
+    let api_url = local_connect_url(addr);
     std::env::set_var("WALUNA_API_URL", &api_url);
     options.config.server.host = addr.ip().to_string();
     options.config.server.port = addr.port();
     let app = build_router(initialize_core(options).await?).await;
+    let _discovery_handle = spawn_lan_discovery_responder(addr.port());
     info!("Waluna core HTTP running at http://{}/", addr);
     axum::serve(
         listener,
@@ -278,14 +292,17 @@ pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<C
     crate::observability::manager().set_desktop(options.desktop);
     let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
-    let api_url = format!("http://{}", addr);
+    let api_url = local_connect_url(addr);
     std::env::set_var("WALUNA_API_URL", &api_url);
     options.config.server.host = addr.ip().to_string();
     options.config.server.port = addr.port();
-    let app = build_router(initialize_core(options).await?).await;
+    let core_state = initialize_core(options).await?;
+    let plugin_ui_registry = core_state.plugin_ui_registry.clone();
+    let app = build_router(core_state).await;
     let native_api = NativeApiRouter {
         router: app.clone(),
     };
+    let _discovery_handle = spawn_lan_discovery_responder(addr.port());
     tokio::spawn(async move {
         if let Err(err) = axum::serve(
             listener,
@@ -297,12 +314,13 @@ pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<C
         }
     });
 
-    info!(%api_url, "Waluna core HTTP spawned");
+    info!(%api_url, %addr, "Waluna core HTTP spawned");
 
     Ok(CoreServerHandle {
         addr,
         api_url,
         native_api,
+        plugin_ui_registry,
     })
 }
 
@@ -354,7 +372,7 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
 async fn bind_listener(options: &CoreOptions) -> anyhow::Result<TcpListener> {
     let requested = options.requested_addr()?;
     if options.desktop {
-        return bind_first_free_loopback(requested.port(), options.allow_port_fallback).await;
+        return bind_first_free(requested.ip(), requested.port(), options.allow_port_fallback).await;
     }
 
     match TcpListener::bind(requested).await {
@@ -433,13 +451,27 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     }
 
     let source_manager = match &options.paths.sources_dir {
-        Some(sources_dir) => SourceManager::with_profiles_pool_and_paths(
+        Some(sources_dir) => SourceManager::with_profiles_pool_paths_and_browser(
             profile_manager.clone(),
             Some(db_pool.clone()),
             sources_dir.clone(),
+            options.browser_inspector.clone(),
         ),
         None => {
-            SourceManager::with_profiles_and_pool(profile_manager.clone(), Some(db_pool.clone()))
+            let mut mgr = SourceManager::with_profiles_and_pool(
+                profile_manager.clone(),
+                Some(db_pool.clone()),
+            );
+            if let Some(inspector) = options.browser_inspector.clone() {
+                let root_dir = SourceManager::default_sources_dir();
+                mgr = SourceManager::with_profiles_pool_paths_and_browser(
+                    profile_manager.clone(),
+                    Some(db_pool.clone()),
+                    root_dir,
+                    Some(inspector),
+                );
+            }
+            mgr
         }
     };
     let library_manager = LibraryManager::new_with_pool(db_pool.clone(), profile_manager.clone());
@@ -514,7 +546,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         .with_library(library_manager.clone())
         .with_sources(source_manager.clone())
         .with_settings(plugin_settings)
-        .with_ui_registry(plugin_ui_registry)
+        .with_ui_registry(plugin_ui_registry.clone())
         .with_scheduler(plugin_scheduler);
 
     let plugin_manager = PluginManager::new(
@@ -523,6 +555,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         options.paths.plugin_log_dir.clone(),
         hook_bus,
     )
+    .with_desktop(options.desktop)
     .with_services(services)
     .with_config(plugin_config)
     .with_bundled_dir(options.paths.bundled_plugins_dir.clone());
@@ -540,6 +573,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         source_manager,
         library_manager,
         plugin_manager,
+        plugin_ui_registry,
         profile_avatar_registry,
         observability: std::sync::Arc::clone(crate::observability::manager()),
     })
@@ -740,6 +774,11 @@ async fn log_http_requests(
     req: Request,
     next: middleware::Next,
 ) -> axum::response::Response {
+    if let Some(ConnectInfo(remote)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+        if !is_private_ip(remote.ip()) {
+            return (StatusCode::FORBIDDEN, "Private LAN clients only").into_response();
+        }
+    }
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
     let operation_id = req

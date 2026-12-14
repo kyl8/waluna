@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { type InfoTab, infoTabs } from "../types/info.types";
 import { tabLabel } from "../utils/info-utils";
 import { SeasonSelect, type SeasonSelectOption } from "./SeasonSelect";
@@ -21,6 +22,7 @@ interface LoadedInfoTabsProps {
 type InfoTabsProps = LoadedInfoTabsProps | { loading: true };
 
 export function InfoTabs(props: InfoTabsProps) {
+	const { t } = useI18n();
 	const loading = props.loading === true;
 	const loadedProps = "activeTab" in props ? props : undefined;
 	const activeTab = loadedProps?.activeTab || "Episodes";
@@ -116,12 +118,12 @@ export function InfoTabs(props: InfoTabsProps) {
 							className="flex shrink-0 items-center gap-2 py-3 text-sm font-medium text-muted-foreground transition-[color,opacity,transform] hover:text-foreground sm:py-4"
 						>
 							<span className="text-[10px] font-black uppercase tracking-widest opacity-30">
-								Ordem
+								{t("info.orderLabel")}
 							</span>
 							<span className="text-sm font-bold text-foreground/80">
 								{loadedProps.sortOrder === "oldest"
-									? "Mais antigos"
-									: "Mais novos"}
+									? t("info.orderOldest")
+									: t("info.orderNewest")}
 							</span>
 							{loadedProps.sortOrder === "oldest" ? (
 								<ArrowUp size={14} className="text-primary/60" />

@@ -25,5 +25,101 @@
     "country": "BR",
     "language": ["pt-BR"],
     "timeoutMs": 20000
+  },
+  {
+    "id": "animesfhd",
+    "name": "AnimesFHD",
+    "version": "1.0.0",
+    "file": "./animesfhd.js",
+    "description": "AnimesFHD REST API source with multi-season/audio resolution and HLS/MP4 streaming",
+    "sourceType": "anime",
+    "contentType": "direct_streaming",
+    "enabled": true,
+    "priority": 22,
+    "hasImages": true,
+    "hasAuth": false,
+    "auth": {
+      "type": "none"
+    },
+    "matching": {
+      "requiresManualSelection": true,
+      "candidateIdFields": ["id", "url", "href"]
+    },
+    "iconUrl": "https://animesfhd.net/assets/img/pwa/apple-touch-icon-180.png",
+    "country": "BR",
+    "language": ["pt-BR"],
+    "timeoutMs": 25000
+  },
+  {
+    "id": "otakulogia",
+    "name": "Otakulogia",
+    "version": "1.0.0",
+    "file": "./otakulogia.js",
+    "description": "Otakulogia GraphQL source with multi-audio grouping and quality selection",
+    "sourceType": "anime",
+    "contentType": "direct_streaming",
+    "enabled": true,
+    "priority": 24,
+    "hasImages": true,
+    "hasAuth": false,
+    "auth": {
+      "type": "none"
+    },
+    "matching": {
+      "requiresManualSelection": true,
+      "candidateIdFields": ["id", "url", "href"]
+    },
+    "iconUrl": "https://otakulogia.com/logo.png",
+    "country": "BR",
+    "language": ["pt-BR"],
+    "timeoutMs": 25000
+  },
+  {
+    "id": "onlinecc",
+    "name": "AnimesOnlineCC",
+    "version": "1.0.0",
+    "file": "./onlinecc.js",
+    "description": "AnimesOnlineCC HTML source with multi-audio iframe/Blogger/Anidrive extraction",
+    "sourceType": "anime",
+    "contentType": "direct_streaming",
+    "enabled": true,
+    "priority": 26,
+    "hasImages": true,
+    "hasAuth": false,
+    "auth": {
+      "type": "none"
+    },
+    "matching": {
+      "requiresManualSelection": true,
+      "candidateIdFields": ["url", "href", "id"]
+    },
+    "iconUrl": "https://animesonlinecc.to/wp-content/uploads/2019/06/favicon.png",
+    "country": "BR",
+    "language": ["pt-BR"],
+    "timeoutMs": 25000
+  },
+  {
+    "id": "sushi",
+    "name": "Sushi Animes",
+    "version": "1.0.0",
+    "file": "./sushi.js",
+    "description": "Sushi Animes source with AJAX embed extraction and embedded player fallback",
+    "sourceType": "anime",
+    "contentType": "direct_streaming",
+    "enabled": true,
+    "priority": 28,
+    "hasImages": true,
+    "hasAuth": false,
+    "auth": {
+      "type": "none"
+    },
+    "matching": {
+      "requiresManualSelection": true,
+      "candidateIdFields": ["url", "href", "id"]
+    },
+    "iconUrl": "https://sushianimes.com.br/app/theme/assets/img/pwa-icon-192.png",
+    "country": "BR",
+    "language": ["pt-BR"],
+    "timeoutMs": 25000
   }
 ]

@@ -8,6 +8,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { useTorrentPlayback } from "@/hooks/useTorrentPlayback";
+import { t } from "@/lib/i18n";
 import { useEpisodeSourceSearch } from "./hooks/useEpisodeSourceSearch";
 import { AutoSelectButton } from "./sub/AutoSelectButton";
 import { EpisodeSourceFilters } from "./sub/EpisodeSourceFilters";
@@ -60,7 +61,7 @@ export function EpisodeSourceModal({
 	const handleAutoSelect = useCallback(() => {
 		const first = search.displayResults[0];
 		if (!first) {
-			toast.error("No torrents available for auto-select.");
+			toast.error(t("torrents.noneAutoSelect"));
 			return;
 		}
 		selectResult(first);

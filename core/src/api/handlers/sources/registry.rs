@@ -1118,18 +1118,36 @@ pub async fn get_statistics(State(manager): State<SourceManager>) -> impl IntoRe
 fn qualities_from_streams(
     streams: &[crate::infra::sources::StreamResult],
 ) -> std::collections::HashMap<String, String> {
-    streams
-        .iter()
-        .enumerate()
-        .map(|(index, stream)| {
-            let key = stream
-                .quality
-                .clone()
-                .or_else(|| stream.resolution.clone())
-                .unwrap_or_else(|| format!("Auto {}", index + 1));
-            (key, stream.url.clone())
-        })
-        .collect()
+    let mut qualities = std::collections::HashMap::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    for (index, stream) in streams.iter().enumerate() {
+        let url = stream.url.trim();
+        if url.is_empty() || !seen_urls.insert(url.to_string()) {
+            continue;
+        }
+        let base_key = stream
+            .quality
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                stream
+                    .resolution
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+            })
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Auto {}", index + 1));
+        let mut key = base_key.clone();
+        let mut suffix = 2;
+        while qualities.contains_key(&key) {
+            key = format!("{base_key} ({suffix})");
+            suffix += 1;
+        }
+        qualities.insert(key, url.to_string());
+    }
+    qualities
 }
 
 fn best_stream_url(qualities: &std::collections::HashMap<String, String>) -> Option<String> {
@@ -1247,4 +1265,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn qualities_from_streams_preserves_colliding_labels_and_dedupes_urls() {
+        let stream = |url: &str, quality: Option<&str>| crate::infra::sources::StreamResult {
+            id: None,
+            url: url.to_string(),
+            stream_type: Some("mp4".to_string()),
+            quality: quality.map(str::to_string),
+            resolution: None,
+            title: None,
+            headers: std::collections::HashMap::new(),
+            subtitles: Vec::new(),
+            raw: Value::Null,
+        };
+        let qualities = qualities_from_streams(&[
+            stream("http://127.0.0.1:8080/a.mp4", Some("720p")),
+            stream("http://127.0.0.1:8080/b.mp4", Some("720p")),
+            stream("http://127.0.0.1:8080/a.mp4", Some("360p")),
+        ]);
+        assert_eq!(qualities.len(), 2);
+        assert_eq!(
+            qualities.get("720p").map(String::as_str),
+            Some("http://127.0.0.1:8080/a.mp4")
+        );
+        assert_eq!(
+            qualities.get("720p (2)").map(String::as_str),
+            Some("http://127.0.0.1:8080/b.mp4")
+        );
+    }
 }

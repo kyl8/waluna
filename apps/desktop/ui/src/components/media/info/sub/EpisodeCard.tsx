@@ -2,17 +2,20 @@ import { Play } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import type { InfoEpisode } from "../types/info.types";
 
 interface EpisodeCardProps {
 	episode?: InfoEpisode;
 	getThumbnail?: (epNumber: number) => Promise<string | null>;
 	onPlay?: () => void;
+	highlighted?: boolean;
 	loading?: boolean;
 }
 
 export const EpisodeCard = memo(
-	({ episode, getThumbnail, onPlay }: EpisodeCardProps) => {
+	({ episode, getThumbnail, onPlay, highlighted = false }: EpisodeCardProps) => {
+		const { t } = useI18n();
 		const loading = !episode;
 		const [thumb, setThumb] = useState<string | null>(episode?.image || null);
 		const [nearViewport, setNearViewport] = useState(Boolean(episode?.image));
@@ -68,7 +71,12 @@ export const EpisodeCard = memo(
 			<button
 				ref={cardRef}
 				type="button"
-				className="flex w-full items-start gap-4 rounded-xl border border-transparent p-4 text-left transition-[background-color,border-color] group hover:border-white/5 hover:bg-white/[0.03] sm:gap-8"
+				data-episode-number={episode?.number}
+				className={`flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] group hover:border-white/5 hover:bg-white/[0.03] sm:gap-8 ${
+					highlighted
+						? "border-white/25 bg-white/[0.06] ring-1 ring-white/20"
+						: "border-transparent"
+				}`}
 				onClick={onPlay}
 				disabled={loading}
 				aria-busy={loading || undefined}
@@ -114,7 +122,7 @@ export const EpisodeCard = memo(
 						<h3 className="text-xs sm:text-sm font-bold text-foreground/90 group-hover:text-white transition-colors truncate">
 							{!loading && (
 								<span className="sm:hidden mr-2 text-muted-foreground/50">
-									Ep {episode.number}:
+									{t("info.episodePrefix", { number: episode.number })}
 								</span>
 							)}
 							{loading ? <Skeleton width="min(24rem, 65vw)" /> : episode.title}
@@ -123,7 +131,7 @@ export const EpisodeCard = memo(
 							{loading ? (
 								<Skeleton width={88} />
 							) : (
-								episode.airDate || "Standard Stream"
+								episode.airDate || t("info.standardStream")
 							)}
 						</span>
 					</div>

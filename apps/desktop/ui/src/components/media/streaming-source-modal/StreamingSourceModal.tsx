@@ -58,7 +58,7 @@ export function StreamingSourceModal({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
 				showCloseButton={false}
-				className="flex h-[min(42rem,calc(100dvh-2rem))] overflow-hidden rounded-xl border border-transparent bg-zinc-950 p-0 text-zinc-100 shadow-2xl sm:max-w-[640px]"
+				className="flex h-[min(44rem,calc(100dvh-2rem))] overflow-hidden rounded-xl border border-transparent bg-zinc-950 p-0 text-zinc-100 shadow-2xl sm:max-w-[780px]"
 			>
 				<DialogHeader className="sr-only">
 					<DialogTitle>Selecionar source de streaming</DialogTitle>
@@ -68,45 +68,49 @@ export function StreamingSourceModal({
 				</DialogHeader>
 
 				<div className="flex min-h-0 w-full flex-col">
-					<div className="shrink-0 px-5 pt-5 pb-4">
+					<div className="shrink-0 px-5 pt-5 pb-3">
 						<StreamingSourceHeader
 							animeTitle={animeTitle}
 							episodeNumber={episodeNumber}
 							onClose={() => onOpenChange(false)}
+							onRefresh={sources.refreshSources}
+							loading={sources.sourcesLoading}
+							refreshing={sources.sourcesRefreshing}
 						/>
+					</div>
+
+					<div className="flex min-h-0 flex-1 flex-col sm:flex-row">
 						<SourceTabs
 							loading={sources.sourcesLoading}
 							sources={sources.streamingSources}
 							selectedId={sources.selectedSource?.id}
 							onSelect={sources.setSelectedSourceId}
-							onRefresh={sources.refreshSources}
-							refreshing={sources.sourcesRefreshing}
 						/>
-					</div>
 
-					<div className="min-h-0 flex-1 overflow-hidden border-t border-transparent bg-zinc-950 px-5 py-2">
-						{!sources.selectedSource ? (
-							<EmptySourceState loading={sources.sourcesLoading} />
-						) : (
-							<StreamingEpisodeList
-								key={`${sources.selectedSource.id}:${episodeNumber}`}
-								source={sources.selectedSource}
-								animeTitle={animeTitle}
-								animeRomajiTitle={animeRomajiTitle}
-								aliases={aliases}
-								sourceAnime={sourceAnime}
-								infoSource={infoSource}
-								animeId={animeId}
-								selectedEpisodeNumber={episodeNumber}
-								onPlayEpisode={(episode, sourceEpisode) =>
-									handleStreamPlay(
-										sources.selectedSource?.id || "",
-										episode,
-										sourceEpisode,
-									)
-								}
-							/>
-						)}
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950 px-5 py-3">
+							{!sources.selectedSource ? (
+								<EmptySourceState loading={sources.sourcesLoading} />
+							) : (
+								<StreamingEpisodeList
+									key={`${sources.selectedSource.id}:${episodeNumber}`}
+									source={sources.selectedSource}
+									animeTitle={animeTitle}
+									animeRomajiTitle={animeRomajiTitle}
+									aliases={aliases}
+									sourceAnime={sourceAnime}
+									infoSource={infoSource}
+									animeId={animeId}
+									selectedEpisodeNumber={episodeNumber}
+									onPlayEpisode={(episode, sourceEpisode) =>
+										handleStreamPlay(
+											sources.selectedSource?.id || "",
+											episode,
+											sourceEpisode,
+										)
+									}
+								/>
+							)}
+						</div>
 					</div>
 				</div>
 			</DialogContent>

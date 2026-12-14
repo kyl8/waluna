@@ -5,23 +5,25 @@ import {
 	Loader2,
 	Play,
 	RefreshCw,
+	SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { PLUGIN_SENSITIVE_PERMISSIONS } from "@/features/plugins/constants";
 import {
 	useDisablePlugin,
 	useEnablePlugin,
 	useRunPluginSchedule,
 } from "@/hooks/usePlugins";
+import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
 import { cn } from "@/lib/utils";
 import type { PluginInfo, PluginScheduleStatus } from "@/server/plugins";
 import { PluginHookList } from "./PluginHookList";
 import { PluginLogModal } from "./PluginLogModal";
 import { PluginPermissionList } from "./PluginPermissionList";
+import { PluginSettingsModal } from "./PluginSettingsModal";
 import { PluginStatusBadge } from "./PluginStatusBadge";
 import { PluginStorageModal } from "./PluginStorageModal";
 import { PluginTestHookModal } from "./PluginTestHookModal";
@@ -32,6 +34,7 @@ interface PluginCardProps {
 }
 
 export function PluginCard({ plugin }: PluginCardProps) {
+	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [logsOpen, setLogsOpen] = useState(false);
 	const [storageOpen, setStorageOpen] = useState(false);
 	const [testHookOpen, setTestHookOpen] = useState(false);
@@ -39,6 +42,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
 	const enablePlugin = useEnablePlugin();
 	const disablePlugin = useDisablePlugin();
 	const runSchedule = useRunPluginSchedule();
+	const uiSlots = usePluginUiSlots(Boolean(plugin?.enabled));
 	const toggling = enablePlugin.isPending || disablePlugin.isPending;
 
 	if (!plugin) {
@@ -55,9 +59,9 @@ export function PluginCard({ plugin }: PluginCardProps) {
 		);
 	}
 
-	const sensitiveCount = plugin.permissions.filter((permission) =>
-		PLUGIN_SENSITIVE_PERMISSIONS.has(permission),
-	).length;
+	const settingsSchema =
+		uiSlots.data?.settings?.find((item) => item.pluginId === plugin.id) ??
+		null;
 
 	const handleToggle = (next: boolean) => {
 		if (next) {
@@ -111,12 +115,8 @@ export function PluginCard({ plugin }: PluginCardProps) {
 								hasError={Boolean(plugin.lastError)}
 							/>
 						</div>
-						<p className="mt-0.5 truncate text-xs text-zinc-500">
-							<span className="font-mono">{plugin.id}</span>
-							{plugin.author ? ` · ${plugin.author}` : ""}
-						</p>
 						{plugin.description && (
-							<p className="mt-2 line-clamp-2 max-w-2xl text-[13px] leading-relaxed text-zinc-400">
+							<p className="mt-1.5 line-clamp-2 max-w-2xl text-[13px] leading-relaxed text-zinc-400">
 								{plugin.description}
 							</p>
 						)}
@@ -224,35 +224,31 @@ export function PluginCard({ plugin }: PluginCardProps) {
 						type="button"
 						onClick={() => setDetailsExpanded((open) => !open)}
 						aria-expanded={detailsExpanded}
-						className="inline-flex flex-wrap items-center gap-2 text-left text-xs text-zinc-500 transition hover:text-zinc-300"
+						className="inline-flex items-center gap-1.5 text-left text-xs text-zinc-400 transition hover:text-zinc-200"
 					>
 						<span>
-							{plugin.permissions.length}{" "}
-							{plugin.permissions.length === 1 ? "permissão" : "permissões"} ·{" "}
-							{plugin.hooks.length}{" "}
-							{plugin.hooks.length === 1 ? "hook" : "hooks"}
-						</span>
-						{sensitiveCount > 0 && (
-							<>
-								<span aria-hidden="true">·</span>
-								<span className="text-amber-300/80">
-									{sensitiveCount}{" "}
-									{sensitiveCount === 1 ? "elevada" : "elevadas"}
-								</span>
-							</>
-						)}
-						<span className="inline-flex items-center gap-1 text-zinc-400">
 							{detailsExpanded ? "Ocultar detalhes" : "Ver detalhes"}
-							<ChevronDown
-								className={cn(
-									"size-3.5 transition-transform duration-200",
-									detailsExpanded && "rotate-180",
-								)}
-							/>
 						</span>
+						<ChevronDown
+							className={cn(
+								"size-3.5 transition-transform duration-200",
+								detailsExpanded && "rotate-180",
+							)}
+						/>
 					</button>
 
 					<div className="flex flex-wrap items-center gap-1">
+						{settingsSchema && (
+							<Button
+								size="sm"
+								variant="ghost"
+								className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-zinc-200 hover:bg-white/[0.08] hover:text-white"
+								onClick={() => setSettingsOpen(true)}
+							>
+								<SlidersHorizontal className="h-3.5 w-3.5" />
+								Configurar
+							</Button>
+						)}
 						<Button
 							size="sm"
 							variant="ghost"
@@ -285,23 +281,38 @@ export function PluginCard({ plugin }: PluginCardProps) {
 				</div>
 
 				{detailsExpanded && (
-					<div className="grid gap-4 pt-2 lg:grid-cols-2">
-						<section>
-							<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
-								Permissões
-							</div>
-							<PluginPermissionList permissions={plugin.permissions} />
-						</section>
-						<section>
-							<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
-								Hooks
-							</div>
-							<PluginHookList hooks={plugin.hooks} />
-						</section>
+					<div className="space-y-3 pt-2">
+						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+							<span className="font-mono">{plugin.id}</span>
+							{plugin.author && <span>· {plugin.author}</span>}
+						</div>
+						<div className="grid gap-4 lg:grid-cols-2">
+							<section>
+								<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
+									Permissões ({plugin.permissions.length})
+								</div>
+								<PluginPermissionList permissions={plugin.permissions} />
+							</section>
+							<section>
+								<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
+									Hooks ({plugin.hooks.length})
+								</div>
+								<PluginHookList hooks={plugin.hooks} />
+							</section>
+						</div>
 					</div>
 				)}
 			</article>
 
+			{settingsOpen && (
+				<PluginSettingsModal
+					pluginId={plugin.id}
+					pluginName={plugin.name}
+					fallbackSchema={settingsSchema}
+					open={settingsOpen}
+					onOpenChange={setSettingsOpen}
+				/>
+			)}
 			{logsOpen && (
 				<PluginLogModal
 					pluginId={plugin.id}

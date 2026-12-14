@@ -24,6 +24,7 @@ export interface WatchPlayerPanelProps {
 	embedUrl?: string | null;
 	initialTimeSeconds?: number | null;
 	episodeSkipIds?: PlayerProps["episodeSkipIds"];
+	skipIntro?: { start: number; end: number } | null;
 	resumeCheckPending?: boolean;
 	resumePrompt?: ResumePrompt | null;
 	playerSrc: PlayerSrc;
@@ -36,6 +37,8 @@ export interface WatchPlayerPanelProps {
 	subtitles: SubtitleTrack[];
 	audioTracks: AudioTrack[];
 	qualities: QualityLevel[];
+	selectedQuality?: string;
+	onQualityChange?: (qualityId: string, currentTimeSeconds: number) => void;
 	durationSecondsOverride: number | null;
 	autoPlay: boolean;
 	onBack: () => void;

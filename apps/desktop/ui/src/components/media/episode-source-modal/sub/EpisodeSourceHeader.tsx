@@ -1,4 +1,5 @@
 import { Search, X } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 export function EpisodeSourceHeader({
 	animeTitle,
@@ -25,7 +26,7 @@ export function EpisodeSourceHeader({
 					type="button"
 					onClick={onClose}
 					className="flex size-10 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:text-zinc-200 sm:size-8"
-					aria-label="Close"
+					aria-label={t("common.close")}
 				>
 					<X className="size-4" />
 				</button>

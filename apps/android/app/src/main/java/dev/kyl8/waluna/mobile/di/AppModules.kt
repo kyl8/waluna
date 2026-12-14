@@ -78,8 +78,8 @@ private val coreModule = module {
     single { ApplicationScope() }
     single { SessionRequestCache(get()) }
     single { ImagePrefetchManager(androidContext(), get(), get()) }
-    single { WalunaApiClient(get(), get()) }
     single { WalunaServerDiscovery() }
+    single { WalunaApiClient(get(), get(), get()) }
     single { WalunaSettingsStore(get()) }
     single { ExternalContentStore() }
     single<WalunaRepository> { WalunaRepositoryImpl(get(), get(), get()) }

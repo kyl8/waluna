@@ -17,6 +17,8 @@ import dev.kyl8.waluna.mobile.player.NativeAudioTrack
 import dev.kyl8.waluna.mobile.player.NativeEpisode
 import dev.kyl8.waluna.mobile.player.NativePlayerOpenPayload
 import dev.kyl8.waluna.mobile.player.NativeSubtitle
+import dev.kyl8.waluna.mobile.player.buildNativeQualityOptions
+import dev.kyl8.waluna.mobile.player.extractSourceSkips
 import dev.kyl8.waluna.mobile.player.resolveEpisodeTitle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -284,6 +286,10 @@ class WatchViewModel(
                 )
                 if (!resolved.ok || resolved.url.isNullOrBlank()) error(resolved.error ?: "A source não retornou um stream reproduzível.")
                 val stream = resolved.streams.firstOrNull { it.url == resolved.url } ?: resolved.streams.firstOrNull()
+                val (qualityOptions, selectedQualityId) = buildNativeQualityOptions(resolved) { url ->
+                    api.relativeServerPath(url)
+                }
+                val sourceSkips = extractSourceSkips(resolved.streams)
                 val path = api.relativeServerPath(resolved.url)
                 val sourceFiles = current.sourceEpisodes.filterNot(SourceEpisode::isDirectoryEntry)
                 val nativeEpisodes = if (selected.isDirectoryEntry && bundle.episodes.isNotEmpty()) {
@@ -328,14 +334,16 @@ class WatchViewModel(
                     ?: 0L
                 NativePlayerOpenPayload(
                     playbackId = NativePlayerOpenPayload.buildPlaybackId("source", sourceId, animeId, selected.id, System.currentTimeMillis()),
-                    anilistId = animeId,
+                    anilistId = bundle.anime.ids?.anilist?.takeIf { it > 0 } ?: animeId,
                     malId = bundle.anime.malId,
+                    searchTitle = bundle.anime.titles?.romaji?.takeIf(String::isNotBlank) ?: bundle.anime.displayTitle,
+                    infoSource = if ((bundle.anime.ids?.anilist ?: 0) <= 0) "tmdb" else null,
                     sourceId = sourceId,
                     poster = bundle.anime.posterUrl,
                     banner = bundle.anime.backdropUrl,
                     totalEpisodes = bundle.anime.episodes,
                     streamPath = path,
-                    modeHint = "auto",
+                    modeHint = if (stream?.streamType.equals("hls", ignoreCase = true) || path.contains(".m3u8")) "hls" else "auto",
                     title = bundle.anime.displayTitle,
                     episodeTitle = episodeDisplayTitle(
                         bundle.episodes.minByOrNull { kotlin.math.abs(it.number - effectiveEpisode) }
@@ -359,6 +367,9 @@ class WatchViewModel(
                         }
                     },
                     audioTracks = emptyList<NativeAudioTrack>(),
+                    selectedQualityId = selectedQualityId,
+                    qualities = qualityOptions,
+                    sourceSkips = sourceSkips,
                 )
             }.onSuccess { request -> mutableState.value = mutableState.value.copy(resolving = false, playerRequest = request) }
                 .onFailure { mutableState.value = mutableState.value.copy(resolving = false, message = friendlySourceError(it.message, sourceId)) }

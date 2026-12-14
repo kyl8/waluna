@@ -113,36 +113,69 @@ local function is_redundant_episode_title(title, episode_number)
     or normalized == "episódio " .. n
 end
 
+local function is_public_http_url(url)
+  if type(url) ~= "string" then return false end
+  if url:sub(1, 7) ~= "http://" and url:sub(1, 8) ~= "https://" then
+    return false
+  end
+  local host = url:match("^https?://([^/:?#]+)")
+  if not host then return false end
+  local lower = host:lower()
+  if lower == "localhost"
+    or lower == "127.0.0.1"
+    or lower == "0.0.0.0"
+    or lower == "[::1]"
+    or lower:sub(1, 8) == "192.168."
+    or lower:sub(1, 3) == "10."
+  then
+    return false
+  end
+  local b = lower:match("^172%.(%d+)%.")
+  if b then
+    local second = tonumber(b)
+    if second and second >= 16 and second <= 31 then
+      return false
+    end
+  end
+  return true
+end
+
 local function get_cover_url(anime)
   if anime == nil then return nil end
-  local url = safe_get_field(anime, "coverImage")
-    or safe_get_field(anime, "cover_image")
-    or safe_get_field(anime, "cover")
-    or safe_get_field(anime, "poster")
-    or safe_get_field(anime, "image")
-    or safe_get_field(anime, "thumbnail")
-    or safe_get_field(anime, "bannerImage")
-    or safe_get_field(anime, "banner_image")
-  if type(url) ~= "string" then return nil end
-  if url:sub(1, 7) == "http://" or url:sub(1, 8) == "https://" then
-    return url
+  local candidates = {
+    safe_get_field(anime, "coverImage"),
+    safe_get_field(anime, "cover_image"),
+    safe_get_field(anime, "cover"),
+    safe_get_field(anime, "poster"),
+    safe_get_field(anime, "image"),
+    safe_get_field(anime, "thumbnail"),
+    safe_get_field(anime, "bannerImage"),
+    safe_get_field(anime, "banner_image"),
+  }
+  for _, candidate in ipairs(candidates) do
+    if is_public_http_url(candidate) then
+      return candidate
+    end
   end
   return nil
 end
 
 local function get_episode_image_url(episode)
   if episode == nil then return nil end
-  local url = safe_get_field(episode, "image")
-    or safe_get_field(episode, "thumbnail")
-  if url == nil then
-    local artwork = safe_get_field(episode, "artwork")
-    if is_object(artwork) then
-      url = safe_get_field(artwork, "thumbnail") or safe_get_field(artwork, "image")
-    end
+  local candidates = {
+    safe_get_field(episode, "image"),
+    safe_get_field(episode, "thumbnail"),
+    safe_get_field(episode, "poster"),
+  }
+  local artwork = safe_get_field(episode, "artwork")
+  if is_object(artwork) then
+    candidates[#candidates + 1] = safe_get_field(artwork, "thumbnail")
+    candidates[#candidates + 1] = safe_get_field(artwork, "image")
   end
-  if type(url) ~= "string" then return nil end
-  if url:sub(1, 7) == "http://" or url:sub(1, 8) == "https://" then
-    return url
+  for _, candidate in ipairs(candidates) do
+    if is_public_http_url(candidate) then
+      return candidate
+    end
   end
   return nil
 end
@@ -504,7 +537,6 @@ local function build_page_activity(page)
   local route = get_page_route(page) or ""
   local title = get_title(anime)
   local cover_url = get_cover_url(anime)
-  local episode_image = get_episode_image_url(episode)
   local anilist_id = get_anilist_id(anime)
   local trailer_url = get_trailer_url(anime)
   local details, state_text = get_page_text(page, anime)
@@ -617,6 +649,9 @@ local function build_watch_activity(status_override)
   local large_text = nil
   if cover_url and not config.privacyMode then
     large_image = cover_url
+    large_text = title
+  elseif episode_image and not config.privacyMode then
+    large_image = episode_image
     large_text = title
   end
 

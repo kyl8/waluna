@@ -48,7 +48,7 @@ interface SourceSubtitleItem {
 	title?: string;
 }
 
-interface SourceStreamItem {
+export interface SourceStreamItem {
 	id?: string;
 	url: string;
 	streamType?: string;
@@ -56,6 +56,7 @@ interface SourceStreamItem {
 	resolution?: string;
 	title?: string;
 	subtitles?: SourceSubtitleItem[];
+	raw?: SerializableRecord;
 }
 
 type AudioPreference = "sub" | "dub" | "auto";

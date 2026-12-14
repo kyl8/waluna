@@ -33,9 +33,9 @@ const TTL_CALENDAR: Duration = Duration::from_secs(30 * 60);
 const TTL_SEARCH: Duration = Duration::from_secs(15 * 60);
 const TTL_EPISODES: Duration = Duration::from_secs(60 * 60);
 const TTL_GENRES: Duration = Duration::from_secs(6 * 60 * 60);
-const ENRICHMENT_CACHE_VERSION: &str = "waluna_v14";
+const ENRICHMENT_CACHE_VERSION: &str = "waluna_v16";
 const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] =
-    &["waluna_v13", "waluna_v11", "waluna_v10", "waluna_v9", "waluna_v8"];
+    &["waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11", "waluna_v10", "waluna_v9", "waluna_v8"];
 const OUTAGE_CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Try to get a cached response. Returns body with cached=true flag.
@@ -245,6 +245,7 @@ pub struct SearchAnimeQuery {
     pub episodes_max: Option<i32>,
     pub duration_min: Option<i32>,
     pub duration_max: Option<i32>,
+    pub locale: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -277,9 +278,11 @@ pub struct EpisodePathQuery {
 
 /// GET /anime/search
 pub async fn search_anime(Query(params): Query<SearchAnimeQuery>) -> AppResult<impl IntoResponse> {
+    let locale = metadata_cache::normalize_locale(params.locale.as_deref());
     let key = cache_key(&[
         "search_anime",
         ENRICHMENT_CACHE_VERSION,
+        &locale,
         params.name.as_deref().unwrap_or(""),
         params.genre.as_deref().unwrap_or(""),
         params.source.as_deref().unwrap_or("auto"),
@@ -361,10 +364,19 @@ pub async fn search_anime(Query(params): Query<SearchAnimeQuery>) -> AppResult<i
         service.get_popular(forced_source, pagination).await
     } else {
         service
-            .advanced_search(&filters, forced_source, pagination)
+            .advanced_search_with_locale(&filters, forced_source, pagination, &locale)
             .await
     };
-    finish_catalog_response(&key, pagination, forced_source, "search", TTL_SEARCH, search_result).await
+    finish_catalog_response_with_locale(
+        &key,
+        pagination,
+        forced_source,
+        "search",
+        TTL_SEARCH,
+        &locale,
+        search_result,
+    )
+    .await
 }
 
 async fn finish_catalog_response(
@@ -375,11 +387,32 @@ async fn finish_catalog_response(
     ttl: Duration,
     result: AppResult<(Vec<AnimeSummary>, &'static str)>,
 ) -> AppResult<Json<serde_json::Value>> {
+    finish_catalog_response_with_locale(
+        key,
+        pagination,
+        forced_source,
+        strategy,
+        ttl,
+        "pt-BR",
+        result,
+    )
+    .await
+}
+
+async fn finish_catalog_response_with_locale(
+    key: &str,
+    pagination: Pagination,
+    forced_source: Option<&str>,
+    strategy: &str,
+    ttl: Duration,
+    locale: &str,
+    result: AppResult<(Vec<AnimeSummary>, &'static str)>,
+) -> AppResult<Json<serde_json::Value>> {
     let (results, provider) = match result {
         Ok(value) => value,
         Err(error) => return cache_get_stale(key).await.map(Json).ok_or(error),
     };
-    let data = enricher::prepare_catalog_summaries(results);
+    let data = enricher::prepare_catalog_summaries_locale(results, locale);
     let response = PaginatedAnimeResponse {
         ok: true,
         cached: false,
@@ -874,15 +907,9 @@ pub async fn get_episodes(
 
     // Each AniList ID represents a single anime entry (continuous episodes 1..N).
     // Normalize AniZip's TVDB arc-based season splits so long-running anime
-    // (e.g. Naruto Shippuden, One Piece) are not broken into bogus Season 1..21 tabs.
-    for ep in &mut episodes {
-        ep.season_number = Some(1);
-    }
-    episodes.sort_by(|a, b| {
-        a.number
-            .cmp(&b.number)
-            .then_with(|| a.absolute_number.cmp(&b.absolute_number))
-    });
+    // (e.g. Naruto Shippuden, One Piece) use continuous episode numbers (1..N)
+    // instead of resetting to 1 on every arc/season tab.
+    normalize_continuous_anime_episodes(&mut episodes);
 
     let episodes_ttl = if episodes.iter().any(|ep| ep.source.translated) {
         TTL_EPISODES
@@ -904,6 +931,44 @@ pub async fn get_episodes(
     let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
     cache_set(&key, &json_val, episodes_ttl).await;
     Ok(Json(json_val))
+}
+
+fn normalize_continuous_anime_episodes(episodes: &mut [crate::domain::models::Episode]) {
+    let mut seasons = std::collections::HashSet::new();
+    let mut seen_numbers = std::collections::HashSet::new();
+    let mut has_duplicate_numbers = false;
+
+    for ep in episodes.iter() {
+        if let Some(season) = ep.season_number.filter(|&s| s > 0) {
+            seasons.insert(season);
+        }
+        if ep.number > 0 && !seen_numbers.insert(ep.number) {
+            has_duplicate_numbers = true;
+        }
+    }
+
+    let spans_multiple_seasons = seasons.len() > 1;
+    let has_absolute_numbers = episodes
+        .iter()
+        .any(|ep| ep.absolute_number.is_some_and(|abs| abs > 0));
+
+    if (spans_multiple_seasons || has_duplicate_numbers) && has_absolute_numbers {
+        for ep in episodes.iter_mut() {
+            if let Some(abs) = ep.absolute_number.filter(|&abs| abs > 0) {
+                ep.number = abs;
+            }
+        }
+    }
+
+    for ep in episodes.iter_mut() {
+        ep.season_number = Some(1);
+    }
+
+    episodes.sort_by(|a, b| {
+        a.number
+            .cmp(&b.number)
+            .then_with(|| a.absolute_number.cmp(&b.absolute_number))
+    });
 }
 
 fn anime_detail_from_summary(summary: &AnimeSummary) -> AnimeDetail {
@@ -985,15 +1050,19 @@ mod tests {
     #[test]
     fn stale_cache_candidates_include_compatible_response_versions() {
         assert_eq!(
-            stale_cache_candidates("v2:trending:waluna_v14:auto:1:12"),
+            stale_cache_candidates("v2:trending:waluna_v16:auto:1:12"),
             vec![
+                "v2:trending:waluna_v16:auto:1:12",
+                "v2:trending:waluna_v16:auto:1",
+                "v2:trending:waluna_v15:auto:1:12",
                 "v2:trending:waluna_v14:auto:1:12",
-                "v2:trending:waluna_v14:auto:1",
                 "v2:trending:waluna_v13:auto:1:12",
                 "v2:trending:waluna_v11:auto:1:12",
                 "v2:trending:waluna_v10:auto:1:12",
                 "v2:trending:waluna_v9:auto:1:12",
                 "v2:trending:waluna_v8:auto:1:12",
+                "v2:trending:waluna_v15:auto:1",
+                "v2:trending:waluna_v14:auto:1",
                 "v2:trending:waluna_v13:auto:1",
                 "v2:trending:waluna_v11:auto:1",
                 "v2:trending:waluna_v10:auto:1",
@@ -1001,6 +1070,44 @@ mod tests {
                 "v2:trending:waluna_v8:auto:1",
             ]
         );
+    }
+
+    #[test]
+    fn continuous_long_anime_promotes_absolute_numbers_across_tvdb_seasons() {
+        use crate::domain::models::{Episode, EpisodeAnimeId, EpisodeArtwork, EpisodeSource, EpisodeTitles};
+
+        let mk_ep = |season: i32, number: i32, abs: i32, title: &str| Episode {
+            id: format!("ep-{abs}"),
+            anime_id: EpisodeAnimeId { anilist: 21, tvdb: Some(81797) },
+            number,
+            absolute_number: Some(abs),
+            season_number: Some(season),
+            titles: EpisodeTitles {
+                display: title.into(),
+                english: Some(title.into()),
+                portuguese: None,
+                native: None,
+            },
+            synopsis: None,
+            air_date: None,
+            runtime: None,
+            aired: true,
+            artwork: EpisodeArtwork { thumbnail: None },
+            source: EpisodeSource { provider: "anizip".into(), translated: true },
+        };
+
+        let mut eps = vec![
+            mk_ep(1, 1, 1, "Ep 1"),
+            mk_ep(2, 1, 9, "Usopp"),
+            mk_ep(3, 1, 31, "Arlong"),
+            mk_ep(1, 2, 2, "Ep 2"),
+        ];
+
+        normalize_continuous_anime_episodes(&mut eps);
+
+        let numbers: Vec<i32> = eps.iter().map(|ep| ep.number).collect();
+        assert_eq!(numbers, vec![1, 2, 9, 31]);
+        assert!(eps.iter().all(|ep| ep.season_number == Some(1)));
     }
 
     #[test]

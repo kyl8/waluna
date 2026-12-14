@@ -14,6 +14,26 @@ vi.mock("@/hooks/usePlugins", () => ({
 	usePluginStorage: () => ({ data: { data: [] }, isLoading: false }),
 	useDeletePluginStorage: () => ({ mutate: vi.fn(), isPending: false }),
 	useTestPluginHook: () => ({ mutate: vi.fn(), isPending: false }),
+	usePluginSettings: () => ({
+		data: { ok: true, pluginId: "discord-rpc", schema: null, values: {} },
+		isLoading: false,
+	}),
+	useSavePluginSettings: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+let mockSettingsSchemas: Array<{ pluginId: string; title: string; fields: unknown[] }> =
+	[];
+
+vi.mock("@/hooks/usePluginUiSlots", () => ({
+	usePluginUiSlots: () => ({
+		data: {
+			ok: true,
+			count: 0,
+			data: [],
+			settings: mockSettingsSchemas,
+			styles: [],
+		},
+	}),
 }));
 
 function makePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
@@ -55,25 +75,36 @@ describe("PluginCard overhaul", () => {
 
 		expect(screen.getByText("Discord RPC")).toBeTruthy();
 		expect(screen.getByText("Ativo")).toBeTruthy();
-		expect(screen.getByText("3 permissões · 2 hooks")).toBeTruthy();
-		expect(screen.getByText("2 elevadas")).toBeTruthy();
 		expect(screen.getByText("Armazenamento")).toBeTruthy();
 		expect(screen.getByText("Testar hook")).toBeTruthy();
 
-		// Raw permission chips start collapsed to avoid visual clutter.
+		// Technical metadata, permission chips, and hooks stay hidden until expanded.
 		expect(screen.queryByText("discord:rpc")).toBeNull();
+		expect(screen.queryByText("discord-rpc")).toBeNull();
 
 		fireEvent.click(screen.getByRole("button", { name: /Ver detalhes/i }));
+		expect(screen.getByText("discord-rpc")).toBeTruthy();
 		expect(screen.getByText("discord:rpc")).toBeTruthy();
 		expect(screen.getByText("on_stream_started")).toBeTruthy();
 	});
 
 	it("localizes disabled plugin badges cleanly", () => {
+		mockSettingsSchemas = [];
 		renderCard(
 			<PluginCard
 				plugin={makePlugin({ enabled: false, runtimeStatus: "disabled" })}
 			/>,
 		);
 		expect(screen.getByText("Desativado")).toBeTruthy();
+		expect(screen.queryByText("Configurar")).toBeNull();
+	});
+
+	it("shows Configurar button when plugin registers settings schema", () => {
+		mockSettingsSchemas = [
+			{ pluginId: "discord-rpc", title: "Config", fields: [] },
+		];
+		renderCard(<PluginCard plugin={makePlugin()} />);
+		expect(screen.getByText("Configurar")).toBeTruthy();
+		mockSettingsSchemas = [];
 	});
 });

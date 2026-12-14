@@ -65,7 +65,7 @@ pub fn permission_for_api(module: &str, method: &str) -> Option<&'static str> {
         ("settings", "get" | "all") => Some("settings:read"),
         ("settings", _) => Some("settings:write"),
         ("navigation", _) => Some("navigation:control"),
-        ("assets", "write" | "write_base64" | "write_json") => Some("assets:write"),
+        ("assets", "write" | "write_base64" | "write_bytes" | "write_json") => Some("assets:write"),
         ("assets", _) => Some("assets:read"),
         ("schedule", "status") => Some("schedule:read"),
         ("schedule", _) => Some("schedule:write"),
@@ -77,6 +77,9 @@ pub fn permission_for_api(module: &str, method: &str) -> Option<&'static str> {
         ("ui", "emit") => Some("ui:event"),
         ("ui", "open_modal" | "close_modal") => Some("ui:modal"),
         ("ui", "register_theme") => Some("ui:theme"),
+        ("ui", "set_style" | "clear_style") => Some("ui:style"),
+        ("ui", "set_native_cursors" | "clear_native_cursors") => Some("ui:cursor"),
+        ("ui", "register_settings" | "get_settings") => Some("ui:settings"),
         (
             "ui",
             "add_button" | "add_sidebar_item" | "add_player_button" | "add_anime_action"

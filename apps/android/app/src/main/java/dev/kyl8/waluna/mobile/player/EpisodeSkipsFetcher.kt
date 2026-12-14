@@ -30,8 +30,26 @@ class EpisodeSkipsFetcher(
         val durationSec = durationMs / 1_000.0
         if (!durationSec.isFinite() || durationSec <= 0.0) return emptyList()
         val episode = resolveEpisodeNumber(payload) ?: return emptyList()
-        val anilistId = payload.anilistId.takeIf { it > 0 }
-        val malId = payload.malId?.takeIf { it > 0 } ?: anilistId?.let { resolveMalIdFromAniList(it) }
+        val isTmdb = payload.infoSource?.equals("tmdb", ignoreCase = true) == true
+        var anilistId = if (!isTmdb) payload.anilistId.takeIf { it > 0 } else null
+        var malId = payload.malId?.takeIf { it > 0 }
+        if (anilistId != null && malId == null) {
+            malId = resolveMalIdFromAniList(anilistId)
+        }
+        if (anilistId == null || malId == null) {
+            val titles = listOfNotNull(payload.searchTitle, payload.title)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("Sem título", ignoreCase = true) }
+                .distinct()
+            for (searchTitle in titles) {
+                val resolved = resolveIdsByTitleFromAniList(searchTitle)
+                if (resolved != null) {
+                    if (anilistId == null) anilistId = resolved.first
+                    malId = malId ?: resolved.second
+                    break
+                }
+            }
+        }
         if (malId == null && anilistId == null) return emptyList()
 
         val found = linkedMapOf<String, SkipSegment>()
@@ -85,6 +103,37 @@ class EpisodeSkipsFetcher(
             } else {
                 val decoded = json.decodeFromString<AniListMalResponse>(response.bodyAsText())
                 decoded.data?.media?.idMal?.takeIf { it > 0 }
+            }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            null
+        }
+    }
+
+    private suspend fun resolveIdsByTitleFromAniList(title: String): Pair<Int?, Int?>? {
+        return try {
+            val response = http.post(ANILIST_GRAPHQL_URL) {
+                timeout {
+                    connectTimeoutMillis = REQUEST_TIMEOUT_MS
+                    requestTimeoutMillis = REQUEST_TIMEOUT_MS
+                    socketTimeoutMillis = REQUEST_TIMEOUT_MS
+                }
+                contentType(ContentType.Application.Json)
+                setBody(
+                    GraphQlRequest(
+                        query = ANILIST_SEARCH_IDS_QUERY,
+                        variables = mapOf("search" to title),
+                    ),
+                )
+            }
+            if (!response.status.isSuccess()) {
+                null
+            } else {
+                val decoded = json.decodeFromString<AniListMalResponse>(response.bodyAsText())
+                val media = decoded.data?.media ?: return null
+                val aid = media.id?.takeIf { it > 0 }
+                val mid = media.idMal?.takeIf { it > 0 }
+                if (aid == null && mid == null) null else (aid to mid)
             }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -157,6 +206,7 @@ class EpisodeSkipsFetcher(
 
     @Serializable
     private data class AniListMalMedia(
+        val id: Int? = null,
         val idMal: Int? = null,
     )
 
@@ -167,6 +217,7 @@ class EpisodeSkipsFetcher(
         private const val ANILIST_GRAPHQL_URL = "https://graphql.anilist.co"
         private const val ANIMESKIP_PUBLIC_CLIENT = "ZGfO0sMF3eCwLYf8yMSCJjlynwNGRXWE"
         private const val ANILIST_MAL_ID_QUERY = "query(\$id: Int) { Media(id: \$id, type: ANIME) { idMal } }"
+        private const val ANILIST_SEARCH_IDS_QUERY = "query(\$search: String) { Media(search: \$search, type: ANIME) { id idMal } }"
         private const val ANIMESKIP_QUERY = """query WalunaSkipTimes(${'$'}id: String!) {
             findShowsByExternalId(service: ANILIST, serviceId: ${'$'}id) {
                 episodes { number absoluteNumber baseDuration timestamps { at type { name } } }
@@ -274,12 +325,14 @@ internal fun parseAnimeSkipResponse(
     if (episode <= 0 || !durationSec.isFinite() || durationSec <= 0.0) return emptyList()
     val envelope = runCatching { json.decodeFromString<AnimeSkipEnvelope>(body) }.getOrNull() ?: return emptyList()
     val episodes = envelope.data?.findShowsByExternalId.orEmpty().flatMap { it.episodes }
-    val matches = episodes.filter { entry ->
-        val num = (entry.absoluteNumber?.takeIf(String::isNotBlank) ?: entry.number)?.toDoubleOrNull()
-        num != null && abs(num - episode.toDouble()) < 0.01 && matchesDuration(entry.baseDuration, durationSec)
-    }
-    if (matches.size != 1) return emptyList()
-    val points = matches[0].timestamps
+    val bestMatch = episodes
+        .filter { entry ->
+            val num = (entry.absoluteNumber?.takeIf(String::isNotBlank) ?: entry.number)?.toDoubleOrNull()
+            num != null && abs(num - episode.toDouble()) < 0.01 && matchesDuration(entry.baseDuration, durationSec)
+        }
+        .minByOrNull { abs((it.baseDuration ?: durationSec) - durationSec) }
+        ?: return emptyList()
+    val points = bestMatch.timestamps
         .filter { it.at.isFinite() }
         .sortedBy { it.at }
     val out = linkedMapOf<String, SkipSegment>()

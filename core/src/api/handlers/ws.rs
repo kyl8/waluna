@@ -634,12 +634,7 @@ pub(crate) fn is_allowed_origin_str(origin: &str) -> bool {
 }
 
 fn is_private_addr(addr: IpAddr) -> bool {
-    match addr {
-        IpAddr::V4(ip) => {
-            ip.is_loopback() || ip.is_private() || ip.octets()[0] == 169 && ip.octets()[1] == 254
-        }
-        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-    }
+    crate::network::is_private_ip(addr)
 }
 
 #[cfg(test)]

@@ -47,6 +47,8 @@ class PlayerViewModel(
     val loadState: StateFlow<PlayerLoadState> = mutableLoadState.asStateFlow()
     private val mutableRemoteSkipSegments = MutableStateFlow<List<SkipSegment>>(emptyList())
     val remoteSkipSegments: StateFlow<List<SkipSegment>> = mutableRemoteSkipSegments.asStateFlow()
+    private val mutableActivePayload = MutableStateFlow<NativePlayerOpenPayload?>(null)
+    val activePayload: StateFlow<NativePlayerOpenPayload?> = mutableActivePayload.asStateFlow()
 
     private var payload: NativePlayerOpenPayload? = null
     private var ticketJob: Job? = null
@@ -64,6 +66,7 @@ class PlayerViewModel(
     fun initialize(request: NativePlayerOpenPayload) {
         if (payload?.playbackId == request.playbackId) return
         payload = request
+        mutableActivePayload.value = request
         preparedUri = null
         skipLookupJob?.cancel()
         skipLookupJob = null
@@ -95,8 +98,29 @@ class PlayerViewModel(
     fun chooseStartOver() {
         val request = payload ?: return
         payload = request.copy(startMs = 0L)
+        mutableActivePayload.value = payload
         allowServerResume = false
         lastKnownPositionMs = 0L
+        requestTicket()
+    }
+
+    fun selectQuality(option: NativeQualityOption) {
+        val current = payload ?: return
+        if (current.streamPath == option.streamPath && current.selectedQualityId == option.id) return
+        val currentPositionMs = (mutableLoadState.value as? PlayerLoadState.Ready)
+            ?.engine?.state?.value?.positionMs?.coerceAtLeast(0L)
+            ?: lastKnownPositionMs.coerceAtLeast(0L)
+        val updated = current.copy(
+            streamPath = option.streamPath,
+            modeHint = option.modeHint,
+            selectedQualityId = option.id,
+            startMs = currentPositionMs,
+        )
+        payload = updated
+        mutableActivePayload.value = updated
+        lastKnownPositionMs = currentPositionMs
+        allowServerResume = false
+        preparedUri = null
         requestTicket()
     }
 

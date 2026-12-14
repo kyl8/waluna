@@ -13,7 +13,7 @@ use crate::infra::profiles::{
 };
 
 use super::quickjs_runtime::QuickJsSourceRuntime;
-use super::runtime::SourceRuntime;
+use super::runtime::{SourceBrowserInspector, SourceRuntime};
 use super::types::{
     EpisodeResult, LoadedSource, RuntimeSourceAuthContext, SearchResult, SourceAuthConfig,
     SourceContext, SourceError, SourceErrorCode, SourceInfo, SourceManifest, SourceStatus,
@@ -100,17 +100,24 @@ impl SourceManager {
         Self::with_profiles_and_pool(profiles, None)
     }
 
+    pub fn default_sources_dir() -> PathBuf {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let root = resolve_project_root();
+        [
+            root.join("core/bundled/sources"),
+            root.join("bundled/sources"),
+            root.join("sources"),
+        ]
+        .into_iter()
+        .find(|path| path.join("index.json").is_file())
+        .unwrap_or_else(|| cwd.join("sources"))
+    }
+
     pub fn with_profiles_and_pool(
         profiles: ProfileManager,
         pool: Option<sqlx::SqlitePool>,
     ) -> Self {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let root = resolve_project_root();
-        let sources_dir = [root.join("core/bundled/sources"), root.join("bundled/sources"), root.join("sources")]
-            .into_iter().find(|path| path.join("index.json").is_file())
-            .unwrap_or_else(|| cwd.join("sources"));
-
-        Self::with_profiles_pool_and_paths(profiles, pool, sources_dir)
+        Self::with_profiles_pool_and_paths(profiles, pool, Self::default_sources_dir())
     }
 
     pub fn with_profiles_pool_and_paths(
@@ -118,13 +125,25 @@ impl SourceManager {
         pool: Option<sqlx::SqlitePool>,
         sources_dir: PathBuf,
     ) -> Self {
+        Self::with_profiles_pool_paths_and_browser(profiles, pool, sources_dir, None)
+    }
+
+    pub fn with_profiles_pool_paths_and_browser(
+        profiles: ProfileManager,
+        pool: Option<sqlx::SqlitePool>,
+        sources_dir: PathBuf,
+        browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
+    ) -> Self {
         let manifest_path = sources_dir.join("index.json");
 
         Self {
             inner: Arc::new(SourceManagerInner {
                 sources_dir: sources_dir.clone(),
                 manifest_path,
-                runtime: Arc::new(QuickJsSourceRuntime::new(sources_dir, profiles.clone())),
+                runtime: Arc::new(
+                    QuickJsSourceRuntime::new(sources_dir, profiles.clone())
+                        .with_browser_inspector(browser_inspector),
+                ),
                 profiles,
                 db: pool,
                 sources: RwLock::new(HashMap::new()),

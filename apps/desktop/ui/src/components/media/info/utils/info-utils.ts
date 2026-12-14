@@ -1,3 +1,5 @@
+import { translateInfoTab } from "@/lib/i18n";
+
 export function extractYouTubeId(url: string): string | null {
 	try {
 		const parsed = new URL(url);
@@ -39,7 +41,5 @@ export function heroImageOf(anime: {
 }
 
 export function tabLabel(tab: string) {
-	if (tab === "Relations") return "Details";
-	if (tab === "Recommendations") return "More Like This";
-	return tab;
+	return translateInfoTab(tab);
 }

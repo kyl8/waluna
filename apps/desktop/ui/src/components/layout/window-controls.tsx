@@ -1,5 +1,5 @@
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
-import { Cpu, Maximize2, MemoryStick, Minus, Server, Thermometer, X } from "lucide-react";
+import { Copy, Cpu, MemoryStick, Minus, Server, Square, Thermometer, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { pickNetworkAddress, useNetworkAddresses } from "@/hooks/useNetworkAddresses";
@@ -9,7 +9,6 @@ import {
 	type TopBarPreferences,
 	type TopBarSlot,
 } from "@/lib/settings";
-import { cn } from "@/lib/utils";
 
 type WindowAction = "minimize" | "maximize" | "close";
 type WalunaDesktopWindow = Window & {
@@ -52,20 +51,10 @@ function formatTopBarClock(now: Date): { date: string; time: string } {
 	};
 }
 
-const controls: Array<{
-	action: WindowAction;
-	label: string;
-	icon: typeof Minus;
-	danger?: boolean;
-}> = [
-	{ action: "minimize", label: "Minimizar", icon: Minus },
-	{ action: "maximize", label: "Maximizar", icon: Maximize2 },
-	{ action: "close", label: "Fechar", icon: X, danger: true },
-];
-
 export function WindowControls() {
 	const [desktop, setDesktop] = useState(false);
 	const [appWindow, setAppWindow] = useState<TauriWindow | null>(null);
+	const [isMaximized, setIsMaximized] = useState(false);
 	const [topBar, setTopBar] = useState<TopBarPreferences>(
 		() => getAppearancePreferences().topBar,
 	);
@@ -164,20 +153,68 @@ export function WindowControls() {
 	useEffect(() => {
 		if (!desktop || !appWindow) return;
 
-		const handleMouseDown = (event: MouseEvent) => {
-			if (!shouldStartWindowDrag(event) || event.detail > 1) return;
-			event.preventDefault();
+		let unlistenResize: (() => void) | null = null;
+		const syncMaximized = () => {
+			void appWindow
+				.isMaximized()
+				.then(setIsMaximized)
+				.catch(() => {});
+		};
+		syncMaximized();
+		void appWindow
+			.onResized(syncMaximized)
+			.then((fn) => {
+				unlistenResize = fn;
+			})
+			.catch(() => {});
+
+		let dragThresholdPx = 5;
+		let pendingDrag: { x: number; y: number } | null = null;
+
+		const clearPendingDrag = () => {
+			if (!pendingDrag) return;
+			pendingDrag = null;
+			window.removeEventListener("mousemove", handleMouseMove, true);
+			window.removeEventListener("mouseup", clearPendingDrag, true);
+			window.removeEventListener("blur", clearPendingDrag);
+		};
+
+		const handleMouseMove = (event: MouseEvent) => {
+			if (!pendingDrag) return;
+			if ((event.buttons & 1) !== 1) {
+				clearPendingDrag();
+				return;
+			}
+			if (
+				Math.hypot(event.clientX - pendingDrag.x, event.clientY - pendingDrag.y) <
+				dragThresholdPx
+			) {
+				return;
+			}
+			clearPendingDrag();
 			void startWindowDrag(appWindow);
 		};
+
+		const handleMouseDown = (event: MouseEvent) => {
+			if (!shouldStartWindowDrag(event) || event.detail > 1) return;
+			clearPendingDrag();
+			pendingDrag = { x: event.clientX, y: event.clientY };
+			window.addEventListener("mousemove", handleMouseMove, true);
+			window.addEventListener("mouseup", clearPendingDrag, true);
+			window.addEventListener("blur", clearPendingDrag);
+		};
 		const handleDoubleClick = (event: MouseEvent) => {
+			clearPendingDrag();
 			if (!shouldStartWindowDrag(event)) return;
 			event.preventDefault();
-			void runWindowAction(appWindow, "maximize");
+			void runWindowAction(appWindow, "maximize", setIsMaximized);
 		};
 
 		window.addEventListener("mousedown", handleMouseDown, true);
 		window.addEventListener("dblclick", handleDoubleClick, true);
 		return () => {
+			clearPendingDrag();
+			unlistenResize?.();
 			window.removeEventListener("mousedown", handleMouseDown, true);
 			window.removeEventListener("dblclick", handleDoubleClick, true);
 		};
@@ -192,7 +229,6 @@ export function WindowControls() {
 	const clockNode: ReactNode = clockActive ? (
 		<div
 			key="clock"
-			data-tauri-drag-region
 			className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium tracking-tight text-zinc-100/90 tabular-nums"
 		>
 			{topBar.showDate && <span>{clock.date}</span>}
@@ -256,7 +292,6 @@ export function WindowControls() {
 		visibleMetricItems.length > 0 ? (
 			<div
 				key="metrics"
-				data-tauri-drag-region
 				className="flex items-center gap-3 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
 			>
 				{visibleMetricItems}
@@ -272,7 +307,6 @@ export function WindowControls() {
 		slots[topBar.serverPosition].push(
 			<span
 				key="server"
-				data-tauri-drag-region
 				className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
 				title={`IP na rede · ${serverAddress.name}`}
 			>
@@ -287,23 +321,17 @@ export function WindowControls() {
 
 	return (
 		<div
-			data-tauri-drag-region
+			data-waluna-window-drag-bar="true"
 			className="waluna-desktop-chrome fixed inset-x-0 top-0 z-[210] flex h-9 items-center justify-between bg-transparent px-2 select-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]"
 		>
 			{/* Left slot */}
-			<div
-				data-tauri-drag-region
-				className="flex min-w-0 items-center gap-4 pl-1.5"
-			>
+			<div className="flex min-w-0 items-center gap-4 pl-1.5">
 				{slots.left}
 			</div>
 
 			{/* Center slot */}
 			{slots.center.length > 0 && (
-				<div
-					data-tauri-drag-region
-					className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-4"
-				>
+				<div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-4">
 					{slots.center}
 				</div>
 			)}
@@ -311,34 +339,52 @@ export function WindowControls() {
 			{/* Right slot + window controls */}
 			<div className="flex items-center gap-3">
 				{slots.right.length > 0 && (
-					<div
-						data-tauri-drag-region
-						className="hidden items-center gap-4 sm:flex"
-					>
+					<div className="hidden items-center gap-4 sm:flex">
 						{slots.right}
 					</div>
 				)}
 
-				<div className="flex items-center gap-0.5">
-					{controls.map((control) => {
-						const Icon = control.icon;
-						return (
-							<button
-								key={control.action}
-								type="button"
-								aria-label={control.label}
-								title={control.label}
-								onClick={() => runWindowAction(appWindow, control.action)}
-								className={cn(
-									"flex size-7 items-center justify-center rounded-md text-zinc-300 transition-colors",
-									"bg-transparent hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50",
-									control.danger && "hover:bg-red-500/80 hover:text-white",
-								)}
-							>
-								<Icon className="size-4" />
-							</button>
-						);
-					})}
+				<div
+					data-waluna-no-window-drag="true"
+					className="flex items-center gap-1"
+				>
+					<button
+						type="button"
+						aria-label="Minimizar"
+						title="Minimizar"
+						onClick={() =>
+							void runWindowAction(appWindow, "minimize", setIsMaximized)
+						}
+						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+					>
+						<Minus className="size-4" />
+					</button>
+					<button
+						type="button"
+						aria-label={isMaximized ? "Restaurar janela" : "Maximizar janela"}
+						title={isMaximized ? "Restaurar janela" : "Maximizar janela"}
+						onClick={() =>
+							void runWindowAction(appWindow, "maximize", setIsMaximized)
+						}
+						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+					>
+						{isMaximized ? (
+							<Copy className="size-3.5" />
+						) : (
+							<Square className="size-3.5" />
+						)}
+					</button>
+					<button
+						type="button"
+						aria-label="Fechar para a bandeja"
+						title="Fechar para a bandeja"
+						onClick={() =>
+							void runWindowAction(appWindow, "close", setIsMaximized)
+						}
+						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-red-500/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+					>
+						<X className="size-4" />
+					</button>
 				</div>
 			</div>
 		</div>
@@ -352,7 +398,8 @@ function shouldStartWindowDrag(event: MouseEvent) {
 	if (!(target instanceof Element)) return event.clientY <= 36;
 
 	const inDragRegion =
-		event.clientY <= 36 || Boolean(target.closest("[data-tauri-drag-region]"));
+		event.clientY <= 36 ||
+		Boolean(target.closest("[data-waluna-window-drag-bar]"));
 	if (!inDragRegion) return false;
 
 	return !target.closest(
@@ -374,13 +421,29 @@ function shouldStartWindowDrag(event: MouseEvent) {
 async function runWindowAction(
 	appWindow: TauriWindow | null,
 	action: WindowAction,
+	onMaximizedChange?: (maximized: boolean) => void,
 ) {
 	if (!appWindow) return;
 	if (action === "minimize") {
-		window.dispatchEvent(new CustomEvent("waluna:desktop-hidden"));
 		await appWindow.minimize();
-	} else if (action === "maximize") await appWindow.toggleMaximize();
-	else await appWindow.close();
+		return;
+	}
+	if (action === "maximize") {
+		try {
+			const current = await appWindow.isMaximized();
+			if (current) {
+				await appWindow.unmaximize();
+				onMaximizedChange?.(false);
+			} else {
+				await appWindow.maximize();
+				onMaximizedChange?.(true);
+			}
+		} catch {
+			await appWindow.toggleMaximize();
+		}
+		return;
+	}
+	await appWindow.close();
 }
 
 async function startWindowDrag(appWindow: TauriWindow | null) {

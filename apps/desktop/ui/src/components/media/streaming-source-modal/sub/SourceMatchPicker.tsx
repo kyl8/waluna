@@ -33,13 +33,13 @@ export function SourceMatchPicker({
 	if (loading) {
 		return (
 			<div
-				className="mx-auto flex w-[88%] max-w-[560px] flex-col gap-2 pt-1 pb-4"
+				className="flex flex-col gap-2 pt-1 pb-4"
 				aria-busy="true"
 			>
 				{LOADING_CANDIDATES.map((slot) => (
 					<div
 						key={slot}
-						className="flex min-h-[82px] items-center gap-3 rounded-xl border border-zinc-900 bg-zinc-950 px-3 py-3"
+						className="flex min-h-[76px] items-center gap-3 rounded-xl bg-zinc-900/40 px-3 py-3"
 					>
 						{showImages && <Skeleton width={40} height={56} borderRadius={6} />}
 						<p className="min-w-0 flex-1 text-sm font-semibold leading-snug">
@@ -70,15 +70,15 @@ export function SourceMatchPicker({
 			)}
 
 			{!error && candidates.length > 0 && (
-				<div className="episode-source-scrollbar min-h-0 flex-1 overflow-y-auto">
-					<div className="mx-auto flex w-[88%] max-w-[560px] flex-col gap-2 pt-1 pb-4">
+				<div className="episode-source-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
+					<div className="flex flex-col gap-2 pt-1 pb-4">
 						{candidates.map((candidate) => (
 							<div
 								key={
 									sourceAnimeIdFromCandidate(candidate, source) ||
 									sourceCandidateTitle(candidate)
 								}
-								className="flex min-h-[82px] w-full items-center justify-between gap-4 rounded-xl border border-zinc-900 bg-zinc-950 px-3 py-3 transition hover:border-zinc-800 hover:bg-zinc-900/70"
+								className="flex min-h-[76px] w-full items-center justify-between gap-4 rounded-xl bg-zinc-900/40 px-3 py-3 transition hover:bg-zinc-900/70"
 							>
 								<div className="flex min-w-0 flex-1 items-center gap-3">
 									{showImages && sourceCandidatePoster(candidate) && (
@@ -111,7 +111,7 @@ export function SourceMatchPicker({
 				</div>
 			)}
 
-			<div className="sticky bottom-0 z-10 shrink-0 border-t border-zinc-900/70 bg-zinc-950 px-5 py-3">
+			<div className="sticky bottom-0 z-10 shrink-0 bg-zinc-950 pt-3">
 				<Button
 					variant="ghost"
 					className="rounded-md text-zinc-400 hover:bg-zinc-900 hover:text-white"

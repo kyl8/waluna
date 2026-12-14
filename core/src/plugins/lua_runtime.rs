@@ -346,12 +346,23 @@ fn install_waluna_api(
     } else {
         install_denied_module_proxy(lua, &waluna, "storage")?;
     }
-    if permissions.allows_any(&["ui:toast", "ui:event", "ui:modal", "ui:theme", "ui:slot"]) {
+    if permissions.allows_any(&[
+        "ui:toast",
+        "ui:event",
+        "ui:modal",
+        "ui:theme",
+        "ui:style",
+        "ui:cursor",
+        "ui:settings",
+        "ui:slot",
+    ]) {
         install_ui_api(
             lua,
             &waluna,
             &permissions,
             &plugin.manifest.id,
+            &plugin.plugin_dir,
+            &plugin.storage_dir,
             services,
             config,
         )?;
@@ -549,6 +560,8 @@ fn install_ui_api(
     waluna: &mlua::Table,
     permissions: &PermissionSet,
     plugin_id: &str,
+    plugin_dir: &Path,
+    storage_dir: &Path,
     services: &PluginRuntimeServices,
     config: &PluginConfig,
 ) -> Result<(), String> {
@@ -805,6 +818,196 @@ fn install_ui_api(
         })
         .map_err(|err| err.to_string())?;
     ui.set("close_modal", close_modal)
+        .map_err(|err| err.to_string())?;
+
+    let can_style = permissions.allows_any(&["ui:style", "ui:theme"]);
+    let registry_for_style = services.ui_registry.clone();
+    let events_for_style = services.events.clone();
+    let plugin_id_for_style = plugin_id.to_string();
+    let set_style = lua
+        .create_function(move |_, (id, css): (String, String)| {
+            require_permission(can_style, "ui:style")?;
+            let registry = registry_for_style.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui style registry unavailable".to_string())
+            })?;
+            let style = registry
+                .set_style_blocking(&plugin_id_for_style, &id, &css)
+                .map_err(mlua::Error::RuntimeError)?;
+            if let Some(bus) = events_for_style.as_ref() {
+                bus.publish(
+                    "ui.style.updated",
+                    plugin_id_for_style.clone(),
+                    None,
+                    json!({ "id": style.id, "css": style.css }),
+                );
+            }
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("set_style", set_style).map_err(|err| err.to_string())?;
+
+    let registry_for_clear_style = services.ui_registry.clone();
+    let events_for_clear_style = services.events.clone();
+    let plugin_id_for_clear_style = plugin_id.to_string();
+    let clear_style = lua
+        .create_function(move |_, id: Option<String>| {
+            require_permission(can_style, "ui:style")?;
+            let registry = registry_for_clear_style.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui style registry unavailable".to_string())
+            })?;
+            let target_id = id.unwrap_or_else(|| "default".to_string());
+            let cleared = registry
+                .clear_style_blocking(&plugin_id_for_clear_style, &target_id)
+                .map_err(mlua::Error::RuntimeError)?;
+            if let Some(bus) = events_for_clear_style.as_ref() {
+                bus.publish(
+                    "ui.style.updated",
+                    plugin_id_for_clear_style.clone(),
+                    None,
+                    json!({ "id": target_id, "css": Value::Null }),
+                );
+            }
+            Ok(cleared)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("clear_style", clear_style)
+        .map_err(|err| err.to_string())?;
+
+    let can_settings = permissions.allows("ui:settings");
+    let registry_for_settings = services.ui_registry.clone();
+    let plugin_id_for_settings = plugin_id.to_string();
+    let register_settings = lua
+        .create_function(move |lua, schema: LuaValue| {
+            require_permission(can_settings, "ui:settings")?;
+            let registry = registry_for_settings.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui settings registry unavailable".to_string())
+            })?;
+            let value = lua_value_to_json(lua, schema, "ui settings schema")?;
+            let registered = registry
+                .register_settings_blocking(&plugin_id_for_settings, value)
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&registered)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("register_settings", register_settings)
+        .map_err(|err| err.to_string())?;
+
+    let registry_for_get_settings = services.ui_registry.clone();
+    let plugin_id_for_get_settings = plugin_id.to_string();
+    let storage_dir_for_settings = storage_dir.to_path_buf();
+    let get_settings = lua
+        .create_function(move |lua, ()| {
+            require_permission(can_settings, "ui:settings")?;
+            let mut merged = serde_json::Map::new();
+            if let Some(schema) = registry_for_get_settings
+                .as_ref()
+                .and_then(|reg| reg.get_settings_schema_blocking(&plugin_id_for_get_settings))
+            {
+                for field in schema.fields {
+                    if let Some(default_val) = field.default {
+                        merged.insert(field.id, default_val);
+                    }
+                }
+            }
+            let settings_file = storage_dir_for_settings.join("settings.json");
+            if settings_file.exists() {
+                if let Ok(raw) = fs::read_to_string(&settings_file) {
+                    if let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&raw) {
+                        for (k, v) in saved {
+                            merged.insert(k, v);
+                        }
+                    }
+                }
+            }
+            lua.to_value(&Value::Object(merged))
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("get_settings", get_settings)
+        .map_err(|err| err.to_string())?;
+
+    let can_cursor = permissions.allows("ui:cursor");
+    let registry_for_cursors = services.ui_registry.clone();
+    let plugin_id_for_cursors = plugin_id.to_string();
+    let plugin_dir_for_cursors = plugin_dir.to_path_buf();
+    let set_native_cursors = lua
+        .create_function(move |lua, options: LuaValue| {
+            require_permission(can_cursor, "ui:cursor")?;
+            let registry = registry_for_cursors.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui native cursor registry unavailable".to_string())
+            })?;
+            let value = lua_value_to_json(lua, options, "native cursor options")?;
+            let obj = value.as_object().ok_or_else(|| {
+                mlua::Error::RuntimeError("set_native_cursors expects a table".to_string())
+            })?;
+            let size = obj
+                .get("size")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32)
+                .unwrap_or(32);
+            let raw_map = obj
+                .get("cursors")
+                .or_else(|| obj.get("roles"))
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    mlua::Error::RuntimeError(
+                        "set_native_cursors expects a cursors role table".to_string(),
+                    )
+                })?;
+
+            let mut resolved_roles = HashMap::new();
+            for (role, raw_path) in raw_map {
+                let Some(rel) = raw_path.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let safe =
+                    safe_relative_plugin_path(rel).map_err(mlua::Error::RuntimeError)?;
+                let full_path = plugin_dir_for_cursors.join(&safe);
+                let ext = full_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !matches!(ext.as_str(), "cur" | "ani" | "ico") {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "unsupported native cursor file type '{}': only .cur, .ani, .ico allowed",
+                        safe
+                    )));
+                }
+                if !full_path.is_file() {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "native cursor file not found: {}",
+                        safe
+                    )));
+                }
+                resolved_roles.insert(
+                    role.trim().to_ascii_lowercase(),
+                    full_path.to_string_lossy().to_string(),
+                );
+            }
+
+            let profile = registry
+                .set_native_cursors_blocking(&plugin_id_for_cursors, size, resolved_roles)
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&profile)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("set_native_cursors", set_native_cursors)
+        .map_err(|err| err.to_string())?;
+
+    let registry_for_clear_cursors = services.ui_registry.clone();
+    let plugin_id_for_clear_cursors = plugin_id.to_string();
+    let clear_native_cursors = lua
+        .create_function(move |_, ()| {
+            require_permission(can_cursor, "ui:cursor")?;
+            let registry = registry_for_clear_cursors.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui native cursor registry unavailable".to_string())
+            })?;
+            registry
+                .clear_native_cursors_blocking(&plugin_id_for_clear_cursors)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("clear_native_cursors", clear_native_cursors)
         .map_err(|err| err.to_string())?;
 
     waluna.set("ui", ui).map_err(|err| err.to_string())
@@ -1288,6 +1491,20 @@ fn install_assets_api(
         .set("read_file", read_file)
         .map_err(|err| err.to_string())?;
 
+    let plugin_dir_for_read_bytes = plugin_dir.clone();
+    let read_bytes = lua
+        .create_function(move |lua, path: String| {
+            require_permission(can_read, "assets:read")?;
+            let safe = safe_relative_plugin_path(&path).map_err(mlua::Error::RuntimeError)?;
+            let bytes = fs::read(plugin_dir_for_read_bytes.join(safe))
+                .map_err(|err| mlua::Error::RuntimeError(err.to_string()))?;
+            lua.create_string(&bytes)
+        })
+        .map_err(|err| err.to_string())?;
+    assets
+        .set("read_bytes", read_bytes)
+        .map_err(|err| err.to_string())?;
+
     let plugin_dir_for_read_json_file = plugin_dir.clone();
     let read_json_file = lua
         .create_function(move |lua, path: String| {
@@ -1341,6 +1558,26 @@ fn install_assets_api(
         .map_err(|err| err.to_string())?;
     assets
         .set("write_base64", write_base64)
+        .map_err(|err| err.to_string())?;
+
+    let plugin_dir_for_write_bytes = plugin_dir.clone();
+    let entry_for_write_bytes = entry_name.clone();
+    let write_bytes = lua
+        .create_function(move |_, (path, content): (String, mlua::String)| {
+            require_permission(can_write, "assets:write")?;
+            let safe = safe_writable_plugin_path(&path, &entry_for_write_bytes)
+                .map_err(mlua::Error::RuntimeError)?;
+            let file = plugin_dir_for_write_bytes.join(safe);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|err| mlua::Error::RuntimeError(err.to_string()))?;
+            }
+            fs::write(file, content.as_bytes())
+                .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
+        })
+        .map_err(|err| err.to_string())?;
+    assets
+        .set("write_bytes", write_bytes)
         .map_err(|err| err.to_string())?;
 
     let plugin_dir_for_write_json = plugin_dir;
@@ -2377,6 +2614,91 @@ end
         )
         .unwrap();
         assert_eq!(result["has_io"], "nil");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ui_style_settings_and_binary_assets_apis_work() {
+        let root = temp_root("ui-style-settings");
+        let plugin = make_plugin(
+            &root,
+            r#"
+function on_test(ctx, payload)
+  local bytes = string.char(0, 0, 2, 0, 1, 0)
+  waluna.assets.write_bytes("assets/cache/demo.cur", bytes)
+  local roundtrip = waluna.assets.read_bytes("assets/cache/demo.cur")
+
+  waluna.ui.register_settings({
+    title = "Demo",
+    fields = {
+      {
+        id = "pack",
+        type = "select",
+        label = "Pack",
+        default = "demo",
+        options = {
+          {
+            value = "demo",
+            label = "Demo Pack",
+            preview = {
+              images = {
+                { src = waluna.assets.url("cache/demo.cur"), label = "Normal" }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  local current = waluna.ui.get_settings()
+  waluna.ui.set_style("demo-style", "body { cursor: url('/plugins/smoke/assets/cache/demo.cur'), auto; }")
+  return {
+    byteLen = #roundtrip,
+    firstByte = string.byte(roundtrip, 3),
+    packValue = current.pack
+  }
+end
+"#,
+            vec!["assets:read", "assets:write", "ui:settings", "ui:style"],
+        );
+
+        let ui_registry = crate::plugins::services::PluginUiRegistry::default();
+        let services = PluginRuntimeServices::new().with_ui_registry(ui_registry.clone());
+        let result = execute_hook(
+            &plugin,
+            "on_test",
+            &PluginContext::app_start("test", true),
+            &json!({}),
+            &services,
+            &PluginConfig::default(),
+        )
+        .unwrap();
+
+        assert_eq!(result["byteLen"], 6);
+        assert_eq!(result["firstByte"], 2);
+        assert_eq!(result["packValue"], "demo");
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let schemas = rt.block_on(ui_registry.list_settings_schemas());
+        assert_eq!(schemas.len(), 1);
+        assert_eq!(schemas[0].plugin_id, "smoke");
+        assert_eq!(schemas[0].fields.len(), 1);
+        assert_eq!(
+            schemas[0].fields[0].options[0]
+                .preview
+                .as_ref()
+                .unwrap()
+                .images[0]
+                .src,
+            "/plugins/smoke/assets/cache/demo.cur"
+        );
+
+        let styles = rt.block_on(ui_registry.list_styles());
+        assert_eq!(styles.len(), 1);
+        assert_eq!(styles[0].id, "demo-style");
+        assert!(styles[0].css.contains("/plugins/smoke/assets/cache/demo.cur"));
 
         let _ = fs::remove_dir_all(root);
     }

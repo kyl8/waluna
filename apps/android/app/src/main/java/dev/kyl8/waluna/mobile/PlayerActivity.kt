@@ -104,6 +104,7 @@ import dev.kyl8.waluna.mobile.core.design.WalunaMotion
 import dev.kyl8.waluna.mobile.core.design.WalunaTheme
 import dev.kyl8.waluna.mobile.player.NativeEpisode
 import dev.kyl8.waluna.mobile.player.NativePlayerOpenPayload
+import dev.kyl8.waluna.mobile.player.NativeQualityOption
 import dev.kyl8.waluna.mobile.player.PlaybackEngine
 import dev.kyl8.waluna.mobile.player.PlaybackMediaSource
 import dev.kyl8.waluna.mobile.player.PlaybackState
@@ -311,7 +312,7 @@ private val PlayerMuted = Color(0xFF8F99A9)
 private val PlayerAccent = Color(0xFF74C1FF)
 private val PlayerCurrent = Color(0xFF3DDC84)
 
-private enum class PlayerSheet { EPISODES, SETTINGS, AUDIO, SUBTITLES }
+private enum class PlayerSheet { EPISODES, SETTINGS, AUDIO, SUBTITLES, QUALITY }
 
 @Composable
 private fun PlayerRoute(
@@ -327,6 +328,8 @@ private fun PlayerRoute(
 ) {
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
     val remoteSkipSegments by viewModel.remoteSkipSegments.collectAsStateWithLifecycle()
+    val activePayload by viewModel.activePayload.collectAsStateWithLifecycle()
+    val effectivePayload = activePayload ?: payload
     DisposableEffect(viewModel) {
         onBindViewModel(viewModel)
         onDispose { }
@@ -354,7 +357,7 @@ private fun PlayerRoute(
         }
         is PlayerLoadState.Ready -> PlayerReady(
             load = load,
-            payload = payload,
+            payload = effectivePayload,
             remoteSkipSegments = remoteSkipSegments,
             inPipMode = inPipMode,
             onPlaybackPlayingChanged = onPlaybackPlayingChanged,
@@ -364,6 +367,7 @@ private fun PlayerRoute(
             onPictureInPicture = onPictureInPicture,
             onRotate = onRotate,
             onEpisode = onEpisode,
+            onSelectQuality = viewModel::selectQuality,
             onPlayerDispose = { viewModel.persistProgress(force = true) },
         )
     }
@@ -456,6 +460,7 @@ private fun PlayerReady(
     onPictureInPicture: () -> Unit,
     onRotate: () -> Unit,
     onEpisode: (Int) -> Unit,
+    onSelectQuality: (NativeQualityOption) -> Unit,
     onPlayerDispose: () -> Unit,
 ) {
     val playback by load.engine.state.collectAsStateWithLifecycle()
@@ -634,8 +639,9 @@ private fun PlayerReady(
             }
             // Floating Skip Intro/Outro & Next Episode pills (glides smoothly above bottom progress bar)
             var dismissedSkipKey by remember(payload.playbackId) { mutableStateOf<String?>(null) }
-            val mergedSkips = remember(remoteSkipSegments, playback.skipSegments) {
-                mergeSkipSegments(remoteSkipSegments, playback.skipSegments)
+            val mergedSkips = remember(remoteSkipSegments, payload.sourceSkips, playback.skipSegments) {
+                val sourceSkips = payload.sourceSkips.map { it.toSkipSegment() }
+                mergeSkipSegments(remoteSkipSegments.ifEmpty { sourceSkips }, playback.skipSegments)
             }
             val currentChapterSkip = remember(mergedSkips, playback.positionMs) {
                 mergedSkips.firstOrNull { playback.positionMs in it.startMs until (it.endMs - 1_500L) }
@@ -764,10 +770,12 @@ private fun PlayerReady(
             )
             PlayerBottomSheet(
                 sheet = sheet?.takeUnless { it == PlayerSheet.EPISODES },
+                payload = payload,
                 state = playback,
                 engine = load.engine,
                 showStats = showStats,
                 onToggleStats = { showStats = !showStats },
+                onSelectQuality = onSelectQuality,
                 onDismiss = { sheet = null },
                 onOpen = { sheet = it },
             )
@@ -1221,10 +1229,12 @@ private fun PlayerTimeline(
 @Composable
 private fun PlayerBottomSheet(
     sheet: PlayerSheet?,
+    payload: NativePlayerOpenPayload,
     state: PlaybackState,
     engine: PlaybackEngine,
     showStats: Boolean,
     onToggleStats: () -> Unit,
+    onSelectQuality: (NativeQualityOption) -> Unit,
     onDismiss: () -> Unit,
     onOpen: (PlayerSheet) -> Unit,
 ) {
@@ -1249,9 +1259,10 @@ private fun PlayerBottomSheet(
                     PlayerRoundButton(WalunaIcon.CLOSE, "Fechar", onDismiss, Modifier.size(40.dp))
                 }
                 when (sheet) {
-                    PlayerSheet.SETTINGS -> SettingsSheet(state, engine, showStats, onToggleStats, onOpen, onDismiss)
+                    PlayerSheet.SETTINGS -> SettingsSheet(payload, state, engine, showStats, onToggleStats, onOpen, onDismiss)
                     PlayerSheet.AUDIO -> TrackSheet(state.audioTracks, state.selectedAudioTrack) { engine.selectAudioTrack(it); onDismiss() }
                     PlayerSheet.SUBTITLES -> SubtitleSheet(state, engine, onDismiss)
+                    PlayerSheet.QUALITY -> QualitySheet(payload, state, engine, onSelectQuality, onDismiss)
                     PlayerSheet.EPISODES, null -> Unit
                 }
             }
@@ -1422,6 +1433,7 @@ private fun PlayerEpisodeCard(
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun SettingsSheet(
+    payload: NativePlayerOpenPayload,
     state: PlaybackState,
     engine: PlaybackEngine,
     showStats: Boolean,
@@ -1429,10 +1441,20 @@ private fun SettingsSheet(
     onOpen: (PlayerSheet) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val activeQualityLabel = if (payload.qualities.isNotEmpty()) {
+        payload.qualities.firstOrNull { it.id == payload.selectedQualityId }?.label
+            ?: payload.qualities.firstOrNull()?.label
+            ?: "Automático"
+    } else {
+        selectedTrackLabel(state.videoTracks, state.selectedVideoTrack)
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (payload.qualities.isNotEmpty() || (engine.capabilities.videoTracks && state.videoTracks.size > 1)) {
+            SettingRow("Qualidade", activeQualityLabel, { onOpen(PlayerSheet.QUALITY) })
+        }
         if (engine.capabilities.audioTracks) SettingRow("Áudio", selectedTrackLabel(state.audioTracks, state.selectedAudioTrack), { onOpen(PlayerSheet.AUDIO) })
         if (engine.capabilities.subtitles) SettingRow("Legendas", selectedTrackLabel(state.subtitleTracks, state.selectedSubtitleTrack, "Desativadas"), { onOpen(PlayerSheet.SUBTITLES) })
         SettingRow(
@@ -1649,6 +1671,36 @@ private fun StatsLine(label: String, value: String) {
 }
 
 @Composable
+private fun QualitySheet(
+    payload: NativePlayerOpenPayload,
+    state: PlaybackState,
+    engine: PlaybackEngine,
+    onSelectQuality: (NativeQualityOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (payload.qualities.isNotEmpty()) {
+        LazyColumn(Modifier.fillMaxSize().padding(top = 12.dp, bottom = 20.dp)) {
+            itemsIndexed(payload.qualities, key = { _, item -> item.id }) { _, option ->
+                SettingRow(
+                    title = option.label,
+                    subtitle = "",
+                    onClick = {
+                        onSelectQuality(option)
+                        onDismiss()
+                    },
+                    selected = option.id == payload.selectedQualityId,
+                )
+            }
+        }
+    } else {
+        TrackSheet(state.videoTracks, state.selectedVideoTrack) {
+            engine.selectVideoTrack(it)
+            onDismiss()
+        }
+    }
+}
+
+@Composable
 private fun TrackSheet(tracks: List<PlaybackTrack>, selected: String?, onSelect: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(top = 12.dp, bottom = 20.dp)) {
         itemsIndexed(tracks, key = { _, track -> track.id }) { _, track ->
@@ -1749,6 +1801,7 @@ private fun sheetTitle(sheet: PlayerSheet?): String = when (sheet) {
     PlayerSheet.SETTINGS -> "Opções"
     PlayerSheet.AUDIO -> "Áudio"
     PlayerSheet.SUBTITLES -> "Legendas"
+    PlayerSheet.QUALITY -> "Qualidade"
     null -> ""
 }
 

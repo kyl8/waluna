@@ -394,10 +394,73 @@ impl TmdbClient {
         None
     }
 
+    pub async fn find_tv_id_by_tvdb(&self, tvdb_id: i32) -> Option<String> {
+        if !self.is_enabled() || tvdb_id <= 0 {
+            return None;
+        }
+        let endpoint = format!("{}/find/{}", TMDB_API_BASE, tvdb_id);
+        let cache_key = format!("find_tvdb_{}", tvdb_id);
+        let payload: Option<TmdbFindResponse> = match &self.auth {
+            TmdbAuth::Bearer(token) => {
+                let req = self
+                    .http
+                    .get(&endpoint)
+                    .query(&[("external_source", "tvdb_id")])
+                    .bearer_auth(token);
+                self.send_cached_json(
+                    req,
+                    &cache_key,
+                    Duration::from_secs(TMDB_DETAILS_CACHE_TTL_SECS),
+                    &format!("find tvdb {}", tvdb_id),
+                )
+                .await
+            }
+            TmdbAuth::ApiKeys(keys) => {
+                let mut found = None;
+                for key in keys.iter().take(3) {
+                    let req = self
+                        .http
+                        .get(&endpoint)
+                        .query(&[("external_source", "tvdb_id"), ("api_key", key)]);
+                    if let Some(res) = self
+                        .send_cached_json::<TmdbFindResponse>(
+                            req,
+                            &cache_key,
+                            Duration::from_secs(TMDB_DETAILS_CACHE_TTL_SECS),
+                            &format!("find tvdb {}", tvdb_id),
+                        )
+                        .await
+                    {
+                        found = Some(res);
+                        break;
+                    }
+                }
+                found
+            }
+            TmdbAuth::None => None,
+        };
+        payload?
+            .tv_results
+            .into_iter()
+            .filter_map(|item| item.id)
+            .next()
+            .map(|id| id.to_string())
+    }
+
     pub async fn fetch_best_fanarts(
         &self,
         tmdb_mapping_id: Option<&str>,
         anime_type_hint: &str,
+    ) -> Vec<String> {
+        self.fetch_best_fanarts_for_season(tmdb_mapping_id, anime_type_hint, None)
+            .await
+    }
+
+    pub async fn fetch_best_fanarts_for_season(
+        &self,
+        tmdb_mapping_id: Option<&str>,
+        anime_type_hint: &str,
+        season: Option<i32>,
     ) -> Vec<String> {
         if !self.is_enabled() {
             return Vec::new();
@@ -415,7 +478,9 @@ impl TmdbClient {
         }
 
         for media_type in attempts {
-            let urls = self.fetch_best_fanarts_for(media_type, &tmdb_id).await;
+            let urls = self
+                .fetch_best_fanarts_for_with_season(media_type, &tmdb_id, season)
+                .await;
             if !urls.is_empty() {
                 return urls;
             }
@@ -484,6 +549,17 @@ impl TmdbClient {
         tmdb_mapping_id: Option<&str>,
         anime_type_hint: &str,
     ) -> Option<String> {
+        self.fetch_best_logo_for_locale(tmdb_mapping_id, anime_type_hint, "pt-BR")
+            .await
+            .map(|candidate| candidate.url)
+    }
+
+    pub async fn fetch_best_logo_for_locale(
+        &self,
+        tmdb_mapping_id: Option<&str>,
+        anime_type_hint: &str,
+        locale: &str,
+    ) -> Option<TmdbLogoCandidate> {
         if !self.is_enabled() {
             return None;
         }
@@ -497,12 +573,124 @@ impl TmdbClient {
         }
 
         for media_type in attempts {
-            if let Some(url) = self.fetch_best_logo_for(media_type, &tmdb_id).await {
-                return Some(url);
+            if let Some(candidate) = self
+                .fetch_best_logo_for(media_type, &tmdb_id, locale)
+                .await
+            {
+                return Some(candidate);
             }
         }
 
         None
+    }
+
+    pub async fn search_localized_titles(
+        &self,
+        query: &str,
+        locale: &str,
+    ) -> Vec<TmdbLocalizedSearchHit> {
+        if !self.is_enabled() {
+            return Vec::new();
+        }
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        let locale = metadata_cache::normalize_locale(Some(locale));
+        let endpoint = format!("{TMDB_API_BASE}/search/multi");
+        let cache_key = format!(
+            "multi_search_v1_{}_{}",
+            sanitize_tmdb_cache_key(trimmed),
+            sanitize_tmdb_cache_key(&locale)
+        );
+        let payload: Option<TmdbListingResponse> = match &self.auth {
+            TmdbAuth::Bearer(token) => {
+                let req = self.http.get(&endpoint).query(&[
+                    ("query", trimmed),
+                    ("language", locale.as_str()),
+                    ("include_adult", "false"),
+                    ("page", "1"),
+                ]).bearer_auth(token);
+                self.send_cached_json(
+                    req,
+                    &cache_key,
+                    Duration::from_secs(TMDB_DETAILS_CACHE_TTL_SECS),
+                    &format!("multi search {trimmed} {locale}"),
+                )
+                .await
+            }
+            TmdbAuth::ApiKeys(keys) => {
+                let mut res = None;
+                for key in keys.iter().take(3) {
+                    let req = self.http.get(&endpoint).query(&[
+                        ("query", trimmed),
+                        ("language", locale.as_str()),
+                        ("include_adult", "false"),
+                        ("page", "1"),
+                        ("api_key", key.as_str()),
+                    ]);
+                    if let Some(found) = self
+                        .send_cached_json(
+                            req,
+                            &cache_key,
+                            Duration::from_secs(TMDB_DETAILS_CACHE_TTL_SECS),
+                            &format!("multi search {trimmed} {locale}"),
+                        )
+                        .await
+                    {
+                        res = Some(found);
+                        break;
+                    }
+                }
+                res
+            }
+            TmdbAuth::None => None,
+        };
+
+        let Some(payload) = payload else {
+            return Vec::new();
+        };
+
+        payload
+            .results
+            .into_iter()
+            .filter(is_anime_listing_result)
+            .filter_map(|item| {
+                let id = item.id?;
+                let media_type = item
+                    .media_type
+                    .as_deref()
+                    .and_then(parse_tmdb_media_type)
+                    .unwrap_or(TmdbMediaType::Tv);
+                let title = item
+                    .name
+                    .as_deref()
+                    .or(item.title.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?
+                    .to_string();
+                let original_title = item
+                    .original_name
+                    .as_deref()
+                    .or(item.original_title.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string);
+                let year = item
+                    .first_air_date
+                    .as_deref()
+                    .or(item.release_date.as_deref())
+                    .and_then(|d| d.split('-').next())
+                    .and_then(|y| y.parse::<i32>().ok());
+                Some(TmdbLocalizedSearchHit {
+                    id,
+                    media_type,
+                    title,
+                    original_title,
+                    year,
+                })
+            })
+            .collect()
     }
 
     pub async fn fetch_best_trailer(
@@ -801,10 +989,11 @@ impl TmdbClient {
         episodes
     }
 
-    async fn fetch_best_fanarts_for(
+    async fn fetch_best_fanarts_for_with_season(
         &self,
         media_type: TmdbMediaType,
         tmdb_id: &str,
+        season: Option<i32>,
     ) -> Vec<String> {
         let endpoint = format!(
             "{}/{}/{}/images",
@@ -816,7 +1005,7 @@ impl TmdbClient {
             TmdbAuth::Bearer(token) => self
                 .send_images_request(&endpoint, media_type, tmdb_id, None, Some(token))
                 .await
-                .map(|p| select_best_backdrop_urls(&p, 2))
+                .map(|p| select_best_backdrop_urls_for_season(&p, 2, season))
                 .unwrap_or_default(),
             TmdbAuth::ApiKeys(keys) => {
                 for (index, key) in keys.iter().enumerate().take(3) {
@@ -825,7 +1014,7 @@ impl TmdbClient {
                         .await;
 
                     if let Some(payload) = payload {
-                        let urls = select_best_backdrop_urls(&payload, 2);
+                        let urls = select_best_backdrop_urls_for_season(&payload, 2, season);
                         if !urls.is_empty() {
                             return urls;
                         }
@@ -915,7 +1104,8 @@ impl TmdbClient {
         &self,
         media_type: TmdbMediaType,
         tmdb_id: &str,
-    ) -> Option<String> {
+        locale: &str,
+    ) -> Option<TmdbLogoCandidate> {
         let endpoint = format!(
             "{}/{}/{}/images",
             TMDB_API_BASE,
@@ -926,15 +1116,15 @@ impl TmdbClient {
             TmdbAuth::Bearer(token) => self
                 .send_images_request(&endpoint, media_type, tmdb_id, None, Some(token))
                 .await
-                .and_then(select_best_logo_url),
+                .and_then(|payload| select_best_logo_for_locale(payload, locale)),
             TmdbAuth::ApiKeys(keys) => {
                 for key in keys.iter().take(3) {
                     if let Some(payload) = self
                         .send_images_request(&endpoint, media_type, tmdb_id, Some(key), None)
                         .await
                     {
-                        if let Some(best_url) = select_best_logo_url(payload) {
-                            return Some(best_url);
+                        if let Some(candidate) = select_best_logo_for_locale(payload, locale) {
+                            return Some(candidate);
                         }
                     }
                 }
@@ -1178,7 +1368,7 @@ impl TmdbClient {
         let mut request = self
             .http
             .get(endpoint)
-            .query(&[("include_image_language", "null,pt,en,ja")]);
+            .query(&[("include_image_language", "pt-BR,pt,en,ja,null")]);
 
         if let Some(api_key) = api_key {
             request = request.query(&[("api_key", api_key)]);
@@ -1188,7 +1378,7 @@ impl TmdbClient {
             request = request.bearer_auth(token);
         }
 
-        let cache_key = format!("images_{}_{}", media_type.as_str(), tmdb_id);
+        let cache_key = format!("images_v2_{}_{}", media_type.as_str(), tmdb_id);
         let lock = request_lock(format!("tmdb-images:{cache_key}")).await;
         let _guard = lock.lock().await;
 
@@ -2061,6 +2251,14 @@ fn is_textless_language(iso_639_1: Option<&str>) -> bool {
 }
 
 fn select_best_backdrop_urls(payload: &TmdbImagesResponse, count: usize) -> Vec<String> {
+    select_best_backdrop_urls_for_season(payload, count, None)
+}
+
+fn select_best_backdrop_urls_for_season(
+    payload: &TmdbImagesResponse,
+    count: usize,
+    season: Option<i32>,
+) -> Vec<String> {
     let mut scored: Vec<(f64, String)> = payload
         .backdrops
         .as_ref()
@@ -2078,7 +2276,21 @@ fn select_best_backdrop_urls(payload: &TmdbImagesResponse, count: usize) -> Vec<
         .collect();
 
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-    scored.into_iter().take(count).map(|(_, url)| url).collect()
+    let urls: Vec<String> = scored.into_iter().take(12).map(|(_, url)| url).collect();
+    if urls.is_empty() {
+        return urls;
+    }
+    if let Some(target) = season.filter(|&s| s > 1) {
+        let offset = ((target - 1) as usize) % urls.len();
+        return urls
+            .iter()
+            .cycle()
+            .skip(offset)
+            .take(count.min(urls.len()))
+            .cloned()
+            .collect();
+    }
+    urls.into_iter().take(count).collect()
 }
 
 fn select_best_poster_url(payload: TmdbImagesResponse) -> Option<String> {
@@ -2117,18 +2329,41 @@ fn select_best_textless_poster_url(payload: &TmdbImagesResponse) -> Option<Strin
         .map(|(_, path)| format!("{}{}", TMDB_IMAGE_BASE, path))
 }
 
-fn select_best_logo_url(payload: TmdbImagesResponse) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TmdbLogoCandidate {
+    pub url: String,
+    pub matches_preferred_language: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TmdbLocalizedSearchHit {
+    pub id: i64,
+    pub media_type: TmdbMediaType,
+    pub title: String,
+    pub original_title: Option<String>,
+    pub year: Option<i32>,
+}
+
+fn select_best_logo_for_locale(payload: TmdbImagesResponse, locale: &str) -> Option<TmdbLogoCandidate> {
     payload
         .logos
         .unwrap_or_default()
         .into_iter()
         .filter_map(|logo| {
-            let score = score_logo(&logo);
+            let (score, matches_preferred_language) = score_logo_for_locale(&logo, locale);
             let file_path = logo.file_path?;
-            Some((score, file_path))
+            Some((score, matches_preferred_language, file_path))
         })
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal))
-        .map(|(_, path)| format!("{}{}", TMDB_IMAGE_BASE, path))
+        .map(|(_, matches_preferred_language, path)| TmdbLogoCandidate {
+            url: format!("{}{}", TMDB_IMAGE_BASE, path),
+            matches_preferred_language,
+        })
+}
+
+#[cfg(test)]
+fn select_best_logo_url(payload: TmdbImagesResponse) -> Option<String> {
+    select_best_logo_for_locale(payload, "pt-BR").map(|candidate| candidate.url)
 }
 
 fn select_best_trailer(
@@ -2510,19 +2745,53 @@ fn score_poster(poster: &TmdbBackdrop) -> f64 {
     language_score + quality_score + vote_score
 }
 
-fn score_logo(logo: &TmdbBackdrop) -> f64 {
+fn score_logo_for_locale(logo: &TmdbBackdrop, locale: &str) -> (f64, bool) {
     let width = logo.width.unwrap_or(0) as f64;
     let height = logo.height.unwrap_or(0) as f64;
     if width <= 0.0 || height <= 0.0 {
-        return -10_000.0;
+        return (-10_000.0, false);
     }
 
-    let language_score = match logo.iso_639_1.as_deref() {
-        Some("pt") => 500.0,
-        Some("en") => 450.0,
-        Some("ja") => 400.0,
-        None => 350.0,
-        Some(_) => 100.0,
+    let mut locale_parts = locale.trim().split(['-', '_']);
+    let pref_lang = locale_parts
+        .next()
+        .unwrap_or("pt")
+        .trim()
+        .to_ascii_lowercase();
+    let pref_region = locale_parts
+        .next()
+        .map(|part| part.trim().to_ascii_uppercase())
+        .filter(|part| !part.is_empty());
+
+    let iso_lang = logo
+        .iso_639_1
+        .as_deref()
+        .map(|v| v.trim().to_ascii_lowercase());
+    let iso_region = logo
+        .iso_3166_1
+        .as_deref()
+        .map(|v| v.trim().to_ascii_uppercase());
+
+    let matches_lang = iso_lang.as_deref().is_some_and(|code| {
+        code == pref_lang || code.starts_with(&format!("{pref_lang}-")) || code.starts_with(&format!("{pref_lang}_"))
+    });
+    let matches_region = matches_lang
+        && pref_region
+            .as_deref()
+            .zip(iso_region.as_deref())
+            .is_some_and(|(a, b)| a == b);
+
+    let language_score = if matches_region {
+        12_000.0
+    } else if matches_lang {
+        10_000.0
+    } else {
+        match iso_lang.as_deref() {
+            Some("en") => 5_000.0,
+            Some("ja") => 3_000.0,
+            None | Some("") => 1_500.0,
+            Some(_) => 100.0,
+        }
     };
     let aspect_ratio = logo.aspect_ratio.unwrap_or(width / height);
     let aspect_score = if (1.25..=8.0).contains(&aspect_ratio) {
@@ -2534,7 +2803,10 @@ fn score_logo(logo: &TmdbBackdrop) -> f64 {
     let vote_score = logo.vote_average.unwrap_or(0.0) * 3.0
         + (logo.vote_count.unwrap_or(0) as f64).min(120.0) * 0.2;
 
-    language_score + aspect_score + quality_score + vote_score
+    (
+        language_score + aspect_score + quality_score + vote_score,
+        matches_lang,
+    )
 }
 
 fn score_video(video: &TmdbVideo) -> f64 {
@@ -2605,13 +2877,13 @@ struct TmdbSearchResponse {
     results: Vec<TmdbSearchResult>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct TmdbListingResponse {
     #[serde(default)]
     results: Vec<TmdbListingResult>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct TmdbListingResult {
     id: Option<i64>,
     name: Option<String>,
@@ -2742,6 +3014,17 @@ pub struct TmdbSeasonMetadata {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+struct TmdbFindResponse {
+    #[serde(default)]
+    tv_results: Vec<TmdbFindTvResult>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TmdbFindTvResult {
+    id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 struct TmdbSeasonResponse {
     #[serde(default)]
     overview: Option<String>,
@@ -2766,6 +3049,8 @@ struct TmdbBackdrop {
     vote_count: Option<u32>,
     aspect_ratio: Option<f64>,
     iso_639_1: Option<String>,
+    #[serde(default)]
+    iso_3166_1: Option<String>,
 }
 
 #[cfg(test)]
@@ -2943,28 +3228,40 @@ mod tests {
             logos: Some(vec![
                 TmdbBackdrop {
                     file_path: Some("/english-logo.png".into()),
-                    width: Some(1000),
-                    height: Some(350),
-                    vote_average: Some(8.0),
-                    vote_count: Some(20),
-                    aspect_ratio: Some(2.86),
+                    width: Some(1920),
+                    height: Some(650),
+                    vote_average: Some(9.5),
+                    vote_count: Some(100),
+                    aspect_ratio: Some(2.95),
                     iso_639_1: Some("en".into()),
+                    iso_3166_1: Some("US".into()),
                 },
                 TmdbBackdrop {
                     file_path: Some("/portuguese-logo.png".into()),
-                    width: Some(900),
-                    height: Some(320),
-                    vote_average: Some(7.0),
-                    vote_count: Some(10),
-                    aspect_ratio: Some(2.81),
+                    width: Some(800),
+                    height: Some(280),
+                    vote_average: Some(5.0),
+                    vote_count: Some(1),
+                    aspect_ratio: Some(2.86),
                     iso_639_1: Some("pt".into()),
+                    iso_3166_1: Some("PT".into()),
+                },
+                TmdbBackdrop {
+                    file_path: Some("/portuguese-br-logo.png".into()),
+                    width: Some(800),
+                    height: Some(280),
+                    vote_average: Some(5.0),
+                    vote_count: Some(1),
+                    aspect_ratio: Some(2.86),
+                    iso_639_1: Some("pt".into()),
+                    iso_3166_1: Some("BR".into()),
                 },
             ]),
         });
 
         assert_eq!(
             logo.as_deref(),
-            Some("https://image.tmdb.org/t/p/original/portuguese-logo.png")
+            Some("https://image.tmdb.org/t/p/original/portuguese-br-logo.png")
         );
     }
 
@@ -2981,6 +3278,7 @@ mod tests {
                         vote_count: Some(200),
                         aspect_ratio: Some(1.778),
                         iso_639_1: Some("ja".into()),
+                        iso_3166_1: None,
                     },
                     TmdbBackdrop {
                         file_path: Some("/baked-pt-logo.jpg".into()),
@@ -2990,6 +3288,7 @@ mod tests {
                         vote_count: Some(100),
                         aspect_ratio: Some(1.778),
                         iso_639_1: Some("pt".into()),
+                        iso_3166_1: None,
                     },
                     TmdbBackdrop {
                         file_path: Some("/clean-textless.jpg".into()),
@@ -2999,6 +3298,7 @@ mod tests {
                         vote_count: Some(10),
                         aspect_ratio: Some(1.778),
                         iso_639_1: None,
+                        iso_3166_1: None,
                     },
                 ]),
                 posters: None,

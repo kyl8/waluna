@@ -11,7 +11,7 @@ export function SavedSourceMatchBar({
 	onRemove: () => void;
 }) {
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-900 bg-zinc-950 px-3 py-2">
+		<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-900/50 px-3 py-2">
 			<div className="min-w-0">
 				<p className="truncate text-xs text-zinc-300">
 					{match.sourceTitle || match.sourceAnimeId}

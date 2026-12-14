@@ -117,6 +117,9 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 						subtitles={props.subtitles}
 						audioTracks={props.audioTracks}
 						qualities={props.qualities}
+						selectedQuality={props.selectedQuality}
+						onQualityChange={props.onQualityChange}
+						skipIntro={props.skipIntro}
 						durationSecondsOverride={props.durationSecondsOverride}
 						initialTimeSeconds={props.initialTimeSeconds ?? null}
 						episodeSkipIds={props.episodeSkipIds}

@@ -44,21 +44,10 @@ export function PluginsHeader({
 
 	return (
 		<header className="space-y-5">
-			<div className="flex flex-wrap items-baseline justify-between gap-4">
-				<div>
-					<h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-						Plugins
-					</h1>
-					<p className="mt-1 text-xs text-zinc-500">
-						{activeCount} ativo{activeCount === 1 ? "" : "s"} · {disabledCount}{" "}
-						desativado{disabledCount === 1 ? "" : "s"}
-						{errorCount > 0 && (
-							<span className="ml-2 font-medium text-red-400">
-								· {errorCount} com erro
-							</span>
-						)}
-					</p>
-				</div>
+			<div className="flex flex-wrap items-center justify-between gap-4">
+				<h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
+					Plugins
+				</h1>
 				<Button
 					variant="ghost"
 					size="sm"

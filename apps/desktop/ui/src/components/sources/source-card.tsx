@@ -1,18 +1,15 @@
 import {
-	Globe,
 	Power,
 	RotateCcw,
 	ShieldCheck,
 	ShieldOff,
-	Signal,
 	Trash2,
-	Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { SourceInfo } from "@/server/sources";
+import { SourceIcon } from "./source-icon";
 
 interface SourceCardProps {
 	source?: SourceInfo;
@@ -22,12 +19,6 @@ interface SourceCardProps {
 	onClearCache?: (id: string) => void;
 	onClearMatches?: (id: string) => void;
 }
-
-const typeConfig: Record<string, { icon: typeof Globe }> = {
-	anime: { icon: Globe },
-	torrent: { icon: Zap },
-	streaming: { icon: Signal },
-};
 
 const statusStyles: Record<string, string> = {
 	active: "border-emerald-900/50 bg-emerald-950/40 text-emerald-300",
@@ -71,9 +62,6 @@ export function SourceCard({
 	}
 
 	const sourceType = source.source_type.toLowerCase();
-	const cfg = typeConfig[sourceType] || typeConfig.anime;
-	const Icon = cfg.icon;
-	const sourceIconUrl = resolveSourceIconUrl(source);
 
 	return (
 		<article
@@ -84,18 +72,11 @@ export function SourceCard({
 		>
 			<div className="flex min-w-0 flex-1 items-center gap-4">
 				<div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-zinc-100">
-					{sourceIconUrl ? (
-						<OptimizedImage
-							src={sourceIconUrl}
-							alt=""
-							proxy={false}
-							className="flex h-8 w-8 items-center justify-center rounded-md bg-transparent"
-							imgClassName="object-contain"
-							fallback={<Icon className="h-6 w-6" />}
-						/>
-					) : (
-						<Icon className="h-6 w-6" />
-					)}
+					<SourceIcon
+						source={source}
+						className="h-8 w-8"
+						iconClassName="h-6 w-6"
+					/>
 				</div>
 				<div className="min-w-0 flex-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -183,18 +164,6 @@ export function SourceCard({
 			</div>
 		</article>
 	);
-}
-
-function resolveSourceIconUrl(source: SourceInfo) {
-	if (source.icon_url) return source.icon_url;
-	if (!source.auth?.loginUrl) return null;
-
-	try {
-		const loginUrl = new URL(source.auth.loginUrl);
-		return `${loginUrl.origin}/favicon.ico`;
-	} catch {
-		return null;
-	}
 }
 
 function StatusPill({

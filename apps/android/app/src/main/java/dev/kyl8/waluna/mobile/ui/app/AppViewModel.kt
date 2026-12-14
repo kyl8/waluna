@@ -70,7 +70,7 @@ class AppViewModel(
     fun connectManual(raw: String) {
         discoveryJob?.cancel()
         discoveryJob = viewModelScope.launch {
-            bootstrap(raw)
+            bootstrap(raw, allowHostProbe = true)
         }
     }
 
@@ -147,17 +147,18 @@ class AppViewModel(
         bootstrap(foundUrl)
     }
 
-    private suspend fun bootstrap(raw: String) {
+    private suspend fun bootstrap(raw: String, allowHostProbe: Boolean = false) {
         val current = _state.value
         if (current is AppState.ServerOffline) {
             _state.value = current.copy(retrying = true, error = null, lastAddress = raw)
         }
         runCatching {
-            val target = ServerAddress.parse(raw)
+            val parsed = ServerAddress.parse(raw)
             repository.clearSessionCache()
             settingsStore.clearSession()
             externalStore.clear()
-            api.validate(target)
+            val target = validateOrProbeManual(parsed, allowHostProbe)
+            preferences.setServer(target)
             coroutineScope {
                 val profiles = async { repository.profiles() }
                 val avatars = async { runCatching { repository.profileAvatars().data }.getOrDefault(emptyList()) }
@@ -183,6 +184,21 @@ class AppViewModel(
                 lastAddress = raw,
                 error = error.message,
             )
+        }
+    }
+
+    private suspend fun validateOrProbeManual(parsed: String, allowHostProbe: Boolean): String {
+        return try {
+            api.validate(parsed)
+            parsed
+        } catch (error: Throwable) {
+            if (!allowHostProbe) throw error
+            val uri = runCatching { java.net.URI(parsed) }.getOrNull() ?: throw error
+            val host = uri.host?.takeIf(String::isNotBlank) ?: throw error
+            val preferredPort = uri.port.takeIf { it > 0 }
+            val probed = discovery.probeHost(host, preferredPort) ?: throw error
+            api.validate(probed)
+            probed
         }
     }
 }

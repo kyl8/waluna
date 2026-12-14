@@ -26,7 +26,9 @@ pub use player_state::{PlayerContextSnapshot, PlayerStateProvider, PluginCommand
 pub use profiles::{ProfileAvatar, ProfileAvatarGroup, ProfileAvatarRegistry};
 pub use scheduler::{PluginScheduleDue, PluginScheduleStatus, PluginScheduler};
 pub use settings::PluginSettingsService;
-pub use ui::{PluginUiRegistry, PluginUiSlot};
+pub use ui::{
+    PluginNativeCursorProfile, PluginSettingsSchema, PluginUiRegistry, PluginUiSlot, PluginUiStyle,
+};
 
 use crate::infra::{profiles::ProfileManager, LibraryManager, SourceManager};
 

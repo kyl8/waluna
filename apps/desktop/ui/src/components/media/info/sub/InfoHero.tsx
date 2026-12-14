@@ -31,6 +31,8 @@ export function InfoHero(props: InfoHeroProps) {
 	const loadedProps = "anime" in props ? props : undefined;
 	const anime = loadedProps?.anime;
 	const logo = anime ? resolveClearLogo(anime.artwork?.logo, anime.logo) : "";
+	const displayTitle = anime?.titles?.display || anime?.title || "";
+	const seasonSubtitle = logo ? extractSeasonSubtitle(displayTitle) : "";
 	const season = anime
 		? formatAnimeSeason(anime.seasonLabel || anime.season)
 		: "";
@@ -117,14 +119,21 @@ export function InfoHero(props: InfoHeroProps) {
 					)}
 					<h1 className="w-full font-bold leading-tight tracking-tight text-white drop-shadow-lg">
 						{!loading && logo ? (
-							<OptimizedImage
-								src={logo}
-								alt={anime?.titles?.display || anime?.title || ""}
-								variant="logo"
-								priority
-								className="mx-auto h-28 w-full max-w-[42rem] bg-transparent sm:h-36 lg:h-44 lg:max-w-[48rem]"
-								imgClassName="object-contain object-center drop-shadow-lg"
-							/>
+							<div className="flex flex-col items-center">
+								<OptimizedImage
+									src={logo}
+									alt={displayTitle}
+									variant="logo"
+									priority
+									className="mx-auto h-28 w-full max-w-[42rem] bg-transparent sm:h-36 lg:h-44 lg:max-w-[48rem]"
+									imgClassName="object-contain object-center drop-shadow-lg"
+								/>
+								{seasonSubtitle && (
+									<span className="mt-1 inline-flex items-center rounded-full border border-white/15 bg-black/45 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/85 backdrop-blur-sm">
+										{seasonSubtitle}
+									</span>
+								)}
+							</div>
 						) : (
 							<span className="mx-auto block max-w-[18ch] text-center text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
 								{loading ? (
@@ -200,4 +209,13 @@ export function InfoHero(props: InfoHeroProps) {
 function normalizeScorePercentage(score?: number) {
 	if (!score || score <= 0) return 0;
 	return Math.round(Math.min(100, score > 10 ? score : score * 10));
+}
+
+function extractSeasonSubtitle(title: string): string {
+	const value = title.trim();
+	if (!value) return "";
+	const seasonMatch = value.match(
+		/(?:[:\-–—]\s*)?((?:Season|Part|Cour|Temporada)\s+\d+(?:\s+Part\s+\d+)?|\d+(?:st|nd|rd|th)\s+Season|Final\s+Season(?:\s+Part\s+\d+)?|The\s+Next\s+Passage(?:\s+Part\s+\d+)?|Zoku\s+Shou(?:\s+\d+)?|Brotherhood|Shippuden|x2\s*(?:Shou|Ten|Ketsu)?)$/i,
+	);
+	return seasonMatch?.[1]?.trim() || "";
 }

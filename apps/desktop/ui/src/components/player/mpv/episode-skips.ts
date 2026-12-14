@@ -5,6 +5,9 @@ export type EpisodeSkipIds = {
 	malId?: number;
 	anilistId?: number;
 	episode: number;
+	title?: string;
+	romajiTitle?: string;
+	infoSource?: string;
 };
 
 type AniSkipResult = {
@@ -50,13 +53,158 @@ export function chapterSkipIntervals(
 	});
 }
 
+const OPENING_LABEL_RE = /^(?:op|opening|intro|abertura)(?:\s*\d+)?$/i;
+
+export function sourceStreamSkipInterval(
+	streams?: Array<{
+		raw?: Record<string, unknown>;
+		chapters?: unknown;
+	}> | null,
+): { start: number; end: number } | null {
+	if (!Array.isArray(streams)) return null;
+	for (const stream of streams) {
+		const raw = stream?.raw;
+		const chapters = stream?.chapters ?? raw?.chapters;
+		if (Array.isArray(chapters)) {
+			const timed: MediaChapter[] = [];
+			for (const entry of chapters) {
+				if (!entry || typeof entry !== "object") continue;
+				const rec = entry as Record<string, unknown>;
+				const label = String(rec.title ?? rec.type ?? rec.name ?? "").trim();
+				const start = Number(rec.start ?? rec.startTime ?? rec.begin ?? rec.time);
+				const end = Number(rec.end ?? rec.endTime ?? rec.stop);
+				if (
+					OPENING_LABEL_RE.test(label) &&
+					Number.isFinite(start) &&
+					Number.isFinite(end) &&
+					start >= 0 &&
+					end - start >= 10 &&
+					end - start <= 180
+				) {
+					return { start, end };
+				}
+				const time = Number(rec.time ?? rec.start ?? rec.startTime);
+				if (Number.isFinite(time)) {
+					timed.push({ time, title: label || null });
+				}
+			}
+			const parsed = chapterSkipIntervals(timed, 1800).find(
+				(item) => item.kind === "op",
+			);
+			if (parsed) return { start: parsed.start, end: parsed.end };
+		}
+		if (raw && typeof raw === "object") {
+			for (const key of ["opening", "intro", "op"] as const) {
+				const range = raw[key];
+				if (!range || typeof range !== "object") continue;
+				const rec = range as Record<string, unknown>;
+				const start = Number(rec.start ?? rec.startTime);
+				const end = Number(rec.end ?? rec.endTime);
+				if (
+					Number.isFinite(start) &&
+					Number.isFinite(end) &&
+					start >= 0 &&
+					end - start >= 10 &&
+					end - start <= 180
+				) {
+					return { start, end };
+				}
+			}
+		}
+	}
+	return null;
+}
+
+const resolvedAniListIdCache = new Map<
+	string,
+	{ anilistId?: number; malId?: number }
+>();
+
+async function resolveExternalSkipIds(
+	{ malId, anilistId, title, romajiTitle, infoSource }: EpisodeSkipIds,
+	signal: AbortSignal,
+): Promise<{ malId?: number; anilistId?: number }> {
+	const isTmdb = infoSource?.toLowerCase() === "tmdb";
+	let resolvedAnilistId = !isTmdb && validId(anilistId) ? anilistId : undefined;
+	let resolvedMalId = validId(malId) ? malId : undefined;
+
+	if (validId(resolvedMalId) && validId(resolvedAnilistId)) {
+		return { malId: resolvedMalId, anilistId: resolvedAnilistId };
+	}
+
+	const cacheKey = isTmdb
+		? `search:${romajiTitle || title || ""}`
+		: validId(resolvedAnilistId)
+			? `id:${resolvedAnilistId}`
+			: `search:${romajiTitle || title || ""}`;
+	const cached = resolvedAniListIdCache.get(cacheKey);
+	if (cached) {
+		return {
+			malId: resolvedMalId ?? cached.malId,
+			anilistId: resolvedAnilistId ?? cached.anilistId,
+		};
+	}
+
+	const queryAniList = async (query: string, variables: Record<string, unknown>) => {
+		const response = await fetch("https://graphql.anilist.co", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ query, variables }),
+			signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+		});
+		if (!response.ok) return null;
+		const payload = (await response.json()) as {
+			data?: { Media?: { id?: number; idMal?: number } | null };
+		};
+		return payload.data?.Media ?? null;
+	};
+
+	try {
+		if (validId(resolvedAnilistId) && !validId(resolvedMalId)) {
+			const media = await queryAniList(
+				`query ($id: Int) { Media(id: $id, type: ANIME) { id idMal } }`,
+				{ id: resolvedAnilistId },
+			);
+			if (media?.idMal && validId(media.idMal)) resolvedMalId = media.idMal;
+		} else if (!validId(resolvedAnilistId) && (romajiTitle || title)) {
+			for (const candidate of [romajiTitle, title].filter(
+				(v): v is string => Boolean(v?.trim()),
+			)) {
+				const media = await queryAniList(
+					`query ($search: String) { Media(search: $search, type: ANIME) { id idMal } }`,
+					{ search: candidate.trim() },
+				);
+				if (media?.id && validId(media.id)) {
+					resolvedAnilistId = media.id;
+					if (media.idMal && validId(media.idMal)) resolvedMalId = media.idMal;
+					break;
+				}
+			}
+		}
+	} catch {
+		/* Best-effort AniList lookup; fall back to whatever IDs we already have. */
+	}
+
+	if (validId(resolvedAnilistId) || validId(resolvedMalId)) {
+		if (resolvedAniListIdCache.size > 120) resolvedAniListIdCache.clear();
+		resolvedAniListIdCache.set(cacheKey, {
+			anilistId: resolvedAnilistId,
+			malId: resolvedMalId,
+		});
+	}
+
+	return { malId: resolvedMalId, anilistId: resolvedAnilistId };
+}
+
 export async function loadEpisodeSkips(
-	{ malId, anilistId, episode }: EpisodeSkipIds,
+	ids: EpisodeSkipIds,
 	duration: number,
 	signal: AbortSignal,
 ): Promise<SkipInterval[]> {
+	const { episode } = ids;
 	if (!validId(episode) || !Number.isFinite(duration) || duration <= 0)
 		return [];
+	const { malId, anilistId } = await resolveExternalSkipIds(ids, signal);
 	const results = new Map<SkipKind, SkipInterval>();
 	const matchesDuration = (value?: number | null) =>
 		!value || Math.abs(value - duration) <= 12;
@@ -130,12 +278,18 @@ export async function loadEpisodeSkips(
 					body.data?.findShowsByExternalId?.flatMap(
 						(show) => show.episodes ?? [],
 					) ?? [];
-				const matches = episodes.filter(
-					(entry) =>
-						Number(entry.absoluteNumber || entry.number) === episode &&
-						matchesDuration(entry.baseDuration),
-				);
-				if (matches.length === 1) {
+				const matches = episodes
+					.filter(
+						(entry) =>
+							Number(entry.absoluteNumber || entry.number) === episode &&
+							matchesDuration(entry.baseDuration),
+					)
+					.sort(
+						(a, b) =>
+							Math.abs((a.baseDuration ?? duration) - duration) -
+							Math.abs((b.baseDuration ?? duration) - duration),
+					);
+				if (matches.length > 0) {
 					const points = (matches[0].timestamps ?? [])
 						.filter((point) => Number.isFinite(point.at))
 						.sort((a, b) => a.at - b.at);

@@ -2,6 +2,7 @@ import { usePreloadLibraryHero } from "@/features/library/hooks/usePreloadLibrar
 import { usePluginCommandBridge } from "@/hooks/usePluginCommandBridge";
 import { usePluginEvents } from "@/hooks/usePluginEvents";
 import { usePluginPageBridge } from "@/hooks/usePluginPageBridge";
+import { usePluginStyleBridge } from "@/hooks/usePluginStyleBridge";
 import { useWalunaRealtimeQueries } from "@/hooks/useWalunaRealtimeQueries";
 import {
 	useWalunaSocket,
@@ -12,6 +13,7 @@ export function AppRuntimeBridges() {
 	usePluginEvents();
 	usePluginCommandBridge();
 	usePluginPageBridge();
+	usePluginStyleBridge();
 	useWalunaRealtimeQueries();
 	usePreloadLibraryHero();
 	const walunaSocket = useWalunaSocket();

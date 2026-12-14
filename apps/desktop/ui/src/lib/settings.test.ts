@@ -130,6 +130,10 @@ describe("settings audit contracts", () => {
 		expect(document.documentElement.dataset.walunaAnimations).toBe("on");
 	});
 
+	it("enables window scrollbars by default so long episode lists stay scrollable", () => {
+		expect(getAppearancePreferences().showScrollbars).toBe(true);
+	});
+
 	it("persists and merges customizable topBar positions and toggles", () => {
 		const initial = getAppearancePreferences();
 		expect(initial.topBar).toEqual({

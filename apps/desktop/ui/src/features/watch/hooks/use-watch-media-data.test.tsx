@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getPrimarySrc } from "@/components/player/utils/source-utils";
@@ -48,10 +48,20 @@ function createWrapper() {
 }
 
 describe("useWatchMediaData", () => {
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		cleanup();
+		vi.unstubAllGlobals();
+	});
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.details.mockResolvedValue(null);
+		mocks.resolveStream.mockReturnValue({
+			data: undefined,
+			isLoading: false,
+			isError: false,
+			error: null,
+			correlationId: "corr-default",
+		});
 		mocks.sourceEpisodes.mockReturnValue({
 			data: { ok: true, episodes: [{ number: 1, title: "EP 1" }] },
 			isLoading: false,

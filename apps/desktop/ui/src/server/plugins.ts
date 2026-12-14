@@ -136,10 +136,73 @@ interface PluginUiSlot {
 	payload?: JsonValue;
 }
 
+export interface PluginUiStyle {
+	id: string;
+	pluginId: string;
+	css: string;
+}
+
+export interface PluginSettingsPreviewImage {
+	src: string;
+	label?: string | null;
+	cursor?: string | null;
+}
+
+export interface PluginSettingsOptionPreview {
+	images?: PluginSettingsPreviewImage[];
+	badgeText?: string | null;
+}
+
+export interface PluginSettingsOption {
+	value: string;
+	label: string;
+	description?: string | null;
+	badge?: string | null;
+	preview?: PluginSettingsOptionPreview | null;
+}
+
+export interface PluginSettingsField {
+	id: string;
+	type: string;
+	label: string;
+	description?: string | null;
+	default?: JsonValue;
+	layout?: string | null;
+	options?: PluginSettingsOption[];
+	placeholder?: string | null;
+	min?: number | null;
+	max?: number | null;
+	step?: number | null;
+}
+
+export interface PluginSettingsSchema {
+	pluginId: string;
+	title: string;
+	description?: string | null;
+	livePreview?: boolean;
+	fields: PluginSettingsField[];
+}
+
+export interface PluginSettingsResponse {
+	ok: boolean;
+	error?: string;
+	pluginId?: string;
+	schema?: PluginSettingsSchema | null;
+	values?: Record<string, JsonValue>;
+}
+
+export interface PluginSaveSettingsResponse {
+	ok: boolean;
+	error?: string;
+	values?: Record<string, JsonValue>;
+}
+
 export interface PluginUiSlotsResponse {
 	ok: boolean;
 	count: number;
 	data: PluginUiSlot[];
+	settings?: PluginSettingsSchema[];
+	styles?: PluginUiStyle[];
 }
 
 async function jsonGet<T>(path: string): Promise<T> {
@@ -281,3 +344,31 @@ export async function fetchPluginUiSlots(
 	}
 	return (await res.json()) as PluginUiSlotsResponse;
 }
+
+export const getPluginSettingsFn = createServerFn({ method: "GET" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data: id }): Promise<PluginSettingsResponse> => {
+		return jsonGet<PluginSettingsResponse>(
+			`/plugins/${encodeURIComponent(id)}/settings`,
+		);
+	});
+
+export const savePluginSettingsFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(params: { id: string; values: Record<string, JsonValue> }) => params,
+	)
+	.handler(async ({ data }): Promise<PluginSaveSettingsResponse> => {
+		const res = await fetch(
+			`${getApiUrl()}/plugins/${encodeURIComponent(data.id)}/settings`,
+			{
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ values: data.values }),
+			},
+		);
+		if (!res.ok && res.status !== 400) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} saving plugin settings`);
+		}
+		return (await res.json()) as PluginSaveSettingsResponse;
+	});

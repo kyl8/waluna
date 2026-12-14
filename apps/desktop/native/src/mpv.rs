@@ -282,12 +282,24 @@ impl Player {
                 .filter_map(|index| {
                     let property = |name| self.get(&format!("track-list/{index}/{name}"));
                     let kind = property("type")?;
-                    if kind != "audio" && kind != "sub" {
+                    if kind != "audio" && kind != "sub" && kind != "video" {
                         return None;
                     }
                     let id = property("id")?;
                     let language = property("lang").unwrap_or_default();
-                    let label = property("title").unwrap_or_default();
+                    let label = property("title")
+                        .filter(|value| !value.trim().is_empty())
+                        .or_else(|| {
+                            if kind == "video" {
+                                property("demux-h")
+                                    .and_then(|value| value.parse::<u32>().ok())
+                                    .filter(|&height| height > 0)
+                                    .map(|height| format!("{height}p"))
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_default();
                     Some(Track {
                         id,
                         kind,
@@ -524,6 +536,7 @@ pub(crate) enum Control {
     Speed(f64),
     Seek(f64),
     Audio(u32),
+    Video(Option<u32>),
     Subtitle(Option<u32>),
     SubtitleScale(f64),
     SubtitlePosition(f64),
@@ -762,6 +775,10 @@ pub(crate) async fn waluna_mpv_control<R: Runtime>(
                 player.command(&["seek", &v.max(0.0).to_string(), "absolute+exact"])
             }
             Control::Audio(v) => player.set("aid", &v.to_string()),
+            Control::Video(v) => player.set(
+                "vid",
+                &v.map(|id| id.to_string()).unwrap_or_else(|| "auto".into()),
+            ),
             Control::Subtitle(v) => player.set(
                 "sid",
                 &v.map(|id| id.to_string()).unwrap_or_else(|| "no".into()),

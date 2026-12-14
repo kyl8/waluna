@@ -119,6 +119,28 @@ export function MpvPlayer(props: PlayerProps) {
 	const selectedAudio =
 		state.tracks.find((track) => track.kind === "audio" && track.selected)
 			?.id ?? "";
+	const sourceQualities = props.qualities ?? [];
+	const videoTrackQualities = useMemo(() => {
+		const rawTracks = state.tracks.filter((track) => track.kind === "video");
+		if (rawTracks.length <= 1) return [];
+		return rawTracks.map((track) => ({
+			id: track.id,
+			label: track.label || `Vídeo ${track.id}`,
+			height: Number.parseInt(track.label, 10) || 0,
+		}));
+	}, [state.tracks]);
+	const usingSourceQualities = sourceQualities.length > 0;
+	const qualities = usingSourceQualities ? sourceQualities : videoTrackQualities;
+	const selectedQuality = usingSourceQualities
+		? (props.selectedQuality ?? "auto")
+		: (state.tracks.find((track) => track.kind === "video" && track.selected)
+				?.id ?? "auto");
+	const currentQualityLabel =
+		selectedQuality === "auto"
+			? qualities[0]?.label
+				? `Auto (${qualities[0].label})`
+				: "Auto"
+			: (qualities.find((q) => q.id === selectedQuality)?.label ?? "Auto");
 	const controlsVisible =
 		visible ||
 		state.paused ||
@@ -134,12 +156,19 @@ export function MpvPlayer(props: PlayerProps) {
 			skipIds?.malId,
 			skipIds?.anilistId,
 			skipIds?.episode,
+			skipIds?.title,
+			skipIds?.romajiTitle,
+			skipIds?.infoSource,
 			skipDuration,
 		],
 		queryFn: ({ signal }) =>
 			skipIds ? loadEpisodeSkips(skipIds, skipDuration, signal) : [],
 		enabled: Boolean(
-			(skipIds?.malId || skipIds?.anilistId) && skipDuration > 0,
+			(skipIds?.malId ||
+				skipIds?.anilistId ||
+				skipIds?.title ||
+				skipIds?.romajiTitle) &&
+				skipDuration > 0,
 		),
 		staleTime: 6 * 60 * 60 * 1000,
 		gcTime: 10 * 60 * 1000,
@@ -432,8 +461,8 @@ export function MpvPlayer(props: PlayerProps) {
 						settingsPage={settingsPage}
 						showStats={showStats}
 						isFullscreen={fullscreen}
-						selectedQuality="auto"
-						qualities={[]}
+						selectedQuality={selectedQuality}
+						qualities={qualities}
 						subtitles={subtitles}
 						selectedAudio={selectedAudio}
 						audioTracks={audioTracks}
@@ -446,14 +475,24 @@ export function MpvPlayer(props: PlayerProps) {
 							audioTracks.find((track) => track.id === selectedAudio)?.label ??
 							"Auto"
 						}
-						currentQualityLabel="Original"
+						currentQualityLabel={currentQualityLabel}
 						setSettingsPage={setSettingsPage}
 						setCaptionAppearance={setCaptions}
 						onSubtitleSettings={() => togglePopup("settings", "subtitles")}
 						onTogglePopup={(next) => togglePopup(next)}
 						onNextEpisode={props.onNextEpisode}
 						onSpeed={(value) => control({ type: "speed", value })}
-						onQuality={() => {}}
+						onQuality={(id) => {
+							if (usingSourceQualities) {
+								props.onQualityChange?.(id, state.time);
+							} else {
+								control({
+									type: "video",
+									value: id === "auto" ? null : Number(id),
+								});
+							}
+							setPopup(null);
+						}}
 						onSubtitle={(id) =>
 							control({
 								type: "subtitle",

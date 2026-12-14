@@ -15,7 +15,7 @@ import type { MediaChapter } from "./episode-skips";
 
 type Track = {
 	id: string;
-	kind: "audio" | "sub";
+	kind: "audio" | "sub" | "video";
 	label: string;
 	language: string;
 	codec: string;
@@ -68,7 +68,7 @@ type MpvControl =
 				| "subtitlePosition";
 			value: number;
 	  }
-	| { type: "subtitle"; value: number | null };
+	| { type: "subtitle" | "video"; value: number | null };
 
 const initialState: MpvState = {
 	loaded: false,

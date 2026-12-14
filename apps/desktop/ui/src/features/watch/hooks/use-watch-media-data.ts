@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { sourceStreamSkipInterval } from "@/components/player/mpv/episode-skips";
 import type { PlayerSrc } from "@/components/player/player-contract";
 import type {
 	AudioTrack,
@@ -180,7 +181,7 @@ export function useWatchMediaData({
 		) {
 			return resolvedSourceEpisode;
 		}
-		const sourceEps = sourceEpisodesQuery.data?.episodes;
+		const sourceEps = sourceEpisodesQuery?.data?.episodes;
 		if (sourceEps && sourceEps.length > 0) {
 			return (
 				sourceEps.find(
@@ -194,19 +195,19 @@ export function useWatchMediaData({
 	}, [
 		resolvedSourceEpisode,
 		targetEpisodeNumber,
-		sourceEpisodesQuery.data?.episodes,
+		sourceEpisodesQuery?.data?.episodes,
 	]);
 	const sourceEpisodesLoading =
 		!isTorrent &&
 		!!source &&
-		sourceEpisodesQuery.isLoading &&
+		Boolean(sourceEpisodesQuery?.isLoading) &&
 		(!resolvedSourceEpisode || !!sourceEpisodeDirectory);
 	const sourceHasOnlyDirectories =
 		!isTorrent &&
 		!!source &&
-		!sourceEpisodesQuery.isLoading &&
-		sourceEpisodesQuery.data?.episodes &&
-		sourceEpisodesQuery.data.episodes.length > 0 &&
+		!sourceEpisodesQuery?.isLoading &&
+		Boolean(sourceEpisodesQuery?.data?.episodes) &&
+		(sourceEpisodesQuery?.data?.episodes?.length ?? 0) > 0 &&
 		!matchingSourceEpisode;
 	const waitingForCanonicalTitles =
 		!isTorrent &&
@@ -228,7 +229,8 @@ export function useWatchMediaData({
 		matchingSourceEpisode,
 		animeId ? Number(animeId) : undefined,
 	);
-	const { data: streamData, isLoading: resolvingStream } = streamQuery;
+	const streamData = streamQuery?.data;
+	const resolvingStream = Boolean(streamQuery?.isLoading);
 	const externalStreamRequested = !isTorrent && Boolean(source);
 	const externalEmbedUrl =
 		!isTorrent && isExternalEmbedStream(streamData?.url, streamData?.streamType)
@@ -236,15 +238,15 @@ export function useWatchMediaData({
 			: null;
 	const sourceEpisodesAuthFailed = Boolean(
 		!matchingSourceEpisode &&
-			isSourceAuthRequiredError(sourceEpisodesQuery.data?.error),
+			isSourceAuthRequiredError(sourceEpisodesQuery?.data?.error),
 	);
 	const resolvedExternalStreamError =
 		streamData?.error ||
-		(streamQuery.error ? String(streamQuery.error) : null) ||
-		(sourceEpisodesQuery.data?.ok === false
+		(streamQuery?.error ? String(streamQuery.error) : null) ||
+		(sourceEpisodesQuery?.data?.ok === false
 			? sourceEpisodesQuery.data.error
 			: null) ||
-		(sourceEpisodesQuery.isError ? String(sourceEpisodesQuery.error) : null);
+		(sourceEpisodesQuery?.isError ? String(sourceEpisodesQuery.error) : null);
 	const externalStreamAuthRequired = Boolean(
 		externalStreamRequested &&
 			(streamData?.code === "AuthRequired" ||
@@ -265,9 +267,9 @@ export function useWatchMediaData({
 			!sourceEpisodesLoading &&
 			(sourceHasOnlyDirectories ||
 				sourceEpisodesAuthFailed ||
-				sourceEpisodesQuery.isError ||
-				(sourceEpisodesQuery.data?.ok === false && !streamData?.ok) ||
-				streamQuery.isError ||
+				sourceEpisodesQuery?.isError ||
+				(sourceEpisodesQuery?.data?.ok === false && !streamData?.ok) ||
+				streamQuery?.isError ||
 				(streamData && (!streamData.ok || !streamData.url))),
 	);
 	const retryExternalStream = useCallback(async () => {
@@ -364,22 +366,65 @@ export function useWatchMediaData({
 		reportPlayerMilestone(torrentOperationId, "stream_ready");
 	}, [torrentMediaResolved, torrentOperationId]);
 
-	const animeQualities = useMemo(
-		() =>
-			streamData?.qualities
-				? Object.entries(streamData.qualities).map(([label]) => ({
-						id: label,
-						label,
-						height: parseQualityHeight(label),
-					}))
-				: EMPTY_QUALITIES,
-		[streamData?.qualities],
+	const [selectedQuality, setSelectedQuality] = useState("auto");
+	const [qualityResumeTime, setQualityResumeTime] = useState<number | null>(
+		null,
 	);
+
+	const animeQualities = useMemo((): QualityLevel[] => {
+		const byUrl = new Map<string, QualityLevel>();
+		const seenLabels = new Set<string>();
+		const pushOption = (
+			rawLabel: string,
+			rawUrl: string,
+			streamType?: string,
+		) => {
+			const cleanUrl = rawUrl.trim();
+			if (!cleanUrl || byUrl.has(cleanUrl)) return;
+			const baseLabel = rawLabel.trim() || "Auto";
+			let label = baseLabel;
+			let suffix = 2;
+			while (seenLabels.has(label)) {
+				label = `${baseLabel} (${suffix})`;
+				suffix += 1;
+			}
+			seenLabels.add(label);
+			byUrl.set(cleanUrl, {
+				id: label,
+				label,
+				height: parseQualityHeight(baseLabel),
+				url: cleanUrl,
+				streamType,
+			});
+		};
+
+		for (const stream of streamData?.streams ?? []) {
+			if (!stream?.url) continue;
+			const label =
+				stream.quality?.trim() ||
+				stream.resolution?.trim() ||
+				stream.title?.trim() ||
+				"Auto";
+			pushOption(label, stream.url, stream.streamType);
+		}
+		for (const [label, url] of Object.entries(streamData?.qualities ?? {})) {
+			pushOption(label, url);
+		}
+
+		const list = [...byUrl.values()];
+		if (list.length === 0) return EMPTY_QUALITIES;
+		return list.sort((a, b) => b.height - a.height);
+	}, [streamData?.qualities, streamData?.streams]);
+
+	useEffect(() => {
+		setSelectedQuality("auto");
+		setQualityResumeTime(null);
+	}, [routeId, source, targetEpisodeNumber, streamData?.url]);
 
 	const playerEpisodes = useMemo(() => {
 		const apiByNumber = new Map(episodes.map((ep) => [ep.number, ep]));
 
-		const sourceEps = sourceEpisodesQuery.data?.episodes;
+		const sourceEps = sourceEpisodesQuery?.data?.episodes;
 		if (!isTorrent && sourceEps && sourceEps.length > 0) {
 			const playableSourceEps = sourceEps.filter(
 				(ep) => !isDirectorySourceEpisode(ep) && ep.number > 0,
@@ -466,7 +511,7 @@ export function useWatchMediaData({
 		isTorrent,
 		resolvedSourceEpisode,
 		source,
-		sourceEpisodesQuery.data?.episodes,
+		sourceEpisodesQuery?.data?.episodes,
 	]);
 
 	const playerSubtitles = useMemo((): SubtitleTrack[] => {
@@ -497,7 +542,51 @@ export function useWatchMediaData({
 		return index >= 0 ? index : 0;
 	}, [playerEpisodes, currentEpisodeNumber]);
 
-	const isHlsStreamType = streamData?.streamType?.toLowerCase() === "hls";
+	const activeStreamChoice = useMemo(() => {
+		if (selectedQuality !== "auto") {
+			const matched = animeQualities.find(
+				(item) => item.id === selectedQuality && item.url,
+			);
+			if (matched?.url) {
+				return {
+					url: matched.url,
+					streamType: matched.streamType || streamData?.streamType,
+				};
+			}
+		}
+		return {
+			url: streamData?.url || "",
+			streamType: streamData?.streamType,
+		};
+	}, [
+		animeQualities,
+		selectedQuality,
+		streamData?.streamType,
+		streamData?.url,
+	]);
+
+	const selectQuality = useCallback(
+		(qualityId: string, currentTimeSeconds: number) => {
+			const nextUrl =
+				qualityId === "auto"
+					? streamData?.url || ""
+					: animeQualities.find((item) => item.id === qualityId)?.url ||
+						streamData?.url ||
+						"";
+			setSelectedQuality(qualityId);
+			if (
+				nextUrl &&
+				nextUrl !== activeStreamChoice.url &&
+				Number.isFinite(currentTimeSeconds) &&
+				currentTimeSeconds > 0
+			) {
+				setQualityResumeTime(currentTimeSeconds);
+			}
+		},
+		[activeStreamChoice.url, animeQualities, streamData?.url],
+	);
+
+	const isHlsStreamType = activeStreamChoice.streamType?.toLowerCase() === "hls";
 	const resolvedSrc = useMemo((): PlayerSrc => {
 		if (isTorrent) {
 			const selectedIndex =
@@ -512,7 +601,7 @@ export function useWatchMediaData({
 			return { src, type: "video/mp4" as const };
 		}
 
-		const raw = streamData?.url || "";
+		const raw = activeStreamChoice.url;
 		const url = desktopMpv ? raw : resolveClientApiUrl(raw);
 		if (!url) return { src: "", type: "video/mp4" as const };
 		if (isHlsStreamType || url.includes(".m3u8")) {
@@ -520,19 +609,45 @@ export function useWatchMediaData({
 		}
 		return { src: url, type: "video/mp4" as const };
 	}, [
+		activeStreamChoice.url,
 		desktopMpv,
 		isHlsStreamType,
 		isTorrent,
 		requestedTorrentFileIndex,
-		streamData?.url,
 		torrentId,
 		torrentPlaybackSelection?.index,
 	]);
 
+	const currentEpisodeImage = useMemo(() => {
+		const activePlayerEp = playerEpisodes[playerEpisodeIndex];
+		return (
+			currentEpData?.image ||
+			activePlayerEp?.image ||
+			(matchingSourceEpisode
+				? sourceEpisodeImage(matchingSourceEpisode)
+				: "") ||
+			(resolvedSourceEpisode
+				? sourceEpisodeImage(resolvedSourceEpisode)
+				: "") ||
+			""
+		);
+	}, [
+		currentEpData?.image,
+		matchingSourceEpisode,
+		playerEpisodeIndex,
+		playerEpisodes,
+		resolvedSourceEpisode,
+	]);
+
+	const sourceSkipIntro = useMemo(
+		() => (isTorrent ? null : sourceStreamSkipInterval(streamData?.streams)),
+		[isTorrent, streamData?.streams],
+	);
+
 	return {
 		streamOperationId: isTorrent
 			? torrentOperationId
-			: streamQuery.correlationId,
+			: streamQuery?.correlationId,
 		torrentId,
 		isTorrent,
 		autoPlayEnabled,
@@ -554,7 +669,9 @@ export function useWatchMediaData({
 		streamData,
 		currentEpisodeNumber,
 		currentEpData,
+		currentEpisodeImage,
 		currentEpTitle,
+		sourceSkipIntro,
 		torrentTitle,
 		torrentSeason,
 		torrentEpisodeTitle,
@@ -563,6 +680,9 @@ export function useWatchMediaData({
 		playerSubtitles,
 		playerAudioTracks: EMPTY_AUDIO_TRACKS,
 		playerQualities: isTorrent ? EMPTY_QUALITIES : animeQualities,
+		selectedQuality,
+		selectQuality,
+		qualityResumeTime,
 		durationOverride: null,
 		resolvedSrc,
 	};

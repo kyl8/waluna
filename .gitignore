@@ -72,6 +72,10 @@ userkeys.json
 # Public source allowlist
 /core/bundled/sources/*
 !/core/bundled/sources/animefire.js
+!/core/bundled/sources/animesfhd.js
+!/core/bundled/sources/otakulogia.js
+!/core/bundled/sources/onlinecc.js
+!/core/bundled/sources/sushi.js
 !/core/bundled/sources/index.json
 
 # Public plugin allowlist (local configuration and generated avatar data stay private)
@@ -84,6 +88,13 @@ userkeys.json
 !/core/bundled/plugins/cr_avatars/plugin.lua
 !/core/bundled/plugins/cr_avatars/original-avatar.json
 !/core/bundled/plugins/cr_avatars/source-config.example.json
+!/core/bundled/plugins/custom-cursors/
+!/core/bundled/plugins/custom-cursors/plugin.json
+!/core/bundled/plugins/custom-cursors/plugin.lua
+!/core/bundled/plugins/custom-cursors/assets/
+!/core/bundled/plugins/custom-cursors/assets/cursors/
+!/core/bundled/plugins/custom-cursors/assets/cursors/**
+/core/bundled/plugins/custom-cursors/assets/cache/
 
 # Internal workspace notes, AI tooling & benchmark artifacts
 .agents/

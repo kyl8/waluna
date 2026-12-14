@@ -336,7 +336,7 @@ function RootComponent() {
                   } else {
                     root.classList.add(theme);
                   }
-                  root.dataset.walunaScrollbars = appearance.showScrollbars ? 'on' : 'off';
+                  root.dataset.walunaScrollbars = appearance.showScrollbars === false ? 'off' : 'on';
                   root.dataset.walunaAnimations = appearance.animations === false ? 'off' : 'on';
                   root.dataset.walunaBackdrop = localStorage.getItem('waluna-backdrop-effects') === 'on' ? 'on' : 'off';
                   root.style.setProperty('--waluna-font-scale', String(appearance.fontScale || 1));

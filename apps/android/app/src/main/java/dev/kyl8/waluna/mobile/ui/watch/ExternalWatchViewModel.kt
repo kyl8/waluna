@@ -12,6 +12,8 @@ import dev.kyl8.waluna.mobile.domain.model.SourceEpisode
 import dev.kyl8.waluna.mobile.player.NativeEpisode
 import dev.kyl8.waluna.mobile.player.NativePlayerOpenPayload
 import dev.kyl8.waluna.mobile.player.NativeSubtitle
+import dev.kyl8.waluna.mobile.player.buildNativeQualityOptions
+import dev.kyl8.waluna.mobile.player.extractSourceSkips
 import dev.kyl8.waluna.mobile.player.resolveEpisodeTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -133,6 +135,10 @@ class ExternalWatchViewModel(
                 )
                 if (!resolved.ok || resolved.url.isNullOrBlank()) error(resolved.error ?: "A source não retornou um stream reproduzível.")
                 val stream = resolved.streams.firstOrNull { it.url == resolved.url } ?: resolved.streams.firstOrNull()
+                val (qualityOptions, selectedQualityId) = buildNativeQualityOptions(resolved) { url ->
+                    api.relativeServerPath(url)
+                }
+                val sourceSkips = extractSourceSkips(resolved.streams)
                 val path = api.relativeServerPath(resolved.url)
                 val nativeEpisodes = if (selected.isDirectoryEntry) {
                     val count = (bundle.anime.episodes ?: 0).coerceAtLeast(effectiveEpisode.toInt())
@@ -157,11 +163,15 @@ class ExternalWatchViewModel(
                 }
                 NativePlayerOpenPayload(
                     playbackId = NativePlayerOpenPayload.buildPlaybackId("external", selection.item.sourceId, selected.id, System.currentTimeMillis()),
+                    anilistId = bundle.anime.anilistId,
+                    malId = bundle.anime.malId,
+                    searchTitle = bundle.anime.titles?.romaji?.takeIf(String::isNotBlank) ?: bundle.anime.displayTitle,
                     sourceId = selection.item.sourceId,
                     poster = bundle.anime.posterUrl,
                     banner = bundle.anime.backdropUrl,
                     totalEpisodes = nativeEpisodes.size,
                     streamPath = path,
+                    modeHint = if (stream?.streamType.equals("hls", ignoreCase = true) || path.contains(".m3u8")) "hls" else "auto",
                     title = bundle.anime.displayTitle,
                     episodeTitle = if (selected.isDirectoryEntry) {
                         "Episódio ${formatExternalEpisode(effectiveEpisode)}"
@@ -183,6 +193,9 @@ class ExternalWatchViewModel(
                             )
                         }
                     },
+                    selectedQualityId = selectedQualityId,
+                    qualities = qualityOptions,
+                    sourceSkips = sourceSkips,
                 )
             }.onSuccess { mutableState.value = mutableState.value.copy(resolving = false, playerRequest = it) }
                 .onFailure {

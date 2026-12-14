@@ -1,6 +1,7 @@
 import { Check, Heart, Info, ListPlus, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 
 interface LoadedInfoHeroActionsProps {
 	loading?: false;
@@ -20,6 +21,7 @@ const secondaryActionClass =
 	"size-11 rounded-md border-0 bg-transparent p-0 text-white/70 shadow-none transition-[color,transform] hover:bg-transparent hover:text-white focus-visible:ring-white/70 active:scale-95";
 
 export function InfoHeroActions(props: InfoHeroActionsProps) {
+	const { t } = useI18n();
 	if (props.loading) {
 		return (
 			<div
@@ -56,7 +58,7 @@ export function InfoHeroActions(props: InfoHeroActionsProps) {
 				className="h-12 min-w-32 gap-2 rounded-lg bg-white px-7 text-base font-bold text-zinc-950 shadow-lg shadow-black/20 transition-colors hover:bg-zinc-200"
 			>
 				<Play className="size-5 fill-current" aria-hidden="true" />
-				Play
+				{t("common.play")}
 			</Button>
 			<fieldset
 				className="flex items-center gap-2"

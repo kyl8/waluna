@@ -20,7 +20,9 @@ use crate::infra::profiles::{
     ProfileManager,
 };
 
-use super::runtime::SourceRuntime;
+use super::runtime::{
+    BrowserInspectRequest, BrowserInspectResult, SourceBrowserInspector, SourceRuntime,
+};
 use super::types::{LoadedSource, SourceAuthConfig, SourceContext, SourceError, SourceErrorCode};
 
 pub(crate) const DEFAULT_USER_AGENT: &str =
@@ -39,6 +41,7 @@ pub struct QuickJsSourceRuntime {
     profiles: ProfileManager,
     source_cache: Arc<RwLock<HashMap<PathBuf, CachedSourceScript>>>,
     http: Client,
+    browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
 }
 
 #[derive(Clone)]
@@ -55,7 +58,16 @@ impl QuickJsSourceRuntime {
             profiles,
             source_cache: Arc::new(RwLock::new(HashMap::new())),
             http: build_http_client(),
+            browser_inspector: None,
         }
+    }
+
+    pub fn with_browser_inspector(
+        mut self,
+        inspector: Option<Arc<dyn SourceBrowserInspector>>,
+    ) -> Self {
+        self.browser_inspector = inspector;
+        self
     }
 
     fn call_blocking(
@@ -132,6 +144,7 @@ impl QuickJsSourceRuntime {
             auth_config,
             profiles: self.profiles.clone(),
             http: self.http.clone(),
+            browser_inspector: self.browser_inspector.clone(),
             handle,
             deadline,
         };
@@ -315,11 +328,48 @@ struct QuickJsHost {
     auth_config: Option<SourceAuthConfig>,
     profiles: ProfileManager,
     http: Client,
+    browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
     handle: Handle,
     deadline: Instant,
 }
 
 impl QuickJsHost {
+    fn browser_inspect(&self, options_json: &str) -> Result<String, String> {
+        let req = serde_json::from_str::<BrowserInspectRequest>(options_json)
+            .map_err(|err| format!("Invalid ctx.browser options JSON: {}", err))?;
+        validate_http_url(&req.url)?;
+        let Some(inspector) = self.browser_inspector.as_ref() else {
+            return serde_json::to_string(&BrowserInspectResult::default())
+                .map_err(|err| err.to_string());
+        };
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("QuickJS source execution timed out".to_string());
+        }
+        let timeout_ms = req.timeout_ms.unwrap_or(10_000).clamp(1_000, 20_000);
+        let timeout = Duration::from_millis(timeout_ms).min(remaining);
+        let req_with_timeout = BrowserInspectRequest {
+            timeout_ms: Some(timeout.as_millis() as u64),
+            ..req
+        };
+        let inspector = Arc::clone(inspector);
+        let result = self.handle.block_on(async {
+            match time::timeout(
+                timeout + Duration::from_millis(500),
+                inspector.inspect(req_with_timeout),
+            )
+            .await
+            {
+                Ok(Ok(mut res)) => {
+                    res.available = true;
+                    Ok(res)
+                }
+                Ok(Err(err)) => Err(err),
+                Err(_) => Err("Browser player inspection timed out".to_string()),
+            }
+        })?;
+        serde_json::to_string(&result).map_err(|err| err.to_string())
+    }
     fn http_request(&self, url: &str, options_json: &str) -> Result<String, String> {
         let options =
             serde_json::from_str::<HttpRequestOptions>(if options_json.trim().is_empty() {
@@ -924,6 +974,16 @@ fn install_host_api<'js>(ctx: Ctx<'js>, host: QuickJsHost) -> rquickjs::Result<(
         })?,
     )?;
 
+    let browser_host = host.clone();
+    global.set(
+        "__walunaBrowserInspect",
+        Function::new(ctx.clone(), move |options_json: String| {
+            browser_host
+                .browser_inspect(&options_json)
+                .map_err(|err| JsError::new_from_js_message("rust", "browser", err))
+        })?,
+    )?;
+
     let url_host = host;
     global.set(
         "__walunaParseUrl",
@@ -1424,6 +1484,42 @@ const QUICKJS_BOOTSTRAP: &str = r#"
   globalThis.setInterval = globalThis.setTimeout;
   globalThis.clearInterval = globalThis.clearTimeout;
 
+  const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  globalThis.btoa = (input) => {
+    const str = String(input);
+    let out = "";
+    for (let i = 0; i < str.length; i += 3) {
+      const a = str.charCodeAt(i);
+      const b = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      const c = i + 2 < str.length ? str.charCodeAt(i + 2) : 0;
+      if (a > 255 || b > 255 || c > 255) throw new Error("btoa: character out of Latin1 range");
+      const triple = (a << 16) | (b << 8) | c;
+      out += BASE64_CHARS[(triple >> 18) & 63];
+      out += BASE64_CHARS[(triple >> 12) & 63];
+      out += i + 1 < str.length ? BASE64_CHARS[(triple >> 6) & 63] : "=";
+      out += i + 2 < str.length ? BASE64_CHARS[triple & 63] : "=";
+    }
+    return out;
+  };
+  globalThis.atob = (input) => {
+    const clean = String(input).replace(/[\t\n\f\r ]+/g, "").replace(/=+$/, "");
+    if (clean.length % 4 === 1) throw new Error("atob: invalid base64 string");
+    let out = "";
+    let buffer = 0;
+    let bits = 0;
+    for (let i = 0; i < clean.length; i += 1) {
+      const idx = BASE64_CHARS.indexOf(clean[i]);
+      if (idx === -1) throw new Error("atob: invalid character");
+      buffer = (buffer << 6) | idx;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out += String.fromCharCode((buffer >> bits) & 255);
+      }
+    }
+    return out;
+  };
+
   class WalunaURL {
     constructor(input, base) {
       const parsed = JSON.parse(__walunaParseUrl(String(input), base == null ? "" : String(base)));
@@ -1504,12 +1600,25 @@ const QUICKJS_BOOTSTRAP: &str = r#"
     http.get = (url, options = {}) => http.request(url, { ...(options || {}), method: "GET" });
     http.post = (url, options = {}) => http.request(url, { ...(options || {}), method: "POST" });
 
+    const browser = Object.freeze({
+      inspect: (url, options = {}) =>
+        JSON.parse(
+          __walunaBrowserInspect(
+            JSON.stringify({
+              url: String(url || ""),
+              ...(options || {}),
+            }),
+          ),
+        ),
+    });
+
     return Object.freeze({
       ...baseContext,
       sourceId: baseContext.sourceId || baseContext.sourceAuth?.sourceId,
       profileId: baseContext.profileId || baseContext.sourceAuth?.profileId || "default",
       auth,
       http,
+      browser,
       log: (...items) => log("info", items),
     });
   };
@@ -2179,5 +2288,298 @@ mod tests {
             }
         });
         format!("http://{}", addr)
+    }
+
+    fn spawn_scripted_http_server<F>(max_requests: usize, handler: F) -> String
+    where
+        F: Fn(&str, &str) -> (&'static str, &'static str, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = std::sync::Arc::new(handler);
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten().take(max_requests) {
+                let mut buffer = [0_u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let first_line = request.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let _method = parts.next().unwrap_or("GET");
+                let path = parts.next().unwrap_or("/");
+                let body = request.split("\r\n\r\n").nth(1).unwrap_or("");
+                let (status, content_type, resp_body) = handler(path, body);
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{}", addr)
+    }
+
+    #[tokio::test]
+    async fn bundled_manifest_and_four_new_sources_execute_in_quickjs() {
+        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
+        let manifest_raw = std::fs::read_to_string(bundled_dir.join("index.json")).unwrap();
+        let manifests: Vec<SourceManifest> = serde_json::from_str(&manifest_raw).unwrap();
+        for expected_id in ["animefire", "animesfhd", "otakulogia", "onlinecc", "sushi"] {
+            let manifest = manifests
+                .iter()
+                .find(|entry| entry.id == expected_id)
+                .unwrap_or_else(|| panic!("missing {expected_id} in index.json"));
+            assert!(manifest.enabled);
+            assert!(bundled_dir
+                .join(manifest.file.trim_start_matches("./"))
+                .is_file());
+        }
+
+        // 1. AnimesFHD
+        let fhd_base = spawn_scripted_http_server(4, |path, _| {
+            if path.starts_with("/api/series?") {
+                (
+                    "200 OK",
+                    "application/json",
+                    r#"{"series":[{"id":2892965276363214,"title":"Frieren","alt_titles":"Sousou no Frieren","cover_image":"/frieren.jpg","audios":["legendado"],"year":2023}],"has_more":false}"#.to_string(),
+                )
+            } else if path.starts_with("/api/series/2892965276363214") {
+                (
+                    "200 OK",
+                    "application/json",
+                    r#"{"series":{"id":2892965276363214,"title":"Frieren","category":"legendado"},"seo":{"season":1},"versions":[],"episodes":[{"id":9001,"episode_number":1,"title":"Episodio 1"}],"has_more":false}"#.to_string(),
+                )
+            } else if path == "/api/episodes/9001" {
+                (
+                    "200 OK",
+                    "application/json",
+                    r#"{"episode":{"id":9001,"series_id":2892965276363214,"episode_number":1},"versions":[],"sources":[{"url":"/cdn/ep1/master.m3u8","kind":"hls","media_kind":"s6","audio":"legendado","native_video":true}]}"#.to_string(),
+                )
+            } else {
+                ("404 Not Found", "text/plain", String::new())
+            }
+        });
+        let fhd_js = std::fs::read_to_string(bundled_dir.join("animesfhd.js"))
+            .unwrap()
+            .replace("https://animesfhd.net", &fhd_base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&fhd_js, false).await;
+        src.manifest.id = "animesfhd".to_string();
+        let res = rt.call(&src, "search", vec![JsonValue::String("Frieren".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(res[0]["id"], "2892965276363214");
+        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(eps[0]["id"], "9001");
+        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
+        assert_eq!(streams[0]["streamType"], "hls");
+        assert!(streams[0]["url"].as_str().unwrap().ends_with("/cdn/ep1/master.m3u8"));
+
+        // 2. Otakulogia
+        let otaku_base = spawn_scripted_http_server(4, |_, body| {
+            if body.contains("SearchAnimes") {
+                ("200 OK", "application/json", r#"{"data":{"searchAnimes":{"total":1,"offset":0,"limit":20,"items":[{"upstreamCid":292,"name":"Naruto","slug":"naruto","nameEn":"NARUTO","posterUrl":"https://img.example/naruto.jpg","year":2002,"audioMix":"Misto"}]}}}"#.to_string())
+            } else if body.contains("AnimeCatalogDetail") {
+                ("200 OK", "application/json", r#"{"data":{"animeCatalogDetail":{"anime":{"upstreamCid":292,"name":"Naruto","slug":"naruto"},"seasons":[{"upstreamTid":10,"name":"Temporada 1 | Dublado","audioType":"DUB"},{"upstreamTid":20,"name":"Temporada 1 | Legendado","audioType":"LEG"}],"episodes":[{"upstreamId":101,"title":"T01 EP. 01 - Voltando","episodeNumber":1,"upstreamTempId":10,"videoUrlFhd":"https://cdn.example/dub.mp4","videoType":"mp4","audioType":"DUB"},{"upstreamId":202,"title":"T01 EP. 01 - Return","episodeNumber":1,"upstreamTempId":20,"videoUrl":"https://cdn.example/sub.mp4","videoType":"mp4","audioType":"LEG"}]}}}"#.to_string())
+            } else if body.contains("202") {
+                ("200 OK", "application/json", r#"{"data":{"requiresVipToWatch":true}}"#.to_string())
+            } else {
+                ("200 OK", "application/json", r#"{"data":{"requiresVipToWatch":false}}"#.to_string())
+            }
+        });
+        let otaku_js = std::fs::read_to_string(bundled_dir.join("otakulogia.js"))
+            .unwrap()
+            .replace("https://api.otakulogia.com/graphql", &format!("{otaku_base}/graphql"))
+            .replace("https://otakulogia.com", &otaku_base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&otaku_js, false).await;
+        src.manifest.id = "otakulogia".to_string();
+        let res = rt.call(&src, "search", vec![JsonValue::String("Naruto".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(res[0]["id"], "292");
+        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(eps.as_array().unwrap().len(), 1);
+        assert_eq!(eps[0]["season"], 1);
+        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
+        assert_eq!(streams.as_array().unwrap().len(), 1);
+        assert_eq!(streams[0]["url"], "https://cdn.example/dub.mp4");
+
+        // 3. AnimesOnlineCC
+        let cc_base = spawn_scripted_http_server(5, |path, _| {
+            if path.starts_with("/search/") {
+                ("200 OK", "text/html", r#"<div class="items"><article><div class="data"><h3><a href="/anime/jjk">Jujutsu Kaisen</a></h3></div><img data-src="/jjk.jpg"></article></div>"#.to_string())
+            } else if path == "/anime/jjk" {
+                ("200 OK", "text/html", r#"<h1>Jujutsu Kaisen</h1><div class="se-c"><div class="se-q"><span class="se-t">2</span></div><div class="se-a"><ul class="episodios"><li><div class="numerando">Ep - 5</div><div class="episodiotitle"><a href="/ep/5">Episodio 5</a></div></li></ul></div></div>"#.to_string())
+            } else if path == "/ep/5" {
+                ("200 OK", "text/html", r##"<ul class="sourceslist"><li><a href="#option-1">Dublado</a></li><li><a href="#option-2">Legendado</a></li></ul><div id="option-1"><div class="wrap"><iframe src="/dub"></iframe></div></div><div id="option-2"><iframe src="/sub" referrerpolicy="no-referrer"></iframe></div>"##.to_string())
+            } else {
+                ("200 OK", "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-ENDLIST\n".to_string())
+            }
+        });
+        let cc_js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
+            .unwrap()
+            .replace("https://animesonlinecc.to", &cc_base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&cc_js, false).await;
+        src.manifest.id = "onlinecc".to_string();
+        let res = rt.call(&src, "search", vec![JsonValue::String("Jujutsu".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert!(res[0]["url"].as_str().unwrap().ends_with("/anime/jjk"));
+        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(eps[0]["season"], 2);
+        assert_eq!(eps[0]["number"], 5.0);
+        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
+        assert_eq!(streams.as_array().unwrap().len(), 2);
+
+        // 4. Sushi Animes
+        let sushi_base = spawn_scripted_http_server(4, |path, _| {
+            if path.starts_with("/search/") {
+                ("200 OK", "text/html", r#"<div class="list-item"><a class="list-title" href="/anime/bleach">Bleach (Dublado)</a><img data-src="/bleach.jpg"></div>"#.to_string())
+            } else if path == "/anime/bleach" {
+                ("200 OK", "text/html", r##"<h1>Bleach</h1><button data-bs-target="#season-1">Temporada 1</button><div class="tab-pane" id="season-1"><a class="epx-card" href="/anime/bleach-1-season-3-episode"><span>Continuar</span><span>3º Episódio</span><span class="epx-title" title="Ep 3">Ep 3</span></a></div>"##.to_string())
+            } else if path == "/anime/bleach-1-season-3-episode" {
+                ("200 OK", "text/html", r#"<input type="hidden" name="_TOKEN" value="tok"><button class="btn-service selected" data-id="71" data-player-name="Dublado"></button>"#.to_string())
+            } else if path == "/ajax/embed" {
+                ("200 OK", "text/html", r#"<iframe srcdoc="&lt;script&gt;var playerEmbed=&quot;https://cdn.example/bleach/ep3.m3u8&quot;;&lt;/script&gt;"></iframe>"#.to_string())
+            } else {
+                ("404 Not Found", "text/plain", String::new())
+            }
+        });
+        let sushi_js = std::fs::read_to_string(bundled_dir.join("sushi.js"))
+            .unwrap()
+            .replace("https://sushianimes.com.br", &sushi_base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&sushi_js, false).await;
+        src.manifest.id = "sushi".to_string();
+        let res = rt.call(&src, "search", vec![JsonValue::String("Bleach".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(res[0]["dubbed"], true);
+        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(eps[0]["season"], 1);
+        assert_eq!(eps[0]["number"], 3.0);
+        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
+        assert_eq!(streams[0]["url"], "https://cdn.example/bleach/ep3.m3u8");
+        assert_eq!(streams[0]["streamType"], "hls");
+    }
+
+    struct MockBrowserInspector {
+        stream_url: String,
+    }
+
+    #[async_trait::async_trait]
+    impl SourceBrowserInspector for MockBrowserInspector {
+        async fn inspect(
+            &self,
+            _req: BrowserInspectRequest,
+        ) -> Result<BrowserInspectResult, String> {
+            Ok(BrowserInspectResult {
+                available: true,
+                blocked: false,
+                ad_interstitial: false,
+                urls: vec![super::super::runtime::BrowserInspectCandidate {
+                    url: self.stream_url.clone(),
+                    referrer_policy: String::new(),
+                }],
+                error: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn onlinecc_resolves_packed_js_and_browser_inspector_fallback() {
+        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let packed_html = format!(
+            r#"<script>eval(function(p,a,c,k,e,d){{while(c--)if(k[c])p=p.replace(new RegExp('\\b'+c.toString(a)+'\\b','g'),k[c]);return p}}('0({{1:"2://3/4/5.6"}});',10,7,'setup|file|http|{addr}|vid|ep1|m3u8'.split('|')))</script>"#
+        );
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten().take(6) {
+                let mut buffer = [0_u8; 4096];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let path = request
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/");
+                let (ct, body) = if path == "/ep/packed" {
+                    ("text/html", packed_html.clone())
+                } else if path == "/ep/dynamic" {
+                    (
+                        "text/html",
+                        r#"<div id="video_player"></div><script>/* runtime populated */</script>"#
+                            .to_string(),
+                    )
+                } else {
+                    (
+                        "application/vnd.apple.mpegurl",
+                        "#EXTM3U\n#EXT-X-ENDLIST\n".to_string(),
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+
+        let packed_js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
+            .unwrap()
+            .replace("https://animesonlinecc.to", &base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&packed_js, false).await;
+        src.manifest.id = "onlinecc".to_string();
+
+        // Layer 1: Dean Edwards packer purely in QuickJS (no browser inspector attached)
+        let packed_ep = serde_json::json!({ "id": format!("{base}/ep/packed"), "url": format!("{base}/ep/packed") });
+        let streams = rt
+            .call(&src, "getStreams", vec![packed_ep], ctx.clone(), Duration::from_secs(3))
+            .await
+            .unwrap();
+        assert_eq!(streams[0]["streamType"], "hls");
+        assert!(streams[0]["url"].as_str().unwrap().ends_with("/vid/ep1.m3u8"));
+
+        // Layer 2: ctx.browser.inspect fallback resolves dynamic player URL
+        let rt_with_browser = rt.with_browser_inspector(Some(Arc::new(MockBrowserInspector {
+            stream_url: format!("{base}/rendered/stream.m3u8"),
+        })));
+        let dyn_ep = serde_json::json!({ "id": format!("{base}/ep/dynamic"), "url": format!("{base}/ep/dynamic") });
+        let streams = rt_with_browser
+            .call(&src, "getStreams", vec![dyn_ep], ctx, Duration::from_secs(3))
+            .await
+            .unwrap();
+        assert_eq!(streams[0]["streamType"], "hls");
+        assert!(streams[0]["url"].as_str().unwrap().ends_with("/rendered/stream.m3u8"));
+    }
+
+    #[tokio::test]
+    async fn onlinecc_resolves_draft_blogger_before_sourceslist() {
+        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
+        let base = spawn_scripted_http_server(3, |path, _| {
+            if path == "/ep/overgeared-1" {
+                (
+                    "200 OK",
+                    "text/html",
+                    r##"<div id="option-1" class="play-box-iframe"><iframe src="https://draft.blogger.com/video.g?token=TOK123"></iframe></div><nav class="player"><ul class="options"><li><ul class="idTabs sourceslist scrolling"><li><a class="options" href="#option-1"><b></b> HD </a></li></ul></li></ul></nav>"##.to_string(),
+                )
+            } else {
+                (
+                    "200 OK",
+                    "application/json",
+                    ")]}'\n\n[[\"wrb.fr\",\"WcwnYd\",\"[1,null,[[\\\"https://cdn.googlevideo.example/videoplayback?itag=22\\\",[22]]]]\"]]".to_string(),
+                )
+            }
+        });
+
+        let js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
+            .unwrap()
+            .replace("https://animesonlinecc.to", &base)
+            .replace("parsed.protocol}//${parsed.host}/_/BloggerVideoPlayerUi", "parsed.protocol}//MOCK_BLOGGER_HOST/_/BloggerVideoPlayerUi")
+            .replace("${parsed.protocol}//MOCK_BLOGGER_HOST", &base);
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&js, false).await;
+        src.manifest.id = "onlinecc".to_string();
+
+        let ep = serde_json::json!({ "id": format!("{base}/ep/overgeared-1"), "url": format!("{base}/ep/overgeared-1") });
+        let streams = rt
+            .call(&src, "getStreams", vec![ep], ctx, Duration::from_secs(3))
+            .await
+            .unwrap();
+        assert_eq!(streams[0]["url"], "https://cdn.googlevideo.example/videoplayback?itag=22");
+        assert_eq!(streams[0]["quality"], "720p");
+        assert_eq!(streams[0]["streamType"], "direct");
     }
 }

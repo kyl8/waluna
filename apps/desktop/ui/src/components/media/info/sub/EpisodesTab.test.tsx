@@ -1,0 +1,46 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { InfoEpisode } from "../types/info.types";
+import { EpisodesTab } from "./EpisodesTab";
+
+describe("EpisodesTab", () => {
+	it("renders range jump selector and jumps straight to episode 300", () => {
+		const episodes: InfoEpisode[] = Array.from({ length: 320 }, (_, idx) => ({
+			id: `ep-${idx + 1}`,
+			number: idx + 1,
+			numberDisplay: String(idx + 1),
+			title: `Episódio ${idx + 1}`,
+			image: "",
+			description: "",
+			summary: "",
+			airDate: "",
+			duration: "",
+			isSpecial: false,
+			seasonNumber: 1,
+		}));
+		const setCurrentPage = vi.fn();
+
+		const { rerender } = render(<EpisodesTab loading />);
+
+		rerender(
+			<EpisodesTab
+				loading={false}
+				episodes={episodes}
+				selectedSeason={1}
+				getThumbnail={async () => null}
+				onPlay={() => {}}
+				sortOrder="oldest"
+				itemsPerPage="24"
+				currentPage={1}
+				setCurrentPage={setCurrentPage}
+			/>,
+		);
+
+		const input = screen.getByLabelText("Ir para o episódio número");
+		fireEvent.change(input, { target: { value: "300" } });
+		fireEvent.submit(input.closest("form")!);
+
+		// 0-indexed ep 300 is index 299 -> Math.floor(299 / 24) + 1 = 13
+		expect(setCurrentPage).toHaveBeenCalledWith(13);
+	});
+});

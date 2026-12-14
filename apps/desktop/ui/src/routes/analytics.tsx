@@ -37,14 +37,14 @@ type AnalyticsTab =
 	| "system";
 
 const TABS: Array<{ id: AnalyticsTab; label: string }> = [
-	{ id: "overview", label: "Overview" },
-	{ id: "performance", label: "Performance" },
-	{ id: "tasks", label: "Tasks" },
+	{ id: "overview", label: "Visão geral" },
+	{ id: "performance", label: "Desempenho" },
+	{ id: "tasks", label: "Tarefas" },
 	{ id: "player", label: "Player" },
-	{ id: "requests", label: "Requests" },
+	{ id: "requests", label: "Requisições" },
 	{ id: "cache", label: "Cache & DB" },
-	{ id: "errors", label: "Errors" },
-	{ id: "system", label: "System" },
+	{ id: "errors", label: "Erros" },
+	{ id: "system", label: "Sistema" },
 ];
 
 const COMPARABLE_SESSION_MIN_DURATION_MS = 30_000;

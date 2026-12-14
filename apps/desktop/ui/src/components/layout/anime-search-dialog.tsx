@@ -80,10 +80,11 @@ function SearchResultItem({
 	const poster = getPoster(anime);
 	const genres = getGenres(anime);
 	const title =
+		anime.titles?.portuguese ||
 		anime.titles?.display ||
 		anime.titles?.romaji ||
 		anime.title ||
-		"Título Desconecido";
+		"Título Desconhecido";
 	const subtitle = anime.titles?.native || undefined;
 	const seasonLabel = formatAnimeSeason(
 		anime.seasonLabel || anime.season,

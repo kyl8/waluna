@@ -29,4 +29,6 @@ export interface QualityLevel {
 	id: string;
 	label: string;
 	height: number;
+	url?: string;
+	streamType?: string;
 }
