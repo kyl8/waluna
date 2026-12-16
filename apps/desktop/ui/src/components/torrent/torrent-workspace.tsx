@@ -226,7 +226,7 @@ export function TorrentWorkspace({ onSelectTorrent }: TorrentWorkspaceProps) {
 										label="DHT"
 									/>
 									<TorrentProtocolDot
-										active={connectivity?.has_pex ?? true}
+										active={connectivity?.has_pex ?? false}
 										label="PEX"
 									/>
 									<TorrentProtocolDot
@@ -299,7 +299,7 @@ export function TorrentWorkspace({ onSelectTorrent }: TorrentWorkspaceProps) {
 										}}
 										onWatchDirect={async (id, fileIndex) => {
 											const selectedFileIndex = fileIndex ?? 0;
-											if (torrent.status === "selecting_files") {
+											if (torrent.selecting_files) {
 												try {
 													await updateOnlyFiles({
 														id,

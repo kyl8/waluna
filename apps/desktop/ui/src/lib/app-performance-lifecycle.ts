@@ -32,7 +32,9 @@ function readSnapshot(): AppPerformanceLifecycleSnapshot {
 	const desktopHidden =
 		document.documentElement.dataset.walunaWindowHidden === "true";
 	const focused = document.hasFocus();
-	const fullscreen = document.fullscreenElement !== null;
+	const fullscreen =
+		document.fullscreenElement !== null ||
+		document.documentElement.dataset.walunaNativeFullscreen === "true";
 	const uiActive = visibility === "visible" && !desktopHidden;
 
 	return {
@@ -97,6 +99,7 @@ function startAppPerformanceLifecycle() {
 
 	document.addEventListener("visibilitychange", update);
 	document.addEventListener("fullscreenchange", update);
+	window.addEventListener("waluna:fullscreen-change", update);
 	window.addEventListener("focus", onFocus);
 	window.addEventListener("blur", update);
 	window.addEventListener("waluna:desktop-hidden", onDesktopHidden);
@@ -106,6 +109,7 @@ function startAppPerformanceLifecycle() {
 	stopListeners = () => {
 		document.removeEventListener("visibilitychange", update);
 		document.removeEventListener("fullscreenchange", update);
+		window.removeEventListener("waluna:fullscreen-change", update);
 		window.removeEventListener("focus", onFocus);
 		window.removeEventListener("blur", update);
 		window.removeEventListener("waluna:desktop-hidden", onDesktopHidden);

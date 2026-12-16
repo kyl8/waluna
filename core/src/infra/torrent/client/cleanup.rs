@@ -61,9 +61,15 @@ impl Client {
 
         {
             let mut pending = self.pending_downloads.write().await;
-            removed |= pending.remove(download_id);
+            if let Some(token) = pending.remove(download_id) {
+                token.cancel();
+                removed = true;
+            }
             if normalized != download_id {
-                removed |= pending.remove(&normalized);
+                if let Some(token) = pending.remove(&normalized) {
+                    token.cancel();
+                    removed = true;
+                }
             }
         }
 
@@ -81,10 +87,6 @@ impl Client {
     pub(super) async fn torrent_cleanup_candidates(&self, identifier: &str) -> Vec<String> {
         let mut candidates = Vec::new();
         Self::push_cleanup_candidate(&mut candidates, identifier);
-
-        if let Some(mapped) = Self::get_torrent_name_from_mapping(identifier) {
-            Self::push_cleanup_candidate(&mut candidates, &mapped);
-        }
 
         let numeric_id = identifier.parse::<usize>().ok();
         {
@@ -193,10 +195,6 @@ impl Client {
                 removed += Self::remove_path_within_root(root, &root.join(candidate))?;
             }
 
-            removed += Self::remove_path_within_root(
-                &self.cache.paths().downloads,
-                &self.cache.legacy_download_meta_path(candidate),
-            )?;
             removed += Self::remove_path_within_root(
                 &self.cache.paths().torrents,
                 &self.cache.torrent_dir(candidate),

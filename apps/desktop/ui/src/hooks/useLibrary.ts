@@ -6,22 +6,34 @@ import {
 } from "@tanstack/react-query";
 import {
 	deleteLibraryAnimeFn,
+	deleteLibraryHistoryEntryFn,
 	getContinueWatchingFn,
 	getLibraryAnimeFn,
+	getLibraryBackupConfigFn,
 	getLibraryCalendarStateFn,
 	getLibraryCountsFn,
 	getLibraryPageFn,
+	getLibraryStatsFn,
+	type ImportAnilistInput,
+	type ImportFileInput,
+	importAnilistLibraryFn,
+	importLibraryFileFn,
+	incrementLibraryEpisodeFn,
 	type LibraryAnime,
 	type LibraryCalendarRelease,
 	type LibraryHistoryEntry,
 	type LibraryPage,
 	type LibraryPageCursor,
 	type LibraryPageKind,
+	type LibrarySort,
 	type PatchLibraryAnimeInput,
 	patchLibraryAnimeFn,
+	runLibraryBackupFn,
 	type SaveLibraryProgressInput,
 	saveLibraryProgressFn,
+	type UpdateBackupConfigInput,
 	type UpsertLibraryAnimeInput,
+	updateLibraryBackupConfigFn,
 	upsertLibraryAnimeFn,
 } from "@/server/library";
 
@@ -36,9 +48,11 @@ const libraryKeys = {
 	history: ["library", "history"] as const,
 	favorites: ["library", "favorites"] as const,
 	planned: ["library", "planned"] as const,
-	page: (kind: LibraryPageKind, search: string) =>
-		["library", "page", kind, search] as const,
+	page: (kind: LibraryPageKind, search: string, sort: LibrarySort) =>
+		["library", "page", kind, search, sort] as const,
 	counts: ["library", "counts"] as const,
+	stats: ["library", "stats"] as const,
+	backupConfig: ["library", "backup-config"] as const,
 	calendarState: (key: string) => ["library", "calendar-state", key] as const,
 };
 
@@ -51,11 +65,18 @@ export const libraryCountsQueryOptions = () => ({
 	gcTime: LIBRARY_GC_TIME,
 });
 
+export const libraryStatsQueryOptions = () => ({
+	queryKey: libraryKeys.stats,
+	queryFn: () => getLibraryStatsFn(),
+	staleTime: LIBRARY_STALE_TIME,
+	gcTime: LIBRARY_GC_TIME,
+});
+
 export function libraryPageQueryOptions<
 	T extends LibraryAnime | LibraryHistoryEntry,
->(kind: LibraryPageKind, search = "") {
+>(kind: LibraryPageKind, search = "", sort: LibrarySort = "recent") {
 	return {
-		queryKey: libraryKeys.page(kind, search),
+		queryKey: libraryKeys.page(kind, search, sort),
 		queryFn: async ({ pageParam }: { pageParam: unknown }) =>
 			(await getLibraryPageFn({
 				data: {
@@ -63,6 +84,7 @@ export function libraryPageQueryOptions<
 					cursor: (pageParam as LibraryPageCursor | null) ?? null,
 					limit: LIBRARY_PAGE_SIZE,
 					search,
+					sort,
 				},
 			})) as LibraryPage<T>,
 		initialPageParam: null as LibraryPageCursor | null,
@@ -75,9 +97,14 @@ export function libraryPageQueryOptions<
 
 export function useLibraryPageWindow<
 	T extends LibraryAnime | LibraryHistoryEntry,
->(kind: LibraryPageKind, search = "", enabled = true) {
+>(
+	kind: LibraryPageKind,
+	search = "",
+	enabled = true,
+	sort: LibrarySort = "recent",
+) {
 	return useInfiniteQuery<LibraryPage<T>>({
-		...libraryPageQueryOptions<T>(kind, search),
+		...libraryPageQueryOptions<T>(kind, search, sort),
 		enabled,
 		placeholderData: (previousData) => previousData,
 	});
@@ -85,6 +112,10 @@ export function useLibraryPageWindow<
 
 export function useLibraryCounts() {
 	return useQuery(libraryCountsQueryOptions());
+}
+
+export function useLibraryStats() {
+	return useQuery(libraryStatsQueryOptions());
 }
 
 export function useLibraryCalendarState(releases: LibraryCalendarRelease[]) {
@@ -140,6 +171,8 @@ function invalidateLibrary(
 	queryClient.invalidateQueries({ queryKey: libraryKeys.history });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.favorites });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.planned });
+	queryClient.invalidateQueries({ queryKey: libraryKeys.counts });
+	queryClient.invalidateQueries({ queryKey: libraryKeys.stats });
 	if (id !== undefined)
 		queryClient.invalidateQueries({ queryKey: libraryKeys.anime(id) });
 }
@@ -162,6 +195,14 @@ export function usePatchLibraryAnime() {
 	});
 }
 
+export function useIncrementLibraryEpisode() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: number) => incrementLibraryEpisodeFn({ data: id }),
+		onSuccess: (anime) => invalidateLibrary(queryClient, anime.anilistId),
+	});
+}
+
 export function useDeleteLibraryAnime() {
 	const queryClient = useQueryClient();
 	return useMutation({
@@ -170,11 +211,69 @@ export function useDeleteLibraryAnime() {
 	});
 }
 
+export function useDeleteLibraryHistoryEntry() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (historyId: number) =>
+			deleteLibraryHistoryEntryFn({ data: historyId }),
+		onSuccess: () => invalidateLibrary(queryClient),
+	});
+}
+
 export function useSaveLibraryProgress() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (payload: SaveLibraryProgressInput) =>
 			saveLibraryProgressFn({ data: payload }),
-		onSuccess: (anime) => invalidateLibrary(queryClient, anime.anilistId),
+		onSuccess: (res) =>
+			invalidateLibrary(queryClient, res.entry?.anilistId ?? res.data?.anilistId),
+	});
+}
+
+export function useImportAnilistLibrary() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: ImportAnilistInput) =>
+			importAnilistLibraryFn({ data: payload }),
+		onSuccess: () => invalidateLibrary(queryClient),
+	});
+}
+
+export function useImportLibraryFile() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: ImportFileInput) =>
+			importLibraryFileFn({ data: payload }),
+		onSuccess: () => invalidateLibrary(queryClient),
+	});
+}
+
+export function useLibraryBackupConfig(enabled = true) {
+	return useQuery({
+		queryKey: libraryKeys.backupConfig,
+		queryFn: () => getLibraryBackupConfigFn(),
+		enabled,
+		staleTime: 1000 * 60,
+	});
+}
+
+export function useUpdateLibraryBackupConfig() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: UpdateBackupConfigInput) =>
+			updateLibraryBackupConfigFn({ data: payload }),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: libraryKeys.backupConfig });
+		},
+	});
+}
+
+export function useRunLibraryBackup() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => runLibraryBackupFn(),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: libraryKeys.backupConfig });
+		},
 	});
 }

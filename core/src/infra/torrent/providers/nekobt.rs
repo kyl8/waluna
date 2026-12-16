@@ -637,6 +637,8 @@ fn map_nekobt_torrent(raw: NekoBtTorrent) -> Result<Torrent, TorrentProviderErro
     let video_type = value_u64(raw.video_type.as_ref())
         .and_then(|value| u8::try_from(value).ok())
         .and_then(nekobt_video_type);
+    let size_bytes = value_u64(raw.filesize.as_ref());
+    let size_label = size_bytes.filter(|&bytes| bytes > 0).map(format_size_bytes);
 
     Ok(Torrent {
         provider: TorrentProviderId::NekoBt,
@@ -646,8 +648,8 @@ fn map_nekobt_torrent(raw: NekoBtTorrent) -> Result<Torrent, TorrentProviderErro
         magnet,
         infohash: clean(raw.infohash),
         link: None,
-        size_bytes: value_u64(raw.filesize.as_ref()),
-        size_label: None,
+        size_bytes,
+        size_label,
         uploaded_at: value_i64(raw.uploaded_at.as_ref()),
         seeders: value_u64(raw.seeders.as_ref()).unwrap_or(0),
         leechers: value_u64(raw.leechers.as_ref()).unwrap_or(0),
@@ -738,6 +740,21 @@ fn clean(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+fn format_size_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 fn value_u64(value: Option<&Value>) -> Option<u64> {
     let value = value?;
     value
@@ -792,6 +809,8 @@ mod tests {
         .unwrap();
         let torrent = map_nekobt_torrent(raw).unwrap();
         assert_eq!(torrent.magnet, "magnet:?xt=urn:btih:private");
+        assert_eq!(torrent.size_bytes, Some(7738622751));
+        assert_eq!(torrent.size_label.as_deref(), Some("7.2 GB"));
         assert_eq!(torrent.quality.video_codec.unwrap().name, "H265");
         assert_eq!(torrent.quality.video_type.unwrap().name, "WEB-DL");
         assert_eq!(torrent.quality.fansub_languages, vec!["pt-br"]);

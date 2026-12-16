@@ -1,0 +1,210 @@
+:root,
+.dark {
+  --vp-c-bg: #09090b;
+  --vp-c-bg-alt: #111113;
+  --vp-c-bg-elv: #111113;
+  --vp-c-bg-soft: #141417;
+
+  --vp-c-border: #27272a;
+  --vp-c-divider: #202024;
+  --vp-c-gutter: #18181b;
+
+  --vp-c-text-1: #fafafa;
+  --vp-c-text-2: #a1a1aa;
+  --vp-c-text-3: #71717a;
+
+  --vp-c-brand-1: #fafafa;
+  --vp-c-brand-2: #d4d4d8;
+  --vp-c-brand-3: #a1a1aa;
+  --vp-c-brand-soft: rgba(255, 255, 255, 0.08);
+
+  --vp-c-tip-1: #e4e4e7;
+  --vp-c-tip-2: rgba(255, 255, 255, 0.14);
+  --vp-c-tip-3: #27272a;
+  --vp-c-tip-soft: rgba(255, 255, 255, 0.04);
+
+  --vp-c-warning-1: #e4e4e7;
+  --vp-c-warning-soft: rgba(245, 158, 11, 0.08);
+  --vp-c-danger-1: #fca5a5;
+  --vp-c-danger-soft: rgba(239, 68, 68, 0.08);
+
+  --vp-code-block-bg: #111113;
+  --vp-code-tab-bg: #111113;
+  --vp-code-bg: #18181b;
+  --vp-code-color: #e4e4e7;
+
+  --vp-button-brand-border: #fafafa;
+  --vp-button-brand-text: #09090b;
+  --vp-button-brand-bg: #fafafa;
+  --vp-button-brand-hover-border: #e4e4e7;
+  --vp-button-brand-hover-text: #09090b;
+  --vp-button-brand-hover-bg: #e4e4e7;
+
+  --vp-button-alt-border: #27272a;
+  --vp-button-alt-text: #e4e4e7;
+  --vp-button-alt-bg: #111113;
+  --vp-button-alt-hover-border: #3f3f46;
+  --vp-button-alt-hover-text: #fafafa;
+  --vp-button-alt-hover-bg: #18181b;
+
+  --vp-nav-bg-color: rgba(9, 9, 11, 0.85);
+  --vp-sidebar-bg-color: #0b0b0e;
+  --vp-local-nav-bg-color: #09090b;
+
+  --vp-font-family-base: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+::selection {
+  background: #fafafa;
+  color: #09090b;
+}
+
+.VPNavBarTitle .logo {
+  height: 28px;
+  width: auto;
+  display: block;
+}
+
+.VPNavBar.has-sidebar .content-body,
+.VPNavBar .content-body {
+  backdrop-filter: blur(12px);
+}
+
+.VPHome {
+  padding-bottom: 64px;
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  letter-spacing: -0.02em;
+  color: #fafafa;
+}
+
+.vp-doc a {
+  text-decoration-color: rgba(250, 250, 250, 0.3);
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.vp-doc a:hover {
+  text-decoration-color: #fafafa;
+}
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid #202024;
+  border-radius: 10px;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.vp-doc th {
+  background-color: #111113;
+  color: #fafafa;
+  font-weight: 600;
+  text-align: left;
+}
+
+.vp-doc tr:nth-child(2n) {
+  background-color: rgba(255, 255, 255, 0.015);
+}
+
+.vp-doc th,
+.vp-doc td {
+  border-color: #202024;
+}
+
+.vp-doc .custom-block {
+  border-radius: 10px;
+  border: 1px solid #27272a;
+}
+
+.waluna-mermaid {
+  margin: 20px 0;
+  padding: 20px;
+  background: #111113;
+  border: 1px solid #202024;
+  border-radius: 10px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.waluna-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Custom landing index grid for clean doc entry */
+.wiki-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+
+@media (max-width: 680px) {
+  .wiki-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wiki-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 20px;
+  background: #111113;
+  border: 1px solid #202024;
+  border-radius: 10px;
+  text-decoration: none !important;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.wiki-card:hover {
+  border-color: #3f3f46;
+  background: #141418;
+  transform: translateY(-1px);
+}
+
+.wiki-card-num {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: #71717a;
+}
+
+.wiki-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #fafafa;
+}
+
+.wiki-card-desc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #a1a1aa;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}

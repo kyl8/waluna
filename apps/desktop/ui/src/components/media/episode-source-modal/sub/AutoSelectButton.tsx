@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function AutoSelectButton({
@@ -25,10 +26,10 @@ export function AutoSelectButton({
 			{loading ? (
 				<span className="flex items-center justify-center gap-2">
 					<Loader2 className="size-4 animate-spin text-zinc-950" />
-					Starting...
+					{t("torrents.starting")}
 				</span>
 			) : (
-				"Auto Select Torrent"
+				t("torrents.autoSelect")
 			)}
 		</button>
 	);

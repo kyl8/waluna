@@ -623,11 +623,21 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 match event {
-                    WindowEvent::Focused(_) => {
+                    WindowEvent::Focused(focused) => {
                         native_cursors::wake_watcher();
+                        if *focused {
+                            mpv::sync_surface(window.app_handle());
+                        }
+                    }
+                    WindowEvent::Moved(_) => {
+                        mpv::sync_surface(window.app_handle());
+                    }
+                    WindowEvent::Resized(size) => {
+                        mpv::resize_surface(window.app_handle(), size.width, size.height);
                     }
                     WindowEvent::Destroyed => {
                         native_cursors::restore_system_cursors();
+                        mpv::destroy_surface(window.app_handle());
                     }
                     WindowEvent::CloseRequested { api, .. } => {
                         native_cursors::restore_system_cursors();
@@ -724,6 +734,8 @@ fn main() {
             mpv::waluna_mpv_frame,
             mpv::waluna_mpv_state,
             mpv::waluna_mpv_control,
+            mpv::waluna_mpv_screenshot,
+            mpv::waluna_mpv_thumb,
             mpv::waluna_mpv_close,
             system_metrics::waluna_system_metrics,
             network_addresses::waluna_network_addresses,
@@ -759,14 +771,44 @@ fn main() {
     });
 }
 
+#[cfg(windows)]
+pub(crate) fn set_webview_low_memory<R: Runtime>(window: &tauri::WebviewWindow<R>, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: Tauri's with_webview runs on the WebView2 UI thread with a live controller.
+        unsafe {
+            if let Ok(core) = webview.controller().CoreWebView2() {
+                if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                    let _ = core19.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub(crate) fn set_webview_low_memory<R: Runtime>(_window: &tauri::WebviewWindow<R>, _low: bool) {}
+
 fn suspend_and_hide_main_window<R: Runtime>(app: &AppHandle<R>) {
     native_cursors::restore_system_cursors();
+    mpv::hide_surface(app);
     // Closing to tray must not leave a hidden player, CSS animation, or media
     // pipeline consuming CPU. Dispatch normal pause events so React/player
     // lifecycle handlers persist progress before the WebView is hidden.
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    set_webview_low_memory(&window, true);
     let _ = window.eval(
         r#"document.documentElement.setAttribute("data-waluna-window-hidden", "true");
 window.dispatchEvent(new CustomEvent("waluna:desktop-hidden"));
@@ -816,6 +858,7 @@ fn show_startup_error<R: Runtime>(app: &AppHandle<R>, error: &str) {
 fn reveal_main_and_close_splash<R: Runtime>(app: &AppHandle<R>) {
     MAIN_WINDOW_REVEALED.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("main") {
+        set_webview_low_memory(&window, false);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -1219,9 +1262,9 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         .min_inner_size(960.0, 600.0)
         .visible(false)
         .skip_taskbar(false)
-        .background_color(Color(9, 9, 11, 255))
+        .background_color(Color(0, 0, 0, 0))
         .decorations(false)
-        .transparent(false)
+        .transparent(true)
         .on_page_load(|window, payload| {
             if matches!(payload.event(), PageLoadEvent::Started) {
                 mpv::close_document(window.app_handle().clone());

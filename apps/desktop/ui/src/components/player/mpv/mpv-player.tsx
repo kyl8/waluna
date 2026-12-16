@@ -8,6 +8,10 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+	formatQualityLabel,
+	parseQualityHeight,
+} from "@/features/watch/utils/watch-utils";
 import { cn } from "@/lib/utils";
 import { ASS_SIZE_SCALE } from "../constants/captions";
 import {
@@ -73,12 +77,11 @@ export function MpvPlayer(props: PlayerProps) {
 	const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const popupRef = useRef(popup);
 	popupRef.current = popup;
-	const { state, control } = useMpvPlayback(
-		canvas,
-		getPrimarySrc(props.src),
-		props,
-		showStats,
-	);
+	const { state, control, takeScreenshot, requestThumbnail, getCachedThumbnail } =
+		useMpvPlayback(canvas, getPrimarySrc(props.src), props, showStats);
+	const isWidMode = state.renderMode === "wid";
+	const isTauriDesktop =
+		typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 	const duration = state.duration || props.durationSecondsOverride || 0;
 	const displayTime = dragTime ?? state.time;
@@ -123,13 +126,21 @@ export function MpvPlayer(props: PlayerProps) {
 	const videoTrackQualities = useMemo(() => {
 		const rawTracks = state.tracks.filter((track) => track.kind === "video");
 		if (rawTracks.length <= 1) return [];
-		return rawTracks.map((track) => ({
-			id: track.id,
-			label: track.label || `Vídeo ${track.id}`,
-			height: Number.parseInt(track.label, 10) || 0,
-		}));
+		return rawTracks
+			.map((track) => {
+				const height = parseQualityHeight(track.label);
+				return {
+					id: track.id,
+					label:
+						height > 0
+							? formatQualityLabel(height, track.label)
+							: track.label || `Vídeo ${track.id}`,
+					height,
+				};
+			})
+			.sort((a, b) => b.height - a.height);
 	}, [state.tracks]);
-	const usingSourceQualities = sourceQualities.length > 0;
+	const usingSourceQualities = sourceQualities.length > 1;
 	const qualities = usingSourceQualities ? sourceQualities : videoTrackQualities;
 	const selectedQuality = usingSourceQualities
 		? (props.selectedQuality ?? "auto")
@@ -215,13 +226,34 @@ export function MpvPlayer(props: PlayerProps) {
 			type: "volume",
 			value: typeof action === "function" ? action(state.volume) : action,
 		});
+	const setNativeFullscreenFlag = useCallback((value: boolean) => {
+		if (value) {
+			document.documentElement.dataset.walunaNativeFullscreen = "true";
+		} else {
+			delete document.documentElement.dataset.walunaNativeFullscreen;
+		}
+		window.dispatchEvent(new Event("waluna:fullscreen-change"));
+	}, []);
 	const toggleFullscreen = useCallback(() => {
+		if (isTauriDesktop) {
+			void import("@tauri-apps/api/window")
+				.then(async ({ getCurrentWindow }) => {
+					const win = getCurrentWindow();
+					const current = await win.isFullscreen();
+					const next = !current;
+					await win.setFullscreen(next);
+					setFullscreen(next);
+					setNativeFullscreenFlag(next);
+				})
+				.catch(() => {});
+			return;
+		}
 		const transition =
 			document.fullscreenElement === container.current
 				? document.exitFullscreen()
 				: container.current?.requestFullscreen();
 		void transition?.catch(() => {});
-	}, []);
+	}, [isTauriDesktop, setNativeFullscreenFlag]);
 	const resetIdle = useCallback(() => {
 		setVisible(true);
 		if (idle.current) clearTimeout(idle.current);
@@ -237,12 +269,53 @@ export function MpvPlayer(props: PlayerProps) {
 		next: Exclude<BottomPopup, null>,
 		page: SettingsPage = "main",
 	) => {
-		const close = popup === next && settingsPage === page;
-		setPopup(close ? null : next);
-		setSettingsPage(close ? "main" : page);
+		const close =
+			popup === next && (next !== "settings" || settingsPage === page);
+		if (close) {
+			// Freeze current subpage during the close transition so content never snaps mid-exit.
+			setPopup(null);
+			return;
+		}
+		if (next === "settings") {
+			setSettingsPage(page);
+		}
+		setPopup(next);
 	};
 
 	useLunaFullscreenState(container, setFullscreen);
+	useEffect(() => {
+		if (!isTauriDesktop) return;
+		let cancelled = false;
+		const sync = () => {
+			void import("@tauri-apps/api/window")
+				.then(({ getCurrentWindow }) => getCurrentWindow().isFullscreen())
+				.then((value) => {
+					if (!cancelled) {
+						setFullscreen(value);
+						setNativeFullscreenFlag(value);
+					}
+				})
+				.catch(() => {});
+		};
+		sync();
+		window.addEventListener("resize", sync);
+		return () => {
+			cancelled = true;
+			window.removeEventListener("resize", sync);
+			setNativeFullscreenFlag(false);
+		};
+	}, [isTauriDesktop, setNativeFullscreenFlag]);
+	useEffect(() => {
+		const root = document.documentElement;
+		if (isWidMode) {
+			root.setAttribute("data-waluna-mpv-wid", "true");
+		} else {
+			root.removeAttribute("data-waluna-mpv-wid");
+		}
+		return () => {
+			root.removeAttribute("data-waluna-mpv-wid");
+		};
+	}, [isWidMode]);
 	useLunaPopupDismiss(popupRef, setPopup, setSettingsPage);
 	useLunaKeepControlsVisible(popup, showEpisodes, setVisible, idle);
 	useLunaKeyboardShortcuts({
@@ -281,10 +354,9 @@ export function MpvPlayer(props: PlayerProps) {
 		let lastPosition = 0;
 		const update = () => {
 			const height = viewport.clientHeight;
-			const pictureHeight = Math.min(
-				height,
-				(viewport.clientWidth * FRAME_HEIGHT) / FRAME_WIDTH,
-			);
+			const aspect =
+				state.videoAspect && state.videoAspect > 0 ? state.videoAspect : 16 / 9;
+			const pictureHeight = Math.min(height, viewport.clientWidth / aspect);
 			if (!pictureHeight) return;
 			const controlsHeight = bar.offsetHeight;
 			viewport.style.setProperty("--mpv-chrome-height", `${controlsHeight}px`);
@@ -306,7 +378,7 @@ export function MpvPlayer(props: PlayerProps) {
 		resize.observe(viewport);
 		resize.observe(bar);
 		return () => resize.disconnect();
-	}, [control, controlsVisible, state.loaded]);
+	}, [control, controlsVisible, state.loaded, state.videoAspect]);
 
 	return createPortal(
 		<section
@@ -314,19 +386,22 @@ export function MpvPlayer(props: PlayerProps) {
 			data-desktop-mpv-player
 			aria-label="Player de vídeo"
 			className={cn(
-				"group/player fixed inset-0 z-[200] isolate overflow-hidden bg-black font-sans text-white select-none",
+				"group/player fixed inset-0 z-[200] isolate overflow-hidden font-sans text-white select-none",
+				isWidMode ? "bg-transparent" : "bg-black",
 				!controlsVisible && "cursor-none",
 			)}
 			onPointerMove={resetIdle}
 			onFocus={resetIdle}
 			onKeyDownCapture={resetIdle}
 		>
-			<canvas
-				ref={canvas}
-				width={FRAME_WIDTH}
-				height={FRAME_HEIGHT}
-				className="absolute inset-0 size-full object-contain"
-			/>
+			{!isWidMode && (
+				<canvas
+					ref={canvas}
+					width={FRAME_WIDTH}
+					height={FRAME_HEIGHT}
+					className="absolute inset-0 size-full object-contain"
+				/>
+			)}
 			<button
 				className="absolute inset-0 size-full focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white/70"
 				type="button"
@@ -427,6 +502,20 @@ export function MpvPlayer(props: PlayerProps) {
 					seekProgress={
 						duration > 0 ? clamp((displayTime / duration) * 100, 0, 100) : 0
 					}
+					bufferedRanges={state.bufferedRanges}
+					bufferedUntil={state.bufferedUntil}
+					chapters={state.chapters}
+					videoAspect={state.videoAspect}
+					onRequestThumbnail={
+						state.loaded && state.seekable !== false
+							? requestThumbnail
+							: undefined
+					}
+					getCachedThumbnail={
+						state.loaded && state.seekable !== false
+							? getCachedThumbnail
+							: undefined
+					}
 					onDragStart={() => setDragTime(state.time)}
 					onDragChange={setDragTime}
 					onDragCancel={() => {
@@ -478,7 +567,7 @@ export function MpvPlayer(props: PlayerProps) {
 						currentQualityLabel={currentQualityLabel}
 						setSettingsPage={setSettingsPage}
 						setCaptionAppearance={setCaptions}
-						onSubtitleSettings={() => togglePopup("settings", "subtitles")}
+						onSubtitleSettings={() => togglePopup("subtitles")}
 						onTogglePopup={(next) => togglePopup(next)}
 						onNextEpisode={props.onNextEpisode}
 						onSpeed={(value) => control({ type: "speed", value })}
@@ -505,14 +594,21 @@ export function MpvPlayer(props: PlayerProps) {
 							setPopup(null);
 						}}
 						onScreenshot={() => {
-							if (canvas.current && state.loaded)
-								captureCanvasScreenshot({
-									source: canvas.current,
-									width: FRAME_WIDTH,
-									height: FRAME_HEIGHT,
-									title: props.title,
-									timeSeconds: state.time,
-								});
+							if (state.loaded) {
+								if (isWidMode) {
+									void takeScreenshot?.(props.title, state.time).catch(
+										() => {},
+									);
+								} else if (canvas.current) {
+									captureCanvasScreenshot({
+										source: canvas.current,
+										width: FRAME_WIDTH,
+										height: FRAME_HEIGHT,
+										title: props.title,
+										timeSeconds: state.time,
+									});
+								}
+							}
 							setPopup(null);
 						}}
 						onToggleFullscreen={toggleFullscreen}

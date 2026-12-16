@@ -207,6 +207,12 @@ export function useTorrentPlayback({
 								},
 							})
 						: result;
+				if (
+					activeRequestRef.current?.operationId !== operationId ||
+					activeRequestRef.current.cancelled
+				) {
+					return;
+				}
 				const response: StartDownloadResponse = await startDownload({
 					magnet: selected.magnet,
 					selectFiles: true,
@@ -217,9 +223,14 @@ export function useTorrentPlayback({
 					throw new Error(response?.error || "Torrent sem identificador.");
 				}
 				startedDownloadId = downloadId;
-				if (activeRequestRef.current?.operationId === operationId) {
-					activeRequestRef.current.downloadId = downloadId;
+				if (
+					activeRequestRef.current?.operationId !== operationId ||
+					activeRequestRef.current.cancelled
+				) {
+					cleanupUncommittedTorrent(downloadId);
+					return;
 				}
+				activeRequestRef.current.downloadId = downloadId;
 
 				const structuredFiles = torrentVideoFiles(selected);
 				const files =
@@ -301,13 +312,16 @@ export function useTorrentPlayback({
 	);
 
 	const cancelFilePicker = useCallback(() => {
+		const activeDownloadId = activeRequestRef.current?.downloadId ?? null;
 		if (activeRequestRef.current) {
 			activeRequestRef.current.cancelled = true;
-			cleanupUncommittedTorrent(activeRequestRef.current.downloadId);
+			cleanupUncommittedTorrent(activeDownloadId);
 		}
 		if (filePickerState) {
 			cancelPlayerOperation(filePickerState.operationId);
-			cleanupUncommittedTorrent(filePickerState.downloadId);
+			if (filePickerState.downloadId !== activeDownloadId) {
+				cleanupUncommittedTorrent(filePickerState.downloadId);
+			}
 		}
 		activeRequestRef.current = null;
 		reset();

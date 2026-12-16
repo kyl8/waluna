@@ -6,6 +6,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { t } from "@/lib/i18n";
 import {
 	VIDEO_CODEC_OPTIONS,
 	VIDEO_TYPE_OPTIONS,
@@ -36,7 +37,7 @@ export function EpisodeSourceFilters({
 		<div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
 			<div className="flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
 				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
-					Episode
+					{t("torrents.episode")}
 				</span>
 				<input
 					type="number"
@@ -44,24 +45,24 @@ export function EpisodeSourceFilters({
 					inputMode="numeric"
 					value={episodeInput}
 					onChange={(event) => onEpisodeChange(event.target.value)}
-					placeholder="Episodio"
-					aria-label="Episodio"
+					placeholder={t("torrents.episodePlaceholder")}
+					aria-label={t("torrents.episode")}
 					className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 				/>
 			</div>
 			<div className="relative flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
 				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
-					Type
+					{t("torrents.videoType")}
 				</span>
 				<Select
 					value={videoTypeFilter}
 					onValueChange={(value) => onVideoTypeChange(value as VideoTypeFilter)}
 				>
 					<SelectTrigger
-						aria-label="Tipo de video"
+						aria-label={t("torrents.videoType")}
 						className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-zinc-100 shadow-none hover:bg-transparent focus:ring-0"
 					>
-						<SelectValue placeholder="All" />
+						<SelectValue placeholder={t("torrents.videoType.all")} />
 					</SelectTrigger>
 					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
 						{VIDEO_TYPE_OPTIONS.map((option) => (
@@ -70,7 +71,7 @@ export function EpisodeSourceFilters({
 								value={option.value}
 								className="text-sm focus:bg-zinc-800"
 							>
-								{option.label}
+								{t(option.labelKey)}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -84,10 +85,10 @@ export function EpisodeSourceFilters({
 					}
 				>
 					<SelectTrigger
-						aria-label="Codec de video"
+						aria-label={t("torrents.videoCodec")}
 						className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-zinc-100 shadow-none hover:bg-transparent focus:ring-0"
 					>
-						<SelectValue placeholder="Codec" />
+						<SelectValue placeholder={t("torrents.videoCodec.all")} />
 					</SelectTrigger>
 					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
 						{VIDEO_CODEC_OPTIONS.map((option) => (
@@ -96,7 +97,7 @@ export function EpisodeSourceFilters({
 								value={option.value}
 								className="text-sm focus:bg-zinc-800"
 							>
-								{option.label}
+								{t(option.labelKey)}
 							</SelectItem>
 						))}
 					</SelectContent>

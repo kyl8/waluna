@@ -22,6 +22,8 @@ import { isDesktopRuntime, resolveClientApiUrl } from "@/server/utils";
 import type { WatchSearch } from "../types/watch-types";
 import {
 	decodeRouteId,
+	formatQualityLabel,
+	isContainerOnlyQuality,
 	isLikelyTorrentIdentifier,
 	parseQualityHeight,
 	parseTorrentTitle,
@@ -378,10 +380,27 @@ export function useWatchMediaData({
 			rawLabel: string,
 			rawUrl: string,
 			streamType?: string,
+			titleHint?: string,
 		) => {
 			const cleanUrl = rawUrl.trim();
 			if (!cleanUrl || byUrl.has(cleanUrl)) return;
-			const baseLabel = rawLabel.trim() || "Auto";
+			const height =
+				parseQualityHeight(rawLabel) || parseQualityHeight(titleHint || "");
+			if (height === 0 && isContainerOnlyQuality(rawLabel)) {
+				// Avoid labeling a single container file (e.g. "MKV" / "MP4") as a video quality.
+				byUrl.set(cleanUrl, {
+					id: cleanUrl,
+					label: "Original",
+					height: 0,
+					url: cleanUrl,
+					streamType,
+				});
+				return;
+			}
+			const baseLabel =
+				height > 0
+					? formatQualityLabel(height, rawLabel)
+					: rawLabel.trim() || "Auto";
 			let label = baseLabel;
 			let suffix = 2;
 			while (seenLabels.has(label)) {
@@ -392,7 +411,7 @@ export function useWatchMediaData({
 			byUrl.set(cleanUrl, {
 				id: label,
 				label,
-				height: parseQualityHeight(baseLabel),
+				height,
 				url: cleanUrl,
 				streamType,
 			});
@@ -405,14 +424,17 @@ export function useWatchMediaData({
 				stream.resolution?.trim() ||
 				stream.title?.trim() ||
 				"Auto";
-			pushOption(label, stream.url, stream.streamType);
+			pushOption(label, stream.url, stream.streamType, stream.title);
 		}
 		for (const [label, url] of Object.entries(streamData?.qualities ?? {})) {
 			pushOption(label, url);
 		}
 
 		const list = [...byUrl.values()];
-		if (list.length === 0) return EMPTY_QUALITIES;
+		// A single URL cannot switch qualities on the server (and if it's an HLS
+		// master playlist, letting the player inspect its embedded video tracks
+		// exposes all real 240p..4K variants).
+		if (list.length <= 1) return EMPTY_QUALITIES;
 		return list.sort((a, b) => b.height - a.height);
 	}, [streamData?.qualities, streamData?.streams]);
 

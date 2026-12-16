@@ -5,4 +5,4 @@ export type SettingsPage =
 	| "subtitles"
 	| "audio"
 	| "captions-appearance";
-export type BottomPopup = "settings" | "episodes" | "more" | null;
+export type BottomPopup = "subtitles" | "settings" | "episodes" | "more" | null;

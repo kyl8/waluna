@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
 use tokio::sync::RwLock;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 use url::Url;
 use walkdir::WalkDir;
@@ -24,7 +25,6 @@ use walkdir::WalkDir;
 use crate::infra::cache::{CacheManager, SessionLockGuard, TorrentCacheFile, TorrentCacheState};
 use crate::process::tokio_command_no_window;
 
-use super::local_discovery::LocalPeerDiscovery;
 use super::stream_priority::{FilePieceBounds, StreamPriorityManager};
 
 /// Alias para o handle de torrent gerenciado (Arc<ManagedTorrent>)
@@ -39,7 +39,6 @@ const PROGRESS_CHECK_INTERVAL_SECS: u64 = 2;
 const SEEDING_PROGRESS_CHECK_INTERVAL_SECS: u64 = 30;
 const LOG_INTERVAL_SECS: u64 = 10;
 const STALL_WARNING_SECS: u64 = 30;
-const MAPPING_DELAY_SECS: u64 = 1;
 const STALL_WARNING_INTERVAL_SECS: u64 = 30;
 const TORRENT_STATE_PERSIST_INTERVAL_SECS: u64 = 10;
 const UPDATE_ONLY_FILES_ATTEMPTS: u32 = 30;
@@ -51,7 +50,7 @@ const TORRENT_METADATA_RESOLVE_TIMEOUT_SECS: u64 = 90;
 const TORRENT_METADATA_MAX_BYTES: usize = 64 * 1024 * 1024;
 const NYAA_SEARCH_MAX_BYTES: usize = 2 * 1024 * 1024;
 static TORRENT_METADATA_HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-static NYAA_DOWNLOAD_HREF_RE: OnceLock<regex::Regex> = OnceLock::new();
+static NYAA_DOWNLOAD_HREF_RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
 
 const VIDEO_EXTENSIONS: [&str; 10] = [
     "mp4", "mkv", "avi", "mov", "flv", "wmv", "webm", "m4v", "ogv", "ogg",
@@ -100,11 +99,10 @@ pub struct ConnectivityInfo {
 pub struct Client {
     session: Arc<Session>,
     active_downloads: DownloadsMap,
-    pending_downloads: Arc<RwLock<HashSet<String>>>,
+    pending_downloads: Arc<RwLock<HashMap<String, Arc<CancellationToken>>>>,
     pending_download_errors: Arc<RwLock<HashMap<String, String>>>,
     progress_monitors: Arc<RwLock<HashSet<String>>>,
     stream_priorities: Arc<StreamPriorityManager>,
-    lpd: Option<LocalPeerDiscovery>,
     cache: CacheManager,
     _session_lock: SessionLockGuard,
 }
@@ -175,6 +173,7 @@ pub struct TorrentSeedInfo {
     pub peers_dead: u32,
     pub finished: bool,
     pub is_seeding: bool,
+    pub selecting_files: bool,
     pub eta: Option<String>,
     pub error: Option<String>,
 }
@@ -239,43 +238,15 @@ impl Client {
 
         // PEX (Peer Exchange / BEP-11) está sempre ativo no librqbit
         info!("PEX (Peer Exchange) ativo — troca de peers automática entre conexões");
-
-        // Inicia Local Peer Discovery (BEP-14)
-        let lpd = match session.tcp_listen_port() {
-            Some(port) => {
-                let lpd = LocalPeerDiscovery::new(port);
-                match lpd.start(session.clone()).await {
-                    Ok(()) => {
-                        info!(
-                            "LPD (Local Peer Discovery) ativo — descoberta de peers na rede local"
-                        );
-                        Some(lpd)
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Falha ao iniciar LPD: {} — continuando sem descoberta local",
-                            e
-                        );
-                        None
-                    }
-                }
-            }
-            None => {
-                warn!("LPD desabilitado: sem porta TCP em escuta");
-                None
-            }
-        };
-
-        info!("Sessão librqbit inicializada (DHT + PEX + LPD + UPnP + TCP listener para seeding)");
+        info!("Sessão librqbit inicializada (DHT + PEX + UPnP + TCP listener para seeding)");
 
         let client = Self {
             session,
             active_downloads: Arc::new(RwLock::new(HashMap::new())),
-            pending_downloads: Arc::new(RwLock::new(HashSet::new())),
+            pending_downloads: Arc::new(RwLock::new(HashMap::new())),
             pending_download_errors: Arc::new(RwLock::new(HashMap::new())),
             progress_monitors: Arc::new(RwLock::new(HashSet::new())),
             stream_priorities: Arc::new(StreamPriorityManager::new()),
-            lpd,
             cache,
             _session_lock: session_lock,
         };
@@ -464,8 +435,8 @@ impl Client {
     /// Encerra a sessão librqbit e tarefas auxiliares de forma limpa.
     pub async fn shutdown(&self) {
         self.stream_priorities.shutdown();
-        if let Some(ref lpd) = self.lpd {
-            lpd.stop();
+        for token in self.pending_downloads.write().await.drain().map(|(_, t)| t) {
+            token.cancel();
         }
         self.session.stop().await;
     }
@@ -474,12 +445,11 @@ impl Client {
     pub fn connectivity_info(&self) -> ConnectivityInfo {
         let tcp_port = self.session.tcp_listen_port();
         let has_dht = self.session.get_dht().is_some();
-        let has_lpd = self.lpd.as_ref().map(|l| l.is_active()).unwrap_or(false);
         ConnectivityInfo {
             tcp_listen_port: tcp_port,
             has_dht,
             has_pex: true, // PEX sempre ativo no librqbit (BEP-11)
-            has_lpd,
+            has_lpd: false, // librqbit does not expose a peer-injection API for BEP-14 LPD
             upnp_enabled: true, // sempre habilitado na config
         }
     }
@@ -559,12 +529,6 @@ impl Client {
         )
         .await;
 
-        // Registra info hash no LPD para descoberta local de peers
-        if let Some(ref lpd) = self.lpd {
-            lpd.add_info_hash(&download_id).await;
-            debug!(download_id = %download_id, "Info hash registrado no LPD");
-        }
-
         // Inicia monitoramento de progresso
         self.start_progress_monitoring(download_id.clone()).await;
 
@@ -594,6 +558,7 @@ impl Client {
     /// id immediately and keeps polling files until metadata is available.
     pub async fn start_download_for_file_selection(self: &Arc<Self>, magnet_url: &str) -> String {
         let download_id = self.generate_download_id(magnet_url);
+        let pending_key = download_id.to_ascii_lowercase();
 
         {
             let downloads = self.active_downloads.read().await;
@@ -602,99 +567,134 @@ impl Client {
             }
         }
 
+        let cancel = Arc::new(CancellationToken::new());
         {
             let mut pending = self.pending_downloads.write().await;
-            if !pending.insert(download_id.clone()) {
+            if pending.contains_key(&pending_key) {
                 return download_id;
             }
+            pending.insert(pending_key.clone(), Arc::clone(&cancel));
         }
         self.pending_download_errors
             .write()
             .await
-            .remove(&download_id);
+            .remove(&pending_key);
 
         let client = Arc::clone(self);
         let magnet = magnet_url.to_string();
         let task_download_id = download_id.clone();
         tokio::spawn(async move {
-            // Private magnets (e.g. nekoBT passkey trackers) must resolve directly
-            // with their tracker intact instead of hitting public .torrent mirrors.
-            let cached = if Self::magnet_has_private_tracker(&magnet) {
-                Ok(None)
-            } else {
-                tokio::time::timeout(
-                    Duration::from_secs(TORRENT_METADATA_CACHE_BUDGET_SECS),
-                    Self::fetch_torrent_metadata_by_hash(&task_download_id),
-                )
-                .await
-                .unwrap_or(Ok(None))
-            };
-            let result = match cached {
-                Ok(Some(bytes)) => {
-                    match client
-                        .start_download_from_torrent_bytes(
-                            &magnet,
-                            bytes,
-                            Some(Vec::new()),
-                            Some(&task_download_id),
-                        )
-                        .await
-                    {
-                        Ok(id) => Ok(id),
-                        Err(err) => {
-                            warn!(
-                                download_id = %task_download_id,
-                                error = %err,
-                                "Cache .torrent rejeitado; resolvendo diretamente pelo magnet"
-                            );
-                            match tokio::time::timeout(
-                                Duration::from_secs(TORRENT_METADATA_RESOLVE_TIMEOUT_SECS),
-                                client.start_download(&magnet, Some(Vec::new())),
+            let resolve_fut = async {
+                // Private magnets (e.g. nekoBT passkey trackers) must resolve directly
+                // with their tracker intact instead of hitting public .torrent mirrors.
+                let cached = if Self::magnet_has_private_tracker(&magnet) {
+                    Ok(None)
+                } else {
+                    tokio::time::timeout(
+                        Duration::from_secs(TORRENT_METADATA_CACHE_BUDGET_SECS),
+                        Self::fetch_torrent_metadata_by_hash(&task_download_id),
+                    )
+                    .await
+                    .unwrap_or(Ok(None))
+                };
+
+                if cancel.is_cancelled() {
+                    return None;
+                }
+
+                let res = match cached {
+                    Ok(Some(bytes)) => {
+                        match client
+                            .start_download_from_torrent_bytes(
+                                &magnet,
+                                bytes,
+                                Some(Vec::new()),
+                                Some(&task_download_id),
                             )
                             .await
-                            {
-                                Ok(res) => res,
-                                Err(_) => Err(anyhow::anyhow!(
-                                    "Tempo esgotado ao resolver metadata do magnet. Tente novamente ou use o arquivo .torrent direto."
-                                )),
+                        {
+                            Ok(id) => Ok(id),
+                            Err(err) => {
+                                if cancel.is_cancelled() {
+                                    return None;
+                                }
+                                warn!(
+                                    download_id = %task_download_id,
+                                    error = %err,
+                                    "Cache .torrent rejeitado; resolvendo diretamente pelo magnet"
+                                );
+                                match tokio::time::timeout(
+                                    Duration::from_secs(TORRENT_METADATA_RESOLVE_TIMEOUT_SECS),
+                                    client.start_download(&magnet, Some(Vec::new())),
+                                )
+                                .await
+                                {
+                                    Ok(res) => res,
+                                    Err(_) => Err(anyhow::anyhow!(
+                                        "Tempo esgotado ao resolver metadata do magnet. Tente novamente ou use o arquivo .torrent direto."
+                                    )),
+                                }
                             }
                         }
                     }
-                }
-                Ok(None) | Err(_) => {
-                    if let Err(error) = cached {
-                        debug!(
-                            download_id = %task_download_id,
-                            error = %error,
-                            "Falha ao buscar cache externo de metadata; tentando resolver magnet diretamente"
-                        );
+                    Ok(None) | Err(_) => {
+                        if let Err(error) = cached {
+                            debug!(
+                                download_id = %task_download_id,
+                                error = %error,
+                                "Falha ao buscar cache externo de metadata; tentando resolver magnet diretamente"
+                            );
+                        }
+                        match tokio::time::timeout(
+                            Duration::from_secs(TORRENT_METADATA_RESOLVE_TIMEOUT_SECS),
+                            client.start_download(&magnet, Some(Vec::new())),
+                        )
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => Err(anyhow::anyhow!(
+                                "Tempo esgotado ao resolver metadata do magnet. Tente novamente ou use o arquivo .torrent direto."
+                            )),
+                        }
                     }
-                    match tokio::time::timeout(
-                        Duration::from_secs(TORRENT_METADATA_RESOLVE_TIMEOUT_SECS),
-                        client.start_download(&magnet, Some(Vec::new())),
-                    )
-                    .await
-                    {
-                        Ok(result) => result,
-                        Err(_) => Err(anyhow::anyhow!(
-                            "Tempo esgotado ao resolver metadata do magnet. Tente novamente ou use o arquivo .torrent direto."
-                        )),
-                    }
-                }
+                };
+                Some(res)
             };
 
-            client
-                .pending_downloads
-                .write()
-                .await
-                .remove(&task_download_id);
+            let outcome = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => None,
+                res = resolve_fut => res,
+            };
 
-            if let Err(error) = result {
+            {
+                let mut pending = client.pending_downloads.write().await;
+                if pending
+                    .get(&pending_key)
+                    .is_some_and(|existing| Arc::ptr_eq(existing, &cancel))
+                {
+                    pending.remove(&pending_key);
+                }
+            }
+
+            if cancel.is_cancelled() {
+                // Only clean up if no newer pending request has replaced this one.
+                if !client.is_download_pending(&task_download_id).await {
+                    client.cleanup_cancelled_pending(&task_download_id).await;
+                }
+                info!(
+                    download_id = %task_download_id,
+                    "Preparação de torrent cancelada durante resolução de metadata"
+                );
+                return;
+            }
+
+            if let Some(Err(error)) = outcome {
                 client
                     .pending_download_errors
                     .write()
                     .await
-                    .insert(task_download_id.clone(), error.to_string());
+                    .insert(pending_key, error.to_string());
                 error!(
                     download_id = %task_download_id,
                     error = %error,
@@ -706,9 +706,32 @@ impl Client {
         download_id
     }
 
+    async fn cleanup_cancelled_pending(&self, download_id: &str) {
+        let normalized = download_id.to_ascii_lowercase();
+        let removed_active = {
+            let mut downloads = self.active_downloads.write().await;
+            downloads
+                .remove(download_id)
+                .or_else(|| downloads.remove(&normalized))
+        };
+
+        if let Some(active) = removed_active {
+            let _ = self
+                .session
+                .delete(TorrentIdOrHash::Id(active.torrent_id), false)
+                .await;
+        } else if let Ok(tid) = TorrentIdOrHash::parse(download_id) {
+            let _ = self.session.delete(tid, false).await;
+        }
+
+        self.stream_priorities
+            .cancel_prebuffers_for(&normalized, None);
+        crate::api::handlers::ws::socket_hub().remove_download(&normalized);
+    }
+
     pub async fn is_download_pending(&self, download_id: &str) -> bool {
         let key = download_id.to_ascii_lowercase();
-        self.pending_downloads.read().await.contains(&key)
+        self.pending_downloads.read().await.contains_key(&key)
     }
 
     pub async fn pending_download_error(&self, download_id: &str) -> Option<String> {
@@ -731,7 +754,11 @@ impl Client {
                 .redirect(reqwest::redirect::Policy::limited(5))
                 .pool_idle_timeout(Duration::from_secs(90))
                 .tcp_keepalive(Duration::from_secs(60))
-                .user_agent("Waluna/2.0 torrent-metadata")
+                .user_agent(concat!(
+                    "Waluna/",
+                    env!("CARGO_PKG_VERSION"),
+                    " torrent-metadata"
+                ))
                 .build()
                 .map_err(|error| error.to_string())
         }) {
@@ -787,10 +814,14 @@ impl Client {
             return Ok(None);
         };
         let html = String::from_utf8_lossy(&html_bytes);
-        let re = NYAA_DOWNLOAD_HREF_RE.get_or_init(|| {
-            regex::Regex::new(r#"href=["'](?P<href>/download/\d+\.torrent)["']"#)
-                .expect("valid nyaa download regex")
-        });
+        let Some(re) = NYAA_DOWNLOAD_HREF_RE
+            .get_or_init(|| {
+                regex::Regex::new(r#"href=["'](?P<href>/download/\d+\.torrent)["']"#).ok()
+            })
+            .as_ref()
+        else {
+            return Ok(None);
+        };
         let Some(href) = re
             .captures(&html)
             .and_then(|captures| captures.name("href"))
@@ -880,7 +911,7 @@ impl Client {
                 "dl_{}",
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs()
             )
         })
@@ -1301,11 +1332,6 @@ impl Client {
         )
         .await;
 
-        if let Some(ref lpd) = self.lpd {
-            lpd.add_info_hash(&download_id).await;
-            debug!(download_id = %download_id, "Info hash registrado no LPD");
-        }
-
         self.start_progress_monitoring(download_id.clone()).await;
 
         let dl_id = download_id.clone();
@@ -1397,7 +1423,6 @@ impl Client {
         info!(download_id = %download_id, "Iniciando monitoramento de progresso");
 
         tokio::spawn(async move {
-            let mut mapping_created = false;
             let start = Instant::now();
             let mut last_stall_warning = Instant::now();
 
@@ -1416,7 +1441,6 @@ impl Client {
                 let should_continue = Self::update_download_progress(
                     &downloads,
                     &download_id,
-                    &mut mapping_created,
                     start,
                     &mut last_stall_warning,
                 )
@@ -1436,13 +1460,11 @@ impl Client {
     async fn update_download_progress(
         downloads: &DownloadsMap,
         download_id: &str,
-        mapping_created: &mut bool,
         start: Instant,
         last_stall_warning: &mut Instant,
     ) -> bool {
         let mut downloads_map = downloads.write().await;
         let mut persist_snapshot = None;
-        let mut mapping_torrent_name = None;
 
         let Some(active_dl) = downloads_map.get_mut(download_id) else {
             warn!(download_id = %download_id, "Download não encontrado");
@@ -1453,9 +1475,6 @@ impl Client {
             Ok(should_persist) => {
                 if should_persist {
                     persist_snapshot = Some(active_dl.clone());
-                }
-                if !*mapping_created && start.elapsed().as_secs() > MAPPING_DELAY_SECS {
-                    mapping_torrent_name = Some(active_dl.torrent_name.clone());
                 }
 
                 if start.elapsed().as_secs().is_multiple_of(LOG_INTERVAL_SECS)
@@ -1536,17 +1555,6 @@ impl Client {
 
         if let Some(active) = persist_snapshot {
             Self::persist_torrent_cache_state_async(CacheManager::global().clone(), active).await;
-        }
-        if let Some(torrent_name) = mapping_torrent_name {
-            let download_id_owned = download_id.to_string();
-            let mapping_result = tokio::task::spawn_blocking(move || {
-                Self::create_download_mapping(&download_id_owned, &torrent_name)
-            })
-            .await;
-            if matches!(mapping_result, Ok(Ok(()))) {
-                *mapping_created = true;
-                info!(download_id = %download_id, "Mapeamento criado");
-            }
         }
 
         should_continue
@@ -1804,6 +1812,7 @@ impl Client {
     /// Para e/ou remove um download
     #[tracing::instrument(skip(self))]
     pub async fn stop_download(&self, download_id: &str, trash_files: bool) -> Result<()> {
+        let pending_cancelled = self.clear_pending_download(download_id).await;
         self.stream_priorities
             .cancel_prebuffers_for(download_id, None);
         let cleanup_candidates = if trash_files {
@@ -1838,9 +1847,6 @@ impl Client {
                 for hash in removed_hashes {
                     self.stream_priorities.cancel_prebuffers_for(&hash, None);
                     crate::api::handlers::ws::socket_hub().remove_download(&hash);
-                    if let Some(ref lpd) = self.lpd {
-                        lpd.remove_info_hash(&hash).await;
-                    }
                 }
 
                 info!(
@@ -1869,9 +1875,6 @@ impl Client {
 
                 self.stream_priorities.cancel_prebuffers_for(&normalized, None);
                 crate::api::handlers::ws::socket_hub().remove_download(&normalized);
-                if let Some(ref lpd) = self.lpd {
-                    lpd.remove_info_hash(&normalized).await;
-                }
 
                 info!(download_id = %download_id, trash_files, "Download encerrado via info hash/identificador");
                 self.finish_stop_cleanup(download_id, trash_files, &cleanup_candidates)
@@ -1889,9 +1892,6 @@ impl Client {
             for hash in removed_by_name {
                 self.stream_priorities.cancel_prebuffers_for(&hash, None);
                 crate::api::handlers::ws::socket_hub().remove_download(&hash);
-                if let Some(ref lpd) = self.lpd {
-                    lpd.remove_info_hash(&hash).await;
-                }
             }
             info!(name = %download_id, trash_files, "Download encerrado via nome do torrent");
             self.finish_stop_cleanup(download_id, trash_files, &cleanup_candidates)
@@ -1904,7 +1904,7 @@ impl Client {
 
         let Some(active_dl) = downloads.remove(download_id) else {
             drop(downloads);
-            let pending_removed = self.clear_pending_download(download_id).await;
+            let pending_removed = pending_cancelled || self.clear_pending_download(download_id).await;
             let removed_artifacts = if trash_files {
                 self.cleanup_torrent_artifacts(&cleanup_candidates).await?
             } else {
@@ -1936,11 +1936,6 @@ impl Client {
         let resolved_hash = Self::info_hash_hex(&active_dl.handle);
         self.stream_priorities.cancel_prebuffers_for(&resolved_hash, None);
         crate::api::handlers::ws::socket_hub().remove_download(&resolved_hash);
-        // Remove info hash do LPD
-        if let Some(ref lpd) = self.lpd {
-            lpd.remove_info_hash(download_id).await;
-            lpd.remove_info_hash(&resolved_hash).await;
-        }
 
         info!(download_id = %download_id, trash_files, "Download parado");
         self.finish_stop_cleanup(download_id, trash_files, &cleanup_candidates)
@@ -2021,10 +2016,6 @@ impl Client {
             if let Some(dl) = downloads.get(download_id) {
                 return Some(dl.torrent_name.clone());
             }
-        }
-
-        if let Some(mapped) = Self::get_torrent_name_from_mapping(download_id) {
-            return Some(mapped);
         }
 
         if let Some(name) = Self::get_torrent_name_from_session(&self.session, download_id) {
@@ -2400,65 +2391,19 @@ impl Client {
         Vec::new()
     }
 
-    fn create_download_mapping(download_id: &str, torrent_name: &str) -> Result<()> {
-        let cache = CacheManager::global();
-        let downloads_dir = cache.paths().download_files.clone();
-        let meta_file = cache.legacy_download_meta_path(download_id);
-
-        if meta_file.exists() {
-            return Ok(());
-        }
-
-        // Verifica se torrent existe
-        let torrent_path = downloads_dir.join(torrent_name);
-        let actual_name = if torrent_path.exists() {
-            torrent_name.to_string()
-        } else {
-            // Procura por nome parcial
-            let entries = std::fs::read_dir(&downloads_dir)?;
-            entries
-                .flatten()
-                .find(|e| {
-                    let n = e.file_name().to_string_lossy().to_string();
-                    n.starts_with(torrent_name) || torrent_name.starts_with(&n)
-                })
-                .map(|e| e.file_name().to_string_lossy().to_string())
-                .ok_or_else(|| anyhow::anyhow!("Torrent não encontrado: {}", torrent_name))?
-        };
-
-        let content = serde_json::json!({
-            "download_id": download_id,
-            "torrent_name": actual_name,
-            "created_at": chrono::Utc::now().to_rfc3339()
-        });
-
-        cache.atomic_write_json(&meta_file, &content)?;
-        info!(download_id = %download_id, torrent_name = %actual_name, "Mapeamento salvo");
-
-        Ok(())
-    }
-
-    fn get_torrent_name_from_mapping(download_id: &str) -> Option<String> {
-        let cache = CacheManager::global();
-        let meta_file = cache.legacy_download_meta_path(download_id);
-
-        std::fs::read_to_string(&meta_file)
-            .ok()
-            .or_else(|| {
-                let legacy = cache
-                    .paths()
-                    .downloads
-                    .join(format!("{}.meta", download_id));
-                std::fs::read_to_string(legacy).ok()
-            })
-            .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
-            .and_then(|json| json.get("torrent_name")?.as_str().map(String::from))
-    }
-
     fn get_torrent_name_from_session(session: &Session, identifier: &str) -> Option<String> {
         let torrent_id = TorrentIdOrHash::parse(identifier).ok()?;
         let handle = session.get(torrent_id)?;
         handle.metadata.load_full().and_then(|m| m.name.clone())
+    }
+
+    fn is_selecting_files(
+        selected_total_bytes: u64,
+        metadata_total_bytes: u64,
+        state: TorrentStatsState,
+    ) -> bool {
+        selected_total_bytes == 0
+            && (metadata_total_bytes > 0 || matches!(state, TorrentStatsState::Live))
     }
 
     /// Lista todos os torrents da sessão com estatísticas detalhadas via librqbit
@@ -2527,6 +2472,8 @@ impl Client {
 
                     let finished = stats.finished && stats.total_bytes > 0;
                     let is_seeding = finished && matches!(stats.state, TorrentStatsState::Live);
+                    let selecting_files =
+                        Self::is_selecting_files(stats.total_bytes, metadata_total, stats.state);
 
                     TorrentSeedInfo {
                         id,
@@ -2545,6 +2492,7 @@ impl Client {
                         peers_dead,
                         finished,
                         is_seeding,
+                        selecting_files,
                         eta: eta_str,
                         error: stats.error,
                     }
@@ -2627,5 +2575,79 @@ mod resource_tests {
 
         let public = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=http%3A%2F%2Fnyaa.tracker.wf%3A7777%2Fannounce";
         assert!(!Client::magnet_has_private_tracker(public));
+    }
+
+    #[test]
+    fn selecting_files_reflects_empty_selection_state() {
+        assert!(Client::is_selecting_files(0, 1_000_000, TorrentStatsState::Live));
+        assert!(Client::is_selecting_files(0, 1_000_000, TorrentStatsState::Paused));
+        assert!(Client::is_selecting_files(0, 0, TorrentStatsState::Live));
+        assert!(!Client::is_selecting_files(0, 0, TorrentStatsState::Initializing));
+        assert!(!Client::is_selecting_files(1_000_000, 1_000_000, TorrentStatsState::Live));
+    }
+
+    #[tokio::test]
+    async fn stop_download_cancels_pending_metadata_token_and_reports_truthful_lpd() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "waluna_torrent_client_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let cache = CacheManager::from_base(&base_dir);
+        cache.ensure_layout().expect("cache layout");
+        let session_lock = cache.acquire_session_lock().expect("session lock");
+        let session = Session::new_with_opts(
+            cache.paths().download_files.clone(),
+            SessionOptions {
+                disable_dht: true,
+                disable_dht_persistence: true,
+                enable_upnp_port_forwarding: false,
+                fastresume: false,
+                persistence: None,
+                listen_port_range: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("offline test session");
+
+        let client = Client {
+            session,
+            active_downloads: Arc::new(RwLock::new(HashMap::new())),
+            pending_downloads: Arc::new(RwLock::new(HashMap::new())),
+            pending_download_errors: Arc::new(RwLock::new(HashMap::new())),
+            progress_monitors: Arc::new(RwLock::new(HashSet::new())),
+            stream_priorities: Arc::new(StreamPriorityManager::new()),
+            cache,
+            _session_lock: session_lock,
+        };
+
+        assert!(!client.connectivity_info().has_lpd);
+
+        let download_id = "0123456789abcdef0123456789abcdef01234567";
+        let token = Arc::new(CancellationToken::new());
+        client
+            .pending_downloads
+            .write()
+            .await
+            .insert(download_id.to_string(), Arc::clone(&token));
+
+        assert!(client.is_download_pending(download_id).await);
+        assert!(!token.is_cancelled());
+
+        client
+            .stop_download(&download_id.to_ascii_uppercase(), false)
+            .await
+            .expect("stop_download should cancel pending metadata task");
+
+        assert!(token.is_cancelled());
+        assert!(!client.is_download_pending(download_id).await);
+
+        client.shutdown().await;
+        drop(client);
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

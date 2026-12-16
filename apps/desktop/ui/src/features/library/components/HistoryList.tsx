@@ -1,17 +1,13 @@
-import { cn } from "@/lib/utils";
+import { useMemo } from "react";
+import type { LibraryHistoryEntry } from "@/server/library";
 import { tabCopy } from "../constants/library.constants";
-import type { HistoryCardItem, ViewMode } from "../types/library.types";
+import { groupHistoryByDate } from "../utils/library-utils";
 import { EmptyLibrary } from "./EmptyLibrary";
 import { HistoryCard } from "./HistoryCard";
-import {
-	shouldVirtualizeLibraryItems,
-	VirtualizedCardRows,
-} from "./VirtualizedCardRows";
 
 interface HistoryListProps {
-	items: HistoryCardItem[];
-	onRemove: (item: HistoryCardItem) => void;
-	viewMode: ViewMode;
+	items: LibraryHistoryEntry[];
+	onRemove: (item: LibraryHistoryEntry) => void;
 	hasMore?: boolean;
 	isLoadingMore?: boolean;
 	onLoadMore?: () => void;
@@ -20,11 +16,12 @@ interface HistoryListProps {
 export function HistoryList({
 	items,
 	onRemove,
-	viewMode,
 	hasMore,
 	isLoadingMore,
 	onLoadMore,
 }: HistoryListProps) {
+	const groups = useMemo(() => groupHistoryByDate(items), [items]);
+
 	if (items.length === 0) {
 		return (
 			<EmptyLibrary
@@ -33,55 +30,45 @@ export function HistoryList({
 			/>
 		);
 	}
-	if (shouldVirtualizeLibraryItems(items.length)) {
-		return (
-			<VirtualizedCardRows
-				items={items}
-				viewMode={viewMode}
-				getKey={(item) =>
-					"progress" in item
-						? `continue-${item.anilistId}`
-						: `history-${item.id}`
-				}
-				hasMore={hasMore}
-				isLoadingMore={isLoadingMore}
-				onLoadMore={onLoadMore}
-				renderItem={(item, index) => (
-					<HistoryCard
-						key={
-							"progress" in item
-								? `continue-${item.anilistId}`
-								: `history-${item.id}`
-						}
-						item={item}
-						index={index}
-						onRemove={onRemove}
-						viewMode={viewMode}
-					/>
-				)}
-			/>
-		);
-	}
 
 	return (
-		<div
-			className={cn(
-				viewMode === "grid" ? "waluna-content-card-grid" : "space-y-3",
-			)}
-		>
-			{items.map((item, index) => (
-				<HistoryCard
-					key={
-						"progress" in item
-							? `continue-${item.anilistId}`
-							: `history-${item.id}`
-					}
-					item={item}
-					index={index}
-					onRemove={onRemove}
-					viewMode={viewMode}
-				/>
+		<div className="space-y-6">
+			{groups.map((group) => (
+				<section key={group.key} className="space-y-2">
+					<header className="flex items-center gap-3">
+						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+							{group.label}
+						</h3>
+						<span className="text-[11px] tabular-nums text-zinc-600">
+							{group.items.length}
+						</span>
+						<div className="h-px flex-1 bg-white/[0.06]" />
+					</header>
+					<div className="space-y-2">
+						{group.items.map((entry, idx) => (
+							<HistoryCard
+								key={entry.id}
+								item={entry}
+								index={idx}
+								onRemove={onRemove}
+							/>
+						))}
+					</div>
+				</section>
 			))}
+
+			{hasMore && onLoadMore && (
+				<div className="flex justify-center pt-2">
+					<button
+						type="button"
+						onClick={onLoadMore}
+						disabled={isLoadingMore}
+						className="rounded-lg border border-white/10 bg-[#111113] px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-[#18181b] hover:text-zinc-100 disabled:opacity-50"
+					>
+						{isLoadingMore ? "Carregando..." : "Carregar mais"}
+					</button>
+				</div>
+			)}
 		</div>
 	);
 }

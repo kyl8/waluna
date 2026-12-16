@@ -12,15 +12,28 @@ import { LUNA_IDLE_MS } from "../luna/luna-player-utils";
 import { MpvPlayer } from "./mpv-player";
 import type { MpvState } from "./use-mpv-playback";
 
-const { control, playback } = vi.hoisted(() => ({
+const { control, takeScreenshot, requestThumbnail, playback } = vi.hoisted(() => ({
 	control: vi.fn(),
+	takeScreenshot: vi.fn(async () => "C:/Pictures/Waluna/shot.png"),
+	requestThumbnail: vi.fn(async () => null),
 	playback: {
 		paused: true,
 		loaded: true,
 		chapters: undefined,
 		stats: undefined,
 		tracks: [],
-	} as Pick<MpvState, "paused" | "loaded" | "chapters" | "stats" | "tracks">,
+		renderMode: undefined,
+		videoAspect: undefined,
+	} as Pick<
+		MpvState,
+		| "paused"
+		| "loaded"
+		| "chapters"
+		| "stats"
+		| "tracks"
+		| "renderMode"
+		| "videoAspect"
+	>,
 }));
 
 vi.mock("./use-mpv-playback", () => ({
@@ -37,6 +50,9 @@ vi.mock("./use-mpv-playback", () => ({
 			speed: 1,
 		},
 		control,
+		takeScreenshot,
+		requestThumbnail,
+		getCachedThumbnail: () => null,
 	}),
 }));
 
@@ -47,7 +63,11 @@ afterEach(() => {
 	playback.chapters = undefined;
 	playback.stats = undefined;
 	playback.tracks = [];
+	playback.renderMode = undefined;
+	playback.videoAspect = undefined;
 	control.mockClear();
+	takeScreenshot.mockClear();
+	document.documentElement.removeAttribute("data-waluna-mpv-wid");
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -202,4 +222,65 @@ it("lets users switch source quality in settings while preserving current timest
 	fireEvent.click(screen.getByText("Qualidade"));
 	fireEvent.click(screen.getByText("360p"));
 	expect(onQualityChange).toHaveBeenCalledWith("360p", 42);
+});
+
+it("enables transparent wid mode without canvas and uses native screenshot", () => {
+	playback.renderMode = "wid";
+	playback.videoAspect = 16 / 9;
+	const mounted = render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				title="Mushishi"
+			/>
+		</QueryClientProvider>,
+	);
+	const player = document.querySelector("[data-desktop-mpv-player]");
+	expect(document.documentElement.getAttribute("data-waluna-mpv-wid")).toBe(
+		"true",
+	);
+	expect(player?.classList.contains("bg-transparent")).toBe(true);
+	expect(player?.querySelector("canvas")).toBeNull();
+
+	const moreButton =
+		screen
+			.getByTitle("Configurações")
+			.parentElement?.nextElementSibling?.querySelector("button");
+	expect(moreButton).toBeTruthy();
+	fireEvent.click(moreButton as HTMLButtonElement);
+	fireEvent.click(screen.getByText("Screenshot"));
+	expect(takeScreenshot).toHaveBeenCalledWith("Mushishi", 42);
+
+	mounted.unmount();
+	expect(document.documentElement.hasAttribute("data-waluna-mpv-wid")).toBe(
+		false,
+	);
+});
+
+it("exposes multi-track HLS video resolutions (240p..4K) and switches video track via mpv", () => {
+	playback.tracks = [
+		{ id: "1", kind: "video", label: "480p", language: "", codec: "h264", selected: false },
+		{ id: "2", kind: "video", label: "1080p", language: "", codec: "h264", selected: true },
+		{ id: "3", kind: "video", label: "2160p", language: "", codec: "hevc", selected: false },
+		{ id: "4", kind: "video", label: "1440p", language: "", codec: "h264", selected: false },
+		{ id: "5", kind: "video", label: "240p", language: "", codec: "h264", selected: false },
+	];
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/sources/animefire/proxy/1/playlist.m3u8"
+				qualities={[{ id: "MKV", label: "MKV", height: 0 }]}
+			/>
+		</QueryClientProvider>,
+	);
+	fireEvent.click(screen.getByTitle("Configurações"));
+	fireEvent.click(screen.getByText("Qualidade"));
+	expect(screen.getByText("4K (2160p)")).toBeTruthy();
+	expect(screen.getByText("2K (1440p)")).toBeTruthy();
+	expect(screen.getByText("1080p")).toBeTruthy();
+	expect(screen.getByText("480p")).toBeTruthy();
+	expect(screen.getByText("240p")).toBeTruthy();
+	expect(screen.queryByText("MKV")).toBeNull();
+	fireEvent.click(screen.getByText("4K (2160p)"));
+	expect(control).toHaveBeenCalledWith({ type: "video", value: 3 });
 });

@@ -56,15 +56,44 @@ export function isLikelyTorrentIdentifier(value: string): boolean {
 	return false;
 }
 
+const CONTAINER_ONLY_QUALITY_RE =
+	/^(MKV|MP4|WEBM|AVI|TS|M4V|MOV|FLV|WMV|HLS|M3U8|DIRECT|PROXY|AUTO|DEFAULT)$/i;
+
+export function isContainerOnlyQuality(label: string): boolean {
+	return CONTAINER_ONLY_QUALITY_RE.test(String(label || "").trim());
+}
+
 export function parseQualityHeight(label: string): number {
 	const normalized = String(label || "")
 		.toUpperCase()
 		.trim();
-	const numeric = Number(normalized.replace(/\D/g, ""));
-	if (Number.isFinite(numeric) && numeric > 0) return numeric;
-	if (normalized === "F-HD" || normalized === "FHD" || normalized === "FULLHD")
-		return 1080;
-	if (normalized === "HD") return 720;
-	if (normalized === "SD") return 480;
-	return 360;
+	if (!normalized || isContainerOnlyQuality(normalized)) return 0;
+	const explicitP = /\b(\d{3,4})P\b/.exec(normalized);
+	if (explicitP) {
+		const parsed = Number(explicitP[1]);
+		if (Number.isFinite(parsed) && parsed >= 144 && parsed <= 4320) {
+			return parsed;
+		}
+	}
+	if (/\b(4K|UHD)\b/.test(normalized)) return 2160;
+	if (/\b(2K|QHD)\b/.test(normalized)) return 1440;
+	if (/\b(F-HD|FHD|FULL\s*HD)\b/.test(normalized)) return 1080;
+	if (/\bHD\b/.test(normalized)) return 720;
+	if (/\bSD\b/.test(normalized)) return 480;
+	const standalone = /^(\d{3,4})$/.exec(normalized);
+	if (standalone) {
+		const parsed = Number(standalone[1]);
+		if (Number.isFinite(parsed) && parsed >= 144 && parsed <= 4320) {
+			return parsed;
+		}
+	}
+	return 0;
+}
+
+export function formatQualityLabel(height: number, fallback?: string): string {
+	if (Number.isFinite(height) && height >= 2000) return `4K (${height}p)`;
+	if (Number.isFinite(height) && height >= 1300) return `2K (${height}p)`;
+	if (Number.isFinite(height) && height > 0) return `${height}p`;
+	const clean = String(fallback || "").trim();
+	return clean && !isContainerOnlyQuality(clean) ? clean : "Auto";
 }

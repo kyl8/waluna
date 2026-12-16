@@ -1,6 +1,12 @@
 import { Download, Folder, Loader2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatBytes } from "@/lib/format-utils";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import {
+	videoCodecLabel,
+	videoTypeLabel,
+} from "../constants/episode-source.constants";
 import type { TorrentResult } from "../types/episode-source.types";
 import { timeAgo, torrentDisplayMetadata } from "../utils/torrent-result-utils";
 import { Tag } from "./Tag";
@@ -40,6 +46,12 @@ export function ResultRow({
 	}
 
 	const metadata = torrentDisplayMetadata(result);
+	const videoType = metadata.videoTypeId != null
+		? videoTypeLabel(metadata.videoTypeId, metadata.videoType || undefined)
+		: metadata.videoType;
+	const videoCodec = metadata.videoCodecId != null
+		? videoCodecLabel(metadata.videoCodecId, metadata.videoCodec || undefined)
+		: metadata.videoCodec;
 	const seeders = Number(result.seeders || 0);
 	const recommended = index === 0;
 
@@ -69,16 +81,16 @@ export function ResultRow({
 			<ResultTags
 				className="col-start-2 flex sm:hidden"
 				result={result}
-				videoType={metadata.videoType}
-				videoCodec={metadata.videoCodec}
+				videoType={videoType}
+				videoCodec={videoCodec}
 				resolution={metadata.resolution}
 				dualAudio={metadata.dualAudio}
 			/>
 			<ResultTags
 				className="hidden sm:flex"
 				result={result}
-				videoType={metadata.videoType}
-				videoCodec={metadata.videoCodec}
+				videoType={videoType}
+				videoCodec={videoCodec}
 				resolution={metadata.resolution}
 				dualAudio={metadata.dualAudio}
 			/>
@@ -129,13 +141,22 @@ function ResultTags({
 				/>
 			)}
 			{dualAudio && (
-				<Tag label="Dual Audio" colorClass="bg-amber-500 text-black" />
+				<Tag
+					label={t("torrents.dualAudio")}
+					colorClass="bg-amber-500 text-black"
+				/>
 			)}
 			{result.quality.hardsub === true && (
-				<Tag label="Hardsub" colorClass="bg-purple-700 text-white" />
+				<Tag
+					label={t("torrents.hardSub")}
+					colorClass="bg-purple-700 text-white"
+				/>
 			)}
 			{result.upgradedTo && (
-				<Tag label="Updated" colorClass="bg-emerald-700 text-white" />
+				<Tag
+					label={t("torrents.updated")}
+					colorClass="bg-emerald-700 text-white"
+				/>
 			)}
 		</div>
 	);
@@ -199,12 +220,12 @@ function ResultBody({
 				</span>
 				{recommended && (
 					<span className="inline-flex items-center rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-						Recommended
+						{t("torrents.recommended")}
 					</span>
 				)}
 				{!recommended && batch && (
 					<span className="inline-flex items-center rounded bg-amber-600/80 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-						Batch
+						{t("torrents.batch")}
 					</span>
 				)}
 			</div>
@@ -221,10 +242,13 @@ function ResultBody({
 						seeders > 0 ? "text-emerald-400" : "text-red-400",
 					)}
 				>
-					{seeders} Seeders
+					{seeders} {t("torrents.seeders")}
 				</span>
 				<span className="truncate text-zinc-400">
-					{result.sizeLabel || "?"}
+					{result.sizeLabel ||
+						(result.sizeBytes && result.sizeBytes > 0
+							? formatBytes(result.sizeBytes)
+							: "?")}
 				</span>
 				<span className="truncate text-zinc-500">
 					{timeAgo(result.uploadedAt)}

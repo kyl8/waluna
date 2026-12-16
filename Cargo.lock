@@ -6271,7 +6271,7 @@ dependencies = [
 
 [[package]]
 name = "waluna"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6279,6 +6279,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "discord-rich-presence",
+ "flate2",
  "futures",
  "http-body-util",
  "libloading 0.8.9",

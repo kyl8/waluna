@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 export function ResolvingState() {
 	return (
@@ -8,10 +9,10 @@ export function ResolvingState() {
 			</div>
 			<div>
 				<p className="text-sm font-semibold text-white">
-					Reading torrent metadata
+					{t("torrents.readingMetadata")}
 				</p>
 				<p className="mt-1 text-xs text-zinc-500">
-					The player will continue once files are resolved.
+					{t("torrents.resolveHint")}
 				</p>
 			</div>
 		</div>

@@ -71,6 +71,7 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
 import dev.kyl8.waluna.mobile.ui.components.WalunaImage
 import dev.kyl8.waluna.mobile.ui.components.WalunaSkeleton
 import dev.kyl8.waluna.mobile.ui.components.WalunaTopBar
+import dev.kyl8.waluna.mobile.ui.components.WalunaWordmark
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileAvatarView
 import org.koin.androidx.compose.koinViewModel
@@ -276,14 +277,7 @@ private fun HomeFeaturedHero(
                 .padding(horizontal = WalunaSpacing.Screen),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Waluna",
-                color = WalunaColors.Text,
-                fontFamily = PublicaSansRound,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 21.sp,
-                letterSpacing = (-0.4).sp,
-            )
+            WalunaWordmark()
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier

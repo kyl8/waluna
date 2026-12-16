@@ -1,6 +1,6 @@
 [package]
 name = "waluna"
-version = "0.1.5"
+version = "0.1.7"
 description = "Waluna desktop and local Rust server"
 authors = ["Waluna"]
 edition = "2021"
@@ -46,6 +46,7 @@ http-body-util = "0.1"
 reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
 chrono = { version = "0.4", features = ["serde"] }
 base64 = "0.22"
+flate2 = "1"
 sha2 = "0.10"
 urlencoding = "2.1"
 regex = "1"
@@ -70,9 +71,11 @@ webview2-com = { version = "0.38", optional = true }
 windows-core = { version = "0.61", optional = true }
 windows-sys = { version = "0.59", optional = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

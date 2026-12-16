@@ -192,3 +192,99 @@ it("collects detailed stats only while open without restarting the native sessio
 		invoke.mock.calls.filter(([command]) => command === "waluna_mpv_open"),
 	).toHaveLength(1);
 });
+
+it("runs in native wid mode without canvas frame polling and marks firstFrame when loaded", async () => {
+	const webview = Object.assign(new EventTarget(), { releaseBuffer: vi.fn() });
+	vi.stubGlobal("chrome", { webview });
+	invoke.mockImplementation(async (command: string) => {
+		if (command === "waluna_mpv_open") return { renderMode: "wid" };
+		if (command === "waluna_mpv_state")
+			return {
+				loaded: true,
+				paused: false,
+				time: 1.5,
+				duration: 120,
+				volume: 1,
+				speed: 1,
+				tracks: [],
+				renderMode: "wid",
+				videoAspect: 16 / 9,
+			};
+	});
+	function Player() {
+		const canvas = useRef<HTMLCanvasElement>(null);
+		const { state } = useMpvPlayback(
+			canvas,
+			"http://127.0.0.1:8080/stream",
+			{ src: "" },
+		);
+		return (
+			<output>
+				{`${state.renderMode ?? "none"}:${String(state.firstFrame)}:${state.frameDelivery ?? "none"}`}
+			</output>
+		);
+	}
+	render(<Player />);
+	await waitFor(() => expect(screen.getByText("wid:true:wid")).toBeTruthy());
+	expect(
+		invoke.mock.calls.filter(([command]) => command === "waluna_mpv_frame"),
+	).toHaveLength(0);
+});
+
+it("coalesces rapid seeks and drops intermediate values while IPC is busy", async () => {
+	let resolveFirst: () => void = () => {};
+	const first = new Promise<void>((done) => {
+		resolveFirst = done;
+	});
+	const sent: number[] = [];
+	const progressEvents: number[] = [];
+	invoke.mockImplementation(async (command: string, args) => {
+		if (command === "waluna_mpv_open") return { renderMode: "wid" };
+		if (command === "waluna_mpv_state")
+			return {
+				loaded: true,
+				paused: false,
+				time: 0,
+				duration: 300,
+				volume: 1,
+				speed: 1,
+				tracks: [],
+				renderMode: "wid",
+			};
+		if (command === "waluna_mpv_control" && args.control.type === "seek") {
+			sent.push(args.control.value);
+			if (sent.length === 1) await first;
+		}
+	});
+	let seekTo: (value: number) => void = () => {};
+	function Player() {
+		const canvas = useRef<HTMLCanvasElement>(null);
+		const { state, control } = useMpvPlayback(
+			canvas,
+			"http://127.0.0.1:8080/stream",
+			{
+				src: "",
+				onPlaybackProgress: (event) => {
+					if (event.event === "seek") progressEvents.push(event.currentTime);
+				},
+			},
+		);
+		seekTo = (value) => control({ type: "seek", value });
+		return <output>{state.time}</output>;
+	}
+	render(<Player />);
+	await waitFor(() =>
+		expect(invoke).toHaveBeenCalledWith("waluna_mpv_state", expect.anything()),
+	);
+	act(() => {
+		seekTo(10);
+		seekTo(25);
+		seekTo(40);
+		seekTo(55);
+	});
+	expect(screen.getByText("55")).toBeTruthy();
+	await waitFor(() => expect(sent).toEqual([10]));
+	resolveFirst();
+	await waitFor(() => expect(sent).toEqual([10, 55]));
+	expect(progressEvents).toEqual([10, 55]);
+});

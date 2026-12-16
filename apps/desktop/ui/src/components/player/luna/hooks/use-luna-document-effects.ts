@@ -33,8 +33,9 @@ export function useLunaPopupDismiss(
 				!target.closest("[data-popup]") &&
 				!target.closest("[data-popup-trigger]")
 			) {
+				// Keep the active subpage intact while the popup animates out;
+				// it resets cleanly on the next open.
 				setBottomPopup(null);
-				setSettingsPage("main");
 			}
 		};
 

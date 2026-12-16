@@ -55,11 +55,10 @@ pub fn write_torrent_bootstrap_config(
         root.insert(
             "torrent".to_string(),
             json!({
-                "provider": config.provider,
+                "provider": config.provider.as_str(),
                 "fallback": {
-                    "provider": TorrentProviderId::Nyaa,
-                    "enabled": config.fallback_enabled,
-                }
+                    "enabled": config.provider == TorrentProviderId::NekoBt && config.fallback_enabled,
+                },
             }),
         );
     })

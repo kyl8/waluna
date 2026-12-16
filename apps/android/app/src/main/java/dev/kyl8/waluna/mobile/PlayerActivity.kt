@@ -864,7 +864,10 @@ private fun PlayerGestureLayer(
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
     var startVolume by remember { mutableFloatStateOf(0f) }
     var startBrightness by remember { mutableFloatStateOf(.55f) }
-    var dragAxis by remember { mutableIntStateOf(0) } // 0 = undecided, 1 = horizontal, 2 = vertical
+    var startZone by remember { mutableStateOf(PlayerGestureZone.DEAD_ZONE) }
+    var dragAxis by remember { mutableStateOf(PlayerDragAxis.UNDECIDED) }
+    var cumDx by remember { mutableFloatStateOf(0f) }
+    var cumDy by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(feedback, pendingSeekMs) {
         if (feedback != null && pendingSeekMs == null) {
@@ -911,48 +914,82 @@ private fun PlayerGestureLayer(
                     },
                 )
             }.pointerInput(locked) {
+                val verticalSlopPx = PlayerGestureZones.VERTICAL_SLOP_DP.dp.toPx()
+                val horizontalSlopPx = PlayerGestureZones.HORIZONTAL_SLOP_DP.dp.toPx()
                 if (!locked) detectDragGestures(
-                    onDragStart = {
-                        startPosition = latest.positionMs
+                    onDragStart = { startOffset ->
+                        startZone = PlayerGestureZones.classifyStartZone(
+                            startX = startOffset.x,
+                            startY = startOffset.y,
+                            width = size.width,
+                            height = size.height,
+                        )
                         horizontalDrag = 0f
                         pendingSeekMs = null
-                        dragAxis = 0
+                        dragAxis = PlayerDragAxis.UNDECIDED
+                        cumDx = 0f
+                        cumDy = 0f
+                        if (startZone == PlayerGestureZone.DEAD_ZONE) return@detectDragGestures
+                        startPosition = latest.positionMs
                         startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
-                        startBrightness = activity?.window?.attributes?.screenBrightness?.takeIf { it > 0 } ?: .55f
+                        val windowBrightness = activity?.window?.attributes?.screenBrightness
+                        startBrightness = if (windowBrightness != null && windowBrightness >= 0f) {
+                            windowBrightness.coerceIn(.05f, 1f)
+                        } else {
+                            runCatching {
+                                android.provider.Settings.System.getInt(
+                                    context.contentResolver,
+                                    android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                                    140,
+                                ) / 255f
+                            }.getOrDefault(.55f).coerceIn(.05f, 1f)
+                        }
                     },
                     onDragEnd = {
                         pendingSeekMs?.let { target ->
                             engine.seekTo(target)
                         }
                         pendingSeekMs = null
-                        dragAxis = 0
+                        dragAxis = PlayerDragAxis.UNDECIDED
+                        startZone = PlayerGestureZone.DEAD_ZONE
+                        cumDx = 0f
+                        cumDy = 0f
                     },
                     onDragCancel = {
                         pendingSeekMs = null
-                        dragAxis = 0
+                        dragAxis = PlayerDragAxis.UNDECIDED
+                        startZone = PlayerGestureZone.DEAD_ZONE
+                        cumDx = 0f
+                        cumDy = 0f
                     },
                     onDrag = { change, amount ->
-                        change.consume()
-                        if (dragAxis == 0) {
-                            val ax = abs(amount.x)
-                            val ay = abs(amount.y)
-                            if (ax > 4f || ay > 4f) {
-                                dragAxis = if (ax > ay) 1 else 2
-                            }
+                        if (startZone == PlayerGestureZone.DEAD_ZONE) return@detectDragGestures
+                        cumDx += amount.x
+                        cumDy += amount.y
+                        if (dragAxis == PlayerDragAxis.UNDECIDED) {
+                            dragAxis = PlayerGestureZones.resolveDragAxis(
+                                cumDx = cumDx,
+                                cumDy = cumDy,
+                                zone = startZone,
+                                horizontalSlopPx = horizontalSlopPx,
+                                verticalSlopPx = verticalSlopPx,
+                            )
+                            if (dragAxis == PlayerDragAxis.UNDECIDED) return@detectDragGestures
                         }
-                        if (dragAxis == 1) {
+                        change.consume()
+                        if (dragAxis == PlayerDragAxis.HORIZONTAL) {
                             horizontalDrag += amount.x
                             val target = clampSeek((startPosition + horizontalDrag * 220).toLong(), latest.durationMs)
                             pendingSeekMs = target
                             feedback = formatTime(target)
-                        } else if (dragAxis == 2) {
+                        } else if (dragAxis == PlayerDragAxis.VERTICAL) {
                             val fraction = (-amount.y / size.height.coerceAtLeast(1) * 1.6f)
-                            if (change.position.x < size.width / 2f) {
+                            if (startZone == PlayerGestureZone.BRIGHTNESS) {
                                 val next = (startBrightness + fraction).coerceIn(.05f, 1f)
                                 activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = next }
                                 startBrightness = next
                                 verticalHud = true to next
-                            } else {
+                            } else if (startZone == PlayerGestureZone.VOLUME) {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                 val nextFloat = (startVolume + fraction * max).coerceIn(0f, max.toFloat())
                                 val nextInt = nextFloat.roundToInt().coerceIn(0, max)

@@ -84,10 +84,12 @@ export function EpisodeSourceModal({
 			>
 				<DialogHeader className="sr-only">
 					<DialogTitle>
-						Select source for episode {episodeLabel(search.selectedEpisode)}
+						{t("torrents.selectTitle", {
+							episode: episodeLabel(search.selectedEpisode),
+						})}
 					</DialogTitle>
 					<DialogDescription>
-						Choose a torrent to start downloading and open the player.
+						{t("torrents.selectDescription")}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="flex min-h-0 w-full flex-col">
@@ -108,6 +110,15 @@ export function EpisodeSourceModal({
 							onVideoTypeChange={search.setVideoTypeFilter}
 							onVideoCodecChange={search.setVideoCodecFilter}
 						/>
+						{search.fallback?.used && (
+							<p className="mt-2 truncate text-[11px] text-amber-300/80">
+								Fallback:{" "}
+								{search.fallback.provider === "nyaa"
+									? "Nyaa"
+									: (search.fallback.provider ?? "Nyaa")}
+								{search.fallback.reason ? ` (${search.fallback.reason})` : ""}
+							</p>
+						)}
 						<AutoSelectButton
 							onClick={handleAutoSelect}
 							loading={torrent.isStarting || torrent.resolvingFiles}

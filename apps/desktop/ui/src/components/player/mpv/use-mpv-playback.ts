@@ -21,14 +21,30 @@ type Track = {
 	codec: string;
 	selected: boolean;
 };
+export type MpvRenderMode = "wid" | "shared" | "ipc";
+
+export type MpvBufferedRange = {
+	start: number;
+	end: number;
+};
+
+export type MpvThumbnailFrame = {
+	width: number;
+	height: number;
+	rgba: Uint8ClampedArray;
+};
+
 export type MpvState = {
 	loaded: boolean;
 	ended: boolean;
 	paused: boolean;
 	buffering: boolean;
 	muted: boolean;
+	seekable?: boolean;
 	time: number;
 	duration: number;
+	bufferedUntil?: number | null;
+	bufferedRanges?: MpvBufferedRange[];
 	volume: number;
 	speed: number;
 	tracks: Track[];
@@ -36,7 +52,9 @@ export type MpvState = {
 	firstFrame?: boolean;
 	presentedFps?: number;
 	presentedFrames?: number;
-	frameDelivery?: "shared" | "ipc";
+	renderMode?: MpvRenderMode;
+	videoAspect?: number | null;
+	frameDelivery?: MpvRenderMode;
 	stats?: MpvStats | null;
 	error?: string | null;
 };
@@ -52,6 +70,7 @@ type MpvStats = {
 	bufferBytes?: number | null;
 	inputBytesPerSecond?: number | null;
 	hardwareDecoder?: string | null;
+	renderMode?: MpvRenderMode;
 	sharedFrames: boolean;
 	details?: Record<string, string>;
 };
@@ -95,6 +114,43 @@ type SharedBufferWebview = EventTarget & {
 	releaseBuffer(buffer: ArrayBuffer): void;
 };
 
+function sameBufferedRanges(
+	left?: MpvBufferedRange[],
+	right?: MpvBufferedRange[],
+): boolean {
+	if (left === right) return true;
+	if (!left || !right || left.length !== right.length) return false;
+	for (let i = 0; i < left.length; i += 1) {
+		if (
+			Math.abs(left[i].start - right[i].start) > 0.25 ||
+			Math.abs(left[i].end - right[i].end) > 0.25
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function sameTracks(left: Track[], right: Track[]): boolean {
+	if (left === right) return true;
+	if (left.length !== right.length) return false;
+	for (let i = 0; i < left.length; i += 1) {
+		const a = left[i];
+		const b = right[i];
+		if (
+			a.id !== b.id ||
+			a.kind !== b.kind ||
+			a.label !== b.label ||
+			a.language !== b.language ||
+			a.codec !== b.codec ||
+			a.selected !== b.selected
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
 let nextId = Math.floor(Math.random() * 1_000_000_000);
 let lifecycle = Promise.resolve();
 
@@ -121,6 +177,9 @@ export function useMpvPlayback(
 	const [volumeOverride, setVolumeOverride] = useState<number | null>(null);
 	const pendingVolume = useRef<{ id: number; value: number } | null>(null);
 	const volumeBusy = useRef(false);
+	const pendingSeek = useRef<{ id: number; value: number } | null>(null);
+	const seekBusy = useRef(false);
+	const thumbCache = useRef<Map<number, MpvThumbnailFrame>>(new Map());
 	const options = useRef({
 		initialTimeSeconds,
 		autoPlay,
@@ -172,6 +231,41 @@ export function useMpvPlayback(
 			})();
 			return;
 		}
+		if (message.type === "seek") {
+			pendingSeek.current = { id, value: message.value };
+			setState((previous) => ({ ...previous, time: message.value }));
+			if (seekBusy.current) return;
+			seekBusy.current = true;
+			void (async () => {
+				try {
+					while (pendingSeek.current) {
+						const next = pendingSeek.current;
+						pendingSeek.current = null;
+						if (active.current !== next.id) continue;
+						await invoke("waluna_mpv_control", {
+							id: next.id,
+							control: { type: "seek", value: next.value },
+						});
+						if (active.current === next.id) {
+							options.current.onPlaybackProgress?.({
+								event: "seek",
+								currentTime: next.value,
+								duration:
+									stateRef.current.duration ||
+									options.current.durationSecondsOverride ||
+									0,
+							});
+						}
+					}
+				} catch (error) {
+					if (active.current === id)
+						setState((previous) => ({ ...previous, error: String(error) }));
+				} finally {
+					seekBusy.current = false;
+				}
+			})();
+			return;
+		}
 		if (message.type === "mute" && message.value) {
 			pendingVolume.current = null;
 			setVolumeOverride(null);
@@ -180,26 +274,81 @@ export function useMpvPlayback(
 			if (active.current !== id) return;
 			try {
 				await invoke("waluna_mpv_control", { id, control: message });
-				if (active.current === id && message.type === "seek") {
-					options.current.onPlaybackProgress?.({
-						event: "seek",
-						currentTime: message.value,
-						duration:
-							stateRef.current.duration ||
-							options.current.durationSecondsOverride ||
-							0,
-					});
-					setState((previous) => ({
-						...previous,
-						time: message.value,
-					}));
-				}
 			} catch (error) {
 				if (active.current === id)
 					setState((previous) => ({ ...previous, error: String(error) }));
 			}
 		});
 	}, []);
+
+	const takeScreenshot = useCallback(
+		async (title?: string, timeSeconds?: number) => {
+			const id = active.current;
+			if (!id) return null;
+			return invoke<string>("waluna_mpv_screenshot", {
+				id,
+				title,
+				timeSeconds,
+			});
+		},
+		[],
+	);
+
+	const getCachedThumbnail = useCallback(
+		(timeSeconds: number): MpvThumbnailFrame | null => {
+			if (!Number.isFinite(timeSeconds) || timeSeconds < 0) return null;
+			const bucket = Math.max(0, Math.round(timeSeconds));
+			return thumbCache.current.get(bucket) ?? null;
+		},
+		[],
+	);
+
+	const requestThumbnail = useCallback(
+		async (timeSeconds: number): Promise<MpvThumbnailFrame | null> => {
+			const id = active.current;
+			if (!id || !Number.isFinite(timeSeconds) || timeSeconds < 0) return null;
+			const bucket = Math.max(0, Math.round(timeSeconds));
+			const cached = thumbCache.current.get(bucket);
+			if (cached) return cached;
+			try {
+				const buffer = await invoke<ArrayBuffer>("waluna_mpv_thumb", {
+					id,
+					time: bucket,
+				});
+				if (
+					active.current !== id ||
+					!(buffer instanceof ArrayBuffer) ||
+					buffer.byteLength <= 4
+				) {
+					return null;
+				}
+				const view = new DataView(buffer);
+				const width = view.getUint16(0, true);
+				const height = view.getUint16(2, true);
+				if (
+					width === 0 ||
+					height === 0 ||
+					4 + width * height * 4 !== buffer.byteLength
+				) {
+					return null;
+				}
+				const frame: MpvThumbnailFrame = {
+					width,
+					height,
+					rgba: new Uint8ClampedArray(buffer, 4),
+				};
+				if (thumbCache.current.size >= 32) {
+					const oldest = thumbCache.current.keys().next().value;
+					if (oldest !== undefined) thumbCache.current.delete(oldest);
+				}
+				thumbCache.current.set(bucket, frame);
+				return frame;
+			} catch {
+				return null;
+			}
+		},
+		[],
+	);
 
 	useEffect(() => {
 		const pause = () => control({ type: "pause", value: true });
@@ -217,14 +366,17 @@ export function useMpvPlayback(
 		let tracksAt = 0;
 		let statsAt = 0;
 		let hasFrame = false;
+		let reportedFirstFrame = false;
 		let playbackStarted = false;
 		let sampledFrames = 0;
 		let presentedFrames = 0;
+		let renderMode: MpvRenderMode | undefined;
 		let frameDelivery: MpvState["frameDelivery"];
 		let sampledAt = performance.now();
 		let presentedFps: number | undefined;
 		let lastReporter: PlayerProps["onPlaybackProgress"];
 		let sharedData: ImageData | undefined;
+		let ctx: CanvasRenderingContext2D | null = null;
 		const webview = (
 			window as Window & { chrome?: { webview?: SharedBufferWebview } }
 		).chrome?.webview;
@@ -237,7 +389,7 @@ export function useMpvPlayback(
 			const event = rawEvent as SharedBufferEvent;
 			if (event.additionalData?.walunaMpvSession !== id) return;
 			const buffer = event.getBuffer();
-			if (cancelled || buffer.byteLength !== FRAME_BYTES) {
+			if (cancelled || renderMode === "wid" || buffer.byteLength !== FRAME_BYTES) {
 				webview?.releaseBuffer(buffer);
 				return;
 			}
@@ -249,11 +401,9 @@ export function useMpvPlayback(
 			);
 		};
 		webview?.addEventListener("sharedbufferreceived", receiveShared);
+		thumbCache.current.clear();
 		setState(initialState);
 		setVolumeOverride(null);
-		const canvas = canvasRef.current;
-		const ctx = canvas?.getContext("2d", { alpha: false });
-		ctx?.clearRect?.(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
 		const fail = (error: unknown) => {
 			if (cancelled || active.current !== id) return;
 			active.current = 0;
@@ -266,7 +416,8 @@ export function useMpvPlayback(
 		};
 
 		const draw = async () => {
-			if (cancelled || active.current !== id || !ctx) return;
+			if (cancelled || active.current !== id || !ctx || renderMode === "wid")
+				return;
 			try {
 				const buffer = await invoke<ArrayBuffer>("waluna_mpv_frame", {
 					id,
@@ -291,8 +442,10 @@ export function useMpvPlayback(
 					if (!hasFrame) {
 						hasFrame = true;
 						setState((old) => ({ ...old, firstFrame: true }));
-						if (previous.loaded)
+						if (previous.loaded && !reportedFirstFrame) {
+							reportedFirstFrame = true;
 							reportPlayerMilestone(operationId, "first_frame");
+						}
 					}
 				}
 				const schedule = () => {
@@ -327,31 +480,67 @@ export function useMpvPlayback(
 				if (tracks)
 					tracksAt = performance.now() + (snapshot.loaded ? 1500 : 500);
 				if (stats) statsAt = performance.now() + (snapshot.loaded ? 1500 : 500);
-				const now = performance.now();
-				if (now - sampledAt >= 1000) {
-					presentedFps =
-						snapshot.paused || snapshot.buffering
-							? undefined
-							: (sampledFrames * 1000) / (now - sampledAt);
-					sampledAt = now;
-					sampledFrames = 0;
+				const effectiveMode = snapshot.renderMode ?? renderMode;
+				if (effectiveMode === "wid") {
+					frameDelivery = "wid";
+					if (!hasFrame && (snapshot.loaded || snapshot.time > 0)) {
+						hasFrame = true;
+					}
+				} else {
+					const now = performance.now();
+					if (now - sampledAt >= 1000) {
+						presentedFps =
+							snapshot.paused || snapshot.buffering
+								? undefined
+								: (sampledFrames * 1000) / (now - sampledAt);
+						sampledAt = now;
+						sampledFrames = 0;
+					}
 				}
-				const next = {
+				const nextTracks = snapshot.tracks
+					? sameTracks(snapshot.tracks, previous.tracks)
+						? previous.tracks
+						: snapshot.tracks
+					: previous.tracks;
+				const nextBufferedRanges = sameBufferedRanges(
+					snapshot.bufferedRanges,
+					previous.bufferedRanges,
+				)
+					? previous.bufferedRanges
+					: snapshot.bufferedRanges;
+				const nextBufferedUntil =
+					snapshot.bufferedUntil != null &&
+					previous.bufferedUntil != null &&
+					Math.abs(snapshot.bufferedUntil - previous.bufferedUntil) <= 0.25
+						? previous.bufferedUntil
+						: snapshot.bufferedUntil;
+				const next: MpvState = {
 					...snapshot,
-					tracks: snapshot.tracks ?? previous.tracks,
+					time:
+						seekBusy.current || pendingSeek.current
+							? (pendingSeek.current?.value ?? stateRef.current.time)
+							: snapshot.time,
+					bufferedUntil: nextBufferedUntil,
+					bufferedRanges: nextBufferedRanges,
+					tracks: nextTracks,
 					chapters: snapshot.chapters ?? previous.chapters,
 					firstFrame: hasFrame,
 					presentedFps,
 					presentedFrames: stats ? presentedFrames : previous.presentedFrames,
-					frameDelivery,
+					renderMode: effectiveMode ?? previous.renderMode,
+					videoAspect: snapshot.videoAspect ?? previous.videoAspect,
+					frameDelivery: frameDelivery ?? effectiveMode,
 					stats: snapshot.stats ?? previous.stats,
 				};
 				const report = options.current.onPlaybackProgress;
 				lastReporter = report;
 				const duration =
 					next.duration || options.current.durationSecondsOverride || 0;
+				if (hasFrame && next.loaded && !reportedFirstFrame) {
+					reportedFirstFrame = true;
+					reportPlayerMilestone(operationId, "first_frame");
+				}
 				if (next.loaded && !previous.loaded) {
-					if (hasFrame) reportPlayerMilestone(operationId, "first_frame");
 					report?.({
 						event: "loadedmetadata",
 						currentTime: next.time,
@@ -402,9 +591,12 @@ export function useMpvPlayback(
 					fail(next.error);
 					return;
 				}
-				stateTimer = window.setTimeout(() => {
-					void poll();
-				}, 200);
+				stateTimer = window.setTimeout(
+					() => {
+						void poll();
+					},
+					next.loaded && next.paused && !statsVisible.current ? 500 : 200,
+				);
 			} catch (error) {
 				fail(error);
 			}
@@ -412,7 +604,7 @@ export function useMpvPlayback(
 
 		lifecycle = lifecycle.then(async () => {
 			if (cancelled) return;
-			if (!url || !ctx) {
+			if (!url) {
 				const message = "Não foi possível abrir a mídia no player.";
 				setState({
 					...initialState,
@@ -422,7 +614,9 @@ export function useMpvPlayback(
 				return;
 			}
 			try {
-				await invoke("waluna_mpv_open", {
+				const opened = await invoke<
+					{ renderMode?: MpvRenderMode } | undefined
+				>("waluna_mpv_open", {
 					id,
 					url,
 					start: options.current.initialTimeSeconds ?? 0,
@@ -435,11 +629,31 @@ export function useMpvPlayback(
 					return;
 				}
 				active.current = id;
+				const mode: MpvRenderMode = opened?.renderMode ?? "shared";
+				renderMode = mode;
+				if (mode === "wid") {
+					frameDelivery = "wid";
+					releaseShared();
+					webview?.removeEventListener("sharedbufferreceived", receiveShared);
+					setState((old) => ({
+						...old,
+						renderMode: "wid",
+						frameDelivery: "wid",
+					}));
+				} else {
+					ctx = canvasRef.current?.getContext("2d", { alpha: false }) ?? null;
+					if (!ctx) {
+						fail("Não foi possível abrir a mídia no player.");
+						return;
+					}
+					ctx.clearRect?.(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+					setState((old) => ({ ...old, renderMode: mode }));
+				}
 				if (document.documentElement.hasAttribute("data-waluna-window-hidden")) {
 					control({ type: "pause", value: true });
 				}
 				reportPlayerMilestone(operationId, "player_created");
-				void draw();
+				if (mode !== "wid") void draw();
 				void poll();
 			} catch (error) {
 				if (cancelled) {
@@ -459,6 +673,8 @@ export function useMpvPlayback(
 			window.clearTimeout(drawTimer);
 			releaseShared();
 			if (pendingVolume.current?.id === id) pendingVolume.current = null;
+			if (pendingSeek.current?.id === id) pendingSeek.current = null;
+			thumbCache.current.clear();
 			if (
 				previous.loaded &&
 				!previous.paused &&
@@ -492,5 +708,8 @@ export function useMpvPlayback(
 						muted: volumeOverride > 0 ? false : state.muted,
 					},
 		control,
+		takeScreenshot,
+		requestThumbnail,
+		getCachedThumbnail,
 	};
 }

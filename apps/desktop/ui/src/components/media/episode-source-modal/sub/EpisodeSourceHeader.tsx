@@ -37,7 +37,7 @@ export function EpisodeSourceHeader({
 				<input
 					value={manualQuery}
 					onChange={(event) => onQueryChange(event.target.value)}
-					placeholder="Buscar por titulo ou colar magnet"
+					placeholder={t("torrents.searchPlaceholder")}
 					className="h-11 w-full rounded-xl border border-white/[0.035] bg-zinc-900/80 pl-9 pr-4 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-700 focus:outline-none"
 				/>
 			</div>

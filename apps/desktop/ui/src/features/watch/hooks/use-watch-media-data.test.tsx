@@ -206,4 +206,79 @@ describe("useWatchMediaData", () => {
 			"http://127.0.0.1:8080/torrents/example/stream/3",
 		);
 	});
+
+	it("never exposes a single container extension like MKV as a quality switcher", () => {
+		mocks.resolveStream.mockReturnValue({
+			data: {
+				ok: true,
+				url: "http://127.0.0.1:8080/sources/anitsu/proxy/tok-1",
+				streamType: "proxy",
+				streams: [
+					{
+						url: "http://127.0.0.1:8080/sources/anitsu/proxy/tok-1",
+						quality: "MKV",
+						resolution: "MKV",
+						title: "Episode 01.mkv",
+					},
+				],
+			},
+			isLoading: false,
+		});
+		const { result } = renderHook(
+			() =>
+				useWatchMediaData({
+					routeId: "457",
+					animeTitle: "Mushishi",
+					source: "anitsu",
+					ep: 1,
+				}),
+			{ wrapper: createWrapper() },
+		);
+		expect(result.current.playerQualities).toEqual([]);
+	});
+
+	it("formats multi-resolution streams with standard 240p..4K labels sorted descending", () => {
+		mocks.resolveStream.mockReturnValue({
+			data: {
+				ok: true,
+				url: "http://127.0.0.1:8080/sources/otakulogia/proxy/1080",
+				streamType: "direct",
+				streams: [
+					{
+						url: "http://127.0.0.1:8080/sources/otakulogia/proxy/480",
+						quality: "480p",
+					},
+					{
+						url: "http://127.0.0.1:8080/sources/otakulogia/proxy/2160",
+						quality: "4K",
+					},
+					{
+						url: "http://127.0.0.1:8080/sources/otakulogia/proxy/1440",
+						quality: "1440p",
+					},
+					{
+						url: "http://127.0.0.1:8080/sources/otakulogia/proxy/1080",
+						quality: "1080p",
+					},
+				],
+			},
+			isLoading: false,
+		});
+		const { result } = renderHook(
+			() =>
+				useWatchMediaData({
+					routeId: "457",
+					animeTitle: "Mushishi",
+					source: "otakulogia",
+					ep: 1,
+				}),
+			{ wrapper: createWrapper() },
+		);
+		expect(result.current.playerQualities.map((q) => q.label)).toEqual([
+			"4K (2160p)",
+			"2K (1440p)",
+			"1080p",
+			"480p",
+		]);
+	});
 });

@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlaybackProgressSnapshot } from "@/components/player/player-contract";
 import { getPrimarySrc } from "@/components/player/utils/source-utils";
@@ -295,58 +296,72 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 	);
 
 	return (
-		<WatchPlayerPanel
-			operationId={watch.streamOperationId}
-			resolvingStream={watch.resolvingStream}
-			externalStreamFailed={
-				watch.externalStreamFailed || Boolean(runtimePlaybackError)
-			}
-			externalStreamError={runtimePlaybackError || watch.externalStreamError}
-			sourceAuth={sourceAuth}
-			onRetryExternalStream={retryExternalStream}
-			sourceLabel={watch.search.source}
-			embedUrl={watch.externalEmbedUrl}
-			initialTimeSeconds={watch.qualityResumeTime ?? watch.initialTimeSeconds}
-			skipIntro={watch.sourceSkipIntro}
-			episodeSkipIds={{
-				malId: watch.anime?.ids?.mal ?? undefined,
-				anilistId: isTmdbPrimary
-					? undefined
-					: (watch.anime?.ids?.anilist ?? undefined),
-				episode: watch.currentEpisodeNumber,
-				title:
-					watch.anime?.titles?.display || watch.anime?.title || watch.title,
-				romajiTitle:
-					watch.anime?.titles?.romaji || watch.anime?.romajiTitle || undefined,
-				infoSource:
-					watch.search.infoSource || watch.anime?.meta?.source || undefined,
-			}}
-			resumeCheckPending={watch.resumeCheckPending}
-			resumePrompt={watch.resumePrompt}
-			playerSrc={watch.resolvedSrc}
-			poster={watch.currentEpisodeImage || watch.currentEpData?.image}
-			title={watch.title}
-			season={
-				watch.torrentSeason ||
-				(watch.title && watch.title !== "Unknown Anime"
-					? watch.title
-					: undefined)
-			}
-			episodeTitle={watch.subtitle}
-			episodes={watch.playerEpisodes}
-			currentEpisodeIndex={watch.playerEpisodeIndex}
-			subtitles={watch.playerSubtitles}
-			audioTracks={watch.playerAudioTracks}
-			qualities={watch.playerQualities}
-			selectedQuality={watch.selectedQuality}
-			onQualityChange={watch.selectQuality}
-			durationSecondsOverride={watch.durationOverride}
-			autoPlay={!watch.playbackBlockedByResume && watch.autoPlayEnabled}
-			onBack={watch.goBack}
-			onEpisodeSelect={(episode) => watch.openEpisodeSource(episode)}
-			onNextEpisode={watch.openNextEpisode}
-			onPlaybackError={onPlaybackError}
-			onPlaybackProgress={handlePlaybackProgress}
-		/>
+		<>
+			<WatchPlayerPanel
+				operationId={watch.streamOperationId}
+				resolvingStream={watch.resolvingStream}
+				externalStreamFailed={
+					watch.externalStreamFailed || Boolean(runtimePlaybackError)
+				}
+				externalStreamError={runtimePlaybackError || watch.externalStreamError}
+				sourceAuth={sourceAuth}
+				onRetryExternalStream={retryExternalStream}
+				sourceLabel={watch.search.source}
+				embedUrl={watch.externalEmbedUrl}
+				initialTimeSeconds={watch.qualityResumeTime ?? watch.initialTimeSeconds}
+				skipIntro={watch.sourceSkipIntro}
+				episodeSkipIds={{
+					malId: watch.anime?.ids?.mal ?? undefined,
+					anilistId: isTmdbPrimary
+						? undefined
+						: (watch.anime?.ids?.anilist ?? undefined),
+					episode: watch.currentEpisodeNumber,
+					title:
+						watch.anime?.titles?.display || watch.anime?.title || watch.title,
+					romajiTitle:
+						watch.anime?.titles?.romaji ||
+						watch.anime?.romajiTitle ||
+						undefined,
+					infoSource:
+						watch.search.infoSource || watch.anime?.meta?.source || undefined,
+				}}
+				resumeCheckPending={watch.resumeCheckPending}
+				resumePrompt={watch.resumePrompt}
+				playerSrc={watch.resolvedSrc}
+				poster={watch.currentEpisodeImage || watch.currentEpData?.image}
+				title={watch.title}
+				season={
+					watch.torrentSeason ||
+					(watch.title && watch.title !== "Unknown Anime"
+						? watch.title
+						: undefined)
+				}
+				episodeTitle={watch.subtitle}
+				episodes={watch.playerEpisodes}
+				currentEpisodeIndex={watch.playerEpisodeIndex}
+				subtitles={watch.playerSubtitles}
+				audioTracks={watch.playerAudioTracks}
+				qualities={watch.playerQualities}
+				selectedQuality={watch.selectedQuality}
+				onQualityChange={watch.selectQuality}
+				durationSecondsOverride={watch.durationOverride}
+				autoPlay={!watch.playbackBlockedByResume && watch.autoPlayEnabled}
+				onBack={watch.goBack}
+				onEpisodeSelect={(episode) => watch.openEpisodeSource(episode)}
+				onNextEpisode={watch.openNextEpisode}
+				onPlaybackError={onPlaybackError}
+				onPlaybackProgress={handlePlaybackProgress}
+			/>
+			{watch.scrobbleNotice && (
+				<div
+					role="status"
+					aria-live="polite"
+					className="pointer-events-none fixed right-5 top-5 z-[120] inline-flex items-center gap-2 rounded-md border border-white/10 bg-[#111113]/92 px-3 py-2 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200"
+				>
+					<Check className="size-3.5 text-zinc-100" />
+					<span>{watch.scrobbleNotice}</span>
+				</div>
+			)}
+		</>
 	);
 }

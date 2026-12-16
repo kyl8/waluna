@@ -9,16 +9,20 @@ interface ContinueWatchingCardProps {
 
 export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 	const progress = getProgressPercent(item);
-	const episode = item.progress.currentEpisode || 1;
+	const episode = getResumeEpisodeNumber(item);
 	const episodeNumberLabel = `EP ${formatEpisode(episode)}`;
-	const episodeTitle = getUsefulEpisodeTitle(
-		item.progress.episodeTitle,
-		episode,
-		item.title,
-	);
+	const isNextEpisode =
+		(item.lastPositionMs ?? 0) === 0 &&
+		(item.episodesWatched ?? 0) > 0 &&
+		episode > (item.episodesWatched ?? 0);
+	const episodeTitle = isNextEpisode
+		? ""
+		: getUsefulEpisodeTitle(item.progress.episodeTitle, episode, item.title);
 	const episodeLabel = episodeTitle
 		? `${episodeNumberLabel} · ${episodeTitle}`
-		: `Episódio ${formatEpisode(episode)}`;
+		: isNextEpisode
+			? `Próximo · Episódio ${formatEpisode(episode)}`
+			: `Episódio ${formatEpisode(episode)}`;
 
 	const hasSource = Boolean(item.sourceId?.trim());
 	const cardContent = (
@@ -94,7 +98,26 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 	);
 }
 
+function getResumeEpisodeNumber(item: LibraryAnime) {
+	const lastPos = item.lastPositionMs ?? Math.round((item.progress.currentTime ?? 0) * 1000);
+	const watched = item.episodesWatched ?? item.progress.watchedEpisodes.length;
+	const current = item.currentEpisode || item.progress.currentEpisode || 0;
+	if (lastPos > 0 && current > 0) return current;
+	if (watched > 0) {
+		if (!item.totalEpisodes || watched < item.totalEpisodes) {
+			return watched + 1;
+		}
+		return watched;
+	}
+	return current || 1;
+}
+
 function getProgressPercent(item: LibraryAnime) {
+	const lastPos = item.lastPositionMs;
+	const durMs = item.durationMs;
+	if (lastPos !== undefined && durMs !== undefined && durMs > 0) {
+		return Math.max(0, Math.min(100, (lastPos / durMs) * 100));
+	}
 	const current = Number(item.progress.currentTime ?? 0);
 	const duration = Number(item.progress.duration ?? 0);
 	if (!Number.isFinite(current) || !Number.isFinite(duration) || duration <= 0)

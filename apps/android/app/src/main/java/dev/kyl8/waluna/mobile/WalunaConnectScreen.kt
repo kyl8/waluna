@@ -45,8 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
+import dev.kyl8.waluna.mobile.ui.components.WalunaWordmark
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -113,13 +112,7 @@ fun WalunaServerStatusScreen(
         label = "halo-alpha",
     )
 
-    val sadFilter = remember {
-        ColorFilter.colorMatrix(
-            ColorMatrix().apply {
-                setToSaturation(0.38f)
-            },
-        )
-    }
+    val mascotRes = if (discovering) R.drawable.waluna_splash_poster else R.drawable.waluna_mascot_sleepy
 
     Box(
         Modifier
@@ -135,7 +128,11 @@ fun WalunaServerStatusScreen(
                 .widthIn(max = 360.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Moody Lain portrait with subtle obsidian halo
+            WalunaWordmark(iconSize = 22.dp, fontSize = 20.sp)
+
+            Spacer(Modifier.height(22.dp))
+
+            // Canonical Waluna mascot with subtle obsidian halo
             Box(
                 Modifier.size(176.dp),
                 contentAlignment = Alignment.Center,
@@ -154,17 +151,23 @@ fun WalunaServerStatusScreen(
                             CircleShape,
                         ),
                 )
-                Image(
-                    painter = painterResource(R.drawable.lain_offline),
-                    contentDescription = "Lain",
-                    contentScale = ContentScale.Crop,
-                    colorFilter = if (discovering) null else sadFilter,
-                    modifier = Modifier
-                        .size(144.dp)
+                Box(
+                    Modifier
+                        .size(148.dp)
                         .clip(CircleShape)
-                        .background(WalunaColors.Surface)
+                        .background(WalunaColors.SurfaceRaised)
                         .border(1.dp, WalunaColors.Border.copy(alpha = .7f), CircleShape),
-                )
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Image(
+                        painter = painterResource(mascotRes),
+                        contentDescription = "Waluna",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp, start = 8.dp, end = 8.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(24.dp))

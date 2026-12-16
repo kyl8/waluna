@@ -138,7 +138,6 @@ export function useUpdateOnlyTorrentFiles() {
 		}) => updateOnlyFilesFn({ data: { id, onlyFiles, operationId } }),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: ["torrent"] });
-			queryClient.invalidateQueries({ queryKey: ["hls"] });
 		},
 	});
 }

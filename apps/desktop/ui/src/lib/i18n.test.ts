@@ -24,6 +24,20 @@ describe("i18n", () => {
 		expect(translatePersonRole("Original Creator")).toBe("Criador original");
 	});
 
+	it("localizes torrent search controls in both supported locales", () => {
+		expect(t("torrents.videoType", undefined, "pt-BR")).toBe("Tipo");
+		expect(t("torrents.videoCodec.all", undefined, "pt-BR")).toBe(
+			"Qualquer codec",
+		);
+		expect(t("torrents.autoSelect", undefined, "pt-BR")).toBe(
+			"Selecionar torrent automaticamente",
+		);
+		expect(t("torrents.videoType", undefined, "en-US")).toBe("Type");
+		expect(t("torrents.videoCodec.all", undefined, "en-US")).toBe(
+			"Any codec",
+		);
+	});
+
 	it("translates empty states cleanly in both locales", () => {
 		expect(translateEmptyStateType("Episodes", "pt-BR")).toBe(
 			"Nenhum episódio disponível.",

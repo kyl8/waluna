@@ -10,6 +10,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { cn } from "@/lib/utils";
 import type { CaptionAppearance } from "../constants/captions";
 import type { AudioTrack, QualityLevel, SubtitleTrack } from "../player-types";
+import { PopupShell } from "../ui/player-primitives";
+import { SubtitleListContent } from "../ui/player-settings-content";
 import { LunaMoreMenu } from "./luna-more-menu";
 import type { BottomPopup, SettingsPage } from "./luna-player.types";
 import { LunaSettingsMenu } from "./luna-settings-menu";
@@ -54,25 +56,44 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					{props.speed}x
 				</span>
 			)}
-			<button
-				type="button"
-				data-popup-trigger
-				onClick={props.onSubtitleSettings}
-				className={cn(
-					"rounded-full p-2 transition-[color,background-color,transform] active:scale-90",
-					props.selectedSubtitle !== "off"
-						? "bg-white/10 text-white"
-						: "text-white/80 hover:bg-white/10 hover:text-white",
-				)}
-				title="Legendas"
-			>
-				<Subtitles size={20} />
-			</button>
+			<div className="relative">
+				<button
+					type="button"
+					data-popup-trigger
+					onClick={props.onSubtitleSettings}
+					className={cn(
+						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
+						props.bottomPopup === "subtitles" || props.selectedSubtitle !== "off"
+							? "bg-white/15 text-white"
+							: "text-white/80 hover:bg-white/10 hover:text-white",
+					)}
+					title="Legendas"
+				>
+					<Subtitles size={20} />
+				</button>
+				<PopupShell
+					open={props.bottomPopup === "subtitles"}
+					align="center"
+					className="w-[310px] max-w-[calc(100vw-32px)] overflow-hidden"
+				>
+					<div className="flex items-center justify-between px-3.5 py-2.5">
+						<span className="text-[13px] font-medium text-zinc-200">
+							Legendas
+						</span>
+					</div>
+					<div className="mx-2 border-t border-zinc-900" />
+					<SubtitleListContent
+						selectedSubtitle={props.selectedSubtitle}
+						subtitles={props.subtitles}
+						onSelect={props.onSubtitle}
+					/>
+				</PopupShell>
+			</div>
 			{props.hasNext && (
 				<button
 					type="button"
 					onClick={props.onNextEpisode}
-					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] hover:bg-white/10 hover:text-white active:scale-90"
+					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
 					title="Próximo episódio"
 				>
 					<SkipForward size={20} />
@@ -84,7 +105,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					data-popup-trigger
 					onClick={() => props.onTogglePopup("settings")}
 					className={cn(
-						"rounded-full p-2 transition-[color,background-color,transform] active:scale-90",
+						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
 						props.bottomPopup === "settings"
 							? "bg-white/15 text-white"
 							: "text-white/80 hover:bg-white/10 hover:text-white",
@@ -94,12 +115,15 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					<Settings
 						size={20}
 						className={cn(
-							"transition-transform duration-300",
+							"transition-[rotate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
 							props.bottomPopup === "settings" && "rotate-90",
 						)}
 					/>
 				</button>
-				{props.bottomPopup === "settings" && <LunaSettingsMenu {...props} />}
+				<LunaSettingsMenu
+					{...props}
+					open={props.bottomPopup === "settings"}
+				/>
 			</div>
 			<div className="relative">
 				<button
@@ -107,22 +131,27 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					data-popup-trigger
 					onClick={() => props.onTogglePopup("more")}
 					className={cn(
-						"rounded-full p-2 transition-[color,background-color,transform] active:scale-90",
+						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
 						props.bottomPopup === "more"
 							? "bg-white/15 text-white"
 							: "text-white/80 hover:bg-white/10 hover:text-white",
 					)}
 				>
-					<MoreHorizontal size={20} />
-				</button>
-				{props.bottomPopup === "more" && (
-					<LunaMoreMenu
-						showStats={props.showStats}
-						onToggleStats={props.onToggleStats}
-						onScreenshot={props.onScreenshot}
-						onPictureInPicture={props.onPictureInPicture}
+					<MoreHorizontal
+						size={20}
+						className={cn(
+							"transition-[rotate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+							props.bottomPopup === "more" && "rotate-90",
+						)}
 					/>
-				)}
+				</button>
+				<LunaMoreMenu
+					open={props.bottomPopup === "more"}
+					showStats={props.showStats}
+					onToggleStats={props.onToggleStats}
+					onScreenshot={props.onScreenshot}
+					onPictureInPicture={props.onPictureInPicture}
+				/>
 			</div>
 			<button
 				type="button"

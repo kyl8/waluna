@@ -14,6 +14,7 @@ pub async fn init_pool(path: &std::path::Path) -> Result<DbPool> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
+        .foreign_keys(true)
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(30));
 
@@ -49,6 +50,242 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
         .await?;
     let m005 = include_str!("../../migrations/005_observability_runtime_kind.sql").trim();
     let _ = sqlx::query(m005).execute(pool).await;
+    sqlx::raw_sql(include_str!("../../migrations/006_library_v2.sql"))
+        .execute(pool)
+        .await?;
+    migrate_legacy_library_to_v2(pool).await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct LegacyLibraryItemRow {
+    profile_id: String,
+    anilist_id: i64,
+    title: String,
+    poster: Option<String>,
+    banner: Option<String>,
+    total_episodes: Option<i64>,
+    source_id: Option<String>,
+    status: String,
+    is_favorite: i64,
+    progress_json: String,
+    added_at: i64,
+    updated_at: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct LegacyWatchProgressRow {
+    profile_id: String,
+    anilist_id: i64,
+    episode_number: f64,
+    episode_title: Option<String>,
+    current_time: f64,
+    duration: Option<f64>,
+    completed: i64,
+    watched_at: i64,
+}
+
+async fn migrate_legacy_library_to_v2(pool: &SqlitePool) -> Result<()> {
+    let entries_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library_entries")
+        .fetch_one(pool)
+        .await?;
+    if entries_count > 0 {
+        return Ok(());
+    }
+
+    let legacy_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library_items")
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0);
+    if legacy_count == 0 {
+        return Ok(());
+    }
+
+    let mut tx = pool.begin().await?;
+    let existing_in_tx: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library_entries")
+        .fetch_one(&mut *tx)
+        .await?;
+    if existing_in_tx > 0 {
+        tx.commit().await?;
+        return Ok(());
+    }
+
+    let legacy_items = sqlx::query_as::<_, LegacyLibraryItemRow>(
+        "SELECT l.profile_id, l.anilist_id, l.title, l.poster, l.banner, l.total_episodes,
+                l.source_id, l.status, l.is_favorite, l.progress_json, l.added_at, l.updated_at
+         FROM library_items l
+         INNER JOIN profiles p ON p.id = l.profile_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut entry_ids = std::collections::HashMap::<(String, i64), i64>::new();
+    for item in legacy_items {
+        let parsed: serde_json::Value =
+            serde_json::from_str(&item.progress_json).unwrap_or(serde_json::Value::Null);
+        let watched_max = parsed
+            .get("watchedEpisodes")
+            .and_then(serde_json::Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(serde_json::Value::as_f64)
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|v| v.round() as i64)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        let current_episode = parsed
+            .get("currentEpisode")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.round() as i64)
+            .unwrap_or(0);
+        let episode_title = parsed
+            .get("episodeTitle")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned);
+        let source_episode = parsed
+            .get("sourceEpisode")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned);
+        let last_position_ms = parsed
+            .get("currentTime")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|secs| (secs * 1000.0).round() as i64)
+            .unwrap_or(0);
+        let duration_ms = parsed
+            .get("duration")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|secs| (secs * 1000.0).round() as i64)
+            .unwrap_or(0);
+
+        let normalized_status = match item.status.trim().to_ascii_lowercase().as_str() {
+            "watching" | "current" => "WATCHING",
+            "completed" | "complete" => "COMPLETED",
+            "planned" | "planning" => "PLANNING",
+            "paused" | "on-hold" => "PAUSED",
+            "dropped" => "DROPPED",
+            "favorite" => {
+                if watched_max > 0 || current_episode > 0 || last_position_ms > 0 {
+                    "WATCHING"
+                } else {
+                    "PLANNING"
+                }
+            }
+            _ => "PLANNING",
+        };
+        let is_favorite = if item.is_favorite != 0
+            || item.status.eq_ignore_ascii_case("favorite")
+        {
+            1_i64
+        } else {
+            0_i64
+        };
+        let progress = if normalized_status == "COMPLETED" {
+            item.total_episodes
+                .filter(|&ep| ep > 0)
+                .map(|ep| watched_max.max(ep))
+                .unwrap_or(watched_max)
+        } else {
+            watched_max
+        };
+        let started_at = if progress > 0 || current_episode > 0 || last_position_ms > 0 {
+            Some(item.added_at)
+        } else {
+            None
+        };
+        let completed_at = if normalized_status == "COMPLETED" {
+            Some(item.updated_at)
+        } else {
+            None
+        };
+        let anilist_id = (item.anilist_id > 0).then_some(item.anilist_id);
+
+        let inserted_id: Option<i64> = sqlx::query_scalar(
+            "INSERT OR IGNORE INTO library_entries
+             (profile_id, anilist_id, mal_id, title, cover_url, banner_url, source_id,
+              status, progress, total_episodes, score, is_favorite, rewatch_count, notes,
+              current_episode, episode_title, source_episode, last_position_ms, duration_ms,
+              started_at, completed_at, added_at, updated_at)
+             VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             RETURNING id",
+        )
+        .bind(&item.profile_id)
+        .bind(anilist_id)
+        .bind(&item.title)
+        .bind(&item.poster)
+        .bind(&item.banner)
+        .bind(&item.source_id)
+        .bind(normalized_status)
+        .bind(progress)
+        .bind(item.total_episodes)
+        .bind(is_favorite)
+        .bind(current_episode)
+        .bind(&episode_title)
+        .bind(&source_episode)
+        .bind(last_position_ms)
+        .bind(duration_ms)
+        .bind(started_at)
+        .bind(completed_at)
+        .bind(item.added_at)
+        .bind(item.updated_at)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if let Some(entry_id) = inserted_id {
+            entry_ids.insert((item.profile_id, item.anilist_id), entry_id);
+        }
+    }
+
+    let legacy_progress = sqlx::query_as::<_, LegacyWatchProgressRow>(
+        "SELECT profile_id, anilist_id, episode_number, episode_title, current_time, duration, completed, watched_at
+         FROM watch_progress
+         ORDER BY watched_at ASC",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap_or_default();
+
+    for row in legacy_progress {
+        let Some(&entry_id) = entry_ids.get(&(row.profile_id.clone(), row.anilist_id)) else {
+            continue;
+        };
+        let episode = if row.episode_number.is_finite() && row.episode_number > 0.0 {
+            row.episode_number.round() as i64
+        } else {
+            1
+        };
+        let position_ms = if row.current_time.is_finite() && row.current_time > 0.0 {
+            (row.current_time * 1000.0).round() as i64
+        } else {
+            0
+        };
+        let duration_ms = row
+            .duration
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| (v * 1000.0).round() as i64)
+            .unwrap_or(0);
+        sqlx::query(
+            "INSERT INTO watch_history
+             (profile_id, entry_id, episode, episode_title, position_ms, duration_ms, completed, watched_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&row.profile_id)
+        .bind(entry_id)
+        .bind(episode)
+        .bind(&row.episode_title)
+        .bind(position_ms)
+        .bind(duration_ms)
+        .bind(if row.completed != 0 { 1_i64 } else { 0_i64 })
+        .bind(row.watched_at)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
     Ok(())
 }
 

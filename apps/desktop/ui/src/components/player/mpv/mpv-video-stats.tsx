@@ -33,6 +33,7 @@ export function MpvVideoStats({
 	onClose: () => void;
 }) {
 	const stats = state.stats;
+	const isWid = state.renderMode === "wid" || stats?.renderMode === "wid";
 	const detail = (key: string) => stats?.details?.[key];
 	const numeric = (key: string) => {
 		const value = detail(key);
@@ -54,7 +55,12 @@ export function MpvVideoStats({
 			title: "Vídeo",
 			rows: [
 				row("Resolução do vídeo", stats?.resolution),
-				row("Saída para o canvas", `${FRAME_WIDTH}×${FRAME_HEIGHT} · RGB`),
+				row(
+					isWid ? "Saída de vídeo" : "Saída para o canvas",
+					isWid
+						? "GPU nativa (D3D11 · wid)"
+						: `${FRAME_WIDTH}×${FRAME_HEIGHT} · RGB`,
+				),
 				row("Codec", stats?.videoCodec),
 				row(
 					"Perfil / decoder",
@@ -120,17 +126,21 @@ export function MpvVideoStats({
 					"FPS da cadeia de vídeo",
 					fixed(numeric("estimated-vf-fps"), " fps", 2),
 				),
-				row(
-					"FPS desenhado no WebView",
-					fixed(
-						state.paused || state.buffering || state.ended
-							? null
-							: state.presentedFps,
-						" fps",
-						1,
-					),
-				),
-				row("Quadros desenhados", fixed(state.presentedFrames)),
+				...(!isWid
+					? [
+							row(
+								"FPS desenhado no WebView",
+								fixed(
+									state.paused || state.buffering || state.ended
+										? null
+										: state.presentedFps,
+									" fps",
+									1,
+								),
+							),
+							row("Quadros desenhados", fixed(state.presentedFrames)),
+						]
+					: []),
 				row("Descartes na saída", fixed(stats?.voDrops)),
 				row("Descartes no decoder", fixed(stats?.decoderDrops)),
 				row(
@@ -139,11 +149,13 @@ export function MpvVideoStats({
 				),
 				row(
 					"Transporte do quadro",
-					state.frameDelivery === "shared"
-						? "Memória compartilhada"
-						: state.frameDelivery === "ipc"
-							? "IPC binário"
-							: missing,
+					isWid || state.frameDelivery === "wid"
+						? "Superfície nativa GPU (wid)"
+						: state.frameDelivery === "shared"
+							? "Memória compartilhada"
+							: state.frameDelivery === "ipc"
+								? "IPC binário"
+								: missing,
 				),
 				row("Marcadores de abertura e encerramento", skipStatus),
 				row("Capítulos do arquivo", fixed(state.chapters?.length)),

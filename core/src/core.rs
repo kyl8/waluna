@@ -474,7 +474,11 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
             mgr
         }
     };
-    let library_manager = LibraryManager::new_with_pool(db_pool.clone(), profile_manager.clone());
+    let library_manager = LibraryManager::new_with_pool_and_data_dir(
+        db_pool.clone(),
+        profile_manager.clone(),
+        options.paths.data_dir.clone(),
+    );
 
     tokio::try_join!(
         async {
@@ -499,6 +503,16 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
                 .map_err(|e| anyhow::anyhow!("Failed to initialize library: {}", e))
         }
     )?;
+
+    let backup_library_manager = library_manager.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
+        loop {
+            ticker.tick().await;
+            backup_library_manager.run_scheduled_backup_check().await;
+        }
+    });
 
     let maintenance_startup_id = startup_id.clone();
     tokio::spawn(async move {

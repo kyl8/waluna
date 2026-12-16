@@ -57,7 +57,7 @@ export function LibraryHero({
 						imgClassName="object-top opacity-30"
 					/>
 					<div
-						className="absolute top-0 left-0 w-full pointer-events-none"
+						className="pointer-events-none absolute left-0 top-0 w-full"
 						style={{ height: "200%" }}
 					>
 						<div

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -48,13 +49,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.CrossFade
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import dev.kyl8.waluna.mobile.R
+import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
 import dev.kyl8.waluna.mobile.core.design.WalunaShapes
 import dev.kyl8.waluna.mobile.core.design.WalunaSpacing
@@ -196,6 +202,35 @@ object WalunaAssetResolver {
 }
 
 @Composable
+fun WalunaWordmark(
+    modifier: Modifier = Modifier,
+    color: Color = WalunaColors.Text,
+    iconSize: Dp = 24.dp,
+    fontSize: TextUnit = 21.sp,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_waluna_mark),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(iconSize),
+        )
+        Text(
+            text = "Waluna",
+            color = color,
+            fontFamily = PublicaSansRound,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = fontSize,
+            letterSpacing = (-0.4).sp,
+        )
+    }
+}
+
+@Composable
 fun WalunaTopBar(
     title: String? = null,
     avatar: String? = null,
@@ -221,11 +256,15 @@ fun WalunaTopBar(
             WalunaIconButton(WalunaIcon.BACK, "Voltar", onBack, size = 44.dp)
             Spacer(Modifier.width(4.dp))
         }
-        Text(
-            text = title ?: "Waluna",
-            color = WalunaColors.Text,
-            style = WalunaTypography.Title,
-        )
+        if (title == null) {
+            WalunaWordmark()
+        } else {
+            Text(
+                text = title,
+                color = WalunaColors.Text,
+                style = WalunaTypography.Title,
+            )
+        }
         Spacer(Modifier.weight(1f))
         if (onProfile != null) {
             Box(
@@ -326,9 +365,62 @@ private fun GenericStateSkeleton() {
 }
 
 @Composable
-fun MessageState(message: String, action: String?, onAction: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(message, color = WalunaColors.TextMuted, style = WalunaTypography.Body)
-        if (action != null) Text(action, color = WalunaColors.Text, style = WalunaTypography.CardTitle, modifier = Modifier.padding(top = 14.dp).border(1.dp, WalunaColors.Border, RoundedCornerShape(16.dp)).clickable(onClick = onAction).padding(horizontal = 18.dp, vertical = 10.dp))
+fun MessageState(
+    message: String,
+    action: String?,
+    onAction: () -> Unit,
+) = MessageState(message = message, action = action, showMascot = true, onAction = onAction)
+
+@Composable
+fun MessageState(
+    message: String,
+    action: String?,
+    showMascot: Boolean,
+    onAction: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (showMascot) {
+            Box(
+                Modifier
+                    .padding(bottom = 14.dp)
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(WalunaColors.SurfaceRaised.copy(alpha = .75f))
+                    .border(1.dp, WalunaColors.Border.copy(alpha = .55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.waluna_mascot_distant),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(74.dp)
+                        .padding(top = 6.dp)
+                        .graphicsLayer { alpha = .9f },
+                )
+            }
+        }
+        Text(
+            message,
+            color = WalunaColors.TextMuted,
+            style = WalunaTypography.Body,
+            textAlign = TextAlign.Center,
+        )
+        if (action != null) {
+            Text(
+                action,
+                color = WalunaColors.Text,
+                style = WalunaTypography.CardTitle,
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .border(1.dp, WalunaColors.Border, RoundedCornerShape(16.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
     }
 }

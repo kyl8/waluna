@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Waluna — Player de anime leve para Desktop e Android</title>
+  <meta name="description" content="Player nativo com libmpv em GPU, biblioteca offline com auto-scrobble e backup MAL/AniList, plugins Lua 5.4 e sources QuickJS." />
+  <meta name="theme-color" content="#09090b" />
+  <link rel="icon" type="image/svg+xml" href="./assets/app-icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Waluna">
+        <img src="./assets/logo.svg" alt="Waluna" class="brand-logo" width="118" height="36" />
+      </a>
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#features">Features</a>
+        <a href="../wiki/">Wiki</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/kyl8/waluna" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero container">
+      <div class="hero-copy reveal">
+        <h1>Seu catálogo, seu player, zero peso.</h1>
+        <p class="hero-sub">
+          Núcleo único em Rust com <strong>libmpv</strong> nativo em GPU, biblioteca offline com
+          histórico e auto-scrobble, backups MAL/AniList e extensibilidade real em Lua 5.4 e QuickJS.
+        </p>
+        <div class="hero-actions" id="download">
+          <a class="btn btn-primary" href="https://github.com/kyl8/waluna/releases/latest" target="_blank" rel="noopener noreferrer">
+            Download Desktop / Android
+          </a>
+          <a class="btn btn-ghost" href="../wiki/">
+            Ler Wiki
+          </a>
+        </div>
+        <div class="hero-meta" aria-label="Plataformas suportadas">
+          <span>Windows x64 Portátil (.zip)</span>
+          <span class="dot" aria-hidden="true"></span>
+          <span>Android Nativo (.apk)</span>
+          <span class="dot" aria-hidden="true"></span>
+          <span>SQLite Offline + LAN Sync</span>
+        </div>
+      </div>
+
+      <div class="preview-shell reveal">
+        <div class="preview-bar">
+          <div class="preview-tabs" role="tablist" aria-label="Visualizações do aplicativo">
+            <button type="button" role="tab" aria-selected="true" data-shot="player" class="preview-tab is-active">Player GPU</button>
+            <button type="button" role="tab" aria-selected="false" data-shot="home" class="preview-tab">Catálogo</button>
+            <button type="button" role="tab" aria-selected="false" data-shot="info" class="preview-tab">Detalhes</button>
+          </div>
+          <span class="preview-caption" id="preview-caption">libmpv D3D11 · capítulos e thumbnails em tempo real</span>
+        </div>
+        <div class="preview-stage">
+          <img src="./assets/player.png" alt="Player nativo do Waluna com libmpv em GPU" class="preview-img is-active" data-shot-img="player" />
+          <img src="./assets/home.png" alt="Tela inicial do catálogo do Waluna" class="preview-img" data-shot-img="home" loading="lazy" />
+          <img src="./assets/info.png" alt="Página de detalhes e episódios do Waluna" class="preview-img" data-shot-img="info" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="features">
+      <div class="section-head reveal">
+        <h2>Projetado para rodar rápido em qualquer máquina</h2>
+        <p>Sem Electron inchado, sem dependência de nuvem obrigatória. Tudo roda localmente no seu PC e conversa com seu celular na mesma rede.</p>
+      </div>
+
+      <div class="bento">
+        <article class="bento-item bento-wide reveal">
+          <h3>Player nativo de alta performance</h3>
+          <p>
+            No Windows, o <code>libmpv</code> renderiza direto em superfície Win32 D3D11 (<code>hwdec=auto-safe</code>) com fallback software automático,
+            thumbnails instantâneas na barra de progresso, capítulos integrados e seek coalescido. No Android, alterne entre <code>libmpv</code> e <code>libVLC</code> com gestos protegidos por dead zones.
+          </p>
+          <dl class="specs">
+            <div><dt>Render</dt><dd>D3D11 wid / sw</dd></div>
+            <div><dt>Stream</dt><dd>HLS + Range Cache + Torrents</dd></div>
+            <div><dt>Subs</dt><dd>ASS/SSA nativo</dd></div>
+          </dl>
+        </article>
+
+        <article class="bento-item reveal">
+          <h3>Biblioteca offline, histórico e auto-scrobble</h3>
+          <p>
+            SQLite em modo WAL com tabela única por obra e feed cronológico separado.
+            Auto-scrobble determinístico em 85% do episódio, importação direta do AniList por usuário (sem OAuth) e backups automáticos em MAL XML e AniList JSON.
+          </p>
+        </article>
+
+        <article class="bento-item reveal">
+          <h3>Plugins Lua 5.4 e Sources QuickJS</h3>
+          <p>
+            Adicione integrações (Discord RPC, cursores nativos, atalhos, temas CSS, agendamentos) e provedores de streaming em sandboxes isoladas com hot-reload instantâneo — sem recompilar o aplicativo.
+          </p>
+        </article>
+
+        <article class="bento-item bento-wide reveal">
+          <h3>Desktop portátil + Android nativo na mesma rede</h3>
+          <p>
+            O servidor Rust local anuncia sua presença por UDP na LAN (<code>:45889</code>). O app Android em Kotlin/Jetpack Compose encontra seu PC automaticamente e compartilha biblioteca, progresso, perfis e sources.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section container" id="developers">
+      <div class="dev-grid reveal">
+        <div class="dev-copy">
+          <h2>Extensível por código real, sem SDK pesado</h2>
+          <p>
+            Escreva um arquivo <code>plugin.lua</code> ou uma source <code>.js</code>, dispare <code>POST /plugins/reload</code> ou <code>POST /sources/reload</code> e teste imediatamente no app rodando.
+          </p>
+          <a class="link-arrow" href="../wiki/reference/apis.html">Explorar referência completa de APIs</a>
+        </div>
+
+        <div class="code-panel">
+          <div class="code-bar">
+            <div class="code-tabs" role="tablist" aria-label="Exemplos de código">
+              <button type="button" role="tab" aria-selected="true" data-code-tab="plugin" class="code-tab is-active">Plugin (Lua 5.4)</button>
+              <button type="button" role="tab" aria-selected="false" data-code-tab="source" class="code-tab">Source (QuickJS)</button>
+            </div>
+            <button type="button" class="copy-btn" id="copy-code">Copiar</button>
+          </div>
+
+          <pre class="code-block is-active" data-code-panel="plugin"><code>function on_stream_started(ctx, payload)
+  local anime = payload.anime or ctx.anime or {}
+  local ep = payload.episode or ctx.episode or {}
+
+  waluna.discord.set_activity({
+    activityType = "watching",
+    details = anime.title or "Assistindo",
+    state = "Episódio " .. tostring(ep.number or 1),
+    largeImageKey = anime.poster,
+    startTimestamp = waluna.time.now()
+  })
+
+  waluna.ui.toast({
+    message = "Assistindo " .. tostring(anime.title or "anime"),
+    kind = "info",
+    durationMs = 3000
+  })
+end</code></pre>
+
+          <pre class="code-block" data-code-panel="source"><code>export default {
+  id: "minha-source",
+  name: "Minha Source",
+  version: "1.0.0",
+
+  async search(query) {
+    const res = await fetch(`https://api.exemplo.invalid/search?q=${encodeURIComponent(query)}`);
+    const data = await res.json();
+    return data.items.map((item) => ({
+      id: String(item.id),
+      title: item.title,
+      url: item.url,
+      poster: item.poster,
+    }));
+  },
+
+  async getStreams(episode) {
+    const res = await fetch(episode.url);
+    const { file } = await res.json();
+    return [{ url: file, streamType: "hls", quality: "1080p" }];
+  },
+};</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <div class="footer-brand">
+      <img src="./assets/sleepy.webp" alt="Mascote do Waluna" class="footer-mascot" width="36" height="36" loading="lazy" />
+      <img src="./assets/logo.svg" alt="Waluna" class="footer-logo" width="88" height="26" />
+    </div>
+    <div class="footer-links">
+      <a href="../wiki/">Wiki</a>
+      <a href="https://github.com/kyl8/waluna/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      <a href="https://github.com/kyl8/waluna" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

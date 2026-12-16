@@ -13,6 +13,10 @@ interface AnimeRailProps {
 	emptyTitle: string;
 	emptyCopy: string;
 	onRemove: (item: LibraryAnime) => void;
+	onIncrement?: (item: LibraryAnime) => void;
+	onToggleFavorite?: (item: LibraryAnime) => void;
+	onEdit?: (item: LibraryAnime) => void;
+	preferWatchLink?: boolean;
 	viewMode: ViewMode;
 	hasMore?: boolean;
 	isLoadingMore?: boolean;
@@ -24,6 +28,10 @@ export function AnimeRail({
 	emptyTitle,
 	emptyCopy,
 	onRemove,
+	onIncrement,
+	onToggleFavorite,
+	onEdit,
+	preferWatchLink = false,
 	viewMode,
 	hasMore,
 	isLoadingMore,
@@ -37,16 +45,20 @@ export function AnimeRail({
 			<VirtualizedCardRows
 				items={items}
 				viewMode={viewMode}
-				getKey={(item) => item.anilistId}
+				getKey={(item) => item.entryId ?? item.anilistId}
 				hasMore={hasMore}
 				isLoadingMore={isLoadingMore}
 				onLoadMore={onLoadMore}
 				renderItem={(item, index) => (
 					<LibraryAnimeCard
-						key={item.anilistId}
+						key={item.entryId ?? item.anilistId}
 						item={item}
 						index={index}
 						onRemove={onRemove}
+						onIncrement={onIncrement}
+						onToggleFavorite={onToggleFavorite}
+						onEdit={onEdit}
+						preferWatchLink={preferWatchLink}
 						viewMode={viewMode}
 					/>
 				)}
@@ -55,20 +67,38 @@ export function AnimeRail({
 	}
 
 	return (
-		<div
-			className={cn(
-				viewMode === "grid" ? "waluna-content-card-grid" : "space-y-3",
+		<div className="space-y-4">
+			<div
+				className={cn(
+					viewMode === "grid" ? "waluna-content-card-grid" : "space-y-2.5",
+				)}
+			>
+				{items.map((item, index) => (
+					<LibraryAnimeCard
+						key={item.entryId ?? item.anilistId}
+						item={item}
+						index={index}
+						onRemove={onRemove}
+						onIncrement={onIncrement}
+						onToggleFavorite={onToggleFavorite}
+						onEdit={onEdit}
+						preferWatchLink={preferWatchLink}
+						viewMode={viewMode}
+					/>
+				))}
+			</div>
+			{hasMore && onLoadMore && (
+				<div className="flex justify-center pt-2">
+					<button
+						type="button"
+						onClick={onLoadMore}
+						disabled={isLoadingMore}
+						className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+					>
+						{isLoadingMore ? "Carregando..." : "Carregar mais"}
+					</button>
+				</div>
 			)}
-		>
-			{items.map((item, index) => (
-				<LibraryAnimeCard
-					key={item.anilistId}
-					item={item}
-					index={index}
-					onRemove={onRemove}
-					viewMode={viewMode}
-				/>
-			))}
 		</div>
 	);
 }

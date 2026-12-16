@@ -1,69 +1,77 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-	useContinueWatching,
 	useDeleteLibraryAnime,
+	useDeleteLibraryHistoryEntry,
+	useIncrementLibraryEpisode,
 	useLibraryCounts,
 	useLibraryPageWindow,
+	useLibraryStats,
+	usePatchLibraryAnime,
 	useUpsertLibraryAnime,
 } from "@/hooks/useLibrary";
-import type { LibraryAnime, LibraryHistoryEntry } from "@/server/library";
+import type {
+	LibraryAnime,
+	LibraryHistoryEntry,
+	LibrarySort,
+	PatchLibraryAnimeInput,
+} from "@/server/library";
 import { tabCopy } from "../constants/library.constants";
 import type { HistoryCardItem, LibraryTab } from "../types/library.types";
 import {
 	buildUndoPayload,
 	buildWatchSearch,
 	getHistoryHeroAction,
-	mergeHistoryItems,
 } from "../utils/library-utils";
 
 export function useLibraryPage(activeTab: LibraryTab) {
-	const continueQuery = useContinueWatching(activeTab === "history");
-	const countsQuery = useLibraryCounts();
-	const favoritesQuery = useLibraryPageWindow<LibraryAnime>(
-		"favorites",
-		"",
-		activeTab === "favorites",
-	);
-	const plannedQuery = useLibraryPageWindow<LibraryAnime>(
-		"planned",
-		"",
-		activeTab === "planned",
-	);
-	const historyQuery = useLibraryPageWindow<LibraryHistoryEntry>(
-		"history",
-		"",
-		activeTab === "history",
-	);
-	const upsertAnime = useUpsertLibraryAnime();
-	const deleteAnime = useDeleteLibraryAnime();
+	const [searchInput, setSearchInput] = useState("");
+	const deferredSearch = useDeferredValue(searchInput.trim());
+	const [sort, setSort] = useState<LibrarySort>("recent");
 
-	const continueItems = continueQuery.data ?? [];
-	const favoriteItems = useMemo(
-		() => favoritesQuery.data?.pages.flatMap((page) => page.items) ?? [],
-		[favoritesQuery.data],
+	const countsQuery = useLibraryCounts();
+	const statsQuery = useLibraryStats();
+
+	const isHistoryTab = activeTab === "history";
+	const isStatsTab = activeTab === "stats";
+	const animePageQuery = useLibraryPageWindow<LibraryAnime>(
+		isHistoryTab || isStatsTab ? "continue" : activeTab,
+		deferredSearch,
+		!isHistoryTab && !isStatsTab,
+		sort,
 	);
-	const plannedItems = useMemo(
-		() => plannedQuery.data?.pages.flatMap((page) => page.items) ?? [],
-		[plannedQuery.data],
+	const historyPageQuery = useLibraryPageWindow<LibraryHistoryEntry>(
+		"history",
+		deferredSearch,
+		isHistoryTab,
+		"recent",
+	);
+
+	const upsertAnime = useUpsertLibraryAnime();
+	const patchAnime = usePatchLibraryAnime();
+	const incrementEpisodeMutation = useIncrementLibraryEpisode();
+	const deleteAnime = useDeleteLibraryAnime();
+	const deleteHistory = useDeleteLibraryHistoryEntry();
+
+	const animeItems = useMemo(
+		() => animePageQuery.data?.pages.flatMap((page) => page.items) ?? [],
+		[animePageQuery.data],
 	);
 	const historyItems = useMemo(
-		() => historyQuery.data?.pages.flatMap((page) => page.items) ?? [],
-		[historyQuery.data],
-	);
-	const mergedHistoryItems = useMemo(
-		() => mergeHistoryItems(continueItems, historyItems),
-		[continueItems, historyItems],
+		() => historyPageQuery.data?.pages.flatMap((page) => page.items) ?? [],
+		[historyPageQuery.data],
 	);
 
-	const activeItems = useMemo(() => {
-		if (activeTab === "favorites") return favoriteItems;
-		if (activeTab === "planned") return plannedItems;
-		return mergedHistoryItems;
-	}, [activeTab, favoriteItems, mergedHistoryItems, plannedItems]);
+	const activeItems: HistoryCardItem[] = isHistoryTab
+		? historyItems
+		: animeItems;
 
 	const deleteAnimeMutate = deleteAnime.mutate;
 	const upsertAnimeMutate = upsertAnime.mutate;
+	const patchAnimeMutate = patchAnime.mutate;
+	const incrementMutate = incrementEpisodeMutation.mutate;
+	const deleteHistoryMutate = deleteHistory.mutate;
+
 	const removeAnime = useCallback(
 		(item: LibraryAnime | HistoryCardItem) => {
 			const restorePayload = buildUndoPayload(item);
@@ -86,19 +94,79 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		[deleteAnimeMutate, upsertAnimeMutate],
 	);
 
+	const removeHistoryEntry = useCallback(
+		(entry: LibraryHistoryEntry) => {
+			const numericId = entry.historyId ?? Number(entry.id);
+			if (!Number.isFinite(numericId) || numericId <= 0) return;
+			deleteHistoryMutate(numericId, {
+				onSuccess: () => toast.success("Registro removido do histórico"),
+				onError: () => toast.error("Não foi possível remover do histórico"),
+			});
+		},
+		[deleteHistoryMutate],
+	);
+
+	const incrementEpisode = useCallback(
+		(item: LibraryAnime) => {
+			incrementMutate(item.anilistId, {
+				onSuccess: (updated) => {
+					const ep = updated.episodesWatched ?? 0;
+					const msg =
+						updated.status === "completed"
+							? `${updated.title} marcado como completo!`
+							: `${updated.title} · Ep. ${ep}`;
+					toast.success(msg);
+				},
+				onError: () => toast.error("Não foi possível incrementar episódio"),
+			});
+		},
+		[incrementMutate],
+	);
+
+	const toggleFavorite = useCallback(
+		(item: LibraryAnime) => {
+			const nextFav = !item.favorite;
+			patchAnimeMutate(
+				{ id: item.anilistId, favorite: nextFav },
+				{
+					onSuccess: () =>
+						toast.success(
+							nextFav ? "Adicionado aos favoritos" : "Removido dos favoritos",
+						),
+					onError: () => toast.error("Não foi possível atualizar favorito"),
+				},
+			);
+		},
+		[patchAnimeMutate],
+	);
+
+	const saveEntryEdit = useCallback(
+		(payload: PatchLibraryAnimeInput, onDone?: () => void) => {
+			patchAnimeMutate(payload, {
+				onSuccess: () => {
+					toast.success("Alterações salvas");
+					onDone?.();
+				},
+				onError: () => toast.error("Não foi possível salvar alterações"),
+			});
+		},
+		[patchAnimeMutate],
+	);
+
+	const activePageQuery = isHistoryTab ? historyPageQuery : animePageQuery;
 	const heroItem = activeItems[0] ?? null;
 	const activeTabCopy = tabCopy[activeTab];
+	const heroGoesToWatch =
+		(activeTab === "continue" ||
+			activeTab === "watching" ||
+			activeTab === "history") &&
+		Boolean(heroItem?.sourceId?.trim());
 	const heroPrimaryLabel = heroItem
-		? activeTab === "history"
+		? heroGoesToWatch
 			? getHistoryHeroAction(heroItem)
 			: activeTabCopy.heroAction
 		: "Explorar catálogo";
-	const activePageQuery =
-		activeTab === "favorites"
-			? favoritesQuery
-			: activeTab === "planned"
-				? plannedQuery
-				: historyQuery;
+
 	const hasMore = Boolean(activePageQuery.hasNextPage);
 	const isLoadingMore = activePageQuery.isFetchingNextPage;
 	const fetchNextPage = activePageQuery.fetchNextPage;
@@ -107,31 +175,48 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		void fetchNextPage();
 	}, [fetchNextPage, hasMore, isLoadingMore]);
 
+	const counts = countsQuery.data;
+	const tabCounts: Record<LibraryTab, number> = {
+		continue: counts?.continueWatching ?? 0,
+		watching: counts?.watching ?? 0,
+		planned: counts?.planned ?? 0,
+		completed: counts?.completed ?? 0,
+		paused: counts?.paused ?? 0,
+		dropped: counts?.dropped ?? 0,
+		favorites: counts?.favorites ?? 0,
+		history: counts?.history ?? 0,
+		stats: statsQuery.data?.totalAnime ?? 0,
+	};
+
+	const activeTotal = isStatsTab
+		? tabCounts.stats
+		: (activePageQuery.data?.pages[0]?.total ?? tabCounts[activeTab]);
+
 	return {
 		activeItems,
-		activeCount: activeItems.length,
+		animeItems,
+		historyItems,
+		activeCount: deferredSearch ? activeItems.length : activeTotal,
 		activeTabCopy,
-		continueItems,
-		favoriteItems,
-		heroGoesToWatch:
-			activeTab === "history" && Boolean(heroItem?.sourceId?.trim()),
+		heroGoesToWatch,
 		heroItem,
 		heroPrimaryLabel,
 		heroWatchSearch: heroItem ? buildWatchSearch(heroItem) : undefined,
-		isLoading:
-			continueQuery.isLoading ||
-			countsQuery.isLoading ||
-			activePageQuery.isLoading,
-		mergedHistoryItems,
+		isLoading: countsQuery.isLoading || activePageQuery.isLoading,
+		isSavingEdit: patchAnime.isPending,
 		hasMore,
 		isLoadingMore,
 		loadMore,
-		plannedItems,
 		removeAnime,
-		tabCounts: {
-			favorites: countsQuery.data?.favorites ?? favoriteItems.length,
-			planned: countsQuery.data?.planned ?? plannedItems.length,
-			history: countsQuery.data?.history ?? mergedHistoryItems.length,
-		} satisfies Record<LibraryTab, number>,
+		removeHistoryEntry,
+		incrementEpisode,
+		toggleFavorite,
+		saveEntryEdit,
+		searchInput,
+		setSearchInput,
+		sort,
+		setSort,
+		stats: statsQuery.data,
+		tabCounts,
 	};
 }

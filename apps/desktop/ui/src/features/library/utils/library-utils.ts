@@ -1,16 +1,28 @@
-import type { LibraryAnime, LibraryHistoryEntry } from "@/server/library";
+import type {
+	LibraryAnime,
+	LibraryHistoryEntry,
+	LibraryStats,
+} from "@/server/library";
 import type { HistoryCardItem } from "../types/library.types";
 
 export function buildUndoPayload(item: LibraryAnime | LibraryHistoryEntry) {
 	return {
 		anilistId: item.anilistId,
+		malId: item.malId,
 		title: item.title,
 		poster: item.poster,
 		banner: item.banner,
 		totalEpisodes: "totalEpisodes" in item ? item.totalEpisodes : undefined,
 		sourceId: item.sourceId,
-		status: "status" in item ? item.status : "watching",
+		status: "status" in item ? item.status : ("watching" as const),
 		favorite: "favorite" in item ? item.favorite : false,
+		score: "score" in item ? item.score : undefined,
+		episodesWatched:
+			"episodesWatched" in item ? item.episodesWatched : undefined,
+		rewatchCount: "rewatchCount" in item ? item.rewatchCount : undefined,
+		notes: "notes" in item ? item.notes : undefined,
+		startedAt: "startedAt" in item ? item.startedAt : undefined,
+		completedAt: "completedAt" in item ? item.completedAt : undefined,
 	};
 }
 
@@ -25,43 +37,43 @@ export function buildWatchSearch(item: LibraryAnime | LibraryHistoryEntry) {
 			"sourceEpisode" in item
 				? item.sourceEpisode
 				: "progress" in item
-					? (item as LibraryAnime).progress.sourceEpisode
+					? item.progress.sourceEpisode
 					: undefined,
 		ep: getWatchEpisode(item),
 	};
 }
 
-export function mergeHistoryItems(
-	continueItems: LibraryAnime[],
-	historyItems: LibraryHistoryEntry[],
-): HistoryCardItem[] {
-	const seen = new Set<string>();
-	const items: HistoryCardItem[] = [];
-	for (const item of continueItems) {
-		const key = historyItemKey(item);
-		seen.add(key);
-		items.push(item);
+export function getWatchEpisode(item: LibraryAnime | LibraryHistoryEntry) {
+	if ("progress" in item) {
+		const lastPos =
+			item.lastPositionMs ?? Math.round((item.progress.currentTime ?? 0) * 1000);
+		const watched = getEpisodesWatched(item);
+		const current = item.currentEpisode || item.progress.currentEpisode || 0;
+		if (lastPos > 0 && current > 0) return current;
+		if (watched > 0) {
+			if (!item.totalEpisodes || watched < item.totalEpisodes) {
+				return watched + 1;
+			}
+			return watched;
+		}
+		return current || 1;
 	}
-	for (const item of historyItems) {
-		const key = historyItemKey(item);
-		if (seen.has(key)) continue;
-		seen.add(key);
-		items.push(item);
-	}
-	return items;
-}
-
-function historyItemKey(item: HistoryCardItem) {
-	const episode = getWatchEpisode(item);
-	const normalized = Number.isFinite(episode)
-		? episode.toFixed(3)
-		: String(episode);
-	return `${item.anilistId}:${normalized}`;
-}
-
-function getWatchEpisode(item: LibraryAnime | LibraryHistoryEntry) {
-	if ("progress" in item) return item.progress.currentEpisode || 1;
 	return item.episodeNumber || 1;
+}
+
+export function getEpisodesWatched(item: LibraryAnime): number {
+	if (typeof item.episodesWatched === "number" && item.episodesWatched >= 0) {
+		return item.episodesWatched;
+	}
+	return item.progress.watchedEpisodes.length;
+}
+
+export function getEpisodeCounterLabel(item: LibraryAnime): string {
+	const watched = getEpisodesWatched(item);
+	if (item.totalEpisodes && item.totalEpisodes > 0) {
+		return `EP ${watched} / ${item.totalEpisodes}`;
+	}
+	return `EP ${watched}`;
 }
 
 export function getWatchEpisodeNumberLabel(
@@ -75,6 +87,15 @@ export function getHistoryHeroAction(item: HistoryCardItem) {
 }
 
 export function getProgressPercent(item: LibraryAnime) {
+	const lastPos = item.lastPositionMs ?? 0;
+	const durMs = item.durationMs ?? 0;
+	if (lastPos > 0 && durMs > 0) {
+		return Math.max(0, Math.min(100, (lastPos / durMs) * 100));
+	}
+	const watched = getEpisodesWatched(item);
+	if (item.totalEpisodes && item.totalEpisodes > 0 && watched > 0) {
+		return Math.max(0, Math.min(100, (watched / item.totalEpisodes) * 100));
+	}
 	const current = Number(item.progress.currentTime ?? 0);
 	const duration = Number(item.progress.duration ?? 0);
 	if (!Number.isFinite(current) || !Number.isFinite(duration) || duration <= 0)
@@ -83,15 +104,15 @@ export function getProgressPercent(item: LibraryAnime) {
 }
 
 export function secondaryLine(item: LibraryAnime) {
-	const pieces = [];
-	if (item.progress.currentEpisode) {
-		pieces.push(
-			getEpisodeLabel(item.progress.episodeTitle, item.progress.currentEpisode),
-		);
+	const pieces: string[] = [];
+	const currentEp = item.currentEpisode || item.progress.currentEpisode;
+	if (currentEp) {
+		pieces.push(getEpisodeLabel(item.progress.episodeTitle, currentEp));
 	}
 	if (item.status === "completed") pieces.push("Concluído");
 	else if (item.status === "planned") pieces.push("Planejado");
-	else if (item.favorite) pieces.push("Favorito");
+	else if (item.status === "paused") pieces.push("Pausado");
+	else if (item.status === "dropped") pieces.push("Dropado");
 	const progress = getProgressPercent(item);
 	if (progress > 0 && progress < 100) pieces.push(`${Math.round(progress)}%`);
 	return pieces.join(" · ") || statusLabel(item.status);
@@ -118,15 +139,32 @@ function isUsefulEpisodeTitle(title: string, episodeNumber: number) {
 
 export function statusLabel(status: LibraryAnime["status"]) {
 	if (status === "planned") return "Planejado";
-	if (status === "completed") return "Concluído";
+	if (status === "completed") return "Completo";
 	if (status === "paused") return "Pausado";
-	if (status === "dropped") return "Abandonado";
+	if (status === "dropped") return "Dropado";
 	if (status === "favorite") return "Favorito";
 	return "Assistindo";
 }
 
-function formatEpisodeNumber(value: number) {
+export function formatEpisodeNumber(value: number) {
 	return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+export function formatScore(score: number | undefined): string {
+	if (!score || !Number.isFinite(score) || score <= 0) return "";
+	return Number.isInteger(score) ? String(score) : score.toFixed(1);
+}
+
+export function formatHeroStatsLine(stats: LibraryStats | undefined): string {
+	if (!stats || stats.totalAnime <= 0) return "";
+	const obras = `${stats.totalAnime} ${stats.totalAnime === 1 ? "obra" : "obras"}`;
+	const eps = `${stats.totalEpisodes} eps`;
+	const days = `${stats.daysWatched.toFixed(1).replace(".", ",")} dias`;
+	const parts = [obras, eps, days];
+	if (stats.meanScore > 0) {
+		parts.push(`★ ${stats.meanScore.toFixed(1)}`);
+	}
+	return parts.join(" · ");
 }
 
 export function formatDate(value: number) {
@@ -140,6 +178,61 @@ export function formatDate(value: number) {
 	if (dayDiff === 0) return "Hoje";
 	if (dayDiff === 1) return "Ontem";
 	return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+}
+
+export function formatTime(value: number) {
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toLocaleTimeString("pt-BR", {
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+}
+
+export interface HistoryDateGroup {
+	key: string;
+	label: string;
+	items: LibraryHistoryEntry[];
+}
+
+export function groupHistoryByDate(
+	items: LibraryHistoryEntry[],
+): HistoryDateGroup[] {
+	const groups = new Map<string, HistoryDateGroup>();
+	for (const item of items) {
+		const date = new Date(item.watchedAt);
+		const key = Number.isNaN(date.getTime())
+			? "unknown"
+			: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+		const existing = groups.get(key);
+		if (existing) {
+			existing.items.push(item);
+		} else {
+			groups.set(key, {
+				key,
+				label: formatDate(item.watchedAt) || "Recente",
+				items: [item],
+			});
+		}
+	}
+	return Array.from(groups.values());
+}
+
+export function epochMsToDateInput(value: number | undefined): string {
+	if (!value || !Number.isFinite(value) || value <= 0) return "";
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return "";
+	const year = date.getUTCFullYear();
+	const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+	const day = String(date.getUTCDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+}
+
+export function dateInputToEpochMs(value: string): number | null {
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	const ms = Date.parse(`${trimmed}T00:00:00Z`);
+	return Number.isFinite(ms) ? ms : null;
 }
 
 function startOfLocalDay(date: Date) {

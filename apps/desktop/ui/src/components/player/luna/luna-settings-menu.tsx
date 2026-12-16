@@ -6,6 +6,7 @@ import { PlayerSettingsContent } from "../ui/player-settings-content";
 import type { SettingsPage } from "./luna-player.types";
 
 interface LunaSettingsMenuProps {
+	open: boolean;
 	settingsPage: SettingsPage;
 	setSettingsPage: (page: SettingsPage) => void;
 	speed: number;
@@ -29,9 +30,8 @@ interface LunaSettingsMenuProps {
 export function LunaSettingsMenu(props: LunaSettingsMenuProps) {
 	return (
 		<PopupShell
-			className={`mb-8 max-h-[min(70vh,520px)] max-w-[calc(100vw-32px)] overflow-y-auto player-settings-scrollbar ${
-				props.settingsPage === "subtitles" ? "w-[340px]" : "w-[300px]"
-			}`}
+			open={props.open}
+			className="w-[310px] max-h-[min(70vh,520px)] max-w-[calc(100vw-32px)] overflow-y-auto player-settings-scrollbar"
 		>
 			<PlayerSettingsContent
 				settingsPage={props.settingsPage}

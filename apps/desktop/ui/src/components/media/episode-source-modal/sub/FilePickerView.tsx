@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronRight, FileVideo, Folder } from "lucide-react";
 import { formatBytes } from "@/lib/format-utils";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PickerFile } from "../types/episode-source.types";
 
@@ -24,7 +25,7 @@ export function FilePickerView({
 				className="inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-zinc-500 hover:text-zinc-200 transition-colors px-1 py-1"
 			>
 				<ArrowLeft className="size-4" />
-				Back to results
+				{t("torrents.backToResults")}
 			</button>
 
 			<div className="flex items-center gap-3 rounded-xl border border-white/[0.035] bg-zinc-900/80 p-3">
@@ -32,7 +33,9 @@ export function FilePickerView({
 					<Folder className="size-4" />
 				</div>
 				<div className="min-w-0">
-					<p className="text-sm font-semibold text-white">Multi-file torrent</p>
+					<p className="text-sm font-semibold text-white">
+						{t("torrents.multiFile")}
+					</p>
 					<p className="mt-0.5 truncate text-xs text-zinc-400">{title}</p>
 				</div>
 			</div>

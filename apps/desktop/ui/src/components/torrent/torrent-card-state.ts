@@ -31,6 +31,14 @@ export function getTorrentStateConfig(
 			label: "Pausado",
 			barColor: "bg-zinc-500",
 		};
+	if (torrent.selecting_files)
+		return {
+			icon: Loader2,
+			color: "text-zinc-300",
+			bg: "border-zinc-700/60 bg-zinc-900",
+			label: "Selecionar arquivo",
+			barColor: "bg-zinc-500",
+		};
 	if (torrent.is_seeding)
 		return {
 			icon: ArrowUp,

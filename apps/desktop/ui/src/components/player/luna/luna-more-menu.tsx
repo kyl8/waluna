@@ -2,6 +2,7 @@ import { Activity, Camera, Check, PictureInPicture2 } from "lucide-react";
 import { PopupShell } from "../ui/player-primitives";
 
 interface LunaMoreMenuProps {
+	open: boolean;
 	showStats: boolean;
 	onToggleStats: () => void;
 	onScreenshot: () => void;
@@ -9,17 +10,18 @@ interface LunaMoreMenuProps {
 }
 
 export function LunaMoreMenu({
+	open,
 	showStats,
 	onToggleStats,
 	onScreenshot,
 	onPictureInPicture,
 }: LunaMoreMenuProps) {
 	return (
-		<PopupShell className="w-56 p-1.5">
+		<PopupShell open={open} className="w-56 p-1.5">
 			<button
 				type="button"
 				onClick={onToggleStats}
-				className="flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
+				className="waluna-popup-item flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
 			>
 				<Activity size={18} className="text-zinc-400" />
 				<span className="flex-1 text-left font-medium text-white">
@@ -30,7 +32,7 @@ export function LunaMoreMenu({
 			<button
 				type="button"
 				onClick={onScreenshot}
-				className="flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
+				className="waluna-popup-item flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
 			>
 				<Camera size={18} className="text-zinc-400" />
 				<span className="flex-1 text-left font-medium text-white">
@@ -41,7 +43,7 @@ export function LunaMoreMenu({
 				<button
 					type="button"
 					onClick={onPictureInPicture}
-					className="flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
+					className="waluna-popup-item flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
 				>
 					<PictureInPicture2 size={18} className="text-zinc-400" />
 					<span className="flex-1 text-left font-medium text-white">

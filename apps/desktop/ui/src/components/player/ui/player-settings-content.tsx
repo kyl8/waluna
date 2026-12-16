@@ -37,7 +37,7 @@ interface PlayerSettingsContentProps {
 }
 
 const optionClass =
-	"flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-zinc-400";
+	"waluna-popup-item flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-zinc-400";
 const inactiveOptionClass =
 	"text-zinc-300 hover:bg-zinc-800/50 hover:text-white";
 const activeOptionClass = "bg-zinc-800/80 text-white";
@@ -163,6 +163,35 @@ function SubtitleOptionButton({
 	);
 }
 
+export function SubtitleListContent({
+	selectedSubtitle,
+	subtitles,
+	onSelect,
+}: {
+	selectedSubtitle: string;
+	subtitles: SubtitleTrack[];
+	onSelect: (id: string) => void;
+}) {
+	return (
+		<div className="player-settings-scrollbar max-h-[19rem] space-y-1 overflow-y-auto p-2">
+			<OptionButton
+				selected={selectedSubtitle === "off"}
+				onClick={() => onSelect("off")}
+			>
+				<span className="font-medium">Desligado</span>
+			</OptionButton>
+			{subtitles.map((item) => (
+				<SubtitleOptionButton
+					key={item.id}
+					item={item}
+					selected={selectedSubtitle === item.id}
+					onClick={() => onSelect(item.id)}
+				/>
+			))}
+		</div>
+	);
+}
+
 export function PlayerSettingsContent({
 	settingsPage,
 	setSettingsPage,
@@ -184,7 +213,8 @@ export function PlayerSettingsContent({
 	currentAudioLabel,
 	currentQualityLabel,
 }: PlayerSettingsContentProps) {
-	switch (settingsPage) {
+	const content = (() => {
+		switch (settingsPage) {
 		case "speed":
 			return (
 				<>
@@ -242,22 +272,11 @@ export function PlayerSettingsContent({
 				<>
 					<PageHeader title="Legendas" onBack={() => setSettingsPage("main")} />
 					<Divider />
-					<div className="player-settings-scrollbar max-h-[19rem] space-y-1 overflow-y-auto p-2">
-						<OptionButton
-							selected={selectedSubtitle === "off"}
-							onClick={() => handleSubtitle("off")}
-						>
-							<span className="font-medium">Desligado</span>
-						</OptionButton>
-						{subtitles.map((item) => (
-							<SubtitleOptionButton
-								key={item.id}
-								item={item}
-								selected={selectedSubtitle === item.id}
-								onClick={() => handleSubtitle(item.id)}
-							/>
-						))}
-					</div>
+					<SubtitleListContent
+						selectedSubtitle={selectedSubtitle}
+						subtitles={subtitles}
+						onSelect={handleSubtitle}
+					/>
 				</>
 			);
 
@@ -391,5 +410,8 @@ export function PlayerSettingsContent({
 					/>
 				</div>
 			);
-	}
+		}
+	})();
+
+	return <div key={settingsPage}>{content}</div>;
 }

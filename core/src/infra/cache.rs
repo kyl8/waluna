@@ -133,12 +133,6 @@ impl CacheManager {
         self.torrent_dir(infohash).join("state.json")
     }
 
-    pub fn legacy_download_meta_path(&self, download_id: &str) -> PathBuf {
-        self.paths
-            .downloads
-            .join(format!("{}.meta", sanitize_cache_key(download_id)))
-    }
-
     pub fn download_search_roots(&self) -> Vec<PathBuf> {
         vec![
             self.paths.download_files.clone(),

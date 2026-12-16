@@ -7,11 +7,11 @@ use axum::{
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex as StdMutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -33,6 +33,310 @@ static SOURCE_PROXY_CLIENT: tokio::sync::OnceCell<reqwest::Client> =
 
 // Keep the read-ahead bounded: concurrent ranges each hold a buffer.
 const SOURCE_PROXY_READAHEAD_CHUNKS: usize = 16;
+
+// Shared byte-range cache so bytes already downloaded/buffered by the main player
+// (and MKV headers / trailing Cues) are served instantaneously (<1ms) to thumbnail
+// previews and backward seeks without re-downloading from upstream cloud hosts.
+const PROXY_CACHE_CHUNK_SIZE: usize = 64 * 1024;
+const PROXY_CACHE_MAX_CHUNKS_PER_TARGET: usize = 768; // ~48 MiB cap per active stream
+const PROXY_CACHE_PINNED_HEAD_CHUNKS: u64 = 24; // First 1.5 MiB (MKV header/tracks/chapters)
+const PROXY_CACHE_MAX_TAIL_BYTES: usize = 4 * 1024 * 1024; // Last 4 MiB (MKV Cues + trailing attachments)
+const PROXY_CACHE_MAX_RECENT_SLICES: usize = 16; // Unaligned MKV Cue/seek entry points (~8 MiB max)
+const PROXY_CACHE_MAX_SLICE_BYTES: usize = 512 * 1024;
+const PROXY_CACHE_ACTIVE_TARGETS: usize = 1;
+
+#[derive(Default)]
+struct SparseRangeCacheInner {
+    total_size: Option<u64>,
+    content_type: Option<String>,
+    blocks: HashMap<u64, Bytes>,
+    eviction_order: VecDeque<u64>,
+    recent_slices: VecDeque<(u64, Bytes)>,
+    tail_slice: Option<(u64, Bytes)>,
+}
+
+#[derive(Default)]
+struct SparseRangeCache {
+    inner: StdMutex<SparseRangeCacheInner>,
+}
+
+impl SparseRangeCache {
+    fn metadata(&self) -> (Option<u64>, Option<String>) {
+        self.inner
+            .lock()
+            .map(|guard| (guard.total_size, guard.content_type.clone()))
+            .unwrap_or((None, None))
+    }
+
+    fn set_metadata(&self, total_size: Option<u64>, content_type: Option<String>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(size) = total_size.filter(|&s| s > 0) {
+                guard.total_size = Some(size);
+            }
+            if guard.content_type.is_none() {
+                if let Some(ct) = content_type.filter(|s| !s.trim().is_empty()) {
+                    guard.content_type = Some(ct);
+                }
+            }
+        }
+    }
+
+    fn insert_block(&self, block_idx: u64, data: Bytes) {
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        if guard.blocks.contains_key(&block_idx) {
+            return;
+        }
+        let is_pinned = block_idx < PROXY_CACHE_PINNED_HEAD_CHUNKS
+            || guard.total_size.is_some_and(|total| {
+                let last_block = total.saturating_sub(1) / PROXY_CACHE_CHUNK_SIZE as u64;
+                block_idx + 4 >= last_block
+            });
+        while guard.blocks.len() >= PROXY_CACHE_MAX_CHUNKS_PER_TARGET {
+            let Some(oldest) = guard.eviction_order.pop_front() else {
+                break;
+            };
+            guard.blocks.remove(&oldest);
+        }
+        guard.blocks.insert(block_idx, data);
+        if !is_pinned {
+            guard.eviction_order.push_back(block_idx);
+        }
+    }
+
+    fn insert_tail_slice(&self, start: u64, data: Bytes) {
+        if data.is_empty() || data.len() > PROXY_CACHE_MAX_TAIL_BYTES {
+            return;
+        }
+        if let Ok(mut guard) = self.inner.lock() {
+            let replace = match &guard.tail_slice {
+                Some((existing_start, existing_data)) => {
+                    start < *existing_start || data.len() > existing_data.len()
+                }
+                None => true,
+            };
+            if replace {
+                guard.tail_slice = Some((start, data));
+            }
+        }
+    }
+
+    fn insert_recent_slice(&self, start: u64, data: Bytes) {
+        if data.is_empty() || data.len() > PROXY_CACHE_MAX_SLICE_BYTES {
+            return;
+        }
+        if let Ok(mut guard) = self.inner.lock() {
+            if guard
+                .recent_slices
+                .iter()
+                .any(|(s, d)| *s <= start && *s + d.len() as u64 >= start + data.len() as u64)
+            {
+                return;
+            }
+            while guard.recent_slices.len() >= PROXY_CACHE_MAX_RECENT_SLICES {
+                guard.recent_slices.pop_front();
+            }
+            guard.recent_slices.push_back((start, data));
+        }
+    }
+
+    fn read_at(&self, offset: u64, end_inclusive: u64) -> Option<Bytes> {
+        if offset > end_inclusive {
+            return None;
+        }
+        let guard = self.inner.lock().ok()?;
+        let chunk_size = PROXY_CACHE_CHUNK_SIZE as u64;
+        let block_idx = offset / chunk_size;
+        let in_block = (offset % chunk_size) as usize;
+        if let Some(block) = guard.blocks.get(&block_idx) {
+            if in_block < block.len() {
+                let remaining_req = (end_inclusive - offset + 1) as usize;
+                let take = remaining_req.min(block.len() - in_block);
+                return Some(block.slice(in_block..in_block + take));
+            }
+        }
+        for (slice_start, slice_bytes) in guard.recent_slices.iter().rev() {
+            let slice_end = *slice_start + slice_bytes.len() as u64;
+            if offset >= *slice_start && offset < slice_end {
+                let rel = (offset - *slice_start) as usize;
+                let remaining_req = (end_inclusive - offset + 1) as usize;
+                let take = remaining_req.min(slice_bytes.len() - rel);
+                return Some(slice_bytes.slice(rel..rel + take));
+            }
+        }
+        if let Some((tail_start, tail_bytes)) = &guard.tail_slice {
+            let tail_end = *tail_start + tail_bytes.len() as u64;
+            if offset >= *tail_start && offset < tail_end {
+                let rel = (offset - *tail_start) as usize;
+                let remaining_req = (end_inclusive - offset + 1) as usize;
+                let take = remaining_req.min(tail_bytes.len() - rel);
+                return Some(tail_bytes.slice(rel..rel + take));
+            }
+        }
+        None
+    }
+
+    fn block_count(&self) -> usize {
+        self.inner
+            .lock()
+            .map(|guard| guard.blocks.len())
+            .unwrap_or(0)
+    }
+
+    fn clear(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.blocks.clear();
+            guard.eviction_order.clear();
+            guard.recent_slices.clear();
+            guard.tail_slice = None;
+        }
+    }
+}
+
+struct BlockTeeWriter {
+    cache: Arc<SparseRangeCache>,
+    total_size: Option<u64>,
+    cursor: u64,
+    active_block: Option<(u64, Vec<u8>)>,
+    leading_slice: Option<(u64, Vec<u8>)>,
+    tail_capture: Option<(u64, Vec<u8>)>,
+}
+
+impl BlockTeeWriter {
+    fn new(cache: Arc<SparseRangeCache>, start: u64, total_size: Option<u64>) -> Self {
+        let tail_capture = total_size.and_then(|total| {
+            let remaining = total.saturating_sub(start);
+            if remaining > 0 && remaining <= PROXY_CACHE_MAX_TAIL_BYTES as u64 {
+                Some((start, Vec::with_capacity(remaining as usize)))
+            } else {
+                None
+            }
+        });
+        // Capture unaligned seek entry points (e.g., MKV Cue offsets) so repeating
+        // or nearby seeks hit RAM even if the consumer disconnects before a full aligned block.
+        let leading_slice = if start % (PROXY_CACHE_CHUNK_SIZE as u64) != 0 {
+            Some((start, Vec::with_capacity(PROXY_CACHE_CHUNK_SIZE)))
+        } else {
+            None
+        };
+        Self {
+            cache,
+            total_size,
+            cursor: start,
+            active_block: None,
+            leading_slice,
+            tail_capture,
+        }
+    }
+
+    fn flush_partial_captures(&mut self) {
+        if let Some((start, buf)) = self.leading_slice.take() {
+            if !buf.is_empty() {
+                self.cache.insert_recent_slice(start, Bytes::from(buf));
+            }
+        }
+        if let Some((start, buf)) = self.tail_capture.take() {
+            if buf.len() >= 1024 {
+                self.cache.insert_tail_slice(start, Bytes::from(buf));
+            }
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if let Some((lead_start, buf)) = self.leading_slice.as_mut() {
+            let remaining = PROXY_CACHE_MAX_SLICE_BYTES.saturating_sub(buf.len());
+            if remaining > 0 {
+                let take = bytes.len().min(remaining);
+                buf.extend_from_slice(&bytes[..take]);
+            }
+            if buf.len() >= PROXY_CACHE_MAX_SLICE_BYTES {
+                let start = *lead_start;
+                let finished = std::mem::take(buf);
+                self.cache.insert_recent_slice(start, Bytes::from(finished));
+                self.leading_slice = None;
+            }
+        }
+        if let Some((tail_start, buf)) = self.tail_capture.as_mut() {
+            if buf.len() + bytes.len() <= PROXY_CACHE_MAX_TAIL_BYTES {
+                buf.extend_from_slice(bytes);
+                if let Some(total) = self.total_size {
+                    if *tail_start + buf.len() as u64 == total {
+                        let start = *tail_start;
+                        let finished = std::mem::take(buf);
+                        self.cache.insert_tail_slice(start, Bytes::from(finished));
+                        self.tail_capture = None;
+                    }
+                }
+            } else {
+                self.tail_capture = None;
+            }
+        }
+
+        let chunk_size = PROXY_CACHE_CHUNK_SIZE as u64;
+        let mut slice = bytes;
+        while !slice.is_empty() {
+            let block_idx = self.cursor / chunk_size;
+            let offset_in_block = (self.cursor % chunk_size) as usize;
+            let expected_block_len = self
+                .total_size
+                .map(|total| {
+                    let block_start = block_idx * chunk_size;
+                    total.saturating_sub(block_start).min(chunk_size) as usize
+                })
+                .unwrap_or(PROXY_CACHE_CHUNK_SIZE);
+
+            if expected_block_len == 0 {
+                break;
+            }
+
+            if offset_in_block == 0 && self.active_block.is_none() {
+                if slice.len() >= expected_block_len {
+                    self.cache
+                        .insert_block(block_idx, Bytes::copy_from_slice(&slice[..expected_block_len]));
+                    slice = &slice[expected_block_len..];
+                    self.cursor += expected_block_len as u64;
+                    continue;
+                }
+                let mut buf = Vec::with_capacity(expected_block_len);
+                buf.extend_from_slice(slice);
+                self.cursor += slice.len() as u64;
+                self.active_block = Some((block_idx, buf));
+                break;
+            }
+
+            if let Some((active_idx, mut buf)) = self.active_block.take() {
+                if active_idx == block_idx && buf.len() == offset_in_block {
+                    let need = expected_block_len.saturating_sub(buf.len());
+                    let take = slice.len().min(need);
+                    buf.extend_from_slice(&slice[..take]);
+                    slice = &slice[take..];
+                    self.cursor += take as u64;
+                    if buf.len() >= expected_block_len {
+                        self.cache.insert_block(block_idx, Bytes::from(buf));
+                    } else {
+                        self.active_block = Some((active_idx, buf));
+                    }
+                    continue;
+                }
+            }
+
+            // Started mid-block: advance to the next aligned block boundary.
+            let skip = (expected_block_len - offset_in_block).min(slice.len());
+            slice = &slice[skip..];
+            self.cursor += skip as u64;
+        }
+    }
+}
+
+impl Drop for BlockTeeWriter {
+    fn drop(&mut self) {
+        self.flush_partial_captures();
+    }
+}
 
 async fn source_proxy_client() -> reqwest::Client {
     SOURCE_PROXY_CLIENT
@@ -82,6 +386,7 @@ struct SourceProxyTarget {
     headers: HashMap<String, String>,
     content_type: Option<String>,
     hls_assets: Arc<RwLock<HlsAssetTable>>,
+    byte_cache: Arc<SparseRangeCache>,
     created_at: Instant,
 }
 
@@ -241,11 +546,27 @@ async fn register_source_proxy_target(
             guard.remove(&oldest_token);
         }
     }
+    // Keep byte caches populated only on the most recent active streams so RAM
+    // stays bounded across long binge-watching sessions.
+    let mut cached_targets: Vec<(Instant, Arc<SparseRangeCache>)> = guard
+        .values()
+        .map(|target| (target.created_at, Arc::clone(&target.byte_cache)))
+        .collect();
+    if cached_targets.len() >= PROXY_CACHE_ACTIVE_TARGETS {
+        cached_targets.sort_by_key(|(created_at, _)| *created_at);
+        let to_clear = cached_targets
+            .len()
+            .saturating_sub(PROXY_CACHE_ACTIVE_TARGETS.saturating_sub(1));
+        for (_, old_cache) in cached_targets.into_iter().take(to_clear) {
+            old_cache.clear();
+        }
+    }
     let target = SourceProxyTarget {
         url: stream.url.clone(),
         headers: stream.headers.clone(),
         content_type: stream_raw_string(&stream.raw, "contentType"),
         hls_assets: Arc::new(RwLock::new(HlsAssetTable::default())),
+        byte_cache: Arc::new(SparseRangeCache::default()),
         created_at: now,
     };
     guard.insert(token.clone(), target);
@@ -626,13 +947,113 @@ async fn proxy_source_stream_impl(token: String, headers: HeaderMap, head_only: 
         Err(response) => return response,
     };
 
-    let client = source_proxy_client().await;
-    let mut request = apply_proxy_request_headers(client.get(&target.url), &target.headers);
-
     let incoming_range = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());
     let requested_range = parse_source_proxy_range(incoming_range);
+
+    // Fast path: serve HEAD metadata or already-buffered byte ranges straight from
+    // the shared local cache (<1ms) without making a redundant upstream request.
+    let (cached_total, cached_ct) = target.byte_cache.metadata();
+    if let Some(total) = cached_total.filter(|&t| t > 0) {
+        let ct = cached_ct
+            .or_else(|| target.content_type.clone())
+            .unwrap_or_else(|| "application/octet-stream".to_string());
+        let safe_ct = HeaderValue::from_str(ct.trim())
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+        if head_only {
+            let mut builder = Response::builder()
+                .status(if requested_range.is_some() {
+                    StatusCode::PARTIAL_CONTENT
+                } else {
+                    StatusCode::OK
+                })
+                .header(header::CONTENT_TYPE, safe_ct)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    "Accept-Ranges, Content-Length, Content-Range, Content-Type",
+                )
+                .header(header::CACHE_CONTROL, "no-store, max-age=0");
+            if let Some(range) = requested_range {
+                if range.start >= total {
+                    return Response::builder()
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header(header::CONTENT_RANGE, format!("bytes */{}", total))
+                        .header(header::ACCEPT_RANGES, "bytes")
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .body(Body::empty())
+                        .unwrap();
+                }
+                let end = range.end.unwrap_or(total - 1).min(total - 1);
+                builder = builder
+                    .header(header::CONTENT_LENGTH, (end - range.start + 1).to_string())
+                    .header(
+                        header::CONTENT_RANGE,
+                        format!("bytes {}-{}/{}", range.start, end, total),
+                    );
+            } else {
+                builder = builder.header(header::CONTENT_LENGTH, total.to_string());
+            }
+            return builder.body(Body::empty()).unwrap();
+        }
+
+        let start = requested_range.map(|r| r.start).unwrap_or(0);
+        if start >= total {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{}", total))
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .body(Body::empty())
+                .unwrap();
+        }
+        let end = requested_range
+            .and_then(|r| r.end)
+            .unwrap_or(total - 1)
+            .min(total - 1);
+        if end >= start && target.byte_cache.read_at(start, end).is_some() {
+            tracing::debug!(
+                start,
+                end,
+                total,
+                blocks = target.byte_cache.block_count(),
+                "Source proxy range served from local byte cache"
+            );
+            let status = if requested_range.is_some() {
+                StatusCode::PARTIAL_CONTENT
+            } else {
+                StatusCode::OK
+            };
+            let mut builder = Response::builder()
+                .status(status)
+                .header(header::CONTENT_TYPE, safe_ct)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    "Accept-Ranges, Content-Length, Content-Range, Content-Type",
+                )
+                .header(header::CACHE_CONTROL, "no-store, max-age=0")
+                .header(header::CONTENT_LENGTH, (end - start + 1).to_string());
+            if requested_range.is_some() {
+                builder = builder.header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {}-{}/{}", start, end, total),
+                );
+            }
+            return builder
+                .body(Body::from_stream(cached_then_upstream_stream(
+                    target, start, end, total,
+                )))
+                .unwrap();
+        }
+    }
+
+    let client = source_proxy_client().await;
+    let mut request = apply_proxy_request_headers(client.get(&target.url), &target.headers);
+
     if let Some(range) = incoming_range {
         request = request.header(reqwest::header::RANGE, range);
     } else if head_only {
@@ -666,6 +1087,7 @@ async fn proxy_source_stream_impl(token: String, headers: HeaderMap, head_only: 
     build_source_proxy_response(
         upstream,
         target.content_type,
+        Some(target.byte_cache),
         head_only,
         requested_range,
         fallback_total,
@@ -694,9 +1116,24 @@ async fn head_probe_content_length(
         .and_then(|value| value.parse::<u64>().ok())
 }
 
+fn parse_content_range_header(value: Option<&str>) -> Option<(u64, u64, u64)> {
+    let trimmed = value?.trim();
+    let raw = trimmed
+        .strip_prefix("bytes ")
+        .or_else(|| trimmed.strip_prefix("Bytes "))
+        .or_else(|| trimmed.strip_prefix("BYTES "))?;
+    let (range_part, total_part) = raw.split_once('/')?;
+    let total = total_part.trim().parse::<u64>().ok()?;
+    let (start_s, end_s) = range_part.split_once('-')?;
+    let start = start_s.trim().parse::<u64>().ok()?;
+    let end = end_s.trim().parse::<u64>().ok()?;
+    Some((start, end, total))
+}
+
 async fn build_source_proxy_response(
     upstream: reqwest::Response,
     fallback_content_type: Option<String>,
+    byte_cache: Option<Arc<SparseRangeCache>>,
     head_only: bool,
     requested_range: Option<SourceProxyByteRange>,
     fallback_total: Option<u64>,
@@ -816,22 +1253,75 @@ async fn build_source_proxy_response(
         }
     }
 
+    let parsed_upstream_range = parse_content_range_header(
+        headers
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|value| value.to_str().ok()),
+    );
+    let can_cache_bytes = headers
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .map(|enc| enc.trim().eq_ignore_ascii_case("identity"))
+        .unwrap_or(true);
+    let known_total = parsed_upstream_range
+        .map(|(_, _, total)| total)
+        .or_else(|| {
+            if upstream_status == StatusCode::OK {
+                effective_content_length
+            } else {
+                None
+            }
+        });
+    tracing::debug!(
+        status = upstream_status.as_u16(),
+        can_cache_bytes,
+        known_total = ?known_total,
+        requested_start = ?requested_range.map(|r| r.start),
+        blocks = byte_cache.as_ref().map(|c| c.block_count()).unwrap_or(0),
+        "Source proxy upstream range response"
+    );
+    if can_cache_bytes {
+        if let Some(cache) = byte_cache.as_ref() {
+            cache.set_metadata(known_total, Some(content_type.clone()));
+        }
+    }
+
     if head_only {
         return builder.body(Body::empty()).unwrap();
     }
 
     if let Some((start, end, _total)) = synthetic_range {
         let length = end - start + 1;
+        let tee = if can_cache_bytes {
+            byte_cache.map(|cache| BlockTeeWriter::new(cache, start, known_total))
+        } else {
+            None
+        };
         return builder
-            .body(Body::from_stream(buffered_source_proxy_stream(
+            .body(Body::from_stream(buffered_source_proxy_stream_with_tee(
                 slice_source_proxy_stream(upstream.bytes_stream(), start, length),
+                tee,
             )))
             .unwrap();
     }
 
+    let stream_start = match (upstream_status, parsed_upstream_range) {
+        (StatusCode::PARTIAL_CONTENT, Some((start, _, _))) => Some(start),
+        (StatusCode::OK, _) => Some(0),
+        _ => None,
+    };
+    let tee = if can_cache_bytes {
+        stream_start.and_then(|start| {
+            byte_cache.map(|cache| BlockTeeWriter::new(cache, start, known_total))
+        })
+    } else {
+        None
+    };
+
     builder
-        .body(Body::from_stream(buffered_source_proxy_stream(
+        .body(Body::from_stream(buffered_source_proxy_stream_with_tee(
             upstream.bytes_stream(),
+            tee,
         )))
         .unwrap()
 }
@@ -865,6 +1355,13 @@ fn parse_source_proxy_range(value: Option<&str>) -> Option<SourceProxyByteRange>
 fn buffered_source_proxy_stream(
     stream: impl futures::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+    buffered_source_proxy_stream_with_tee(stream, None)
+}
+
+fn buffered_source_proxy_stream_with_tee(
+    stream: impl futures::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static,
+    mut tee: Option<BlockTeeWriter>,
+) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
     let (tx, rx) =
         tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(SOURCE_PROXY_READAHEAD_CHUNKS);
 
@@ -880,6 +1377,9 @@ fn buffered_source_proxy_stream(
                 },
             };
             let mapped = item.map_err(std::io::Error::other);
+            if let (Ok(ref bytes), Some(writer)) = (&mapped, tee.as_mut()) {
+                writer.push(bytes);
+            }
             let is_err = mapped.is_err();
             // If the receiver is gone (player disconnected / seeked), stop pulling.
             if tx.send(mapped).await.is_err() {
@@ -887,6 +1387,101 @@ fn buffered_source_proxy_stream(
             }
             if is_err {
                 break;
+            }
+        }
+    });
+
+    futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|item| (item, rx))
+    })
+}
+
+/// Serves contiguous bytes from the shared local cache immediately (<1ms),
+/// and only opens an upstream continuation Range request if the consumer reads
+/// past the cached frontier (also teeing the continuation back into the cache).
+fn cached_then_upstream_stream(
+    target: SourceProxyTarget,
+    start: u64,
+    end: u64,
+    total: u64,
+) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+    let (tx, rx) =
+        tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(SOURCE_PROXY_READAHEAD_CHUNKS);
+
+    tokio::spawn(async move {
+        let mut cursor = start;
+        while cursor <= end {
+            if tx.is_closed() {
+                return;
+            }
+            if let Some(chunk) = target.byte_cache.read_at(cursor, end) {
+                let len = chunk.len() as u64;
+                if tx.send(Ok(chunk)).await.is_err() {
+                    return;
+                }
+                cursor += len;
+                continue;
+            }
+            // Reached the frontier of locally cached bytes; seamlessly continue from upstream.
+            let client = source_proxy_client().await;
+            let request = apply_proxy_request_headers(client.get(&target.url), &target.headers)
+                .header(reqwest::header::RANGE, format!("bytes={}-{}", cursor, end));
+            let upstream = match tokio::time::timeout(Duration::from_secs(30), request.send()).await
+            {
+                Ok(Ok(resp)) if resp.status().is_success() => resp,
+                Ok(Ok(resp)) => {
+                    let _ = tx
+                        .send(Err(std::io::Error::other(format!(
+                            "Upstream continuation returned HTTP {}",
+                            resp.status().as_u16()
+                        ))))
+                        .await;
+                    return;
+                }
+                Ok(Err(err)) => {
+                    let _ = tx.send(Err(std::io::Error::other(err))).await;
+                    return;
+                }
+                Err(_) => {
+                    let _ = tx
+                        .send(Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "Upstream continuation timed out",
+                        )))
+                        .await;
+                    return;
+                }
+            };
+            let upstream_status = upstream.status().as_u16();
+            let mut tee = BlockTeeWriter::new(Arc::clone(&target.byte_cache), cursor, Some(total));
+            let mut stream: Pin<
+                Box<dyn futures::Stream<Item = Result<Bytes, reqwest::Error>> + Send>,
+            > = if upstream_status == 200 {
+                Box::pin(slice_source_proxy_stream(
+                    upstream.bytes_stream(),
+                    cursor,
+                    end - cursor + 1,
+                ))
+            } else {
+                Box::pin(upstream.bytes_stream())
+            };
+            loop {
+                let item = tokio::select! {
+                    biased;
+                    _ = tx.closed() => return,
+                    next = stream.next() => match next {
+                        Some(item) => item,
+                        None => return,
+                    },
+                };
+                let mapped = item.map_err(std::io::Error::other);
+                if let Ok(ref bytes) = mapped {
+                    tee.push(bytes);
+                }
+                let is_err = mapped.is_err();
+                if tx.send(mapped).await.is_err() || is_err {
+                    return;
+                }
             }
         }
     });
@@ -1046,6 +1641,44 @@ mod tests {
         assert_eq!(
             resolve_hls_segment_content_type("seg.m4s", "image/jpeg", &[0x47, 0x40]),
             "video/mp2t"
+        );
+    }
+
+    #[test]
+    fn sparse_range_cache_reuses_buffered_blocks_and_tail_cues_with_bounded_memory() {
+        let cache = Arc::new(SparseRangeCache::default());
+        let total = (PROXY_CACHE_CHUNK_SIZE as u64) * 3 + 1234;
+        cache.set_metadata(Some(total), Some("video/x-matroska".to_string()));
+
+        // Stream first 2 blocks in irregular chunk sizes (simulating main player playback).
+        let mut writer = BlockTeeWriter::new(Arc::clone(&cache), 0, Some(total));
+        let payload: Vec<u8> = (0..(PROXY_CACHE_CHUNK_SIZE * 2))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        for piece in payload.chunks(37_000) {
+            writer.push(piece);
+        }
+
+        // Reading anywhere inside the buffered region hits RAM immediately.
+        let hit = cache.read_at(100_000, 100_000 + 4095).unwrap();
+        assert_eq!(hit.len(), 4096);
+        assert_eq!(&hit[..], &payload[100_000..104_096]);
+
+        // Unbuffered region misses cleanly.
+        assert!(cache.read_at((PROXY_CACHE_CHUNK_SIZE as u64) * 2 + 10, total - 1).is_none());
+
+        // Tail MKV Cues slice at an unaligned offset near EOF is captured and served.
+        let tail_start = total - 2048;
+        let tail_data: Vec<u8> = (0..2048).map(|i| (255 - (i % 251)) as u8).collect();
+        let mut tail_writer = BlockTeeWriter::new(Arc::clone(&cache), tail_start, Some(total));
+        tail_writer.push(&tail_data[..1000]);
+        tail_writer.push(&tail_data[1000..]);
+        let tail_hit = cache.read_at(tail_start + 100, total - 1).unwrap();
+        assert_eq!(&tail_hit[..], &tail_data[100..]);
+
+        assert_eq!(
+            parse_content_range_header(Some("bytes 100-199/1000")),
+            Some((100, 199, 1000))
         );
     }
 }

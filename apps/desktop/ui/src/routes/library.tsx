@@ -22,7 +22,7 @@ function validateLibrarySearch(search: Record<string, unknown>): {
 	view?: ViewMode;
 } {
 	return {
-		tab: parseEnumWithFallback(search.tab, libraryTabValues, "history"),
+		tab: parseEnumWithFallback(search.tab, libraryTabValues, "continue"),
 		view: parseEnumWithFallback(search.view, libraryViewModeValues, "grid"),
 	};
 }
@@ -35,7 +35,7 @@ export const Route = createFileRoute("/library")({
 function Library() {
 	const navigate = useNavigate({ from: Route.fullPath });
 	const { tab: searchTab, view: searchViewMode } = Route.useSearch();
-	const activeTab: LibraryTab = searchTab ?? "history";
+	const activeTab: LibraryTab = searchTab ?? "continue";
 	const viewMode: ViewMode = searchViewMode ?? "grid";
 	const library = useLibraryPage(activeTab);
 

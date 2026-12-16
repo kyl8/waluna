@@ -3,6 +3,7 @@ package dev.kyl8.waluna.mobile.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,15 +18,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.kyl8.waluna.mobile.BuildConfig
+import dev.kyl8.waluna.mobile.R
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
 import dev.kyl8.waluna.mobile.data.local.PlayerEnginePreference
@@ -66,10 +71,10 @@ fun SettingsScreen(
             item {
                 Text("Conteúdo", color = WalunaColors.TextFaint, style = WalunaTypography.Meta)
                 Column(Modifier.padding(top = 10.dp).fillMaxWidth().background(WalunaColors.Surface, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    val settings = state.settings
                     when {
-                        state.loading && state.settings == null -> SettingsContentSkeleton()
-                        state.settings != null -> {
-                            val settings = state.settings!!
+                        state.loading && settings == null -> SettingsContentSkeleton()
+                        settings != null -> {
                             SettingsToggle(
                                 title = "Ocultar conteúdo adulto",
                                 description = "Remove títulos adultos do catálogo e das recomendações.",
@@ -133,6 +138,39 @@ fun SettingsScreen(
                     Text("Endereço atual", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
                     Text(prefs.serverUrl.ifBlank { "Não configurado" }, color = WalunaColors.TextMuted, style = WalunaTypography.Body, modifier = Modifier.padding(top = 7.dp))
                     Text("Desconectar", color = WalunaColors.Text, style = WalunaTypography.CardTitle, modifier = Modifier.padding(top = 18.dp).border(1.dp, WalunaColors.Border, RoundedCornerShape(12.dp)).clickable(onClick = onDisconnect).padding(horizontal = 16.dp, vertical = 11.dp))
+                }
+            }
+            item {
+                val uriHandler = LocalUriHandler.current
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_waluna_mark),
+                            contentDescription = null,
+                            tint = WalunaColors.TextFaint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            "Waluna v${BuildConfig.VERSION_NAME}",
+                            color = WalunaColors.TextFaint,
+                            style = WalunaTypography.Meta,
+                        )
+                    }
+                    Text(
+                        "github.com/kyl8/waluna",
+                        color = WalunaColors.TextMuted,
+                        style = WalunaTypography.Meta,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .clickable { runCatching { uriHandler.openUri("https://github.com/kyl8/waluna") } }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
             }
         }

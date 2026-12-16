@@ -78,7 +78,6 @@ export function useLunaKeyboardShortcuts({
 					break;
 				case "escape":
 					setBottomPopup(null);
-					setSettingsPage("main");
 					setShowEpisodes(false);
 					break;
 			}

@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlaybackProgressSnapshot } from "@/components/player/player-contract";
 import { useLibraryAnime, useSaveLibraryProgress } from "@/hooks/useLibrary";
+import type { SaveLibraryProgressInput } from "@/server/library";
 import {
 	formatResumeTime,
 	getLibraryEpisodeTitle,
 } from "../utils/watch-progress-utils";
+
+const SAVE_INTERVAL_MS = 12_000;
+const SCROBBLE_PERCENT = 0.85;
+const SCROBBLE_REMAINING_SECONDS = 120;
+const SCROBBLE_MIN_DURATION_FOR_REMAINING = 180;
+const SCROBBLE_TOAST_DURATION_MS = 3200;
 
 interface WatchResumeAnime {
 	artwork?: {
@@ -14,6 +21,9 @@ interface WatchResumeAnime {
 	bannerImage?: string | null;
 	coverImage?: string | null;
 	episodes?: number | null;
+	ids?: {
+		mal?: number | null;
+	};
 }
 
 interface WatchResumeEpisode {
@@ -33,6 +43,20 @@ interface UseWatchResumeArgs {
 	sourceAnimeTitle?: string;
 	sourceId?: string;
 	sourceEpisode?: string;
+}
+
+function meetsScrobbleThreshold(
+	currentTime: number,
+	duration: number,
+	isEnded: boolean,
+): boolean {
+	if (isEnded) return true;
+	if (!Number.isFinite(duration) || duration <= 0) return false;
+	if (currentTime / duration >= SCROBBLE_PERCENT) return true;
+	return (
+		duration > SCROBBLE_MIN_DURATION_FOR_REMAINING &&
+		duration - currentTime <= SCROBBLE_REMAINING_SECONDS
+	);
 }
 
 export function useWatchResume({
@@ -55,6 +79,15 @@ export function useWatchResume({
 	);
 	const saveLibraryProgress = useSaveLibraryProgress();
 	const lastProgressSaveRef = useRef(0);
+	// Per-session in-memory lock so each (anime, episode) scrobbles at most once
+	const scrobbledEpisodesRef = useRef<Set<string>>(new Set());
+	const latestSnapshotRef = useRef<{
+		episodeKey: string;
+		payload: SaveLibraryProgressInput;
+	} | null>(null);
+	const toastTimerRef = useRef<number | null>(null);
+	const [scrobbleNotice, setScrobbleNotice] = useState<string | null>(null);
+
 	const episodeKey = `${sourceAnimeId}:${currentEpisodeNumber}`;
 	const [resume, setResume] = useState<{
 		episodeKey: string;
@@ -75,10 +108,58 @@ export function useWatchResume({
 			? savedTime
 			: 0;
 
+	const showScrobbleToast = useCallback((episode: number) => {
+		const epLabel = Number.isInteger(episode)
+			? String(episode)
+			: episode.toFixed(1);
+		setScrobbleNotice(`Ep. ${epLabel} salvo na biblioteca`);
+		if (toastTimerRef.current !== null && typeof window !== "undefined") {
+			window.clearTimeout(toastTimerRef.current);
+		}
+		if (typeof window !== "undefined") {
+			toastTimerRef.current = window.setTimeout(() => {
+				setScrobbleNotice(null);
+				toastTimerRef.current = null;
+			}, SCROBBLE_TOAST_DURATION_MS);
+		}
+	}, []);
+
+	const saveMutateRef = useRef(saveLibraryProgress.mutate);
+	saveMutateRef.current = saveLibraryProgress.mutate;
+
+	const flushPendingPosition = useCallback(() => {
+		const pending = latestSnapshotRef.current;
+		if (!pending) return;
+		if (scrobbledEpisodesRef.current.has(pending.episodeKey)) {
+			latestSnapshotRef.current = null;
+			return;
+		}
+		if (
+			(pending.payload.currentTime ?? 0) <= 0 &&
+			(pending.payload.duration ?? 0) <= 0
+		) {
+			return;
+		}
+		latestSnapshotRef.current = null;
+		saveMutateRef.current(pending.payload);
+	}, []);
+
+	// Flush on episode change and unmount
 	useEffect(() => {
 		void episodeKey;
 		lastProgressSaveRef.current = 0;
-	}, [episodeKey]);
+		return () => {
+			flushPendingPosition();
+		};
+	}, [episodeKey, flushPendingPosition]);
+
+	useEffect(() => {
+		return () => {
+			if (toastTimerRef.current !== null && typeof window !== "undefined") {
+				window.clearTimeout(toastTimerRef.current);
+			}
+		};
+	}, []);
 
 	useEffect(() => {
 		if (!canUseResumeLibrary || !libraryAnime.isFetched || episodeResume)
@@ -130,17 +211,24 @@ export function useWatchResume({
 				snapshot.event === "ended";
 			if (!shouldSave) return;
 
-			const now = Date.now();
-			const force = snapshot.event !== "timeupdate";
-			if (!force && now - lastProgressSaveRef.current < 9000) return;
-			lastProgressSaveRef.current = now;
 			const duration = Math.max(
 				0,
 				Number(snapshot.duration || durationOverride || 0),
 			);
-			if (!force && currentTime <= 0 && duration <= 0) return;
-			saveLibraryProgress.mutate({
+			const positionMs = Math.round(currentTime * 1000);
+			const durationMs = Math.round(duration * 1000);
+			const isEnded = snapshot.event === "ended";
+			const crossedThreshold = meetsScrobbleThreshold(
+				currentTime,
+				duration,
+				isEnded,
+			);
+			const alreadyScrobbled = scrobbledEpisodesRef.current.has(episodeKey);
+			const triggerScrobbleNow = crossedThreshold && !alreadyScrobbled;
+
+			const payload: SaveLibraryProgressInput = {
 				anilistId: numericSourceAnimeId,
+				malId: anime?.ids?.mal ?? undefined,
 				title: sourceAnimeTitle,
 				poster:
 					anime?.artwork?.poster ||
@@ -162,10 +250,47 @@ export function useWatchResume({
 				),
 				currentTime,
 				duration,
-				completed:
-					snapshot.event === "ended" ||
-					(duration > 0 && currentTime / duration >= 0.92),
-			});
+				positionMs,
+				durationMs,
+				completed: triggerScrobbleNow,
+			};
+
+			latestSnapshotRef.current = { episodeKey, payload };
+
+			// Once scrobbled in this session, skip redundant ended/timeupdate scrobbles
+			if (alreadyScrobbled && (isEnded || crossedThreshold)) {
+				return;
+			}
+
+			const now = Date.now();
+			const force =
+				triggerScrobbleNow ||
+				snapshot.event === "pause" ||
+				snapshot.event === "seek" ||
+				isEnded;
+			if (!force && now - lastProgressSaveRef.current < SAVE_INTERVAL_MS) {
+				return;
+			}
+			if (!force && currentTime <= 0 && duration <= 0) return;
+
+			lastProgressSaveRef.current = now;
+			if (triggerScrobbleNow) {
+				scrobbledEpisodesRef.current.add(episodeKey);
+				latestSnapshotRef.current = null;
+				saveLibraryProgress.mutate(payload, {
+					onSuccess: (res) => {
+						if (!res || res.scrobbled !== false) {
+							showScrobbleToast(currentEpisodeNumber);
+						}
+					},
+					onError: () => {
+						scrobbledEpisodesRef.current.delete(episodeKey);
+					},
+				});
+				return;
+			}
+
+			saveLibraryProgress.mutate(payload);
 		},
 		[
 			anime?.artwork?.banner,
@@ -173,20 +298,23 @@ export function useWatchResume({
 			anime?.bannerImage,
 			anime?.coverImage,
 			anime?.episodes,
+			anime?.ids?.mal,
 			currentEpData?.image,
 			currentEpData?.title,
 			currentEpTitle,
 			currentEpisodeNumber,
 			decideResume,
 			durationOverride,
+			episodeKey,
 			numericSourceAnimeId,
 			playerEpisodesCount,
 			resumeDecision,
 			resumeSeconds,
 			saveLibraryProgress,
+			showScrobbleToast,
 			sourceAnimeTitle,
-			sourceId,
 			sourceEpisode,
+			sourceId,
 		],
 	);
 
@@ -195,6 +323,7 @@ export function useWatchResume({
 		initialTimeSeconds: resumeDecision === "resume" ? resumeSeconds : null,
 		playbackBlockedByResume: resumeCheckPending || showResumePrompt,
 		resumeCheckPending,
+		scrobbleNotice,
 		resumePrompt: showResumePrompt
 			? {
 					timeLabel: formatResumeTime(resumeSeconds),

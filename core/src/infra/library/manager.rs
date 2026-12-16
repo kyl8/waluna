@@ -1,35 +1,47 @@
+use std::path::PathBuf;
+
 use anyhow::Result;
 use sqlx::SqlitePool;
 
 use crate::db::repositories::{library as lib_repo, progress as prog_repo};
 use crate::infra::profiles::ProfileManager;
 
-use super::types::{
-    LibraryAnime, LibraryHistoryEntry, LibraryPageCursor, LibraryProgress, LibraryProgressRequest,
-    LibraryStatus, PatchLibraryAnimeRequest, UpsertLibraryAnimeRequest,
+use super::backup::{
+    self, BackupConfigResponse, BackupRunResult, ExportFormat, ImportAnilistRequest,
+    ImportFileRequest, ImportReport, UpdateBackupConfigRequest,
 };
-
-fn gen_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{:x}-{:x}", ts, seq)
-}
+use super::types::{
+    now_ms, LibraryAnime, LibraryHistoryEntry, LibraryPageCursor, LibraryProgress,
+    LibraryProgressRequest, LibraryStats, LibraryStatus, PatchLibraryAnimeRequest,
+    PatchLibraryEntryRequest, ScrobbleResult, UpsertLibraryAnimeRequest,
+};
 
 #[derive(Clone)]
 pub struct LibraryManager {
     pool: SqlitePool,
     profiles: ProfileManager,
+    data_dir: Option<PathBuf>,
 }
 
 impl LibraryManager {
     pub fn new_with_pool(pool: SqlitePool, profiles: ProfileManager) -> Self {
-        Self { pool, profiles }
+        Self {
+            pool,
+            profiles,
+            data_dir: None,
+        }
+    }
+
+    pub fn new_with_pool_and_data_dir(
+        pool: SqlitePool,
+        profiles: ProfileManager,
+        data_dir: PathBuf,
+    ) -> Self {
+        Self {
+            pool,
+            profiles,
+            data_dir: Some(data_dir),
+        }
     }
 
     pub async fn initialize_or_default(&self) -> Result<()> {
@@ -38,6 +50,12 @@ impl LibraryManager {
 
     async fn profile_id(&self) -> String {
         self.profiles.active_profile_id().await
+    }
+
+    fn effective_data_dir(&self) -> PathBuf {
+        self.data_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(&crate::config::AppConfig::active().cache.base_dir))
     }
 
     pub async fn snapshot(&self) -> LibrarySnapshot {
@@ -73,36 +91,58 @@ impl LibraryManager {
         rows.into_iter().map(row_to_anime).collect()
     }
 
-    pub async fn favorites_page(
-        &self,
-        offset: i64,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryAnime>, i64)> {
-        self.anime_page(lib_repo::LibraryPageKind::Favorites, offset, limit, search)
+    pub async fn planned(&self) -> Vec<LibraryAnime> {
+        let profile_id = self.profile_id().await;
+        let rows = lib_repo::get_by_status(&self.pool, &profile_id, "PLANNING")
             .await
+            .unwrap_or_default();
+        rows.into_iter().map(row_to_anime).collect()
     }
 
     pub async fn counts(&self) -> Result<LibraryCounts> {
         let profile_id = self.profile_id().await;
-        let (favorites, planned, history) = tokio::try_join!(
-            lib_repo::count_page(
-                &self.pool,
-                &profile_id,
-                lib_repo::LibraryPageKind::Favorites,
-                "",
-            ),
-            lib_repo::count_page(
-                &self.pool,
-                &profile_id,
-                lib_repo::LibraryPageKind::Planned,
-                "",
-            ),
+        let (agg, history) = tokio::try_join!(
+            lib_repo::get_aggregates(&self.pool, &profile_id),
             prog_repo::count_library_history(&self.pool, &profile_id, ""),
         )?;
         Ok(LibraryCounts {
-            favorites,
-            planned,
+            continue_watching: agg.continue_watching,
+            watching: agg.watching,
+            planned: agg.planned,
+            completed: agg.completed,
+            paused: agg.paused,
+            dropped: agg.dropped,
+            favorites: agg.favorites,
+            history,
+            total: agg.total_anime,
+        })
+    }
+
+    pub async fn stats(&self) -> Result<LibraryStats> {
+        let profile_id = self.profile_id().await;
+        let (agg, history) = tokio::try_join!(
+            lib_repo::get_aggregates(&self.pool, &profile_id),
+            prog_repo::count_library_history(&self.pool, &profile_id, ""),
+        )?;
+        let mean_score = if agg.scored_count > 0 {
+            ((agg.score_sum / agg.scored_count as f64) * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        let days_watched = (((agg.total_episodes as f64) * 24.0 / 1440.0) * 10.0).round() / 10.0;
+        Ok(LibraryStats {
+            total_anime: agg.total_anime,
+            total_episodes: agg.total_episodes,
+            days_watched,
+            mean_score,
+            scored_count: agg.scored_count,
+            continue_watching: agg.continue_watching,
+            watching: agg.watching,
+            planned: agg.planned,
+            completed: agg.completed,
+            paused: agg.paused,
+            dropped: agg.dropped,
+            favorites: agg.favorites,
             history,
         })
     }
@@ -128,60 +168,23 @@ impl LibraryManager {
         })
     }
 
-    pub async fn planned(&self) -> Vec<LibraryAnime> {
-        let profile_id = self.profile_id().await;
-        let rows = lib_repo::get_by_status(&self.pool, &profile_id, "planned")
-            .await
-            .unwrap_or_default();
-        rows.into_iter().map(row_to_anime).collect()
-    }
-
-    pub async fn planned_page(
-        &self,
-        offset: i64,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryAnime>, i64)> {
-        self.anime_page(lib_repo::LibraryPageKind::Planned, offset, limit, search)
-            .await
-    }
-
-    pub async fn favorites_cursor_page(
-        &self,
-        cursor: Option<&LibraryPageCursor>,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryAnime>, Option<LibraryPageCursor>, Option<i64>)> {
-        self.anime_cursor_page(lib_repo::LibraryPageKind::Favorites, cursor, limit, search)
-            .await
-    }
-
-    pub async fn planned_cursor_page(
-        &self,
-        cursor: Option<&LibraryPageCursor>,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryAnime>, Option<LibraryPageCursor>, Option<i64>)> {
-        self.anime_cursor_page(lib_repo::LibraryPageKind::Planned, cursor, limit, search)
-            .await
-    }
-
-    async fn anime_cursor_page(
+    pub async fn anime_cursor_page(
         &self,
         kind: lib_repo::LibraryPageKind,
+        sort: lib_repo::LibrarySort,
         cursor: Option<&LibraryPageCursor>,
         limit: i64,
         search: &str,
     ) -> Result<(Vec<LibraryAnime>, Option<LibraryPageCursor>, Option<i64>)> {
         let profile_id = self.profile_id().await;
-        let parsed_cursor = cursor
-            .map(|cursor| {
-                cursor
-                    .tie_breaker
-                    .parse::<i64>()
-                    .map(|id| (cursor.sort_value, id))
-            })
-            .transpose()?;
+        let parsed_cursor = match (sort, cursor) {
+            (lib_repo::LibrarySort::Recent, Some(c)) => {
+                let id = c.tie_breaker.parse::<i64>()?;
+                Some((c.sort_value, id))
+            }
+            (_, Some(c)) => Some((c.sort_value.max(0), 0)),
+            (_, None) => None,
+        };
         let fetch_limit = limit.saturating_add(1);
         let (mut rows, total) = if cursor.is_none() {
             let (rows, total) = tokio::try_join!(
@@ -189,6 +192,7 @@ impl LibraryManager {
                     &self.pool,
                     &profile_id,
                     kind,
+                    sort,
                     parsed_cursor,
                     fetch_limit,
                     search,
@@ -202,6 +206,7 @@ impl LibraryManager {
                     &self.pool,
                     &profile_id,
                     kind,
+                    sort,
                     parsed_cursor,
                     fetch_limit,
                     search,
@@ -214,49 +219,28 @@ impl LibraryManager {
         if has_more {
             rows.truncate(limit as usize);
         }
-        let next_cursor = has_more.then(|| {
-            let last = rows
-                .last()
-                .expect("cursor page cannot be empty when has_more");
-            LibraryPageCursor {
-                sort_value: last.updated_at,
-                tie_breaker: last.anilist_id.to_string(),
+        let next_cursor = if has_more {
+            match sort {
+                lib_repo::LibrarySort::Recent => rows.last().map(|last| LibraryPageCursor {
+                    sort_value: last.updated_at,
+                    tie_breaker: last.id.to_string(),
+                }),
+                _ => {
+                    let prev_offset = cursor.map(|c| c.sort_value.max(0)).unwrap_or(0);
+                    Some(LibraryPageCursor {
+                        sort_value: prev_offset.saturating_add(rows.len() as i64),
+                        tie_breaker: "offset".to_string(),
+                    })
+                }
             }
-        });
+        } else {
+            None
+        };
         Ok((
             rows.into_iter().map(row_to_anime).collect(),
             next_cursor,
             total,
         ))
-    }
-
-    async fn anime_page(
-        &self,
-        kind: lib_repo::LibraryPageKind,
-        offset: i64,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryAnime>, i64)> {
-        let profile_id = self.profile_id().await;
-        let (rows, total) = tokio::try_join!(
-            lib_repo::get_page(&self.pool, &profile_id, kind, offset, limit, search),
-            lib_repo::count_page(&self.pool, &profile_id, kind, search),
-        )?;
-        Ok((rows.into_iter().map(row_to_anime).collect(), total))
-    }
-
-    pub async fn history_page(
-        &self,
-        offset: i64,
-        limit: i64,
-        search: &str,
-    ) -> Result<(Vec<LibraryHistoryEntry>, i64)> {
-        let profile_id = self.profile_id().await;
-        let (rows, total) = tokio::try_join!(
-            prog_repo::get_library_history_page(&self.pool, &profile_id, offset, limit, search,),
-            prog_repo::count_library_history(&self.pool, &profile_id, search),
-        )?;
-        Ok((rows.into_iter().map(history_row_to_entry).collect(), total))
     }
 
     pub async fn history_cursor_page(
@@ -271,7 +255,9 @@ impl LibraryManager {
     )> {
         let profile_id = self.profile_id().await;
         let fetch_limit = limit.saturating_add(1);
-        let db_cursor = cursor.map(|cursor| (cursor.sort_value, cursor.tie_breaker.as_str()));
+        let db_cursor = cursor
+            .map(|c| c.tie_breaker.parse::<i64>().map(|id| (c.sort_value, id)))
+            .transpose()?;
         let (mut rows, total) = if cursor.is_none() {
             let (rows, total) = tokio::try_join!(
                 prog_repo::get_library_history_page_after(
@@ -301,15 +287,14 @@ impl LibraryManager {
         if has_more {
             rows.truncate(limit as usize);
         }
-        let next_cursor = has_more.then(|| {
-            let last = rows
-                .last()
-                .expect("cursor page cannot be empty when has_more");
-            LibraryPageCursor {
+        let next_cursor = if has_more {
+            rows.last().map(|last| LibraryPageCursor {
                 sort_value: last.watched_at,
-                tie_breaker: last.id.clone(),
-            }
-        });
+                tie_breaker: last.id.to_string(),
+            })
+        } else {
+            None
+        };
         Ok((
             rows.into_iter().map(history_row_to_entry).collect(),
             next_cursor,
@@ -317,9 +302,9 @@ impl LibraryManager {
         ))
     }
 
-    pub async fn get_anime(&self, anilist_id: i32) -> Option<LibraryAnime> {
+    pub async fn get_anime(&self, id: i32) -> Option<LibraryAnime> {
         let profile_id = self.profile_id().await;
-        let row = lib_repo::get_item(&self.pool, &profile_id, anilist_id as i64)
+        let row = lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64)
             .await
             .ok()??;
         Some(row_to_anime(row))
@@ -327,206 +312,592 @@ impl LibraryManager {
 
     pub async fn upsert_anime(&self, req: UpsertLibraryAnimeRequest) -> Result<LibraryAnime> {
         let profile_id = self.profile_id().await;
-        let now = super::types::now_ms();
+        let now = now_ms();
+        let anilist_id = (req.anilist_id > 0).then_some(req.anilist_id as i64);
+        let mal_id = req.mal_id.filter(|&v| v > 0);
 
-        let existing = lib_repo::get_item(&self.pool, &profile_id, req.anilist_id as i64).await?;
+        let mut tx = self.pool.begin().await?;
+        ensure_profile_row_tx(&mut tx, &profile_id, now).await?;
+        let existing =
+            lib_repo::find_existing_tx(&mut tx, &profile_id, anilist_id, mal_id).await?;
 
-        let status = req
-            .status
-            .map(|value| value.to_string_value())
-            .or_else(|| existing.as_ref().map(|r| r.status.clone()))
-            .unwrap_or_else(|| LibraryStatus::Watching.to_string_value());
+        let (status, favorite_from_status) = match req.status {
+            Some(LibraryStatus::Favorite) => (
+                existing
+                    .as_ref()
+                    .map(|r| r.status.clone())
+                    .unwrap_or_else(|| "PLANNING".to_string()),
+                true,
+            ),
+            Some(other) => (other.to_db_status().to_string(), false),
+            None => (
+                existing
+                    .as_ref()
+                    .map(|r| r.status.clone())
+                    .unwrap_or_else(|| "PLANNING".to_string()),
+                false,
+            ),
+        };
+
         let is_favorite = match req.favorite {
             Some(true) => 1,
             Some(false) => 0,
-            None => existing.as_ref().map(|r| r.is_favorite).unwrap_or(0),
+            None => {
+                if favorite_from_status {
+                    1
+                } else {
+                    existing.as_ref().map(|r| r.is_favorite).unwrap_or(0)
+                }
+            }
         };
 
-        let row = lib_repo::LibraryItemRow {
-            id: existing
-                .as_ref()
-                .map(|r| r.id.clone())
-                .unwrap_or_else(gen_id),
+        let total_episodes = req
+            .total_episodes
+            .map(|v| v as i64)
+            .or_else(|| existing.as_ref().and_then(|r| r.total_episodes));
+        let progress = req
+            .episodes_watched
+            .map(|v| v.max(0) as i64)
+            .or_else(|| existing.as_ref().map(|r| r.progress))
+            .unwrap_or(0);
+        let score = req
+            .score
+            .map(|s| ((s.clamp(0.0, 10.0) * 10.0).round()) / 10.0)
+            .or_else(|| existing.as_ref().map(|r| r.score))
+            .unwrap_or(0.0);
+        let rewatch_count = req
+            .rewatch_count
+            .map(|v| v.max(0) as i64)
+            .or_else(|| existing.as_ref().map(|r| r.rewatch_count))
+            .unwrap_or(0);
+        let notes = req
+            .notes
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .or_else(|| existing.as_ref().and_then(|r| r.notes.clone()));
+        let started_at = req
+            .started_at
+            .or_else(|| existing.as_ref().and_then(|r| r.started_at))
+            .or_else(|| (status == "WATCHING" || progress > 0).then_some(now));
+        let completed_at = req
+            .completed_at
+            .or_else(|| existing.as_ref().and_then(|r| r.completed_at))
+            .or_else(|| (status == "COMPLETED").then_some(now));
+
+        let row = lib_repo::LibraryEntryRow {
+            id: existing.as_ref().map(|r| r.id).unwrap_or(0),
             profile_id: profile_id.clone(),
-            anilist_id: req.anilist_id as i64,
+            anilist_id: anilist_id.or_else(|| existing.as_ref().and_then(|r| r.anilist_id)),
+            mal_id: mal_id.or_else(|| existing.as_ref().and_then(|r| r.mal_id)),
             title: req.title,
-            poster: Some(req.poster),
-            banner: req
+            cover_url: if req.poster.is_empty() {
+                existing.as_ref().and_then(|r| r.cover_url.clone())
+            } else {
+                Some(req.poster)
+            },
+            banner_url: req
                 .banner
-                .or_else(|| existing.as_ref().and_then(|r| r.banner.clone())),
-            total_episodes: req
-                .total_episodes
-                .map(|v| v as i64)
-                .or_else(|| existing.as_ref().and_then(|r| r.total_episodes)),
+                .or_else(|| existing.as_ref().and_then(|r| r.banner_url.clone())),
             source_id: req
                 .source_id
                 .or_else(|| existing.as_ref().and_then(|r| r.source_id.clone())),
             status,
+            progress,
+            total_episodes,
+            score,
             is_favorite,
-            progress_json: existing
+            rewatch_count,
+            notes,
+            current_episode: existing
                 .as_ref()
-                .map(|r| r.progress_json.clone())
-                .unwrap_or_else(|| "{}".to_string()),
+                .map(|r| r.current_episode.max(progress))
+                .unwrap_or(progress),
+            episode_title: existing.as_ref().and_then(|r| r.episode_title.clone()),
+            source_episode: existing.as_ref().and_then(|r| r.source_episode.clone()),
+            last_position_ms: existing.as_ref().map(|r| r.last_position_ms).unwrap_or(0),
+            duration_ms: existing.as_ref().map(|r| r.duration_ms).unwrap_or(0),
+            started_at,
+            completed_at,
             added_at: existing.as_ref().map(|r| r.added_at).unwrap_or(now),
             updated_at: now,
         };
 
-        lib_repo::upsert_item(&self.pool, &row).await?;
-        Ok(row_to_anime(row))
+        let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        tx.commit().await?;
+        Ok(row_to_anime(saved))
     }
 
     pub async fn patch_anime(
         &self,
-        anilist_id: i32,
+        id: i32,
         patch: PatchLibraryAnimeRequest,
     ) -> Result<Option<LibraryAnime>> {
+        self.patch_entry(
+            id,
+            PatchLibraryEntryRequest {
+                base: patch,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    pub async fn patch_entry(
+        &self,
+        id: i32,
+        patch: PatchLibraryEntryRequest,
+    ) -> Result<Option<LibraryAnime>> {
         let profile_id = self.profile_id().await;
-        let Some(mut row) = lib_repo::get_item(&self.pool, &profile_id, anilist_id as i64).await?
+        let mut tx = self.pool.begin().await?;
+        let Some(mut row) =
+            lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64).await?
         else {
             return Ok(None);
         };
 
-        let now = super::types::now_ms();
-        if let Some(title) = patch.title {
+        let now = now_ms();
+        let base = patch.base;
+        if let Some(title) = base.title {
             row.title = title;
         }
-        if let Some(poster) = patch.poster {
-            row.poster = Some(poster);
+        if let Some(poster) = base.poster {
+            row.cover_url = Some(poster);
         }
-        if let Some(banner) = patch.banner {
-            row.banner = Some(banner);
+        if let Some(banner) = base.banner {
+            row.banner_url = Some(banner);
         }
-        if let Some(total) = patch.total_episodes {
-            row.total_episodes = Some(total as i64);
+        if let Some(total) = base.total_episodes {
+            row.total_episodes = (total > 0).then_some(total as i64);
         }
-        if let Some(source_id) = patch.source_id {
+        if let Some(source_id) = base.source_id {
             row.source_id = Some(source_id);
         }
-        if let Some(progress) = patch.progress {
-            row.progress_json = serde_json::to_string(&progress).unwrap_or_default();
+        if let Some(mal_id) = patch.mal_id {
+            row.mal_id = (mal_id > 0).then_some(mal_id);
         }
-        if let Some(status) = patch.status {
-            row.status = status.to_string_value();
+        if let Some(progress_obj) = base.progress {
+            if let Some(ep) = progress_obj.current_episode {
+                row.current_episode = ep.round().max(0.0) as i64;
+            }
+            if let Some(max_w) = progress_obj
+                .watched_episodes
+                .iter()
+                .filter(|v| v.is_finite() && **v > 0.0)
+                .map(|v| v.round() as i64)
+                .max()
+            {
+                row.progress = max_w;
+            }
+            if progress_obj.episode_title.is_some() {
+                row.episode_title = progress_obj.episode_title;
+            }
+            if progress_obj.source_episode.is_some() {
+                row.source_episode = progress_obj.source_episode;
+            }
+            if let Some(sec) = progress_obj.current_time {
+                row.last_position_ms = (sec.max(0.0) * 1000.0).round() as i64;
+            }
+            if let Some(dur) = progress_obj.duration {
+                row.duration_ms = (dur.max(0.0) * 1000.0).round() as i64;
+            }
         }
-        if let Some(fav) = patch.favorite {
+        if let Some(ep_watched) = patch.episodes_watched {
+            let clamped = if let Some(tot) = row.total_episodes.filter(|&v| v > 0) {
+                (ep_watched.max(0) as i64).min(tot)
+            } else {
+                ep_watched.max(0) as i64
+            };
+            row.progress = clamped;
+            if row.current_episode < clamped {
+                row.current_episode = clamped;
+            }
+            if clamped > 0 && row.started_at.is_none() {
+                row.started_at = Some(now);
+            }
+            if let Some(tot) = row.total_episodes.filter(|&v| v > 0) {
+                if clamped >= tot && base.status.is_none() {
+                    row.status = "COMPLETED".to_string();
+                    if row.completed_at.is_none() {
+                        row.completed_at = Some(now);
+                    }
+                }
+            }
+        }
+        if let Some(curr) = patch.current_episode {
+            row.current_episode = curr.max(0) as i64;
+        }
+        if let Some(pos_ms) = patch.last_position_ms {
+            row.last_position_ms = pos_ms.max(0);
+        }
+        if let Some(dur_ms) = patch.duration_ms {
+            row.duration_ms = dur_ms.max(0);
+        }
+        if let Some(score) = patch.score {
+            row.score = ((score.clamp(0.0, 10.0) * 10.0).round()) / 10.0;
+        }
+        if let Some(rewatch) = patch.rewatch_count {
+            row.rewatch_count = rewatch.max(0) as i64;
+        }
+        if let Some(notes) = patch.notes {
+            let trimmed = notes.trim().to_string();
+            row.notes = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
+        }
+        if let Some(status) = base.status {
+            if status == LibraryStatus::Favorite {
+                row.is_favorite = 1;
+            } else {
+                let db_status = status.to_db_status().to_string();
+                if db_status == "WATCHING" && row.started_at.is_none() {
+                    row.started_at = Some(now);
+                }
+                if db_status == "COMPLETED" {
+                    if row.completed_at.is_none() {
+                        row.completed_at = Some(now);
+                    }
+                    if row.started_at.is_none() {
+                        row.started_at = Some(now);
+                    }
+                    if let Some(tot) = row.total_episodes.filter(|&v| v > 0) {
+                        if row.progress < tot && patch.episodes_watched.is_none() {
+                            row.progress = tot;
+                        }
+                    }
+                }
+                row.status = db_status;
+            }
+        }
+        if let Some(fav) = base.favorite {
             row.is_favorite = if fav { 1 } else { 0 };
+        }
+        if let Some(started_at) = patch.started_at {
+            row.started_at = started_at;
+        }
+        if let Some(completed_at) = patch.completed_at {
+            row.completed_at = completed_at;
+        }
+
+        row.updated_at = now;
+        let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        tx.commit().await?;
+        Ok(Some(row_to_anime(saved)))
+    }
+
+    pub async fn increment_episode(&self, id: i32) -> Result<Option<LibraryAnime>> {
+        let profile_id = self.profile_id().await;
+        let now = now_ms();
+        let mut tx = self.pool.begin().await?;
+        let Some(mut row) =
+            lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64).await?
+        else {
+            return Ok(None);
+        };
+
+        let next_ep = match row.total_episodes.filter(|&v| v > 0) {
+            Some(tot) => (row.progress + 1).min(tot),
+            None => row.progress + 1,
+        };
+        let advanced = next_ep > row.progress;
+        row.progress = next_ep;
+        row.current_episode = next_ep;
+        row.last_position_ms = 0;
+
+        if row.started_at.is_none() {
+            row.started_at = Some(now);
+        }
+        if let Some(tot) = row.total_episodes.filter(|&v| v > 0) {
+            if row.progress >= tot {
+                row.status = "COMPLETED".to_string();
+                if row.completed_at.is_none() {
+                    row.completed_at = Some(now);
+                }
+            } else if row.status == "PLANNING" {
+                row.status = "WATCHING".to_string();
+            }
+        } else if row.status == "PLANNING" {
+            row.status = "WATCHING".to_string();
         }
         row.updated_at = now;
 
-        lib_repo::upsert_item(&self.pool, &row).await?;
-        Ok(Some(row_to_anime(row)))
-    }
-
-    pub async fn delete_anime(&self, anilist_id: i32) -> Result<bool> {
-        let profile_id = self.profile_id().await;
-        let deleted_item =
-            lib_repo::delete_item(&self.pool, &profile_id, anilist_id as i64).await?;
-        let deleted_progress =
-            prog_repo::delete_for_anime(&self.pool, &profile_id, anilist_id as i64).await?;
-        Ok(deleted_item || deleted_progress > 0)
-    }
-
-    pub async fn update_progress(&self, req: LibraryProgressRequest) -> Result<LibraryAnime> {
-        let profile_id = self.profile_id().await;
-        let now = super::types::now_ms();
-
-        let current_time = req.current_time.unwrap_or(0.0);
-        let duration = req.duration.unwrap_or(0.0);
-        let progress_percent = if duration > 0.0 {
-            (current_time / duration * 100.0).min(100.0)
-        } else {
-            0.0
-        };
-        let completed = req.completed.unwrap_or(progress_percent >= 90.0);
-
-        // Save watch progress entry
-        let progress_row = prog_repo::WatchProgressRow {
-            id: gen_id(),
-            profile_id: profile_id.clone(),
-            anilist_id: req.anilist_id as i64,
-            episode_number: req.episode_number,
-            episode_title: req.episode_title.clone(),
-            source_episode: req.source_episode.clone(),
-            current_time,
-            duration: Some(duration),
-            progress_percent: Some(progress_percent),
-            completed: if completed { 1 } else { 0 },
-            source_id: req.source_id.clone(),
-            watched_at: now,
-        };
-        prog_repo::upsert_progress(&self.pool, &progress_row).await?;
-
-        // Upsert library item
-        let existing = lib_repo::get_item(&self.pool, &profile_id, req.anilist_id as i64).await?;
-
-        let mut progress: LibraryProgress = existing
-            .as_ref()
-            .and_then(|r| serde_json::from_str(&r.progress_json).ok())
-            .unwrap_or_default();
-
-        progress.current_episode = Some(req.episode_number);
-        progress.episode_title = req.episode_title;
-        progress.source_episode = req.source_episode;
-        progress.current_time = Some(current_time);
-        progress.duration = Some(duration);
-        progress.started = true;
-        progress.completed = completed;
-
-        if completed && !progress.watched_episodes.contains(&req.episode_number) {
-            progress.watched_episodes.push(req.episode_number);
-            progress
-                .watched_episodes
-                .sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        if advanced {
+            let _ = prog_repo::append_completed_history_tx(
+                &mut tx,
+                &profile_id,
+                saved.id,
+                next_ep,
+                None,
+                0,
+                saved.duration_ms,
+                now,
+            )
+            .await?;
         }
+        tx.commit().await?;
+        Ok(Some(row_to_anime(saved)))
+    }
 
-        let status = if completed {
-            let total = req.total_episodes.or(existing
-                .as_ref()
-                .and_then(|r| r.total_episodes.map(|v| v as i32)));
-            if let Some(total) = total.filter(|&count| count > 0) {
-                if progress.watched_episodes.len() >= total as usize {
-                    "completed"
-                } else {
-                    "watching"
-                }
-            } else {
-                "watching"
-            }
+    pub async fn delete_anime(&self, id: i32) -> Result<bool> {
+        let profile_id = self.profile_id().await;
+        lib_repo::delete_item(&self.pool, &profile_id, id as i64).await
+    }
+
+    pub async fn delete_history_entry(&self, history_id: i64) -> Result<bool> {
+        let profile_id = self.profile_id().await;
+        prog_repo::delete_history_item(&self.pool, &profile_id, history_id).await
+    }
+
+    /// Backward-compatible wrapper used by Lua runtime plugins.
+    pub async fn update_progress(&self, req: LibraryProgressRequest) -> Result<LibraryAnime> {
+        Ok(self.scrobble_progress(req).await?.entry)
+    }
+
+    /// Deterministic atomic scrobbler (Taiga / Seanime style).
+    /// Runs in a single SQLite transaction.
+    pub async fn scrobble_progress(&self, req: LibraryProgressRequest) -> Result<ScrobbleResult> {
+        let profile_id = self.profile_id().await;
+        let now = now_ms();
+        let anilist_id = (req.anilist_id > 0).then_some(req.anilist_id as i64);
+        let mal_id = req.mal_id.filter(|&v| v > 0);
+
+        let episode = if req.episode_number.is_finite() && req.episode_number > 0.0 {
+            req.episode_number.round() as i64
         } else {
-            match existing.as_ref().map(|r| r.status.as_str()) {
-                Some("planned") | None => "watching",
-                Some(other) => other,
-            }
+            1
         };
 
-        let row = lib_repo::LibraryItemRow {
-            id: existing
-                .as_ref()
-                .map(|r| r.id.clone())
-                .unwrap_or_else(gen_id),
+        let position_ms = req
+            .position_ms
+            .unwrap_or_else(|| {
+                req.current_time
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|secs| (secs * 1000.0).round() as i64)
+                    .unwrap_or(0)
+            })
+            .max(0);
+
+        let duration_ms = req
+            .duration_ms
+            .unwrap_or_else(|| {
+                req.duration
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|secs| (secs * 1000.0).round() as i64)
+                    .unwrap_or(0)
+            })
+            .max(0);
+
+        let threshold_reached = should_scrobble(req.completed, position_ms, duration_ms);
+
+        let mut tx = self.pool.begin().await?;
+        ensure_profile_row_tx(&mut tx, &profile_id, now).await?;
+        let existing =
+            lib_repo::find_existing_tx(&mut tx, &profile_id, anilist_id, mal_id).await?;
+
+        let existing_progress = existing.as_ref().map(|r| r.progress).unwrap_or(0);
+        let total_episodes = req
+            .total_episodes
+            .filter(|&v| v > 0)
+            .map(|v| v as i64)
+            .or_else(|| existing.as_ref().and_then(|r| r.total_episodes));
+
+        let new_progress = if threshold_reached {
+            existing_progress.max(episode)
+        } else {
+            existing_progress
+        };
+
+        let existing_status = existing
+            .as_ref()
+            .map(|r| r.status.as_str())
+            .unwrap_or("PLANNING");
+
+        let new_status = if threshold_reached {
+            if let Some(tot) = total_episodes.filter(|&v| v > 0) {
+                if new_progress >= tot {
+                    "COMPLETED"
+                } else if existing_status == "PLANNING" {
+                    "WATCHING"
+                } else {
+                    existing_status
+                }
+            } else if existing_status == "PLANNING" {
+                "WATCHING"
+            } else {
+                existing_status
+            }
+        } else if existing_status == "PLANNING" {
+            "WATCHING"
+        } else {
+            existing_status
+        };
+
+        let started_at = existing
+            .as_ref()
+            .and_then(|r| r.started_at)
+            .or(Some(now));
+        let completed_at = if new_status == "COMPLETED" {
+            existing.as_ref().and_then(|r| r.completed_at).or(Some(now))
+        } else {
+            existing.as_ref().and_then(|r| r.completed_at)
+        };
+
+        let stored_position_ms = if threshold_reached { 0 } else { position_ms };
+
+        let row = lib_repo::LibraryEntryRow {
+            id: existing.as_ref().map(|r| r.id).unwrap_or(0),
             profile_id: profile_id.clone(),
-            anilist_id: req.anilist_id as i64,
+            anilist_id: anilist_id.or_else(|| existing.as_ref().and_then(|r| r.anilist_id)),
+            mal_id: mal_id.or_else(|| existing.as_ref().and_then(|r| r.mal_id)),
             title: req.title,
-            poster: Some(req.poster),
-            banner: req
+            cover_url: if req.poster.is_empty() {
+                existing.as_ref().and_then(|r| r.cover_url.clone())
+            } else {
+                Some(req.poster)
+            },
+            banner_url: req
                 .banner
-                .or_else(|| existing.as_ref().and_then(|r| r.banner.clone())),
-            total_episodes: req
-                .total_episodes
-                .map(|v| v as i64)
-                .or(existing.as_ref().and_then(|r| r.total_episodes)),
+                .or_else(|| existing.as_ref().and_then(|r| r.banner_url.clone())),
             source_id: req
                 .source_id
-                .or(existing.as_ref().and_then(|r| r.source_id.clone())),
-            status: status.to_string(),
+                .or_else(|| existing.as_ref().and_then(|r| r.source_id.clone())),
+            status: new_status.to_string(),
+            progress: new_progress,
+            total_episodes,
+            score: existing.as_ref().map(|r| r.score).unwrap_or(0.0),
             is_favorite: existing.as_ref().map(|r| r.is_favorite).unwrap_or(0),
-            progress_json: serde_json::to_string(&progress).unwrap_or_else(|_| "{}".to_string()),
+            rewatch_count: existing.as_ref().map(|r| r.rewatch_count).unwrap_or(0),
+            notes: existing.as_ref().and_then(|r| r.notes.clone()),
+            current_episode: episode,
+            episode_title: req.episode_title.clone(),
+            source_episode: req
+                .source_episode
+                .or_else(|| existing.as_ref().and_then(|r| r.source_episode.clone())),
+            last_position_ms: stored_position_ms,
+            duration_ms,
+            started_at,
+            completed_at,
             added_at: existing.as_ref().map(|r| r.added_at).unwrap_or(now),
             updated_at: now,
         };
 
-        lib_repo::upsert_item(&self.pool, &row).await?;
-        Ok(row_to_anime(row))
+        let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+
+        let mut scrobbled = false;
+        if threshold_reached {
+            let inserted_history = prog_repo::append_completed_history_tx(
+                &mut tx,
+                &profile_id,
+                saved.id,
+                episode,
+                req.episode_title.as_deref(),
+                position_ms,
+                duration_ms,
+                now,
+            )
+            .await?;
+            scrobbled = inserted_history || new_progress > existing_progress;
+        }
+
+        tx.commit().await?;
+
+        let status_out = saved.status.clone();
+        let progress_out = saved.progress as i32;
+        let entry = row_to_anime(saved);
+        Ok(ScrobbleResult {
+            scrobbled,
+            episode: episode as i32,
+            status: status_out,
+            progress: progress_out,
+            entry,
+        })
+    }
+
+    // ========================================================================
+    // Export / Import / Backups
+    // ========================================================================
+
+    pub async fn export(&self, format: ExportFormat) -> Result<(Vec<u8>, &'static str, String)> {
+        let profile_id = self.profile_id().await;
+        let entries = lib_repo::get_by_profile(&self.pool, &profile_id).await?;
+        let date_tag = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let filename = format.filename(&date_tag);
+
+        let bytes = match format {
+            ExportFormat::MalXml => backup::export_mal_xml(&entries, "Waluna").into_bytes(),
+            ExportFormat::MalXmlGz => {
+                let xml = backup::export_mal_xml(&entries, "Waluna");
+                backup::gzip_bytes(xml.as_bytes())?
+            }
+            ExportFormat::AnilistJson => {
+                let history = prog_repo::get_all_history_for_profile(&self.pool, &profile_id).await?;
+                backup::export_anilist_json(&profile_id, &entries, &history)?.into_bytes()
+            }
+        };
+
+        Ok((bytes, format.content_type(), filename))
+    }
+
+    pub async fn import_anilist(&self, req: ImportAnilistRequest) -> Result<ImportReport> {
+        let profile_id = self.profile_id().await;
+        let bundle = backup::fetch_anilist_user_list(&req.username).await?;
+        backup::apply_import_bundle(&self.pool, &profile_id, bundle, req.mode).await
+    }
+
+    pub async fn import_file(&self, req: ImportFileRequest) -> Result<ImportReport> {
+        let profile_id = self.profile_id().await;
+        let raw_bytes = backup::decode_file_import_payload(&req)?;
+        let bundle = backup::parse_import_file(&raw_bytes, req.format.as_deref())?;
+        backup::apply_import_bundle(&self.pool, &profile_id, bundle, req.mode).await
+    }
+
+    pub async fn get_backup_config(&self) -> BackupConfigResponse {
+        let config = backup::load_backup_config(&self.pool).await;
+        let data_dir = self.effective_data_dir();
+        let backups_dir = backup::backups_directory(&data_dir)
+            .to_string_lossy()
+            .to_string();
+        let files = backup::list_backup_files(&data_dir);
+        BackupConfigResponse {
+            config,
+            backups_dir,
+            files,
+        }
+    }
+
+    pub async fn update_backup_config(
+        &self,
+        req: UpdateBackupConfigRequest,
+    ) -> Result<BackupConfigResponse> {
+        let mut config = backup::load_backup_config(&self.pool).await;
+        if let Some(enabled) = req.enabled {
+            config.enabled = enabled;
+        }
+        if let Some(interval) = req.interval {
+            config.interval = interval;
+        }
+        if let Some(format) = req.format {
+            config.format = format;
+        }
+        if let Some(max_files) = req.max_files {
+            config.max_files = max_files.clamp(5, 7);
+        }
+        backup::save_backup_config(&self.pool, &config).await?;
+        Ok(self.get_backup_config().await)
+    }
+
+    pub async fn run_backup(&self, force: bool) -> Result<BackupRunResult> {
+        let profile_id = self.profile_id().await;
+        let data_dir = self.effective_data_dir();
+        backup::run_backup_if_needed(&self.pool, &profile_id, &data_dir, force).await
+    }
+
+    pub async fn run_scheduled_backup_check(&self) {
+        if let Err(error) = self.run_backup(false).await {
+            tracing::warn!(%error, "Periodic library backup failed");
+        }
     }
 
     async fn list_anime(&self, profile_id: &str) -> Result<Vec<LibraryAnime>> {
@@ -536,9 +907,40 @@ impl LibraryManager {
 
     async fn list_history(&self, profile_id: &str, limit: i64) -> Result<Vec<LibraryHistoryEntry>> {
         let rows =
-            prog_repo::get_library_history_page(&self.pool, profile_id, 0, limit, "").await?;
+            prog_repo::get_library_history_page_after(&self.pool, profile_id, None, limit, "")
+                .await?;
         Ok(rows.into_iter().map(history_row_to_entry).collect())
     }
+}
+
+async fn ensure_profile_row_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    profile_id: &str,
+    now: i64,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO profiles (id, name, created_at, updated_at) VALUES (?, 'Principal', ?, ?)",
+    )
+    .bind(profile_id)
+    .bind(now)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub fn should_scrobble(explicit_completed: Option<bool>, position_ms: i64, duration_ms: i64) -> bool {
+    if explicit_completed == Some(true) {
+        return true;
+    }
+    if duration_ms <= 0 {
+        return false;
+    }
+    let percent = position_ms.saturating_mul(100) / duration_ms;
+    if percent >= 85 {
+        return true;
+    }
+    duration_ms > 180_000 && duration_ms.saturating_sub(position_ms) <= 120_000
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -551,9 +953,15 @@ pub struct LibrarySnapshot {
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryCounts {
-    pub favorites: i64,
+    pub continue_watching: i64,
+    pub watching: i64,
     pub planned: i64,
+    pub completed: i64,
+    pub paused: i64,
+    pub dropped: i64,
+    pub favorites: i64,
     pub history: i64,
+    pub total: i64,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -570,18 +978,63 @@ pub struct LibraryCalendarHistory {
     pub episode_number: f64,
 }
 
-fn row_to_anime(row: lib_repo::LibraryItemRow) -> LibraryAnime {
-    let progress: LibraryProgress = serde_json::from_str(&row.progress_json).unwrap_or_default();
-    let status = parse_status(&row.status);
+fn row_to_anime(row: lib_repo::LibraryEntryRow) -> LibraryAnime {
+    let status = LibraryStatus::from_db_status(&row.status);
+    let poster = row.cover_url.clone().unwrap_or_default();
+    let watched_count = row.progress.max(0) as i32;
+    let watched_episodes: Vec<f64> = if watched_count > 0 {
+        (1..=watched_count.min(2000)).map(|ep| ep as f64).collect()
+    } else {
+        Vec::new()
+    };
+    let current_ep_opt = if row.current_episode > 0 {
+        Some(row.current_episode as f64)
+    } else if row.progress > 0 {
+        Some(row.progress as f64)
+    } else {
+        None
+    };
+    let current_time_sec = (row.last_position_ms as f64) / 1000.0;
+    let duration_sec = (row.duration_ms as f64) / 1000.0;
+    let ep_completed = row.status == "COMPLETED"
+        || (row.current_episode > 0
+            && row.progress >= row.current_episode
+            && row.last_position_ms == 0);
+    let started = row.current_episode > 0 || row.progress > 0 || row.last_position_ms > 0;
+
+    let progress = LibraryProgress {
+        watched_episodes,
+        current_episode: current_ep_opt,
+        episode_title: row.episode_title.clone(),
+        source_episode: row.source_episode.clone(),
+        current_time: Some(current_time_sec),
+        duration: Some(duration_sec),
+        completed: ep_completed,
+        started,
+    };
+
+    let anilist_id = row.anilist_id.unwrap_or(row.id) as i32;
 
     LibraryAnime {
-        anilist_id: row.anilist_id as i32,
+        entry_id: row.id,
+        anilist_id,
+        mal_id: row.mal_id,
         title: row.title,
-        poster: row.poster.unwrap_or_default(),
-        banner: row.banner,
+        poster: poster.clone(),
+        cover_url: poster,
+        banner: row.banner_url,
         total_episodes: row.total_episodes.map(|v| v as i32),
         source_id: row.source_id,
         progress,
+        episodes_watched: watched_count,
+        current_episode: row.current_episode.max(0) as i32,
+        last_position_ms: row.last_position_ms.max(0),
+        duration_ms: row.duration_ms.max(0),
+        score: row.score,
+        rewatch_count: row.rewatch_count.max(0) as i32,
+        notes: row.notes,
+        started_at: row.started_at,
+        completed_at: row.completed_at,
         status,
         favorite: row.is_favorite != 0,
         updated_at: row.updated_at,
@@ -590,45 +1043,227 @@ fn row_to_anime(row: lib_repo::LibraryItemRow) -> LibraryAnime {
 }
 
 fn history_row_to_entry(row: prog_repo::LibraryHistoryRow) -> LibraryHistoryEntry {
+    let current_time = (row.position_ms as f64) / 1000.0;
+    let duration = (row.duration_ms as f64) / 1000.0;
+    let progress_percent = if row.completed != 0 {
+        100.0
+    } else if row.duration_ms > 0 {
+        ((row.position_ms as f64 / row.duration_ms as f64) * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
     LibraryHistoryEntry {
-        id: row.id,
-        anilist_id: row.anilist_id as i32,
+        id: row.id.to_string(),
+        history_id: row.id,
+        entry_id: row.entry_id,
+        anilist_id: row.anilist_id.unwrap_or(row.entry_id) as i32,
+        mal_id: row.mal_id,
         title: row.title,
-        poster: row.poster,
-        banner: row.banner,
-        episode_number: row.episode_number,
+        poster: row.cover_url.clone(),
+        cover_url: row.cover_url,
+        banner: row.banner_url,
+        episode_number: row.episode as f64,
         episode_title: row.episode_title,
         source_episode: row.source_episode,
-        current_time: row.current_time,
-        duration: row.duration.unwrap_or(0.0),
-        progress_percent: row.progress_percent.unwrap_or(0.0),
+        current_time,
+        duration,
+        position_ms: row.position_ms,
+        duration_ms: row.duration_ms,
+        progress_percent,
+        completed: row.completed != 0,
         source_id: row.source_id,
         watched_at: row.watched_at,
     }
 }
 
-fn parse_status(s: &str) -> LibraryStatus {
-    match s {
-        "watching" => LibraryStatus::Watching,
-        "planned" => LibraryStatus::Planned,
-        "completed" => LibraryStatus::Completed,
-        "paused" => LibraryStatus::Paused,
-        "dropped" => LibraryStatus::Dropped,
-        "favorite" => LibraryStatus::Favorite,
-        _ => LibraryStatus::Watching,
-    }
-}
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-impl LibraryStatus {
-    pub fn to_string_value(&self) -> String {
-        match self {
-            Self::Watching => "watching",
-            Self::Planned => "planned",
-            Self::Completed => "completed",
-            Self::Paused => "paused",
-            Self::Dropped => "dropped",
-            Self::Favorite => "favorite",
-        }
-        .to_string()
+    use super::*;
+
+    async fn setup_manager() -> LibraryManager {
+        let options = SqliteConnectOptions::new()
+            .filename(":memory:")
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../../migrations/001_initial_schema.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../../migrations/006_library_v2.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let profiles = ProfileManager::new_with_pool(pool.clone());
+        profiles.initialize_or_default().await.unwrap();
+        LibraryManager::new_with_pool(pool, profiles)
+    }
+
+    #[test]
+    fn scrobble_threshold_matches_85_percent_or_120s_remaining() {
+        assert!(!should_scrobble(None, 500_000, 1_440_000)); // ~34%
+        assert!(should_scrobble(None, 1_224_000, 1_440_000)); // 85%
+        assert!(should_scrobble(None, 1_330_000, 1_440_000)); // 110s left, > 180s
+        assert!(!should_scrobble(None, 80_000, 120_000)); // short video (<= 180s), 66%
+        assert!(should_scrobble(Some(true), 10_000, 1_440_000)); // explicit completed
+    }
+
+    #[tokio::test]
+    async fn atomic_scrobble_promotes_status_dedupes_history_and_never_regresses() {
+        let mgr = setup_manager().await;
+
+        // Add anime as PLANNING
+        mgr.upsert_anime(UpsertLibraryAnimeRequest {
+            anilist_id: 100,
+            mal_id: Some(200),
+            title: "Frieren".to_string(),
+            poster: "poster.jpg".to_string(),
+            banner: None,
+            total_episodes: Some(2),
+            source_id: Some("animefire".to_string()),
+            status: Some(LibraryStatus::Planned),
+            favorite: Some(false),
+            score: None,
+            episodes_watched: None,
+            rewatch_count: None,
+            notes: None,
+            started_at: None,
+            completed_at: None,
+        })
+        .await
+        .unwrap();
+
+        // Watch ep 1 to 50% -> transitions PLANNING -> WATCHING, not scrobbled
+        let mid = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 100,
+                mal_id: Some(200),
+                title: "Frieren".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(2),
+                source_id: Some("animefire".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: Some("Journey's End".to_string()),
+                current_time: Some(720.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(!mid.scrobbled);
+        assert_eq!(mid.status, "WATCHING");
+        assert_eq!(mid.progress, 0);
+        assert_eq!(mid.entry.last_position_ms, 720_000);
+        assert!(mid.entry.started_at.is_some());
+
+        // Reach 86% on ep 1 -> scrobbles ep 1, logs 1 history entry, resets last_position_ms
+        let scrobble1 = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 100,
+                mal_id: Some(200),
+                title: "Frieren".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(2),
+                source_id: Some("animefire".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: Some("Journey's End".to_string()),
+                current_time: Some(1240.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(scrobble1.scrobbled);
+        assert_eq!(scrobble1.progress, 1);
+        assert_eq!(scrobble1.status, "WATCHING");
+        assert_eq!(scrobble1.entry.last_position_ms, 0);
+        assert_eq!(mgr.history().await.len(), 1);
+
+        // Repeat scrobble within 30 minutes -> deduped (no second history row)
+        let dup = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 100,
+                mal_id: Some(200),
+                title: "Frieren".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(2),
+                source_id: Some("animefire".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: Some("Journey's End".to_string()),
+                current_time: Some(1350.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(!dup.scrobbled);
+        assert_eq!(mgr.history().await.len(), 1);
+
+        // Finish ep 2 -> auto-promotes to COMPLETED and sets completed_at
+        let scrobble2 = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 100,
+                mal_id: Some(200),
+                title: "Frieren".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(2),
+                source_id: Some("animefire".to_string()),
+                source_episode: None,
+                episode_number: 2.0,
+                episode_title: None,
+                current_time: Some(1350.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(scrobble2.scrobbled);
+        assert_eq!(scrobble2.progress, 2);
+        assert_eq!(scrobble2.status, "COMPLETED");
+        assert!(scrobble2.entry.completed_at.is_some());
+
+        // Rewatching ep 1 must NEVER regress progress from 2 back to 1
+        let rewatch = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 100,
+                mal_id: Some(200),
+                title: "Frieren".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(2),
+                source_id: Some("animefire".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: None,
+                current_time: Some(1350.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: Some(true),
+            })
+            .await
+            .unwrap();
+        assert_eq!(rewatch.progress, 2);
+        assert_eq!(rewatch.status, "COMPLETED");
     }
 }

@@ -1,7 +1,7 @@
 import { createServerFn } from "./client-fn";
 import { rustFetch as fetch, getApiUrl } from "./utils";
 
-type LibraryStatus =
+export type LibraryStatus =
 	| "watching"
 	| "planned"
 	| "completed"
@@ -9,7 +9,9 @@ type LibraryStatus =
 	| "dropped"
 	| "favorite";
 
-interface LibraryProgress {
+export type EditableLibraryStatus = Exclude<LibraryStatus, "favorite">;
+
+export interface LibraryProgress {
 	watchedEpisodes: number[];
 	currentEpisode?: number;
 	episodeTitle?: string;
@@ -21,13 +23,25 @@ interface LibraryProgress {
 }
 
 export interface LibraryAnime {
+	entryId?: number;
 	anilistId: number;
+	malId?: number;
 	title: string;
 	poster: string;
+	coverUrl?: string;
 	banner?: string;
 	totalEpisodes?: number;
 	sourceId?: string;
 	progress: LibraryProgress;
+	episodesWatched?: number;
+	currentEpisode?: number;
+	lastPositionMs?: number;
+	durationMs?: number;
+	score?: number;
+	rewatchCount?: number;
+	notes?: string;
+	startedAt?: number;
+	completedAt?: number;
 	status: LibraryStatus;
 	favorite: boolean;
 	updatedAt: number;
@@ -36,21 +50,39 @@ export interface LibraryAnime {
 
 export interface LibraryHistoryEntry {
 	id: string;
+	historyId?: number;
+	entryId?: number;
 	anilistId: number;
+	malId?: number;
 	title: string;
 	poster: string;
+	coverUrl?: string;
 	banner?: string;
 	episodeNumber: number;
 	episodeTitle?: string;
 	sourceEpisode?: string;
 	currentTime: number;
 	duration: number;
+	positionMs?: number;
+	durationMs?: number;
 	progressPercent: number;
+	completed?: boolean;
 	sourceId?: string;
 	watchedAt: number;
 }
 
-export type LibraryPageKind = "favorites" | "planned" | "history";
+export type LibraryPageKind =
+	| "continue"
+	| "watching"
+	| "planned"
+	| "completed"
+	| "paused"
+	| "dropped"
+	| "favorites"
+	| "history"
+	| "all";
+
+export type LibrarySort = "recent" | "score" | "title" | "progress";
 
 export interface LibraryPageCursor {
 	sortValue: number;
@@ -58,8 +90,30 @@ export interface LibraryPageCursor {
 }
 
 export interface LibraryCounts {
-	favorites: number;
+	continueWatching: number;
+	watching: number;
 	planned: number;
+	completed: number;
+	paused: number;
+	dropped: number;
+	favorites: number;
+	history: number;
+	total: number;
+}
+
+export interface LibraryStats {
+	totalAnime: number;
+	totalEpisodes: number;
+	daysWatched: number;
+	meanScore: number;
+	scoredCount: number;
+	continueWatching: number;
+	watching: number;
+	planned: number;
+	completed: number;
+	paused: number;
+	dropped: number;
+	favorites: number;
 	history: number;
 }
 
@@ -80,35 +134,30 @@ export interface LibraryPage<T> {
 	kind: LibraryPageKind;
 	items: T[];
 	total: number | null;
-	offset: number;
 	limit: number;
 	nextCursor: LibraryPageCursor | null;
 }
 
 export interface LibraryPageInput {
 	kind: LibraryPageKind;
-	offset?: number;
 	limit?: number;
 	search?: string;
+	sort?: LibrarySort;
 	cursor?: LibraryPageCursor | null;
 }
 
+/** @deprecated Legacy shape kept only for non-owned calendar test compatibility. */
 export interface LibraryState {
-	version: number;
-	activeProfileId: string;
+	version?: number;
+	activeProfileId?: string;
 	anime: LibraryAnime[];
 	history: LibraryHistoryEntry[];
-	customLists: Array<{
-		id: string;
-		name: string;
-		anilistIds: number[];
-		createdAt: number;
-		updatedAt: number;
-	}>;
+	customLists?: unknown[];
 }
 
 export interface UpsertLibraryAnimeInput {
 	anilistId: number;
+	malId?: number;
 	title: string;
 	poster: string;
 	banner?: string;
@@ -116,10 +165,17 @@ export interface UpsertLibraryAnimeInput {
 	sourceId?: string;
 	status?: LibraryStatus;
 	favorite?: boolean;
+	score?: number;
+	episodesWatched?: number;
+	rewatchCount?: number;
+	notes?: string;
+	startedAt?: number;
+	completedAt?: number;
 }
 
 export interface PatchLibraryAnimeInput {
 	id: number;
+	malId?: number;
 	title?: string;
 	poster?: string;
 	banner?: string;
@@ -128,10 +184,20 @@ export interface PatchLibraryAnimeInput {
 	status?: LibraryStatus;
 	favorite?: boolean;
 	progress?: Partial<LibraryProgress>;
+	episodesWatched?: number;
+	currentEpisode?: number;
+	lastPositionMs?: number;
+	durationMs?: number;
+	score?: number;
+	rewatchCount?: number;
+	notes?: string;
+	startedAt?: number | null;
+	completedAt?: number | null;
 }
 
 export interface SaveLibraryProgressInput {
 	anilistId: number;
+	malId?: number;
 	title: string;
 	poster: string;
 	banner?: string;
@@ -142,7 +208,79 @@ export interface SaveLibraryProgressInput {
 	episodeTitle?: string;
 	currentTime?: number;
 	duration?: number;
+	positionMs?: number;
+	durationMs?: number;
 	completed?: boolean;
+}
+
+export interface ScrobbleProgressResponse {
+	ok: boolean;
+	scrobbled: boolean;
+	episode: number;
+	status: string;
+	progress: number;
+	entry: LibraryAnime;
+	data: LibraryAnime;
+}
+
+export type ImportMode = "merge" | "overwrite";
+export type ExportFormat = "mal_xml" | "mal_xml_gz" | "anilist_json";
+export type BackupInterval = "daily" | "weekly";
+export type BackupFormat = "both" | "mal_xml" | "anilist_json";
+
+export interface ImportReport {
+	source: string;
+	mode: ImportMode;
+	imported: number;
+	updated: number;
+	skipped: number;
+	total: number;
+}
+
+export interface ImportAnilistInput {
+	username: string;
+	mode?: ImportMode;
+}
+
+export interface ImportFileInput {
+	format?: "auto" | "mal_xml" | "anilist_json";
+	mode?: ImportMode;
+	contentBase64?: string;
+	content?: string;
+}
+
+export interface BackupFileInfo {
+	name: string;
+	sizeBytes: number;
+	modifiedAt: number;
+}
+
+export interface LibraryBackupConfig {
+	enabled: boolean;
+	interval: BackupInterval;
+	format: BackupFormat;
+	maxFiles: number;
+	lastBackupAt: number | null;
+	lastBackedUpUpdatedAt: number | null;
+}
+
+export interface BackupConfigResponse extends LibraryBackupConfig {
+	backupsDir: string;
+	files: BackupFileInfo[];
+}
+
+export interface UpdateBackupConfigInput {
+	enabled?: boolean;
+	interval?: BackupInterval;
+	format?: BackupFormat;
+	maxFiles?: number;
+}
+
+export interface BackupRunResult {
+	ran: boolean;
+	reason: string;
+	files: string[];
+	config: LibraryBackupConfig;
 }
 
 interface ApiResponse<T> {
@@ -182,6 +320,11 @@ export const getLibraryCountsFn = createServerFn({ method: "GET" }).handler(
 		requestJson<LibraryCounts>("/library/counts"),
 );
 
+export const getLibraryStatsFn = createServerFn({ method: "GET" }).handler(
+	async (): Promise<LibraryStats> =>
+		requestJson<LibraryStats>("/library/stats"),
+);
+
 export const getLibraryCalendarStateFn = createServerFn({ method: "POST" })
 	.inputValidator((releases: LibraryCalendarRelease[]) => releases)
 	.handler(
@@ -202,8 +345,8 @@ export const getLibraryPageFn = createServerFn({ method: "GET" })
 				kind: data.kind,
 				limit: String(Math.max(1, data.limit ?? 80)),
 			});
-			if (data.offset !== undefined) {
-				query.set("offset", String(Math.max(0, data.offset)));
+			if (data.sort) {
+				query.set("sort", data.sort);
 			}
 			if (data.cursor) {
 				query.set("cursorSort", String(data.cursor.sortValue));
@@ -246,6 +389,15 @@ export const patchLibraryAnimeFn = createServerFn({ method: "POST" })
 		});
 	});
 
+export const incrementLibraryEpisodeFn = createServerFn({ method: "POST" })
+	.inputValidator((id: number) => id)
+	.handler(
+		async ({ data }): Promise<LibraryAnime> =>
+			requestJson<LibraryAnime>(`/library/anime/${data}/increment`, {
+				method: "POST",
+			}),
+	);
+
 export const deleteLibraryAnimeFn = createServerFn({ method: "POST" })
 	.inputValidator((id: number) => id)
 	.handler(async ({ data }): Promise<boolean> => {
@@ -263,12 +415,116 @@ export const deleteLibraryAnimeFn = createServerFn({ method: "POST" })
 		return Boolean(payload?.deleted);
 	});
 
+export const deleteLibraryHistoryEntryFn = createServerFn({ method: "POST" })
+	.inputValidator((historyId: number) => historyId)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(`${getApiUrl()}/library/history/${data}`, {
+			method: "DELETE",
+		});
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			deleted?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(payload?.error || "Failed to delete history entry");
+		}
+		return Boolean(payload?.deleted);
+	});
+
 export const saveLibraryProgressFn = createServerFn({ method: "POST" })
 	.inputValidator((payload: SaveLibraryProgressInput) => payload)
+	.handler(async ({ data }): Promise<ScrobbleProgressResponse> => {
+		const res = await fetch(`${getApiUrl()}/library/progress`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(data),
+		});
+		const payload = (await res.json().catch(() => null)) as
+			| (ScrobbleProgressResponse & { error?: string })
+			| null;
+		if (!res.ok || !payload || payload.ok === false) {
+			throw new Error(
+				payload?.error || `Progress API failed with HTTP ${res.status}`,
+			);
+		}
+		return payload;
+	});
+
+export const importAnilistLibraryFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: ImportAnilistInput) => payload)
 	.handler(
-		async ({ data }): Promise<LibraryAnime> =>
-			requestJson<LibraryAnime>("/library/progress", {
+		async ({ data }): Promise<ImportReport> =>
+			requestJson<ImportReport>("/library/import/anilist", {
 				method: "POST",
 				body: JSON.stringify(data),
 			}),
 	);
+
+export const importLibraryFileFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: ImportFileInput) => payload)
+	.handler(
+		async ({ data }): Promise<ImportReport> =>
+			requestJson<ImportReport>("/library/import/file", {
+				method: "POST",
+				body: JSON.stringify(data),
+			}),
+	);
+
+export const getLibraryBackupConfigFn = createServerFn({
+	method: "GET",
+}).handler(
+	async (): Promise<BackupConfigResponse> =>
+		requestJson<BackupConfigResponse>("/library/backup/config"),
+);
+
+export const updateLibraryBackupConfigFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: UpdateBackupConfigInput) => payload)
+	.handler(
+		async ({ data }): Promise<BackupConfigResponse> =>
+			requestJson<BackupConfigResponse>("/library/backup/config", {
+				method: "PUT",
+				body: JSON.stringify(data),
+			}),
+	);
+
+export const runLibraryBackupFn = createServerFn({ method: "POST" }).handler(
+	async (): Promise<BackupRunResult> =>
+		requestJson<BackupRunResult>("/library/backup/run", {
+			method: "POST",
+		}),
+);
+
+/**
+ * Uses direct browser HTTP fetch (bypassing Tauri UTF-8 JSON IPC) so binary
+ * `.xml.gz` downloads never fail UTF-8 decoding.
+ */
+export async function downloadLibraryExport(
+	format: ExportFormat,
+): Promise<string> {
+	const res = await window.fetch(
+		`${getApiUrl()}/library/export?format=${encodeURIComponent(format)}`,
+	);
+	if (!res.ok) {
+		throw new Error(`Falha ao exportar biblioteca (HTTP ${res.status})`);
+	}
+	const disposition = res.headers.get("content-disposition") || "";
+	const match = /filename="([^"]+)"/i.exec(disposition);
+	const ext =
+		format === "mal_xml"
+			? "xml"
+			: format === "mal_xml_gz"
+				? "xml.gz"
+				: "json";
+	const filename = match?.[1] || `waluna_export.${ext}`;
+	const blob = await res.blob();
+	const url = URL.createObjectURL(blob);
+	const anchor = document.createElement("a");
+	anchor.href = url;
+	anchor.download = filename;
+	document.body.appendChild(anchor);
+	anchor.click();
+	anchor.remove();
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+	return filename;
+}

@@ -17,7 +17,7 @@ export function SettingsItem({
 		<button
 			type="button"
 			onClick={onClick}
-			className="group/item flex w-full items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] transition-colors hover:bg-zinc-800/50"
+			className="waluna-popup-item group/item flex w-full items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] transition-colors hover:bg-zinc-800/50"
 		>
 			<Icon
 				size={16}
@@ -42,15 +42,24 @@ export function SettingsItem({
 export function PopupShell({
 	children,
 	className,
+	open = true,
+	align = "right",
 }: {
 	children: ReactNode;
 	className?: string;
+	open?: boolean;
+	align?: "right" | "center";
 }) {
 	return (
 		<div
 			data-popup
+			data-align={align}
+			data-state={open ? "open" : "closed"}
+			aria-hidden={!open}
+			inert={!open ? true : undefined}
 			className={cn(
-				"absolute bottom-full right-0 z-50 mb-3 rounded-xl border border-transparent bg-zinc-950 text-zinc-100 shadow-2xl",
+				"waluna-player-popup absolute bottom-full z-50 mb-4 rounded-lg border border-white/5 bg-zinc-950/95 text-zinc-100 shadow-2xl",
+				align === "center" ? "left-1/2" : "right-0",
 				className,
 			)}
 		>

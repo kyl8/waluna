@@ -12,14 +12,12 @@ interface TorrentStats {
 	total_peers_dead: number;
 }
 
-interface ConnectivityInfo {
-	ipv4: string | null;
-	ipv6: string | null;
-	has_dht?: boolean;
-	has_pex?: boolean;
-	has_lpd?: boolean;
-	upnp_enabled?: boolean;
-	tcp_listen_port?: number | null;
+export interface ConnectivityInfo {
+	tcp_listen_port: number | null;
+	has_dht: boolean;
+	has_pex: boolean;
+	has_lpd: boolean;
+	upnp_enabled: boolean;
 }
 
 export interface TorrentSeedInfo {
@@ -39,21 +37,9 @@ export interface TorrentSeedInfo {
 	peers_dead: number;
 	finished: boolean;
 	is_seeding: boolean;
+	selecting_files: boolean;
 	eta: string | null;
 	error: string | null;
-}
-
-interface TorrentInfo extends TorrentSeedInfo {
-	downloaded?: number;
-	total?: number;
-	status?: string;
-	download_speed?: number;
-	upload_speed?: number;
-	uploaded_total?: number;
-	peers?: number;
-	estimated_seeders?: number;
-	estimated_leechers?: number;
-	age_secs?: number;
 }
 
 export interface TorrentFileInfo {
@@ -75,7 +61,7 @@ export interface TorrentFilesResponse {
 
 export interface SeedListResponse {
 	ok: boolean;
-	torrents: TorrentInfo[];
+	torrents: TorrentSeedInfo[];
 	count: number;
 	seeding: number;
 	downloading: number;
@@ -131,8 +117,11 @@ export const getSeedListFn = createServerFn({ method: "GET" }).handler(
 					total_peers_dead: 0,
 				},
 				connectivity: {
-					ipv4: null,
-					ipv6: null,
+					tcp_listen_port: null,
+					has_dht: false,
+					has_pex: false,
+					has_lpd: false,
+					upnp_enabled: false,
 				},
 			};
 		}
