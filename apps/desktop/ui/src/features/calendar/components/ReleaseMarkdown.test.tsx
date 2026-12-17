@@ -118,4 +118,24 @@ describe("ReleaseMarkdown", () => {
 		expect(screen.getByText("bad")).toBeTruthy();
 		expect(screen.getByText("bad2")).toBeTruthy();
 	});
+
+	it("normalizes fansub BBCode tags and markdown nested inside details/summary", () => {
+		const readme = [
+			"[b]Fansub Release[/b] — [i]v2[/i] [u]Fixed Subs[/u]",
+			"[url=https://example.com/notes]Release Notes[/url]",
+			"[spoiler=MediaInfo]- **Video**: 1080p HEVC[/spoiler]",
+			"<details><summary>Changelog</summary>- **Fixed** timing</details>",
+		].join("\n\n");
+
+		const { container } = render(<ReleaseMarkdown>{readme}</ReleaseMarkdown>);
+
+		expect(screen.getByText("Fansub Release").tagName).toBe("STRONG");
+		expect(screen.getByText("v2").tagName).toBe("EM");
+		expect(screen.getByText("Fixed Subs").tagName).toBe("U");
+		const link = screen.getByRole("link", { name: "Release Notes" });
+		expect(link.getAttribute("href")).toBe("https://example.com/notes");
+		expect(container.querySelectorAll("details")).toHaveLength(2);
+		expect(screen.getByText("Video").tagName).toBe("STRONG");
+		expect(screen.getByText("Fixed").tagName).toBe("STRONG");
+	});
 });

@@ -23,6 +23,8 @@ interface LunaActionControlsProps {
 	bottomPopup: BottomPopup;
 	settingsPage: SettingsPage;
 	showStats: boolean;
+	showScrobble?: boolean;
+	scrobbleState?: "monitoring" | "scrobbled" | "saving" | "unavailable" | "error";
 	isFullscreen: boolean;
 	selectedQuality: string;
 	qualities: QualityLevel[];
@@ -43,6 +45,7 @@ interface LunaActionControlsProps {
 	onSubtitle: (id: string) => void;
 	onAudio: (id: string) => void;
 	onToggleStats: () => void;
+	onToggleScrobble?: () => void;
 	onScreenshot: () => void;
 	onPictureInPicture?: () => void;
 	onToggleFullscreen: () => void;
@@ -148,7 +151,10 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 				<LunaMoreMenu
 					open={props.bottomPopup === "more"}
 					showStats={props.showStats}
+					showScrobble={props.showScrobble}
+					scrobbleState={props.scrobbleState}
 					onToggleStats={props.onToggleStats}
+					onToggleScrobble={props.onToggleScrobble}
 					onScreenshot={props.onScreenshot}
 					onPictureInPicture={props.onPictureInPicture}
 				/>

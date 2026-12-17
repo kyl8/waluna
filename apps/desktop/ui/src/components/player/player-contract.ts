@@ -42,6 +42,32 @@ export interface PlayerProps {
 	onPlaybackError?: (error: unknown) => void;
 	initialTimeSeconds?: number | null;
 	onPlaybackProgress?: (snapshot: PlaybackProgressSnapshot) => void;
+	scrobbleTelemetry?: PlayerScrobbleTelemetry | null;
+	scrobbleNotice?: PlayerScrobbleNotice | null;
+	onForceScrobble?: () => void;
+}
+
+export interface PlayerScrobbleNotice {
+	message: string;
+	kind: "scrobbled" | "saved";
+}
+
+export interface PlayerScrobbleTelemetry {
+	state: "monitoring" | "scrobbled" | "saving" | "unavailable" | "error";
+	episodeNumber: number;
+	thresholdPercent: number;
+	thresholdRemainingSeconds: number;
+	minDurationForRemaining: number;
+	lastSavedAt: number | null;
+	lastSavedPosition: number | null;
+	scrobbledAt: number | null;
+	scrobbledPosition: number | null;
+	scrobbledPercent: number | null;
+	libraryProgress: number | null;
+	totalEpisodes: number | null;
+	libraryStatus: string | null;
+	lastError: string | null;
+	reason: string | null;
 }
 
 export type PlaybackProgressEvent =

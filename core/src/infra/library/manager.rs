@@ -840,10 +840,32 @@ impl LibraryManager {
         Ok((bytes, format.content_type(), filename))
     }
 
+    pub async fn preview_anilist(
+        &self,
+        username: &str,
+    ) -> Result<backup::AnilistImportPreview> {
+        backup::preview_anilist_user_list(username).await
+    }
+
     pub async fn import_anilist(&self, req: ImportAnilistRequest) -> Result<ImportReport> {
         let profile_id = self.profile_id().await;
-        let bundle = backup::fetch_anilist_user_list(&req.username).await?;
+        let bundle = backup::fetch_anilist_user_list_filtered(&req).await?;
         backup::apply_import_bundle(&self.pool, &profile_id, bundle, req.mode).await
+    }
+
+    pub async fn clear_all(&self) -> Result<(u64, u64)> {
+        let profile_id = self.profile_id().await;
+        let mut tx = self.pool.begin().await?;
+        let history_res = sqlx::query("DELETE FROM watch_history WHERE profile_id = ?")
+            .bind(&profile_id)
+            .execute(&mut *tx)
+            .await?;
+        let entries_res = sqlx::query("DELETE FROM library_entries WHERE profile_id = ?")
+            .bind(&profile_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok((entries_res.rows_affected(), history_res.rows_affected()))
     }
 
     pub async fn import_file(&self, req: ImportFileRequest) -> Result<ImportReport> {

@@ -2,7 +2,6 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
 	BookOpen,
 	CalendarDays,
-	ChartNoAxesCombined,
 	Download,
 	Ellipsis,
 	Globe,
@@ -49,7 +48,6 @@ const mainNavItems: SidebarItem[] = [
 	{ label: "Torrents", icon: Download, path: "/torrents" },
 	{ label: "Sources", icon: Globe, path: "/sources" },
 	{ label: "Plugins", icon: Puzzle, path: "/plugins" },
-	{ label: "Analytics", icon: ChartNoAxesCombined, path: "/analytics" },
 ];
 
 const menuItemClass =

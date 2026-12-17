@@ -5,19 +5,35 @@ import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
 const MONTHS_PT = [
-	"janeiro",
-	"fevereiro",
-	"março",
-	"abril",
-	"maio",
-	"junho",
-	"julho",
-	"agosto",
-	"setembro",
-	"outubro",
-	"novembro",
-	"dezembro",
+	"Janeiro",
+	"Fevereiro",
+	"Março",
+	"Abril",
+	"Maio",
+	"Junho",
+	"Julho",
+	"Agosto",
+	"Setembro",
+	"Outubro",
+	"Novembro",
+	"Dezembro",
 ];
+const MONTHS_SHORT_PT = [
+	"Jan",
+	"Fev",
+	"Mar",
+	"Abr",
+	"Mai",
+	"Jun",
+	"Jul",
+	"Ago",
+	"Set",
+	"Out",
+	"Nov",
+	"Dez",
+];
+
+type PickerView = "days" | "months" | "years";
 
 function parseIsoDate(value: string): { year: number; month: number; day: number } | null {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -65,8 +81,12 @@ export function LibraryDatePicker({
 
 	const parsed = parseIsoDate(value);
 	const [open, setOpen] = useState(false);
+	const [viewMode, setViewMode] = useState<PickerView>("days");
 	const [viewYear, setViewYear] = useState(parsed?.year ?? today.year);
 	const [viewMonth, setViewMonth] = useState(parsed?.month ?? today.month);
+	const [yearPageStart, setYearPageStart] = useState(
+		Math.floor((parsed?.year ?? today.year) / 12) * 12,
+	);
 	const [coords, setCoords] = useState<{ top: number; left: number } | null>(
 		null,
 	);
@@ -97,13 +117,18 @@ export function LibraryDatePicker({
 	}, [open]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			setViewMode("days");
+			return;
+		}
 		const next = parseIsoDate(value);
+		const targetYear = next?.year ?? today.year;
 		if (next) {
 			setViewYear(next.year);
 			setViewMonth(next.month);
 		}
-	}, [open, value]);
+		setYearPageStart(Math.floor(targetYear / 12) * 12);
+	}, [open, today.year, value]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -168,11 +193,24 @@ export function LibraryDatePicker({
 		return list;
 	}, [viewYear, viewMonth]);
 
-	const stepMonth = (delta: number) => {
-		const next = new Date(viewYear, viewMonth + delta, 1);
-		setViewYear(next.getFullYear());
-		setViewMonth(next.getMonth());
+	const stepNavigation = (delta: number) => {
+		if (viewMode === "days") {
+			const next = new Date(viewYear, viewMonth + delta, 1);
+			setViewYear(next.getFullYear());
+			setViewMonth(next.getMonth());
+			return;
+		}
+		if (viewMode === "months") {
+			setViewYear((prev) => prev + delta);
+			return;
+		}
+		setYearPageStart((prev) => prev + delta * 12);
 	};
+
+	const yearsGrid = useMemo(
+		() => Array.from({ length: 12 }, (_, idx) => yearPageStart + idx),
+		[yearPageStart],
+	);
 
 	const display = formatDisplayDate(value);
 
@@ -207,70 +245,177 @@ export function LibraryDatePicker({
 						onClick={(e) => e.stopPropagation()}
 						className="waluna-library-popover fixed z-[340] w-[248px] rounded-xl bg-zinc-950 p-3 shadow-2xl"
 					>
-					<div className="mb-2.5 flex items-center justify-between">
-						<span className="text-xs font-semibold capitalize text-zinc-100">
-							{MONTHS_PT[viewMonth]} de {viewYear}
-						</span>
+					<div className="mb-2.5 flex items-center justify-between gap-1">
 						<div className="flex items-center gap-0.5">
 							<button
 								type="button"
-								onClick={() => stepMonth(-1)}
+								onClick={() =>
+									setViewMode((prev) => (prev === "months" ? "days" : "months"))
+								}
+								className={cn(
+									"rounded-md px-1.5 py-1 text-xs font-semibold transition-colors",
+									viewMode === "months"
+										? "bg-zinc-800 text-white"
+										: "text-zinc-100 hover:bg-zinc-800/80 hover:text-white",
+								)}
+								aria-label="Selecionar mês"
+							>
+								{MONTHS_PT[viewMonth]}
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									setYearPageStart(Math.floor(viewYear / 12) * 12);
+									setViewMode((prev) => (prev === "years" ? "days" : "years"));
+								}}
+								className={cn(
+									"rounded-md px-1.5 py-1 text-xs font-semibold tabular-nums transition-colors",
+									viewMode === "years"
+										? "bg-zinc-800 text-white"
+										: "text-zinc-400 hover:bg-zinc-800/80 hover:text-white",
+								)}
+								aria-label="Selecionar ano"
+							>
+								{viewMode === "years"
+									? `${yearPageStart}–${yearPageStart + 11}`
+									: viewYear}
+							</button>
+						</div>
+						<div className="flex items-center gap-0.5">
+							<button
+								type="button"
+								onClick={() => stepNavigation(-1)}
 								className="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
-								aria-label="Mês anterior"
+								aria-label={
+									viewMode === "days"
+										? "Mês anterior"
+										: viewMode === "months"
+											? "Ano anterior"
+											: "Anos anteriores"
+								}
 							>
 								<ChevronLeft className="size-3.5" />
 							</button>
 							<button
 								type="button"
-								onClick={() => stepMonth(1)}
+								onClick={() => stepNavigation(1)}
 								className="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
-								aria-label="Próximo mês"
+								aria-label={
+									viewMode === "days"
+										? "Próximo mês"
+										: viewMode === "months"
+											? "Próximo ano"
+											: "Próximos anos"
+								}
 							>
 								<ChevronRight className="size-3.5" />
 							</button>
 						</div>
 					</div>
 
-					<div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-zinc-500">
-						{WEEKDAYS.map((day, idx) => (
-							<span key={`${day}-${idx}`} className="py-1">
-								{day}
-							</span>
-						))}
-					</div>
+					{viewMode === "days" && (
+						<>
+							<div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-zinc-500">
+								{WEEKDAYS.map((day, idx) => (
+									<span key={`${day}-${idx}`} className="py-1">
+										{day}
+									</span>
+								))}
+							</div>
 
-					<div className="grid grid-cols-7 gap-0.5 text-center">
-						{cells.map((cell) => {
-							const iso = toIsoDate(cell.year, cell.month, cell.day);
-							const selected = value === iso;
-							const isToday =
-								cell.year === today.year &&
-								cell.month === today.month &&
-								cell.day === today.day;
-							return (
-								<button
-									key={iso}
-									type="button"
-									onClick={() => {
-										onChange(iso);
-										setOpen(false);
-									}}
-									className={cn(
-										"flex h-7 w-full items-center justify-center rounded-md text-[11px] tabular-nums transition-colors",
-										selected
-											? "bg-zinc-100 font-semibold text-zinc-950"
-											: isToday
-												? "bg-zinc-800/80 font-semibold text-zinc-100 hover:bg-zinc-700"
-												: cell.inMonth
-													? "text-zinc-300 hover:bg-zinc-800/70 hover:text-white"
-													: "text-zinc-600 hover:bg-zinc-900 hover:text-zinc-400",
-									)}
-								>
-									{cell.day}
-								</button>
-							);
-						})}
-					</div>
+							<div className="grid grid-cols-7 gap-0.5 text-center">
+								{cells.map((cell) => {
+									const iso = toIsoDate(cell.year, cell.month, cell.day);
+									const selected = value === iso;
+									const isToday =
+										cell.year === today.year &&
+										cell.month === today.month &&
+										cell.day === today.day;
+									return (
+										<button
+											key={iso}
+											type="button"
+											onClick={() => {
+												onChange(iso);
+												setOpen(false);
+											}}
+											className={cn(
+												"flex h-7 w-full items-center justify-center rounded-md text-[11px] tabular-nums transition-colors",
+												selected
+													? "bg-zinc-100 font-semibold text-zinc-950"
+													: isToday
+														? "bg-zinc-800/80 font-semibold text-zinc-100 hover:bg-zinc-700"
+														: cell.inMonth
+															? "text-zinc-300 hover:bg-zinc-800/70 hover:text-white"
+															: "text-zinc-600 hover:bg-zinc-900 hover:text-zinc-400",
+											)}
+										>
+											{cell.day}
+										</button>
+									);
+								})}
+							</div>
+						</>
+					)}
+
+					{viewMode === "months" && (
+						<div className="grid grid-cols-3 gap-1.5 py-1">
+							{MONTHS_SHORT_PT.map((label, monthIndex) => {
+								const selected = viewMonth === monthIndex;
+								const isCurrent =
+									viewYear === today.year && monthIndex === today.month;
+								return (
+									<button
+										key={label}
+										type="button"
+										onClick={() => {
+											setViewMonth(monthIndex);
+											setViewMode("days");
+										}}
+										className={cn(
+											"flex h-9 items-center justify-center rounded-lg text-xs font-medium transition-colors",
+											selected
+												? "bg-zinc-100 font-semibold text-zinc-950"
+												: isCurrent
+													? "bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700"
+													: "text-zinc-300 hover:bg-zinc-800/70 hover:text-white",
+										)}
+									>
+										{label}
+									</button>
+								);
+							})}
+						</div>
+					)}
+
+					{viewMode === "years" && (
+						<div className="grid grid-cols-3 gap-1.5 py-1">
+							{yearsGrid.map((year) => {
+								const selected = viewYear === year;
+								const isCurrent = year === today.year;
+								return (
+									<button
+										key={year}
+										type="button"
+										onClick={() => {
+											setViewYear(year);
+											setViewMode("days");
+										}}
+										className={cn(
+											"flex h-9 items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-colors",
+											selected
+												? "bg-zinc-100 font-semibold text-zinc-950"
+												: isCurrent
+													? "bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700"
+													: "text-zinc-300 hover:bg-zinc-800/70 hover:text-white",
+										)}
+									>
+										{year}
+									</button>
+								);
+							})}
+						</div>
+					)}
 
 					<div className="mt-2.5 flex items-center justify-between pt-2">
 						<button

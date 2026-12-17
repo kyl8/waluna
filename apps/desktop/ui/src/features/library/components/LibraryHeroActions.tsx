@@ -23,8 +23,8 @@ export function LibraryHeroActions({
 	return (
 		<div
 			className={cn(
-				"flex min-h-11 flex-wrap items-center gap-3",
-				hasCopy ? "mt-6" : "mt-8",
+				"flex min-h-10 flex-wrap items-center gap-2.5",
+				hasCopy ? "mt-3.5 sm:mt-4" : "mt-5",
 			)}
 		>
 			{heroItem ? (
@@ -37,7 +37,7 @@ export function LibraryHeroActions({
 			) : (
 				<Link
 					to="/catalog"
-					className="inline-flex h-11 max-w-full items-center justify-center rounded-md bg-zinc-100 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+					className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
 				>
 					Explorar catálogo
 				</Link>
@@ -46,7 +46,7 @@ export function LibraryHeroActions({
 				<Link
 					to="/info/$id"
 					params={{ id: String(heroItem.anilistId) }}
-					className="rounded-md border border-transparent bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-zinc-500 transition hover:bg-zinc-800/50 hover:text-zinc-100"
+					className="inline-flex h-10 items-center justify-center rounded-md border border-transparent bg-zinc-950 px-4 text-sm font-semibold text-zinc-500 transition hover:bg-zinc-800/50 hover:text-zinc-100"
 				>
 					Ver detalhes
 				</Link>
@@ -72,7 +72,7 @@ function HeroPrimaryLink({
 			<Link
 				to="/info/$id"
 				params={{ id: String(heroItem.anilistId) }}
-				className="inline-flex h-11 max-w-full items-center justify-center rounded-md bg-zinc-100 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+				className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
 			>
 				{heroPrimaryLabel}
 			</Link>
@@ -84,7 +84,7 @@ function HeroPrimaryLink({
 			to="/watch/$id"
 			params={{ id: String(heroItem.anilistId) }}
 			search={heroWatchSearch}
-			className="inline-flex h-11 max-w-full items-center justify-center rounded-md bg-zinc-100 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+			className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
 		>
 			<Play className="mr-2 size-4 fill-current" />
 			{heroPrimaryLabel}

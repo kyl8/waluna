@@ -46,4 +46,7 @@ export interface WatchPlayerPanelProps {
 	onNextEpisode: () => void;
 	onPlaybackError: (error: unknown) => void;
 	onPlaybackProgress?: (snapshot: PlaybackProgressSnapshot) => void;
+	scrobbleTelemetry?: PlayerProps["scrobbleTelemetry"];
+	scrobbleNotice?: PlayerProps["scrobbleNotice"];
+	onForceScrobble?: PlayerProps["onForceScrobble"];
 }

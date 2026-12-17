@@ -878,9 +878,43 @@ impl ObservabilityManager {
                 },
             );
         }
+        let mut cascaded_records = Vec::new();
+        let child_ids: Vec<String> = inner
+            .tasks
+            .values()
+            .filter(|candidate| {
+                candidate.record.parent_id.as_deref() == Some(id)
+                    && !candidate.record.status.terminal()
+            })
+            .map(|candidate| candidate.record.id.clone())
+            .collect();
+        let child_status = if status == TaskStatus::Completed {
+            TaskStatus::Completed
+        } else {
+            TaskStatus::Cancelled
+        };
+        for child_id in child_ids {
+            if let Some(child) = inner.tasks.get_mut(&child_id) {
+                let child_duration = child.started.elapsed().as_millis() as u64;
+                child.record.status = child_status;
+                child.record.completed_at = Some(now);
+                child.record.updated_at = now;
+                child.record.waiting_for = None;
+                child.record.duration_ms = Some(child_duration);
+                if child_status == TaskStatus::Completed {
+                    child.record.progress = Some(1.0);
+                }
+            }
+            if let Some(child_record) = touch_task(&mut inner, &child_id).cloned() {
+                cascaded_records.push(child_record);
+            }
+        }
         drop(inner);
         if let Some(record) = record {
             self.emit_task(&record, true);
+        }
+        for child_record in cascaded_records {
+            self.emit_task(&child_record, true);
         }
     }
 
@@ -2352,6 +2386,22 @@ mod tests {
             .find(|task| task.id == "terminal")
             .unwrap();
         assert_eq!(record.status, TaskStatus::Completed);
+    }
+
+    #[test]
+    fn finishing_parent_task_cascades_to_non_terminal_children() {
+        let manager = Arc::new(ObservabilityManager::new());
+        manager.start_detached(TaskSpec::new("player.open", "Open").id("root-cascade"));
+        manager.start_detached(
+            TaskSpec::new("decoder.video", "Video")
+                .id("root-cascade:video")
+                .parent("root-cascade")
+                .waiting_for("decoder.start"),
+        );
+        manager.cancel_task("root-cascade");
+        let snapshot = manager.snapshot();
+        assert_eq!(snapshot.state, "running");
+        assert!(snapshot.tasks.iter().all(|task| task.status.terminal()));
     }
 
     #[cfg(windows)]

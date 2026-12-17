@@ -755,6 +755,7 @@ fn main() {
             source_auth::waluna_close_source_auth_window,
             source_auth::waluna_clear_source_auth_cookies,
             waluna_relaunch,
+            waluna_open_external_url,
             setup_validate_path,
             setup_run_diagnostics
         ])
@@ -870,6 +871,48 @@ window.dispatchEvent(new CustomEvent("waluna:desktop-shown"));"#,
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();
     }
+}
+
+#[tauri::command]
+fn waluna_open_external_url(url: String) -> Result<(), String> {
+    open_external_url(&url)
+}
+
+fn open_external_url(raw: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(raw.trim()).map_err(|err| format!("URL inválida: {err}"))?;
+    match parsed.scheme() {
+        "http" | "https" | "mailto" => {}
+        other => return Err(format!("Esquema não permitido: {other}")),
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir link no navegador: {err}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir link no navegador: {err}"))?;
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map_err(|err| format!("Falha ao abrir link no navegador: {err}"))?;
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -1265,6 +1308,10 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         .background_color(Color(0, 0, 0, 0))
         .decorations(false)
         .transparent(true)
+        .on_new_window(|url, _features| {
+            let _ = open_external_url(url.as_str());
+            tauri::webview::NewWindowResponse::Deny
+        })
         .on_page_load(|window, payload| {
             if matches!(payload.event(), PageLoadEvent::Started) {
                 mpv::close_document(window.app_handle().clone());

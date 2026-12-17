@@ -11,8 +11,8 @@ import {
 	buildWatchSearch,
 	formatDate,
 	formatScore,
-	getEpisodeCounterLabel,
 	getEpisodesWatched,
+	getLibraryCardProgressInfo,
 	getProgressPercent,
 	statusLabel,
 } from "../utils/library-utils";
@@ -27,6 +27,7 @@ interface LibraryAnimeCardProps {
 	onIncrement?: (item: LibraryAnime) => void;
 	onToggleFavorite?: (item: LibraryAnime) => void;
 	onEdit?: (item: LibraryAnime) => void;
+	onFocusIndex?: (index: number) => void;
 	preferWatchLink?: boolean;
 	viewMode: ViewMode;
 	loading?: boolean;
@@ -39,15 +40,17 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	onIncrement,
 	onToggleFavorite,
 	onEdit,
+	onFocusIndex,
 	preferWatchLink = false,
 	viewMode,
 }: LibraryAnimeCardProps) {
 	const queryClient = useQueryClient();
 	const warmLogo = useCallback(() => {
+		onFocusIndex?.(index);
 		if (item?.anilistId) {
 			void prefetchAnimeLogo(queryClient, item.anilistId);
 		}
-	}, [item?.anilistId, queryClient]);
+	}, [index, item?.anilistId, onFocusIndex, queryClient]);
 
 	if (!item) {
 		if (viewMode === "grid") {
@@ -100,7 +103,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 
 	const progress = getProgressPercent(item);
 	const updatedDateLabel = formatDate(item.updatedAt);
-	const episodeCounter = getEpisodeCounterLabel(item);
+	const progressInfo = getLibraryCardProgressInfo(item);
 	const scoreLabel = formatScore(item.score);
 	const watched = getEpisodesWatched(item);
 	const canIncrement =
@@ -240,10 +243,10 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 							{item.title}
 						</h4>
 						<div className="mt-2 flex items-center justify-between gap-1.5 text-[11px] tabular-nums">
-							<span className="font-medium text-zinc-400">
-								{episodeCounter}
+							<span className="truncate font-medium text-zinc-300">
+								{progressInfo.compactLabel}
 							</span>
-							<span className="truncate text-zinc-500">
+							<span className="shrink-0 text-zinc-500">
 								{updatedDateLabel || statusLabel(item.status)}
 							</span>
 						</div>
@@ -292,9 +295,20 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 						)}
 					</div>
 					<div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-						<span className="font-medium text-zinc-300">{episodeCounter}</span>
-						<span>·</span>
-						<span>{statusLabel(item.status)}</span>
+						<span className="font-medium text-zinc-200">
+							{progressInfo.listPrimaryLabel}
+						</span>
+						{progressInfo.hasActivePlayback ? (
+							<>
+								<span>·</span>
+								<span>{progressInfo.watchedCountLabel}</span>
+							</>
+						) : (
+							<>
+								<span>·</span>
+								<span>{statusLabel(item.status)}</span>
+							</>
+						)}
 						{updatedDateLabel && (
 							<>
 								<span>·</span>

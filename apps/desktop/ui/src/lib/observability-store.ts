@@ -264,6 +264,25 @@ class ObservabilityStore {
 			const tasks = [...this.snapshot.tasks];
 			if (index >= 0) tasks[index] = task;
 			else tasks.push(task);
+			if (isTerminalTaskStatus(task.status)) {
+				const childStatus: ObservabilityTaskStatus =
+					task.status === "completed" ? "completed" : "cancelled";
+				for (let i = 0; i < tasks.length; i += 1) {
+					const candidate = tasks[i];
+					if (
+						candidate.parentId === task.id &&
+						!isTerminalTaskStatus(candidate.status)
+					) {
+						tasks[i] = {
+							...candidate,
+							status: childStatus,
+							completedAt: task.completedAt ?? task.updatedAt,
+							updatedAt: task.updatedAt,
+							waitingFor: null,
+						};
+					}
+				}
+			}
 			recalculateTaskAncestors(task.id, tasks);
 			const timeline = appendTaskTimelineEvent(
 				this.snapshot.timeline,

@@ -1,12 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import {
-	type ContentViewMode,
-	contentViewModeValues,
-} from "@/components/ui/view-mode-toggle";
 import { DesktopCalendarScreen } from "@/features/calendar/components/DesktopCalendarScreen";
 import {
 	type CalendarTab,
+	type CalendarViewMode,
 	calendarTabValues,
+	calendarViewModeValues,
 } from "@/features/calendar/types/calendar.types";
 import {
 	AIRING_SEASONS,
@@ -24,7 +22,7 @@ type CalendarSearch = {
 	season?: AiringSeason;
 	year?: number;
 	tab?: CalendarTab;
-	view?: ContentViewMode;
+	view?: CalendarViewMode;
 };
 
 function validateCalendarSearch(
@@ -36,11 +34,11 @@ function validateCalendarSearch(
 		tab: parseOptionalEnumWithFallback(
 			search.tab,
 			calendarTabValues,
-			"releases",
+			"episodes",
 		),
 		view: parseOptionalEnumWithFallback(
 			search.view,
-			contentViewModeValues,
+			calendarViewModeValues,
 			"grid",
 		),
 	};
@@ -58,7 +56,7 @@ function CalendarRoute() {
 
 	return (
 		<DesktopCalendarScreen
-			activeTab={(search.tab || "releases") as CalendarTab}
+			activeTab={(search.tab || "episodes") as CalendarTab}
 			onSeasonChange={(next) =>
 				navigate({
 					search: (previous) => ({ ...previous, ...next }),
@@ -67,18 +65,29 @@ function CalendarRoute() {
 			}
 			onTabChange={(tab) =>
 				navigate({
-					search: (previous) => ({ ...previous, tab }),
+					search: (previous) => ({
+						...previous,
+						tab,
+						view:
+							tab === "releases" && previous.view === "calendar"
+								? "grid"
+								: previous.view,
+					}),
 					replace: true,
 				})
 			}
 			onViewModeChange={(view) =>
 				navigate({
-					search: (previous) => ({ ...previous, view }),
+					search: (previous) => ({
+						...previous,
+						view,
+						tab: view === "calendar" ? "episodes" : previous.tab,
+					}),
 					replace: true,
 				})
 			}
 			season={search.season || fallback.season}
-			viewMode={(search.view || "grid") as ContentViewMode}
+			viewMode={(search.view || "grid") as CalendarViewMode}
 			year={search.year || fallback.year}
 		/>
 	);

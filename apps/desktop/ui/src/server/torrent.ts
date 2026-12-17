@@ -89,6 +89,7 @@ export interface StartDownloadResponse {
 	ok?: boolean;
 	download_id?: string;
 	id?: string;
+	already_active?: boolean;
 	error?: string;
 }
 

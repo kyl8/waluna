@@ -13,7 +13,8 @@ use crate::{
     error::{AppError, AppResult},
     infra::library::{
         backup::{
-            ExportFormat, ImportAnilistRequest, ImportFileRequest, UpdateBackupConfigRequest,
+            ExportFormat, ImportAnilistRequest, ImportFileRequest, PreviewAnilistRequest,
+            UpdateBackupConfigRequest,
         },
         types::{
             LibraryPageCursor, LibraryProgressRequest, PatchLibraryEntryRequest,
@@ -43,6 +44,8 @@ pub fn library_router(manager: LibraryManager) -> Router {
         .route("/anime/:id/increment", post(increment_anime_episode))
         .route("/progress", post(save_progress))
         .route("/export", get(export_library))
+        .route("/clear", delete(clear_library))
+        .route("/import/anilist/preview", post(preview_anilist))
         .route("/import/anilist", post(import_anilist))
         .route("/import/file", post(import_file))
         .route(
@@ -141,9 +144,9 @@ async fn get_calendar_state(
     State(manager): State<LibraryManager>,
     Json(payload): Json<LibraryCalendarStateRequest>,
 ) -> AppResult<impl IntoResponse> {
-    if payload.releases.len() > 200 {
+    if payload.releases.len() > 2500 {
         return Err(AppError::BadRequest(
-            "calendar-state aceita no maximo 200 releases".into(),
+            "calendar-state aceita no maximo 2500 releases".into(),
         ));
     }
     let pairs = payload
@@ -354,6 +357,34 @@ async fn export_library(
         ],
         bytes,
     ))
+}
+
+async fn clear_library(State(manager): State<LibraryManager>) -> AppResult<impl IntoResponse> {
+    let (deleted_entries, deleted_history) = manager
+        .clear_all()
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "data": {
+            "deletedEntries": deleted_entries,
+            "deletedHistory": deleted_history,
+        },
+    })))
+}
+
+async fn preview_anilist(
+    State(manager): State<LibraryManager>,
+    Json(payload): Json<PreviewAnilistRequest>,
+) -> AppResult<impl IntoResponse> {
+    let preview = manager
+        .preview_anilist(&payload.username)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "data": preview,
+    })))
 }
 
 async fn import_anilist(

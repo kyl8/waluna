@@ -43,7 +43,7 @@ export function LibraryHero({
 		: "";
 	const bgImage = detailBackground;
 	return (
-		<section className="relative h-[clamp(340px,62vh,430px)] sm:h-[clamp(360px,58vh,440px)]">
+		<section className="relative h-[clamp(228px,34dvh,360px)]">
 			{bgImage ? (
 				<>
 					<OptimizedImage
@@ -69,21 +69,23 @@ export function LibraryHero({
 			) : (
 				<div className="absolute inset-0 bg-zinc-950" />
 			)}
-			<div className="waluna-page-gutter relative z-10 mx-auto flex h-full max-w-[1920px] flex-col justify-end pb-8 pt-20 sm:pb-10 sm:pt-24">
+			<div className="waluna-page-gutter relative z-10 mx-auto flex h-full max-w-[1920px] flex-col justify-end pb-5 pt-[calc(var(--waluna-titlebar-height,2.25rem)+1rem)] sm:pb-6">
 				<div
 					key={activeTab}
-					className="flex min-h-[230px] max-w-3xl flex-col justify-end sm:min-h-[258px]"
+					className="flex max-w-3xl flex-col justify-end"
 				>
-					<div className="mb-4 inline-flex w-fit items-center gap-2 rounded-md border border-transparent bg-zinc-900/80 px-3 py-1.5 text-xs font-semibold text-zinc-300 shadow-2xl">
-						<LibraryBig className="size-4" />
+					<div className="mb-2.5 inline-flex w-fit items-center gap-2 rounded-md border border-transparent bg-zinc-900/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 shadow-2xl">
+						<LibraryBig className="size-3.5" />
 						{activeTabCopy.badge}
 					</div>
-					<h1 className="line-clamp-2 min-h-[2.5rem] max-w-[760px] text-3xl font-semibold leading-tight tracking-tight text-zinc-100 sm:min-h-[2.75rem] sm:text-4xl">
+					<h1 className="line-clamp-2 max-w-[760px] text-2xl font-semibold leading-tight tracking-tight text-zinc-100 sm:text-3xl lg:text-4xl">
 						{activeTabCopy.title}
 					</h1>
-					<p className="mt-3 line-clamp-2 min-h-[3rem] max-w-2xl text-sm leading-6 text-zinc-400 sm:text-base">
-						{activeTabCopy.copy}
-					</p>
+					{activeTabCopy.copy && (
+						<p className="mt-1.5 line-clamp-2 max-w-2xl text-xs leading-5 text-zinc-400 sm:text-sm sm:leading-6">
+							{activeTabCopy.copy}
+						</p>
+					)}
 					<LibraryHeroActions
 						activeCount={activeCount}
 						heroGoesToWatch={heroGoesToWatch}

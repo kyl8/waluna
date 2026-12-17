@@ -10,9 +10,11 @@ function torrentProviderConfigOptions() {
 	return queryOptions<TorrentProviderConfig>({
 		queryKey: torrentProviderConfigKey,
 		queryFn: () => getTorrentProviderConfigFn(),
-		staleTime: 1000 * 60 * 5,
-		gcTime: 1000 * 60 * 30,
+		staleTime: 1000 * 60 * 10,
+		gcTime: 1000 * 60 * 60,
+		refetchOnMount: false,
 		refetchOnWindowFocus: false,
+		refetchOnReconnect: false,
 	});
 }
 

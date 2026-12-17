@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { BookmarkCheck, Check } from "lucide-react";
 import {
 	type SetStateAction,
 	useCallback,
@@ -42,7 +43,7 @@ import { captureCanvasScreenshot } from "../utils/player-dom";
 import { getPrimarySrc } from "../utils/source-utils";
 import { chapterSkipIntervals, loadEpisodeSkips } from "./episode-skips";
 import { MpvLoadingIndicator } from "./mpv-loading-stage";
-import { MpvVideoStats } from "./mpv-video-stats";
+import { MpvScrobbleOverlay, MpvVideoStats } from "./mpv-video-stats";
 import { FRAME_HEIGHT, FRAME_WIDTH, useMpvPlayback } from "./use-mpv-playback";
 
 const languages = new Intl.DisplayNames("pt-BR", {
@@ -65,6 +66,7 @@ export function MpvPlayer(props: PlayerProps) {
 	const [visible, setVisible] = useState(true);
 	const [showEpisodes, setShowEpisodes] = useState(false);
 	const [showStats, setShowStats] = useState(false);
+	const [showScrobble, setShowScrobble] = useState(false);
 	const [fullscreen, setFullscreen] = useState(false);
 	const [popup, setPopup] = useState<BottomPopup>(null);
 	const [settingsPage, setSettingsPage] = useState<SettingsPage>("main");
@@ -471,6 +473,7 @@ export function MpvPlayer(props: PlayerProps) {
 			{showStats && (
 				<MpvVideoStats
 					state={state}
+					scrobbleTelemetry={props.scrobbleTelemetry}
 					skipStatus={
 						[
 							skipTimes?.length ? `${skipTimes.length} do catálogo` : null,
@@ -483,6 +486,31 @@ export function MpvPlayer(props: PlayerProps) {
 					}
 					onClose={() => setShowStats(false)}
 				/>
+			)}
+			{showScrobble && props.scrobbleTelemetry && (
+				<MpvScrobbleOverlay
+					state={state}
+					scrobbleTelemetry={props.scrobbleTelemetry}
+					onForceScrobble={props.onForceScrobble}
+					onClose={() => setShowScrobble(false)}
+				/>
+			)}
+			{props.scrobbleNotice && (
+				<div
+					role="status"
+					aria-live="polite"
+					className={cn(
+						"waluna-overlay-font waluna-library-popover pointer-events-none absolute right-5 z-[75] inline-flex items-center gap-2 rounded-lg bg-zinc-950/92 px-3.5 py-2 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md",
+						fullscreen ? "top-5" : "top-12",
+					)}
+				>
+					{props.scrobbleNotice.kind === "scrobbled" ? (
+						<Check className="size-3.5 shrink-0 text-zinc-100" />
+					) : (
+						<BookmarkCheck className="size-3.5 shrink-0 text-zinc-300" />
+					)}
+					<span>{props.scrobbleNotice.message}</span>
+				</div>
 			)}
 			<div
 				ref={controlsBar}
@@ -549,6 +577,8 @@ export function MpvPlayer(props: PlayerProps) {
 						bottomPopup={popup}
 						settingsPage={settingsPage}
 						showStats={showStats}
+						showScrobble={showScrobble}
+						scrobbleState={props.scrobbleTelemetry?.state}
 						isFullscreen={fullscreen}
 						selectedQuality={selectedQuality}
 						qualities={qualities}
@@ -593,6 +623,14 @@ export function MpvPlayer(props: PlayerProps) {
 							setShowStats(!showStats);
 							setPopup(null);
 						}}
+						onToggleScrobble={
+							props.scrobbleTelemetry
+								? () => {
+										setShowScrobble((prev) => !prev);
+										setPopup(null);
+									}
+								: undefined
+						}
 						onScreenshot={() => {
 							if (state.loaded) {
 								if (isWidMode) {

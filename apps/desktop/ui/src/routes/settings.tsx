@@ -52,6 +52,7 @@ import {
 	type SettingsTabId,
 	SettingsTabs,
 } from "@/features/settings/components/SettingsTabs";
+import { SettingsRecordsTab } from "@/features/settings/components/SettingsRecordsTab";
 import { useNetworkAddresses } from "@/hooks/useNetworkAddresses";
 import {
 	type AppearancePreferences,
@@ -633,6 +634,8 @@ export function Settings() {
 							/>
 						</SettingsSection>
 					)}
+
+					{activeTab === "records" && <SettingsRecordsTab />}
 				</div>
 			</div>
 

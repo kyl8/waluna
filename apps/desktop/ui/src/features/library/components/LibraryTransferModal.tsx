@@ -1,5 +1,15 @@
-import { Check, Download, FolderArchive, RefreshCw, Upload, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+	Check,
+	Download,
+	FolderArchive,
+	Loader2,
+	RefreshCw,
+	Search,
+	Trash2,
+	Upload,
+	X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -10,14 +20,17 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import {
+	useClearLibrary,
 	useImportAnilistLibrary,
 	useImportLibraryFile,
 	useLibraryBackupConfig,
+	usePreviewAnilistLibrary,
 	useRunLibraryBackup,
 	useUpdateLibraryBackupConfig,
 } from "@/hooks/useLibrary";
 import { cn } from "@/lib/utils";
 import {
+	type AnilistImportPreview,
 	type BackupFormat,
 	type BackupInterval,
 	downloadLibraryExport,
@@ -30,8 +43,11 @@ type ModalSection = "import" | "export" | "backup";
 
 interface LibraryTransferModalProps {
 	open: boolean;
+	hasItems: boolean;
 	onClose: () => void;
 }
+
+const INITIAL_VISIBLE_GENRES = 10;
 
 function AniListIcon({ className }: { className?: string }) {
 	return (
@@ -61,6 +77,7 @@ function MalIcon({ className }: { className?: string }) {
 
 export function LibraryTransferModal({
 	open,
+	hasItems,
 	onClose,
 }: LibraryTransferModalProps) {
 	const [section, setSection] = useState<ModalSection>("import");
@@ -70,16 +87,27 @@ export function LibraryTransferModal({
 	const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
 		null,
 	);
+	const [preview, setPreview] = useState<AnilistImportPreview | null>(null);
+	const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+	const [selectedCustomLists, setSelectedCustomLists] = useState<string[]>([]);
+	const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+	const [showAllGenres, setShowAllGenres] = useState(false);
+	const [confirmClear, setConfirmClear] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 
+	const previewAnilist = usePreviewAnilistLibrary();
 	const importAnilist = useImportAnilistLibrary();
 	const importFile = useImportLibraryFile();
+	const clearLibrary = useClearLibrary();
 	const backupConfigQuery = useLibraryBackupConfig(open);
 	const updateBackupConfig = useUpdateLibraryBackupConfig();
 	const runBackup = useRunLibraryBackup();
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			setConfirmClear(false);
+			return;
+		}
 		const prevBodyOverflow = document.body.style.overflow;
 		const prevHtmlOverflow = document.documentElement.style.overflow;
 		document.body.style.overflow = "hidden";
@@ -95,17 +123,75 @@ export function LibraryTransferModal({
 		};
 	}, [open, onClose]);
 
+	const filteredPreviewCount = useMemo(() => {
+		if (!preview) return 0;
+		const statusSet = new Set(selectedStatuses);
+		const customSet = new Set(
+			selectedCustomLists.map((name) => name.trim().toLowerCase()),
+		);
+		const genreSet = new Set(
+			selectedGenres.map((genre) => genre.trim().toLowerCase()),
+		);
+		const hasListSelection = statusSet.size > 0 || customSet.size > 0;
+		if (!hasListSelection) return 0;
+
+		let count = 0;
+		for (const item of preview.items) {
+			const statusMatch = statusSet.has(item.status);
+			const customMatch =
+				customSet.size > 0 &&
+				item.customLists.some((c) => customSet.has(c.trim().toLowerCase()));
+			if (!statusMatch && !customMatch) continue;
+			if (genreSet.size > 0) {
+				const genreMatch = item.genres.some((g) =>
+					genreSet.has(g.trim().toLowerCase()),
+				);
+				if (!genreMatch) continue;
+			}
+			count += 1;
+		}
+		return count;
+	}, [preview, selectedCustomLists, selectedGenres, selectedStatuses]);
+
 	if (!open || typeof document === "undefined") return null;
 
-	const handleAnilistImport = (event: React.FormEvent) => {
+	const handleLookupAnilist = (event: React.FormEvent) => {
 		event.preventDefault();
 		const trimmed = username.trim();
 		if (!trimmed) {
 			toast.error("Informe um usuário do AniList");
 			return;
 		}
+		setLastReport(null);
+		previewAnilist.mutate(trimmed, {
+			onSuccess: (data) => {
+				setPreview(data);
+				setSelectedStatuses(data.statuses.map((s) => s.key));
+				setSelectedCustomLists([]);
+				setSelectedGenres([]);
+				setShowAllGenres(false);
+			},
+			onError: (err) =>
+				toast.error(
+					err instanceof Error ? err.message : "Usuário não encontrado no AniList",
+				),
+		});
+	};
+
+	const handleConfirmAnilistImport = () => {
+		if (!preview || filteredPreviewCount === 0) return;
+		const allStatusesSelected =
+			selectedStatuses.length === preview.statuses.length &&
+			selectedCustomLists.length === 0;
+
 		importAnilist.mutate(
-			{ username: trimmed, mode: importMode },
+			{
+				username: preview.user.name,
+				mode: importMode,
+				statuses: allStatusesSelected ? undefined : selectedStatuses,
+				customLists: allStatusesSelected ? undefined : selectedCustomLists,
+				genres: selectedGenres.length > 0 ? selectedGenres : undefined,
+			},
 			{
 				onSuccess: (report) => {
 					setLastReport(report);
@@ -118,6 +204,17 @@ export function LibraryTransferModal({
 						err instanceof Error ? err.message : "Erro ao importar do AniList",
 					),
 			},
+		);
+	};
+
+	const toggleSelection = (
+		value: string,
+		setter: React.Dispatch<React.SetStateAction<string[]>>,
+	) => {
+		setter((prev) =>
+			prev.includes(value)
+				? prev.filter((item) => item !== value)
+				: [...prev, value],
 		);
 	};
 
@@ -163,7 +260,33 @@ export function LibraryTransferModal({
 		}
 	};
 
+	const handleClearLibrary = () => {
+		clearLibrary.mutate(undefined, {
+			onSuccess: (res) => {
+				setConfirmClear(false);
+				setLastReport(null);
+				toast.success(
+					res.deletedEntries > 0 || res.deletedHistory > 0
+						? `Biblioteca limpa (${res.deletedEntries} obras removidas)`
+						: "A biblioteca já estava vazia",
+				);
+			},
+			onError: (err) =>
+				toast.error(
+					err instanceof Error ? err.message : "Erro ao limpar biblioteca",
+				),
+		});
+	};
+
 	const backup = backupConfigQuery.data;
+	const visibleGenres = preview
+		? showAllGenres
+			? preview.genres
+			: preview.genres.slice(0, INITIAL_VISIBLE_GENRES)
+		: [];
+	const hiddenGenresCount = preview
+		? Math.max(0, preview.genres.length - INITIAL_VISIBLE_GENRES)
+		: 0;
 
 	return createPortal(
 		<div
@@ -175,7 +298,10 @@ export function LibraryTransferModal({
 		>
 			<div
 				onClick={(e) => e.stopPropagation()}
-				className="waluna-library-modal relative flex max-h-[calc(100dvh-5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100 shadow-2xl"
+				className={cn(
+					"waluna-library-modal relative flex max-h-[calc(100dvh-5rem)] w-full flex-col overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100 shadow-2xl transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+					preview && section === "import" ? "max-w-lg" : "max-w-md",
+				)}
 			>
 				<div className="relative flex items-center justify-center px-6 pt-5 pb-3">
 					<h2 className="text-sm font-semibold text-zinc-100">
@@ -222,7 +348,7 @@ export function LibraryTransferModal({
 					</div>
 				</div>
 
-				<div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-6 pt-1 pb-6">
+				<div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
 					{section === "import" && (
 						<>
 							<div className="flex justify-center">
@@ -254,46 +380,296 @@ export function LibraryTransferModal({
 								</div>
 							</div>
 
-							<form onSubmit={handleAnilistImport} className="flex gap-2">
-								<div className="relative flex-1">
-									<AniListIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-400" />
-									<input
-										type="text"
-										value={username}
-										onChange={(e) => setUsername(e.target.value)}
-										placeholder="Usuário do AniList"
-										className="h-10 w-full rounded-lg bg-zinc-900/80 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/80 focus:bg-zinc-900 focus:outline-none"
-									/>
-								</div>
-								<button
-									type="submit"
-									disabled={importAnilist.isPending}
-									className="h-10 shrink-0 rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
-								>
-									{importAnilist.isPending ? "..." : "Importar"}
-								</button>
-							</form>
+							{!preview ? (
+								<>
+									<form onSubmit={handleLookupAnilist} className="flex gap-2">
+										<div className="relative flex-1">
+											<AniListIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-400" />
+											<input
+												type="text"
+												value={username}
+												onChange={(e) => setUsername(e.target.value)}
+												placeholder="Usuário do AniList"
+												className="h-10 w-full rounded-lg bg-zinc-900/80 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/80 focus:bg-zinc-900 focus:outline-none"
+											/>
+										</div>
+										<button
+											type="submit"
+											disabled={previewAnilist.isPending}
+											className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+										>
+											{previewAnilist.isPending ? (
+												<Loader2 className="size-3.5 animate-spin" />
+											) : (
+												<Search className="size-3.5" />
+											)}
+											<span>
+												{previewAnilist.isPending ? "Buscando..." : "Buscar"}
+											</span>
+										</button>
+									</form>
 
-							<input
-								ref={fileInputRef}
-								type="file"
-								accept=".xml,.gz,.json,application/xml,application/gzip,application/json"
-								onChange={handleFileSelected}
-								className="hidden"
-							/>
-							<button
-								type="button"
-								disabled={importFile.isPending}
-								onClick={() => fileInputRef.current?.click()}
-								className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-zinc-900/70 px-4 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-white disabled:opacity-50"
-							>
-								<Upload className="size-3.5 text-zinc-400" />
-								<span>
-									{importFile.isPending
-										? "Importando..."
-										: "Arquivo (.xml · .xml.gz · .json)"}
-								</span>
-							</button>
+									<input
+										ref={fileInputRef}
+										type="file"
+										accept=".xml,.gz,.json,application/xml,application/gzip,application/json"
+										onChange={handleFileSelected}
+										className="hidden"
+									/>
+									<button
+										type="button"
+										disabled={importFile.isPending}
+										onClick={() => fileInputRef.current?.click()}
+										className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-zinc-900/70 px-4 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-white disabled:opacity-50"
+									>
+										<Upload className="size-3.5 text-zinc-400" />
+										<span>
+											{importFile.isPending
+												? "Importando..."
+												: "Arquivo (.xml · .xml.gz · .json)"}
+										</span>
+									</button>
+								</>
+							) : (
+								<div className="waluna-library-popover space-y-4">
+									<div className="flex items-center justify-between gap-3 rounded-xl bg-zinc-900/80 p-3">
+										<div className="flex min-w-0 items-center gap-3">
+											{preview.user.avatarUrl ? (
+												<img
+													src={preview.user.avatarUrl}
+													alt={preview.user.name}
+													className="size-11 shrink-0 rounded-full bg-zinc-800 object-cover"
+												/>
+											) : (
+												<div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-sm font-semibold text-zinc-200">
+													{preview.user.name.slice(0, 1).toUpperCase()}
+												</div>
+											)}
+											<div className="min-w-0">
+												<div className="flex items-center gap-1.5">
+													<AniListIcon className="size-3 shrink-0 text-zinc-400" />
+													<p className="truncate text-sm font-semibold text-zinc-100">
+														{preview.user.name}
+													</p>
+												</div>
+												<p className="text-[11px] tabular-nums text-zinc-400">
+													{filteredPreviewCount} de {preview.totalEntries}{" "}
+													{preview.totalEntries === 1 ? "obra" : "obras"}
+												</p>
+											</div>
+										</div>
+										<button
+											type="button"
+											onClick={() => {
+												setPreview(null);
+												setLastReport(null);
+											}}
+											className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+										>
+											<X className="size-3.5" />
+											Trocar
+										</button>
+									</div>
+
+									{preview.statuses.length > 0 && (
+										<div className="space-y-2">
+											<div className="flex items-center justify-between">
+												<span className="text-[11px] font-semibold text-zinc-400">
+													Status
+												</span>
+												<button
+													type="button"
+													onClick={() => {
+														if (
+															selectedStatuses.length ===
+															preview.statuses.length
+														) {
+															setSelectedStatuses([]);
+														} else {
+															setSelectedStatuses(
+																preview.statuses.map((s) => s.key),
+															);
+														}
+													}}
+													className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+												>
+													{selectedStatuses.length === preview.statuses.length
+														? "Desmarcar"
+														: "Todos"}
+												</button>
+											</div>
+											<div className="flex flex-wrap gap-1.5">
+												{preview.statuses.map((st) => {
+													const active = selectedStatuses.includes(st.key);
+													return (
+														<button
+															key={st.key}
+															type="button"
+															onClick={() =>
+																toggleSelection(st.key, setSelectedStatuses)
+															}
+															className={cn(
+																"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+																active
+																	? "bg-zinc-100 text-zinc-950"
+																	: "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100",
+															)}
+														>
+															<span>{st.label}</span>
+															<span
+																className={cn(
+																	"tabular-nums",
+																	active ? "text-zinc-600" : "text-zinc-500",
+																)}
+															>
+																{st.count}
+															</span>
+														</button>
+													);
+												})}
+											</div>
+										</div>
+									)}
+
+									{preview.customLists.length > 0 && (
+										<div className="space-y-2">
+											<div className="flex items-center justify-between">
+												<span className="text-[11px] font-semibold text-zinc-400">
+													Listas customizadas
+												</span>
+												{selectedCustomLists.length > 0 && (
+													<button
+														type="button"
+														onClick={() => setSelectedCustomLists([])}
+														className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+													>
+														Limpar
+													</button>
+												)}
+											</div>
+											<div className="flex flex-wrap gap-1.5">
+												{preview.customLists.map((list) => {
+													const active = selectedCustomLists.includes(list.key);
+													return (
+														<button
+															key={list.key}
+															type="button"
+															onClick={() =>
+																toggleSelection(
+																	list.key,
+																	setSelectedCustomLists,
+																)
+															}
+															className={cn(
+																"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+																active
+																	? "bg-zinc-100 text-zinc-950"
+																	: "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100",
+															)}
+														>
+															<span>{list.label}</span>
+															<span
+																className={cn(
+																	"tabular-nums",
+																	active ? "text-zinc-600" : "text-zinc-500",
+																)}
+															>
+																{list.count}
+															</span>
+														</button>
+													);
+												})}
+											</div>
+										</div>
+									)}
+
+									{preview.genres.length > 0 && (
+										<div className="space-y-2">
+											<div className="flex items-center justify-between">
+												<span className="text-[11px] font-semibold text-zinc-400">
+													Gêneros{" "}
+													<span className="font-normal text-zinc-500">
+														{selectedGenres.length === 0
+															? "(todos)"
+															: `(${selectedGenres.length})`}
+													</span>
+												</span>
+												{selectedGenres.length > 0 && (
+													<button
+														type="button"
+														onClick={() => setSelectedGenres([])}
+														className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+													>
+														Todos
+													</button>
+												)}
+											</div>
+											<div className="flex flex-wrap gap-1.5">
+												{visibleGenres.map((genre) => {
+													const active = selectedGenres.includes(genre.key);
+													return (
+														<button
+															key={genre.key}
+															type="button"
+															onClick={() =>
+																toggleSelection(genre.key, setSelectedGenres)
+															}
+															className={cn(
+																"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+																active
+																	? "bg-zinc-100 text-zinc-950"
+																	: "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100",
+															)}
+														>
+															<span>{genre.label}</span>
+															<span
+																className={cn(
+																	"tabular-nums",
+																	active ? "text-zinc-600" : "text-zinc-500",
+																)}
+															>
+																{genre.count}
+															</span>
+														</button>
+													);
+												})}
+												{hiddenGenresCount > 0 && (
+													<button
+														type="button"
+														onClick={() => setShowAllGenres((prev) => !prev)}
+														className="inline-flex h-7 items-center rounded-lg bg-zinc-900/50 px-2.5 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-800/80 hover:text-zinc-200"
+													>
+														{showAllGenres
+															? "Mostrar menos"
+															: `+${hiddenGenresCount}`}
+													</button>
+												)}
+											</div>
+										</div>
+									)}
+
+									<button
+										type="button"
+										disabled={
+											importAnilist.isPending || filteredPreviewCount === 0
+										}
+										onClick={handleConfirmAnilistImport}
+										className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-40"
+									>
+										{importAnilist.isPending ? (
+											<>
+												<Loader2 className="size-3.5 animate-spin" />
+												<span>Importando...</span>
+											</>
+										) : (
+											<span>
+												Importar {filteredPreviewCount}{" "}
+												{filteredPreviewCount === 1 ? "obra" : "obras"}
+											</span>
+										)}
+									</button>
+								</div>
+							)}
 
 							{lastReport && (
 								<div className="flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-3 py-2 text-xs text-zinc-300 tabular-nums">
@@ -546,6 +922,49 @@ export function LibraryTransferModal({
 													</span>
 												</div>
 											))}
+										</div>
+									)}
+
+									{hasItems && (
+										<div className="pt-1">
+											{!confirmClear ? (
+												<div className="flex justify-center">
+													<button
+														type="button"
+														onClick={() => setConfirmClear(true)}
+														className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+													>
+														<Trash2 className="size-3.5" />
+														Limpar toda a biblioteca
+													</button>
+												</div>
+											) : (
+												<div className="waluna-library-popover flex items-center justify-between gap-2 rounded-xl bg-zinc-900/90 px-3.5 py-2.5">
+													<span className="text-xs font-medium text-zinc-200">
+														Apagar toda a lista e histórico?
+													</span>
+													<div className="flex shrink-0 items-center gap-1.5">
+														<button
+															type="button"
+															disabled={clearLibrary.isPending}
+															onClick={() => setConfirmClear(false)}
+															className="h-7 rounded-md px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+														>
+															Cancelar
+														</button>
+														<button
+															type="button"
+															disabled={clearLibrary.isPending}
+															onClick={handleClearLibrary}
+															className="h-7 rounded-md bg-zinc-100 px-3 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+														>
+															{clearLibrary.isPending
+																? "Limpando..."
+																: "Confirmar"}
+														</button>
+													</div>
+												</div>
+											)}
 										</div>
 									)}
 								</>

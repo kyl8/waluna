@@ -48,13 +48,13 @@ export function ReleaseFiltersDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-xl gap-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
-				<DialogHeader className="border-b border-zinc-900 px-6 pb-4 pt-5">
+			<DialogContent className="gap-0 overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-xl">
+				<DialogHeader className="px-6 pb-3 pt-5">
 					<div className="flex items-center gap-3">
 						<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300">
 							<SlidersHorizontal className="size-4" aria-hidden="true" />
 						</div>
-						<div className="space-y-0.5">
+						<div className="space-y-0.5 text-left">
 							<DialogTitle className="text-base font-semibold">
 								Filtros de releases
 							</DialogTitle>
@@ -65,7 +65,7 @@ export function ReleaseFiltersDialog({
 					</div>
 				</DialogHeader>
 
-				<div className="grid gap-x-4 gap-y-4 px-6 py-5 sm:grid-cols-2">
+				<div className="grid gap-x-4 gap-y-4 px-6 py-4 sm:grid-cols-2">
 					<FilterSelect
 						label="Qualidade"
 						value={stringValue(draft.videoType)}
@@ -154,7 +154,7 @@ export function ReleaseFiltersDialog({
 					/>
 				</div>
 
-				<DialogFooter className="gap-2 border-t border-zinc-900 bg-zinc-950 px-6 py-4 sm:gap-2">
+				<DialogFooter className="gap-2 bg-zinc-950 px-6 pb-5 pt-3 sm:gap-2">
 					<Button
 						type="button"
 						variant="ghost"
@@ -206,10 +206,10 @@ function FilterSelect({
 		<div className="space-y-1.5">
 			<span className="block text-xs font-medium text-zinc-400">{label}</span>
 			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger className="h-10 w-full rounded-lg border-transparent bg-zinc-900 px-3 text-sm text-zinc-100 shadow-none transition-colors hover:bg-zinc-800/80 focus:ring-1 focus:ring-zinc-700">
+				<SelectTrigger className="h-10 w-full rounded-xl border-0 bg-zinc-900/75 px-3 text-sm text-zinc-100 shadow-none transition-colors hover:bg-zinc-800/80 focus:ring-1 focus:ring-zinc-600">
 					<SelectValue />
 				</SelectTrigger>
-				<SelectContent className="border-zinc-800 bg-zinc-900 text-zinc-100">
+				<SelectContent className="border-0 bg-zinc-900 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100">
 					<SelectItem value="all">Todos</SelectItem>
 					{options.map((option) => (
 						<SelectItem key={option.value} value={option.value}>

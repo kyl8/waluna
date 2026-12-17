@@ -1,4 +1,4 @@
-import type { AiringRelease } from "@/server/anime";
+import type { AiringRelease, AiringSeason } from "@/server/anime";
 import type { LibraryAnime } from "@/server/library";
 import type { NekoBtMedia, TorrentResult } from "@/server/torrent-providers";
 import type {
@@ -12,6 +12,31 @@ import type {
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+
+const DAY_TITLE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+	weekday: "long",
+	day: "2-digit",
+	month: "short",
+});
+const LOCAL_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+	hour: "2-digit",
+	minute: "2-digit",
+});
+const LOCAL_CALENDAR_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+	day: "numeric",
+	month: "long",
+	year: "numeric",
+});
+const LOCAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+	day: "2-digit",
+	month: "short",
+	hour: "2-digit",
+	minute: "2-digit",
+});
+const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+	month: "long",
+	year: "numeric",
+});
 
 export function localDayKey(timestampMs: number) {
 	const date = new Date(timestampMs);
@@ -35,36 +60,20 @@ export function formatCalendarDayTitle(
 	if (isSameLocalDay(timestampMs, tomorrow)) return "Amanhã";
 	const yesterday = shiftLocalDay(nowMs, -1);
 	if (isSameLocalDay(timestampMs, yesterday)) return "Ontem";
-	const label = new Intl.DateTimeFormat("pt-BR", {
-		weekday: "long",
-		day: "2-digit",
-		month: "short",
-	}).format(new Date(timestampMs));
+	const label = DAY_TITLE_FORMATTER.format(new Date(timestampMs));
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function formatLocalTime(timestampMs: number) {
-	return new Intl.DateTimeFormat("pt-BR", {
-		hour: "2-digit",
-		minute: "2-digit",
-	}).format(new Date(timestampMs));
+	return LOCAL_TIME_FORMATTER.format(new Date(timestampMs));
 }
 
 export function formatLocalCalendarDate(timestampMs: number) {
-	return new Intl.DateTimeFormat("pt-BR", {
-		day: "numeric",
-		month: "long",
-		year: "numeric",
-	}).format(new Date(timestampMs));
+	return LOCAL_CALENDAR_DATE_FORMATTER.format(new Date(timestampMs));
 }
 
 export function formatLocalDateTime(timestampMs: number) {
-	return new Intl.DateTimeFormat("pt-BR", {
-		day: "2-digit",
-		month: "short",
-		hour: "2-digit",
-		minute: "2-digit",
-	}).format(new Date(timestampMs));
+	return LOCAL_DATE_TIME_FORMATTER.format(new Date(timestampMs));
 }
 
 export function formatAiringCountdown(
@@ -131,6 +140,8 @@ export function filterCalendarReleases(
 		switch (filter) {
 			case "today":
 				return isSameLocalDay(airingMs, nowMs);
+			case "upcoming":
+				return airingMs >= nowMs;
 			case "week":
 				return airingMs >= nowMs && airingMs <= nowMs + 7 * DAY_MS;
 			case "aired":
@@ -154,6 +165,11 @@ export function buildEpisodeCalendarItems(
 	const animeById = new Map(
 		(library?.anime ?? []).map((anime) => [anime.anilistId, anime]),
 	);
+	const historySet = new Set(
+		(library?.history ?? []).map(
+			(entry) => `${entry.anilistId}:${entry.episodeNumber}`,
+		),
+	);
 	return releases
 		.filter((release) => {
 			if (scope === "all") return true;
@@ -163,19 +179,216 @@ export function buildEpisodeCalendarItems(
 		})
 		.map((release) => {
 			const anime = animeById.get(release.animeId);
-			const watchedInAnime = anime?.progress.watchedEpisodes.includes(
+			const watchedByList = anime?.progress.watchedEpisodes.includes(
 				release.episode,
 			);
-			const watchedInHistory = library?.history.some(
-				(entry) =>
-					entry.anilistId === release.animeId &&
-					entry.episodeNumber === release.episode,
+			const watchedByCount =
+				typeof anime?.episodesWatched === "number" &&
+				anime.episodesWatched >= release.episode;
+			const watchedInHistory = historySet.has(
+				`${release.animeId}:${release.episode}`,
 			);
 			return {
 				release,
-				watched: Boolean(watchedInAnime || watchedInHistory),
+				watched: Boolean(watchedByList || watchedByCount || watchedInHistory),
 			};
 		});
+}
+
+export interface MonthCalendarCell {
+	key: string;
+	year: number;
+	month: number;
+	dayNumber: number;
+	inCurrentMonth: boolean;
+	isToday: boolean;
+	isWeekend: boolean;
+	holiday: string | null;
+	timestampMs: number;
+}
+
+const holidayCacheByYear = new Map<number, Map<string, string>>();
+
+function computeEasterDate(year: number): Date {
+	const a = year % 19;
+	const b = Math.floor(year / 100);
+	const c = year % 100;
+	const d = Math.floor(b / 4);
+	const e = b % 4;
+	const f = Math.floor((b + 8) / 25);
+	const g = Math.floor((b - f + 1) / 3);
+	const h = (19 * a + b - d - g + 15) % 30;
+	const i = Math.floor(c / 4);
+	const k = c % 4;
+	const l = (32 + 2 * e + 2 * i - h - k) % 7;
+	const m = Math.floor((a + 11 * h + 22 * l) / 451);
+	const month = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+	const day = ((h + l - 7 * m + 114) % 31) + 1;
+	return new Date(year, month, day);
+}
+
+function getBrazilHolidaysForYear(year: number): Map<string, string> {
+	const cached = holidayCacheByYear.get(year);
+	if (cached) return cached;
+
+	const map = new Map<string, string>([
+		[`${year}-01-01`, "Ano Novo"],
+		[`${year}-04-21`, "Tiradentes"],
+		[`${year}-05-01`, "Dia do Trabalho"],
+		[`${year}-09-07`, "Independência"],
+		[`${year}-10-12`, "N. Sra. Aparecida"],
+		[`${year}-11-02`, "Finados"],
+		[`${year}-11-15`, "Proclamação da República"],
+		[`${year}-11-20`, "Consciência Negra"],
+		[`${year}-12-25`, "Natal"],
+	]);
+
+	const easter = computeEasterDate(year);
+	const addOffset = (days: number, label: string) => {
+		const date = new Date(
+			easter.getFullYear(),
+			easter.getMonth(),
+			easter.getDate() + days,
+		);
+		map.set(localDayKey(date.getTime()), label);
+	};
+
+	addOffset(-48, "Carnaval");
+	addOffset(-47, "Carnaval");
+	addOffset(-2, "Sexta-Feira Santa");
+	addOffset(0, "Páscoa");
+	addOffset(60, "Corpus Christi");
+
+	holidayCacheByYear.set(year, map);
+	return map;
+}
+
+export function getBrazilHolidayName(year: number, key: string): string | null {
+	return getBrazilHolidaysForYear(year).get(key) ?? null;
+}
+
+export function buildMonthCalendarGrid(
+	year: number,
+	month: number,
+	nowMs = Date.now(),
+): MonthCalendarCell[] {
+	const firstDay = new Date(year, month, 1);
+	const startOffset = firstDay.getDay();
+	const daysInMonth = new Date(year, month + 1, 0).getDate();
+	const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+	const todayKey = localDayKey(nowMs);
+	const cells: MonthCalendarCell[] = [];
+
+	for (let index = 0; index < totalCells; index++) {
+		const date = new Date(year, month, 1 - startOffset + index);
+		const timestampMs = date.getTime();
+		const key = localDayKey(timestampMs);
+		const dayOfWeek = date.getDay();
+		const cellYear = date.getFullYear();
+		cells.push({
+			key,
+			year: cellYear,
+			month: date.getMonth(),
+			dayNumber: date.getDate(),
+			inCurrentMonth: date.getMonth() === month && cellYear === year,
+			isToday: key === todayKey,
+			isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+			holiday: getBrazilHolidayName(cellYear, key),
+			timestampMs,
+		});
+	}
+
+	return cells;
+}
+
+export function getSeasonForMonth(
+	year: number,
+	month: number,
+): { season: AiringSeason; year: number } {
+	if (month <= 2) return { season: "WINTER", year };
+	if (month <= 5) return { season: "SPRING", year };
+	if (month <= 8) return { season: "SUMMER", year };
+	return { season: "FALL", year };
+}
+
+export function getDefaultMonthForSeason(
+	season: AiringSeason,
+	year: number,
+	nowMs = Date.now(),
+): { year: number; month: number } {
+	const now = new Date(nowMs);
+	const current = getSeasonForMonth(now.getFullYear(), now.getMonth());
+	if (current.season === season && current.year === year) {
+		return { year: now.getFullYear(), month: now.getMonth() };
+	}
+	const seasonStartMonth: Record<AiringSeason, number> = {
+		WINTER: 0,
+		SPRING: 3,
+		SUMMER: 6,
+		FALL: 9,
+	};
+	return { year, month: seasonStartMonth[season] };
+}
+
+export function formatMonthYearLabel(year: number, month: number) {
+	const label = MONTH_YEAR_FORMATTER.format(new Date(year, month, 1));
+	return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+export function normalizeMatchTitle(raw: string): string {
+	return raw
+		.toLowerCase()
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/\[[^\]]*\]/g, " ")
+		.replace(/\([^)]*\)/g, " ")
+		.replace(/[^a-z0-9]+/g, " ")
+		.trim();
+}
+
+export function filterReleaseGroupsByLibrary(
+	groups: CalendarReleaseGroup[],
+	libraryEntries: LibraryAnime[],
+	scope: EpisodeCalendarScope,
+): CalendarReleaseGroup[] {
+	if (scope === "all") return groups;
+	const filteredEntries =
+		scope === "watching"
+			? libraryEntries.filter((entry) => entry.status === "watching")
+			: libraryEntries;
+	if (filteredEntries.length === 0) return [];
+
+	const libraryTitles = filteredEntries
+		.map((entry) => normalizeMatchTitle(entry.title))
+		.filter((title) => title.length >= 2);
+	if (libraryTitles.length === 0) return [];
+
+	const exactSet = new Set(libraryTitles);
+
+	return groups.filter((group) => {
+		const candidates = [
+			group.media?.title,
+			...(group.media?.alternateTitles ?? []),
+			group.primary.autoTitle,
+			group.primary.title,
+		]
+			.filter((value): value is string => Boolean(value))
+			.map(normalizeMatchTitle)
+			.filter((value) => value.length >= 2);
+
+		for (const candidate of candidates) {
+			if (exactSet.has(candidate)) return true;
+			for (const libTitle of libraryTitles) {
+				if (
+					libTitle.length >= 4 &&
+					(candidate.includes(libTitle) || libTitle.includes(candidate))
+				) {
+					return true;
+				}
+			}
+		}
+		return false;
+	});
 }
 
 export function groupEpisodeItemsByDay(

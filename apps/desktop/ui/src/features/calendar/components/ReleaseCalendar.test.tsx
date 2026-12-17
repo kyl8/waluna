@@ -14,8 +14,11 @@ const mocks = vi.hoisted(() => ({
 	configHook: vi.fn(),
 	releasesHook: vi.fn(),
 	detailsHook: vi.fn(),
+	libraryEntriesHook: vi.fn(),
 	startDownload: vi.fn(),
 	startPlayback: vi.fn(),
+	startSelectiveDownload: vi.fn(),
+	downloadFiles: vi.fn(),
 	toastSuccess: vi.fn(),
 	toastError: vi.fn(),
 }));
@@ -24,6 +27,9 @@ vi.mock("@tanstack/react-router", () => ({
 	Link: ({ children, ...props }: React.ComponentProps<"a">) => (
 		<a {...props}>{children}</a>
 	),
+}));
+vi.mock("@/hooks/useLibrary", () => ({
+	useLibraryAllEntries: mocks.libraryEntriesHook,
 }));
 vi.mock("@/hooks/useTorrentProviderConfig", () => ({
 	useTorrentProviderConfig: mocks.configHook,
@@ -40,7 +46,9 @@ vi.mock("@/hooks/useTorrentPlayback", () => ({
 		filePickerState: null,
 		startingTitle: null,
 		startPlayback: mocks.startPlayback,
+		startSelectiveDownload: mocks.startSelectiveDownload,
 		selectFile: vi.fn(),
+		downloadFiles: mocks.downloadFiles,
 		cancelFilePicker: vi.fn(),
 	}),
 }));
@@ -65,6 +73,10 @@ beforeEach(() => {
 		data: undefined,
 		isLoading: false,
 		isError: false,
+	});
+	mocks.libraryEntriesHook.mockReturnValue({
+		data: [],
+		isLoading: false,
 	});
 	mocks.startDownload.mockResolvedValue({
 		ok: true,
@@ -466,6 +478,12 @@ describe("ReleaseCalendar", () => {
 		});
 
 		expect(fetchNextPage).toHaveBeenCalledTimes(1);
+		// Existing loaded cards must remain visible while fetching the next page
+		expect(
+			document.querySelectorAll(
+				'.calendar-release-grid article:not([aria-busy="true"])',
+			),
+		).toHaveLength(8);
 	});
 
 	it("sends debounced search text and uses a larger first viewport page", async () => {
@@ -493,6 +511,95 @@ describe("ReleaseCalendar", () => {
 				),
 			{ timeout: 800 },
 		);
+	});
+
+	it("filters releases by My List and Watching connected to local library", async () => {
+		mocks.libraryEntriesHook.mockReturnValue({
+			data: [
+				{
+					anilistId: 1,
+					title: "Dan Da Dan",
+					poster: "",
+					progress: { watchedEpisodes: [], completed: false, started: true },
+					status: "watching",
+					favorite: false,
+					updatedAt: 1,
+					createdAt: 1,
+				},
+				{
+					anilistId: 2,
+					title: "Planned Show",
+					poster: "",
+					progress: { watchedEpisodes: [], completed: false, started: false },
+					status: "planned",
+					favorite: false,
+					updatedAt: 1,
+					createdAt: 1,
+				},
+			],
+			isLoading: false,
+		});
+		const watchingRelease = torrent({
+			id: "1",
+			infohash: "h1",
+			title: "[Sub] Dan Da Dan - 04",
+			mediaId: "m1",
+			mediaEpisodeIds: ["e1"],
+		});
+		const plannedRelease = torrent({
+			id: "2",
+			infohash: "h2",
+			title: "[Sub] Planned Show - 01",
+			mediaId: "m2",
+			mediaEpisodeIds: ["e2"],
+		});
+		const unrelatedRelease = torrent({
+			id: "3",
+			infohash: "h3",
+			title: "[Sub] Random Other - 01",
+		});
+		mocks.releasesHook.mockReturnValue(
+			releasesState({
+				data: {
+					pages: [
+						{
+							ok: true,
+							provider: "nekobt",
+							count: 3,
+							data: [watchingRelease, plannedRelease, unrelatedRelease],
+							media: {
+								m1: { ...media(), id: "m1", title: "Dan Da Dan" },
+								m2: { ...media(), id: "m2", title: "Planned Show" },
+							},
+							more: false,
+							offset: 0,
+						},
+					],
+				},
+			}),
+		);
+
+		render(<ReleaseCalendar viewMode="grid" />);
+		await waitFor(() =>
+			expect(
+				document.querySelectorAll(".calendar-release-grid article"),
+			).toHaveLength(3),
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Minha lista/i }));
+		await waitFor(() =>
+			expect(
+				document.querySelectorAll(".calendar-release-grid article"),
+			).toHaveLength(2),
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Assistindo/i }));
+		await waitFor(() =>
+			expect(
+				document.querySelectorAll(".calendar-release-grid article"),
+			).toHaveLength(1),
+		);
+		expect(screen.getByText("Dan Da Dan")).toBeTruthy();
 	});
 });
 

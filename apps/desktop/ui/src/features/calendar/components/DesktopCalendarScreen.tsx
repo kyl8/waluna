@@ -1,6 +1,8 @@
-import type { ContentViewMode } from "@/components/ui/view-mode-toggle";
 import type { AiringSeason } from "@/server/anime";
-import type { CalendarTab } from "../types/calendar.types";
+import type {
+	CalendarTab,
+	CalendarViewMode,
+} from "../types/calendar.types";
 import { CalendarTabs } from "./CalendarTabs";
 import { EpisodeCalendar } from "./EpisodeCalendar";
 import { ReleaseCalendar } from "./ReleaseCalendar";
@@ -15,16 +17,18 @@ export function DesktopCalendarScreen({
 	onSeasonChange,
 }: {
 	activeTab: CalendarTab;
-	viewMode: ContentViewMode;
+	viewMode: CalendarViewMode;
 	season: AiringSeason;
 	year: number;
 	onTabChange: (tab: CalendarTab) => void;
-	onViewModeChange: (view: ContentViewMode) => void;
+	onViewModeChange: (view: CalendarViewMode) => void;
 	onSeasonChange: (next: { season: AiringSeason; year: number }) => void;
 }) {
+	const releaseViewMode = viewMode === "list" ? "list" : "grid";
+
 	return (
-		<div className="min-h-dvh bg-zinc-950 pb-12 text-zinc-100">
-			<header className="waluna-page-gutter mx-auto max-w-[1920px] pb-5 pt-8 sm:pb-6 sm:pt-10">
+		<div className="min-h-[calc(100dvh-var(--waluna-nav-space,5rem))] bg-zinc-950 pb-10 text-zinc-100">
+			<header className="waluna-page-gutter mx-auto max-w-[1920px] pb-5 pt-7 sm:pb-6 sm:pt-9">
 				<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 					<h1 className="text-2xl font-semibold tracking-tight text-zinc-100 sm:text-3xl">
 						Calendário
@@ -39,7 +43,7 @@ export function DesktopCalendarScreen({
 			</header>
 
 			<main className="waluna-page-gutter mx-auto max-w-[1920px]">
-				<div key={activeTab} className="library-reveal">
+				<div key={activeTab} className="waluna-calendar-view-enter">
 					{activeTab === "episodes" ? (
 						<EpisodeCalendar
 							season={season}
@@ -48,7 +52,7 @@ export function DesktopCalendarScreen({
 							onSeasonChange={onSeasonChange}
 						/>
 					) : (
-						<ReleaseCalendar viewMode={viewMode} />
+						<ReleaseCalendar viewMode={releaseViewMode} />
 					)}
 				</div>
 			</main>

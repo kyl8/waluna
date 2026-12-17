@@ -10,9 +10,29 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-	Link: ({ children, ...props }: React.ComponentProps<"a">) => (
-		<a {...props}>{children}</a>
-	),
+	Link: ({
+		children,
+		to,
+		params,
+		...props
+	}: React.ComponentProps<"a"> & {
+		to?: string;
+		params?: Record<string, string>;
+		search?: Record<string, unknown>;
+	}) => {
+		const href =
+			to && params
+				? Object.entries(params).reduce(
+						(acc, [key, value]) => acc.replace(`$${key}`, value),
+						to,
+					)
+				: to;
+		return (
+			<a href={href} {...props}>
+				{children}
+			</a>
+		);
+	},
 }));
 vi.mock("@/hooks/useAiringCalendar", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/hooks/useAiringCalendar")>()),
@@ -106,6 +126,56 @@ describe("EpisodeCalendar", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Season anterior" }));
 		expect(onSeasonChange).toHaveBeenCalledWith({
 			season: "SPRING",
+			year: 2026,
+		});
+	});
+
+	it("renders monthly visual calendar view and opens day modal with anime links", () => {
+		const day28 = new Date(2026, 7, 28, 15, 30, 0).getTime() / 1000;
+		mocks.calendarHook.mockReturnValue(
+			calendarState({
+				data: {
+					ok: true,
+					season: "SUMMER",
+					year: 2026,
+					timezone: "UTC",
+					data: [
+						{
+							...airing("frieren", day28),
+							animeId: 154587,
+							displayTitle: "Frieren",
+							episode: 12,
+						},
+					],
+				},
+			}),
+		);
+		const onSeasonChange = vi.fn();
+		render(
+			<EpisodeCalendar
+				season="SUMMER"
+				year={2026}
+				viewMode="calendar"
+				onSeasonChange={onSeasonChange}
+			/>,
+		);
+
+		const day28Button = screen.getByRole("button", {
+			name: "Dia 28, 1 episódio",
+		});
+		fireEvent.click(day28Button);
+
+		const dialog = screen.getByRole("dialog");
+		expect(dialog).toBeTruthy();
+		const link = screen.getByRole("link", { name: /Frieren/i });
+		expect(link).toBeTruthy();
+
+		// Stepping from August -> September stays in SUMMER, then -> October switches to FALL
+		fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+		expect(onSeasonChange).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+		expect(onSeasonChange).toHaveBeenCalledWith({
+			season: "FALL",
 			year: 2026,
 		});
 	});

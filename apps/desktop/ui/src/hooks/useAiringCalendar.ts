@@ -6,7 +6,8 @@ import {
 	getAiringCalendarFn,
 } from "@/server/anime";
 
-const CALENDAR_GC_TIME = 1000 * 60 * 30;
+const CALENDAR_STALE_TIME = 1000 * 60 * 15;
+const CALENDAR_GC_TIME = 1000 * 60 * 60;
 
 export const AIRING_SEASONS = [
 	"WINTER",
@@ -51,11 +52,11 @@ function airingCalendarOptions({
 					perPage,
 				},
 			}),
-		staleTime: 1000 * 60 * 2,
+		staleTime: CALENDAR_STALE_TIME,
 		gcTime: CALENDAR_GC_TIME,
-		refetchOnMount: true,
+		refetchOnMount: false,
 		refetchOnWindowFocus: false,
-		refetchOnReconnect: true,
+		refetchOnReconnect: false,
 	});
 }
 

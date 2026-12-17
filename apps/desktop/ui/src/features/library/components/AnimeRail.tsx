@@ -16,6 +16,7 @@ interface AnimeRailProps {
 	onIncrement?: (item: LibraryAnime) => void;
 	onToggleFavorite?: (item: LibraryAnime) => void;
 	onEdit?: (item: LibraryAnime) => void;
+	onCardFocusIndex?: (index: number) => void;
 	preferWatchLink?: boolean;
 	viewMode: ViewMode;
 	hasMore?: boolean;
@@ -31,6 +32,7 @@ export function AnimeRail({
 	onIncrement,
 	onToggleFavorite,
 	onEdit,
+	onCardFocusIndex,
 	preferWatchLink = false,
 	viewMode,
 	hasMore,
@@ -58,6 +60,7 @@ export function AnimeRail({
 						onIncrement={onIncrement}
 						onToggleFavorite={onToggleFavorite}
 						onEdit={onEdit}
+						onFocusIndex={onCardFocusIndex}
 						preferWatchLink={preferWatchLink}
 						viewMode={viewMode}
 					/>
@@ -82,6 +85,7 @@ export function AnimeRail({
 						onIncrement={onIncrement}
 						onToggleFavorite={onToggleFavorite}
 						onEdit={onEdit}
+						onFocusIndex={onCardFocusIndex}
 						preferWatchLink={preferWatchLink}
 						viewMode={viewMode}
 					/>

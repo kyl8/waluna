@@ -128,6 +128,9 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 						onEpisodeSelect={props.onEpisodeSelect}
 						onNextEpisode={props.onNextEpisode}
 						onPlaybackError={props.onPlaybackError}
+						scrobbleTelemetry={props.scrobbleTelemetry}
+						scrobbleNotice={props.scrobbleNotice}
+						onForceScrobble={props.onForceScrobble}
 					/>
 				)}
 			</div>

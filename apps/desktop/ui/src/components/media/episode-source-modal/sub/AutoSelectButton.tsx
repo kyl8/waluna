@@ -17,15 +17,14 @@ export function AutoSelectButton({
 			onClick={onClick}
 			disabled={disabled}
 			className={cn(
-				"mt-3 h-12 w-full rounded-xl border border-transparent text-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform] sm:h-11 sm:rounded-lg",
-				"bg-white text-zinc-950 shadow-[0_4px_20px_rgba(255,255,255,0.12)]",
-				"hover:bg-zinc-200 hover:shadow-[0_4px_24px_rgba(255,255,255,0.18)]",
-				"disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none",
+				"h-10 w-full rounded-xl px-4 text-xs font-semibold transition-colors",
+				"bg-zinc-100 text-zinc-950 hover:bg-white",
+				"disabled:cursor-not-allowed disabled:opacity-40",
 			)}
 		>
 			{loading ? (
 				<span className="flex items-center justify-center gap-2">
-					<Loader2 className="size-4 animate-spin text-zinc-950" />
+					<Loader2 className="size-3.5 animate-spin text-zinc-950" />
 					{t("torrents.starting")}
 				</span>
 			) : (

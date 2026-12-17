@@ -65,15 +65,86 @@ export function getEpisodesWatched(item: LibraryAnime): number {
 	if (typeof item.episodesWatched === "number" && item.episodesWatched >= 0) {
 		return item.episodesWatched;
 	}
-	return item.progress.watchedEpisodes.length;
+	return item.progress?.watchedEpisodes?.length ?? 0;
+}
+
+export interface LibraryCardProgressInfo {
+	hasActivePlayback: boolean;
+	currentEpisode: number;
+	episodesWatched: number;
+	totalEpisodes?: number;
+	episodePercent: number | null;
+	compactLabel: string;
+	listPrimaryLabel: string;
+	watchedCountLabel: string;
+}
+
+export function getLibraryCardProgressInfo(
+	item: LibraryAnime,
+): LibraryCardProgressInfo {
+	const episodesWatched = getEpisodesWatched(item);
+	const totalEpisodes =
+		item.totalEpisodes && item.totalEpisodes > 0
+			? item.totalEpisodes
+			: undefined;
+	const currentEpisode =
+		item.currentEpisode || item.progress.currentEpisode || 0;
+	const lastPosMs =
+		item.lastPositionMs ?? Math.round((item.progress.currentTime ?? 0) * 1000);
+	const durationMs =
+		item.durationMs ?? Math.round((item.progress.duration ?? 0) * 1000);
+	const episodePercent =
+		lastPosMs > 0 && durationMs > 0
+			? Math.max(0, Math.min(100, Math.round((lastPosMs / durationMs) * 100)))
+			: null;
+	const hasActivePlayback =
+		currentEpisode > 0 &&
+		!item.progress.completed &&
+		(lastPosMs > 0 ||
+			(item.status === "watching" && currentEpisode > episodesWatched));
+
+	const watchedCountLabel = totalEpisodes
+		? `${episodesWatched}/${totalEpisodes} vistos`
+		: `${episodesWatched} ${episodesWatched === 1 ? "visto" : "vistos"}`;
+
+	if (hasActivePlayback) {
+		const epLabel = `Ep. ${formatEpisodeNumber(currentEpisode)}`;
+		const compactLabel =
+			episodePercent !== null
+				? `${epLabel} · ${episodePercent}%`
+				: totalEpisodes
+					? `${epLabel} / ${totalEpisodes}`
+					: epLabel;
+		const listPrimaryLabel =
+			episodePercent !== null
+				? `Assistindo ${epLabel} (${episodePercent}%)`
+				: `Assistindo ${epLabel}`;
+		return {
+			hasActivePlayback: true,
+			currentEpisode,
+			episodesWatched,
+			totalEpisodes,
+			episodePercent,
+			compactLabel,
+			listPrimaryLabel,
+			watchedCountLabel,
+		};
+	}
+
+	return {
+		hasActivePlayback: false,
+		currentEpisode,
+		episodesWatched,
+		totalEpisodes,
+		episodePercent,
+		compactLabel: watchedCountLabel,
+		listPrimaryLabel: watchedCountLabel,
+		watchedCountLabel,
+	};
 }
 
 export function getEpisodeCounterLabel(item: LibraryAnime): string {
-	const watched = getEpisodesWatched(item);
-	if (item.totalEpisodes && item.totalEpisodes > 0) {
-		return `EP ${watched} / ${item.totalEpisodes}`;
-	}
-	return `EP ${watched}`;
+	return getLibraryCardProgressInfo(item).compactLabel;
 }
 
 export function getWatchEpisodeNumberLabel(

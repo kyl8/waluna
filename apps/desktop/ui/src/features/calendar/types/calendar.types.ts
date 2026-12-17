@@ -5,10 +5,13 @@ import type {
 	TorrentResult,
 } from "@/server/torrent-providers";
 
-export const calendarTabValues = ["releases", "episodes"] as const;
+export const calendarTabValues = ["episodes", "releases"] as const;
 export type CalendarTab = (typeof calendarTabValues)[number];
 
-export type CalendarFilter = "all" | "today" | "week" | "aired";
+export const calendarViewModeValues = ["grid", "list", "calendar"] as const;
+export type CalendarViewMode = (typeof calendarViewModeValues)[number];
+
+export type CalendarFilter = "all" | "today" | "upcoming" | "aired" | "week";
 export type EpisodeCalendarScope = "all" | "my-list" | "watching";
 
 export interface CalendarDay<T> {

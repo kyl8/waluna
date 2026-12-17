@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -160,10 +160,59 @@ pub struct BackupRunResult {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PreviewAnilistRequest {
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnilistUserSummary {
+    pub id: Option<i64>,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub banner_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnilistFacetCount {
+    pub key: String,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnilistPreviewItem {
+    pub anilist_id: i64,
+    pub status: String,
+    pub custom_lists: Vec<String>,
+    pub genres: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnilistImportPreview {
+    pub user: AnilistUserSummary,
+    pub total_entries: usize,
+    pub statuses: Vec<AnilistFacetCount>,
+    pub custom_lists: Vec<AnilistFacetCount>,
+    pub genres: Vec<AnilistFacetCount>,
+    pub items: Vec<AnilistPreviewItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportAnilistRequest {
     pub username: String,
     #[serde(default)]
     pub mode: ImportMode,
+    #[serde(default)]
+    pub statuses: Option<Vec<String>>,
+    #[serde(default)]
+    pub custom_lists: Option<Vec<String>>,
+    #[serde(default)]
+    pub genres: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -676,6 +725,13 @@ const ANILIST_LIST_QUERY: &str = r#"
 query ($userName: String!) {
   MediaListCollection(userName: $userName, type: ANIME) {
     user {
+      id
+      name
+      avatar {
+        large
+        medium
+      }
+      bannerImage
       mediaListOptions {
         scoreFormat
       }
@@ -692,6 +748,7 @@ query ($userName: String!) {
     }
     lists {
       name
+      isCustomList
       status
       entries {
         status
@@ -706,6 +763,7 @@ query ($userName: String!) {
           id
           idMal
           episodes
+          genres
           title { romaji english native }
           coverImage { extraLarge large }
           bannerImage
@@ -733,7 +791,18 @@ query ($userName: String!, $page: Int!) {
 }
 "#;
 
-pub async fn fetch_anilist_user_list(username: &str) -> Result<ParsedImportBundle> {
+struct AnilistRichEntry {
+    entry: ImportedEntry,
+    custom_lists: Vec<String>,
+    genres: Vec<String>,
+}
+
+struct AnilistCollectionData {
+    user: AnilistUserSummary,
+    entries: Vec<AnilistRichEntry>,
+}
+
+async fn fetch_anilist_collection(username: &str) -> Result<AnilistCollectionData> {
     let trimmed = username.trim();
     if trimmed.is_empty() || trimmed.len() > 64 {
         return Err(anyhow!("Nome de usuário AniList inválido"));
@@ -770,6 +839,24 @@ pub async fn fetch_anilist_user_list(username: &str) -> Result<ParsedImportBundl
 
     let Some(collection) = payload.pointer("/data/MediaListCollection") else {
         return Err(anyhow!("Coleção de animes não encontrada no AniList"));
+    };
+
+    let user = AnilistUserSummary {
+        id: collection.pointer("/user/id").and_then(Value::as_i64),
+        name: collection
+            .pointer("/user/name")
+            .and_then(Value::as_str)
+            .unwrap_or(trimmed)
+            .to_string(),
+        avatar_url: collection
+            .pointer("/user/avatar/large")
+            .or_else(|| collection.pointer("/user/avatar/medium"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        banner_url: collection
+            .pointer("/user/bannerImage")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     };
 
     let mut favorite_ids = extract_favorite_ids(collection);
@@ -818,38 +905,249 @@ pub async fn fetch_anilist_user_list(username: &str) -> Result<ParsedImportBundl
         .and_then(Value::as_str)
         .unwrap_or("POINT_10_DECIMAL");
     let now = now_ms();
-    let mut entries = Vec::new();
-    let mut seen_ids = HashSet::new();
+    let mut entries: Vec<AnilistRichEntry> = Vec::new();
+    let mut index_by_id: HashMap<i64, usize> = HashMap::new();
 
     if let Some(lists) = collection.get("lists").and_then(Value::as_array) {
         for list in lists {
             let list_status = list.get("status").and_then(Value::as_str);
+            let is_custom = list
+                .get("isCustomList")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let custom_name = if is_custom {
+                list.get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+            } else {
+                None
+            };
+
             if let Some(list_entries) = list.get("entries").and_then(Value::as_array) {
                 for raw_entry in list_entries {
-                    if let Some(parsed) = parse_json_entry(
+                    let Some(parsed) = parse_json_entry(
                         raw_entry,
                         list_status,
                         score_format,
                         &favorite_ids,
                         now,
-                    ) {
-                        if let Some(aid) = parsed.anilist_id {
-                            if !seen_ids.insert(aid) {
-                                continue;
+                    ) else {
+                        continue;
+                    };
+
+                    let genres: Vec<String> = raw_entry
+                        .pointer("/media/genres")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::trim)
+                                .filter(|g| !g.is_empty())
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+
+                    if let Some(aid) = parsed.anilist_id {
+                        if let Some(&existing_idx) = index_by_id.get(&aid) {
+                            if let Some(ref cname) = custom_name {
+                                let target = &mut entries[existing_idx];
+                                if !target.custom_lists.iter().any(|c| c == cname) {
+                                    target.custom_lists.push(cname.clone());
+                                }
                             }
+                            if entries[existing_idx].genres.is_empty() && !genres.is_empty() {
+                                entries[existing_idx].genres = genres;
+                            }
+                            continue;
                         }
-                        entries.push(parsed);
+                        index_by_id.insert(aid, entries.len());
                     }
+
+                    let mut custom_lists = Vec::new();
+                    if let Some(ref cname) = custom_name {
+                        custom_lists.push(cname.clone());
+                    }
+                    entries.push(AnilistRichEntry {
+                        entry: parsed,
+                        custom_lists,
+                        genres,
+                    });
                 }
             }
         }
     }
 
+    Ok(AnilistCollectionData { user, entries })
+}
+
+fn status_display_label(status: &str) -> &'static str {
+    match status {
+        "WATCHING" => "Assistindo",
+        "PLANNING" => "Planejados",
+        "COMPLETED" => "Completos",
+        "PAUSED" => "Pausados",
+        "DROPPED" => "Dropados",
+        _ => "Outros",
+    }
+}
+
+pub async fn preview_anilist_user_list(username: &str) -> Result<AnilistImportPreview> {
+    let collection = fetch_anilist_collection(username).await?;
+
+    let mut status_counts: HashMap<String, usize> = HashMap::new();
+    let mut custom_counts: HashMap<String, usize> = HashMap::new();
+    let mut genre_counts: HashMap<String, usize> = HashMap::new();
+    let mut items = Vec::with_capacity(collection.entries.len());
+
+    for rich in &collection.entries {
+        *status_counts.entry(rich.entry.status.clone()).or_insert(0) += 1;
+        for cname in &rich.custom_lists {
+            *custom_counts.entry(cname.clone()).or_insert(0) += 1;
+        }
+        for genre in &rich.genres {
+            *genre_counts.entry(genre.clone()).or_insert(0) += 1;
+        }
+        if let Some(aid) = rich.entry.anilist_id {
+            items.push(AnilistPreviewItem {
+                anilist_id: aid,
+                status: rich.entry.status.clone(),
+                custom_lists: rich.custom_lists.clone(),
+                genres: rich.genres.clone(),
+            });
+        }
+    }
+
+    let status_order = ["WATCHING", "PLANNING", "COMPLETED", "PAUSED", "DROPPED"];
+    let statuses = status_order
+        .iter()
+        .filter_map(|key| {
+            let count = status_counts.get(*key).copied().unwrap_or(0);
+            (count > 0).then(|| AnilistFacetCount {
+                key: (*key).to_string(),
+                label: status_display_label(key).to_string(),
+                count,
+            })
+        })
+        .collect();
+
+    let mut custom_lists: Vec<AnilistFacetCount> = custom_counts
+        .into_iter()
+        .map(|(name, count)| AnilistFacetCount {
+            key: name.clone(),
+            label: name,
+            count,
+        })
+        .collect();
+    custom_lists.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
+
+    let mut genres: Vec<AnilistFacetCount> = genre_counts
+        .into_iter()
+        .map(|(name, count)| AnilistFacetCount {
+            key: name.clone(),
+            label: name,
+            count,
+        })
+        .collect();
+    genres.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
+
+    Ok(AnilistImportPreview {
+        user: collection.user,
+        total_entries: collection.entries.len(),
+        statuses,
+        custom_lists,
+        genres,
+        items,
+    })
+}
+
+fn normalize_status_filter(raw: &str) -> String {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "CURRENT" | "REPEATING" | "WATCHING" => "WATCHING".to_string(),
+        "PLANNED" | "PLANNING" => "PLANNING".to_string(),
+        "COMPLETED" => "COMPLETED".to_string(),
+        "PAUSED" | "ON_HOLD" | "ON-HOLD" => "PAUSED".to_string(),
+        "DROPPED" => "DROPPED".to_string(),
+        other => other.to_string(),
+    }
+}
+
+pub async fn fetch_anilist_user_list_filtered(
+    req: &ImportAnilistRequest,
+) -> Result<ParsedImportBundle> {
+    let collection = fetch_anilist_collection(&req.username).await?;
+    let has_list_filter = req.statuses.is_some() || req.custom_lists.is_some();
+
+    let allowed_statuses: HashSet<String> = req
+        .statuses
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|s| normalize_status_filter(s))
+        .collect();
+    let allowed_custom: HashSet<String> = req
+        .custom_lists
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let allowed_genres: HashSet<String> = req
+        .genres
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let entries = collection
+        .entries
+        .into_iter()
+        .filter(|rich| {
+            if has_list_filter {
+                let status_match = allowed_statuses.contains(&rich.entry.status);
+                let custom_match = rich
+                    .custom_lists
+                    .iter()
+                    .any(|c| allowed_custom.contains(&c.trim().to_ascii_lowercase()));
+                if !status_match && !custom_match {
+                    return false;
+                }
+            }
+            if !allowed_genres.is_empty() {
+                let genre_match = rich
+                    .genres
+                    .iter()
+                    .any(|g| allowed_genres.contains(&g.trim().to_ascii_lowercase()));
+                if !genre_match {
+                    return false;
+                }
+            }
+            true
+        })
+        .map(|rich| rich.entry)
+        .collect();
+
     Ok(ParsedImportBundle {
-        source_label: format!("anilist:{trimmed}"),
+        source_label: format!("anilist:{}", collection.user.name),
         entries,
         history: Vec::new(),
     })
+}
+
+pub async fn fetch_anilist_user_list(username: &str) -> Result<ParsedImportBundle> {
+    fetch_anilist_user_list_filtered(&ImportAnilistRequest {
+        username: username.to_string(),
+        mode: ImportMode::Merge,
+        statuses: None,
+        custom_lists: None,
+        genres: None,
+    })
+    .await
 }
 
 // ============================================================================

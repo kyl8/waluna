@@ -4,10 +4,12 @@ import type { LibraryState } from "@/server/library";
 import type { NekoBtMedia, TorrentResult } from "@/server/torrent-providers";
 import {
 	buildEpisodeCalendarItems,
+	buildMonthCalendarGrid,
 	filterCalendarReleases,
 	formatAiringCountdown,
 	formatReleaseEpisode,
 	getAiringState,
+	getSeasonForMonth,
 	getSingleReleaseEpisode,
 	groupAiringReleasesByDay,
 	groupCalendarReleases,
@@ -109,6 +111,59 @@ describe("episode calendar filters", () => {
 		expect(filterCalendarReleases([future, past], "", "aired", NOW)).toEqual([
 			past,
 		]);
+		expect(filterCalendarReleases([future, past], "", "upcoming", NOW)).toEqual(
+			[future],
+		);
+	});
+
+	it("marks episodes watched from Library v2 episodesWatched progress", () => {
+		const ep2 = airing({ id: "ep2", animeId: 99, episode: 2 });
+		const ep5 = airing({ id: "ep5", animeId: 99, episode: 5 });
+		const items = buildEpisodeCalendarItems([ep2, ep5], "my-list", {
+			anime: [
+				{
+					anilistId: 99,
+					title: "Imported Show",
+					poster: "",
+					episodesWatched: 3,
+					progress: { watchedEpisodes: [], completed: false, started: true },
+					status: "watching",
+					favorite: false,
+					updatedAt: NOW,
+					createdAt: NOW,
+				},
+			],
+			history: [],
+		});
+		expect(items).toEqual([
+			{ release: ep2, watched: true },
+			{ release: ep5, watched: false },
+		]);
+	});
+
+	it("builds month calendar grids with weekends, holidays, and season resolution", () => {
+		const grid = buildMonthCalendarGrid(2026, 7, NOW); // August 2026
+		expect(grid.length % 7).toBe(0);
+		expect(grid.some((cell) => cell.isToday && cell.dayNumber === 12)).toBe(
+			true,
+		);
+		expect(grid.filter((cell) => cell.inCurrentMonth)).toHaveLength(31);
+		expect(grid.filter((cell) => cell.inCurrentMonth && cell.isWeekend).length).toBeGreaterThan(0);
+
+		const decGrid = buildMonthCalendarGrid(2026, 11, NOW);
+		const christmas = decGrid.find(
+			(cell) => cell.inCurrentMonth && cell.dayNumber === 25,
+		);
+		expect(christmas?.holiday).toBe("Natal");
+
+		expect(getSeasonForMonth(2026, 0)).toEqual({
+			season: "WINTER",
+			year: 2026,
+		});
+		expect(getSeasonForMonth(2026, 11)).toEqual({
+			season: "FALL",
+			year: 2026,
+		});
 	});
 });
 

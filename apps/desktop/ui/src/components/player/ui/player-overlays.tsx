@@ -211,15 +211,18 @@ function getTopSafeInset(): number {
 	return Number.isFinite(px) ? Math.max(0, Math.round(px)) : 0;
 }
 
-function loadInitialStatsFrame(): PlayerOverlayFrame {
+function loadInitialOverlayFrame(
+	storageKey: string,
+	initialFrame: PlayerOverlayFrame,
+): PlayerOverlayFrame {
 	const topInset = getTopSafeInset();
 	const fallback: PlayerOverlayFrame = {
-		...STATS_INITIAL_FRAME,
-		y: topInset + 12,
+		...initialFrame,
+		y: topInset + initialFrame.y,
 	};
 	if (typeof window === "undefined") return fallback;
 	try {
-		const raw = window.localStorage.getItem(STATS_FRAME_STORAGE_KEY);
+		const raw = window.localStorage.getItem(storageKey);
 		if (!raw) return fallback;
 		const parsed = JSON.parse(raw) as Partial<PlayerOverlayFrame> | null;
 		if (
@@ -246,10 +249,10 @@ function loadInitialStatsFrame(): PlayerOverlayFrame {
 	return fallback;
 }
 
-function persistStatsFrame(frame: PlayerOverlayFrame) {
+function persistOverlayFrame(storageKey: string, frame: PlayerOverlayFrame) {
 	if (typeof window === "undefined") return;
 	try {
-		window.localStorage.setItem(STATS_FRAME_STORAGE_KEY, JSON.stringify(frame));
+		window.localStorage.setItem(storageKey, JSON.stringify(frame));
 	} catch {
 		// Ignore storage quota / private mode errors.
 	}
@@ -258,6 +261,8 @@ function persistStatsFrame(frame: PlayerOverlayFrame) {
 export function clampPlayerOverlayFrame(
 	frame: PlayerOverlayFrame,
 	bounds: PlayerOverlayBounds,
+	minWidth = STATS_MIN_WIDTH,
+	minHeight = STATS_MIN_HEIGHT,
 ): PlayerOverlayFrame {
 	const availableWidth = Math.max(1, bounds.width);
 	const availableHeight = Math.max(1, bounds.height);
@@ -269,12 +274,12 @@ export function clampPlayerOverlayFrame(
 	const usableHeight = Math.max(1, availableHeight - minY);
 	const width = clampNumber(
 		frame.width,
-		Math.min(STATS_MIN_WIDTH, availableWidth),
+		Math.min(minWidth, availableWidth),
 		availableWidth,
 	);
 	const height = clampNumber(
 		frame.height,
-		Math.min(STATS_MIN_HEIGHT, usableHeight),
+		Math.min(minHeight, usableHeight),
 		usableHeight,
 	);
 
@@ -291,6 +296,8 @@ export function resizePlayerOverlayFrame(
 	deltaX: number,
 	deltaY: number,
 	bounds: PlayerOverlayBounds,
+	minWidth = STATS_MIN_WIDTH,
+	minHeight = STATS_MIN_HEIGHT,
 ): PlayerOverlayFrame {
 	const maxWidth = Math.max(1, bounds.width - frame.x);
 	const maxHeight = Math.max(1, bounds.height - frame.y);
@@ -298,28 +305,27 @@ export function resizePlayerOverlayFrame(
 		...frame,
 		width: clampNumber(
 			frame.width + deltaX,
-			Math.min(STATS_MIN_WIDTH, maxWidth),
+			Math.min(minWidth, maxWidth),
 			maxWidth,
 		),
 		height: clampNumber(
 			frame.height + deltaY,
-			Math.min(STATS_MIN_HEIGHT, maxHeight),
+			Math.min(minHeight, maxHeight),
 			maxHeight,
 		),
 	};
 }
 
-export type PlayerStatsSection = {
-	title: string;
-	rows: { label: string; value: string }[];
-};
-
-export function PlayerStatsOverlay({
-	nativeSections,
-	onClose,
+export function useDraggableOverlayFrame({
+	storageKey,
+	initialFrame,
+	minWidth = STATS_MIN_WIDTH,
+	minHeight = STATS_MIN_HEIGHT,
 }: {
-	nativeSections: PlayerStatsSection[];
-	onClose: () => void;
+	storageKey: string;
+	initialFrame: PlayerOverlayFrame;
+	minWidth?: number;
+	minHeight?: number;
 }) {
 	const overlayRef = useRef<HTMLDivElement>(null);
 	const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -332,7 +338,9 @@ export function PlayerStatsOverlay({
 		target: HTMLElement | null;
 	} | null>(null);
 	const [isDragging, setIsDragging] = useState(false);
-	const [frame, setFrame] = useState<PlayerOverlayFrame>(loadInitialStatsFrame);
+	const [frame, setFrame] = useState<PlayerOverlayFrame>(() =>
+		loadInitialOverlayFrame(storageKey, initialFrame),
+	);
 	const frameRef = useRef(frame);
 	frameRef.current = frame;
 
@@ -359,7 +367,9 @@ export function PlayerStatsOverlay({
 				height: parent.clientHeight,
 				topInset: getTopSafeInset(),
 			};
-			setFrame((current) => clampPlayerOverlayFrame(current, bounds));
+			setFrame((current) =>
+				clampPlayerOverlayFrame(current, bounds, minWidth, minHeight),
+			);
 		};
 		keepInsidePlayer();
 
@@ -376,7 +386,7 @@ export function PlayerStatsOverlay({
 			window.removeEventListener("resize", keepInsidePlayer);
 			observer?.disconnect();
 		};
-	}, []);
+	}, [minHeight, minWidth]);
 
 	const updatePointerOperation = useCallback(
 		(clientX: number, clientY: number) => {
@@ -395,30 +405,42 @@ export function PlayerStatsOverlay({
 								y: operation.frame.y + deltaY,
 							},
 							bounds,
+							minWidth,
+							minHeight,
 						)
-					: resizePlayerOverlayFrame(operation.frame, deltaX, deltaY, bounds);
+					: resizePlayerOverlayFrame(
+							operation.frame,
+							deltaX,
+							deltaY,
+							bounds,
+							minWidth,
+							minHeight,
+						);
 
 			frameRef.current = nextFrame;
 			setFrame(nextFrame);
 		},
-		[getBounds],
+		[getBounds, minHeight, minWidth],
 	);
 
-	const finishPointerOperation = useCallback((pointerId?: number) => {
-		const operation = pointerOperationRef.current;
-		if (!operation) return;
-		if (pointerId !== undefined && operation.pointerId !== pointerId) return;
-		pointerOperationRef.current = null;
-		setIsDragging(false);
-		persistStatsFrame(frameRef.current);
-		if (
-			operation.target &&
-			typeof operation.target.hasPointerCapture === "function" &&
-			operation.target.hasPointerCapture(operation.pointerId)
-		) {
-			operation.target.releasePointerCapture(operation.pointerId);
-		}
-	}, []);
+	const finishPointerOperation = useCallback(
+		(pointerId?: number) => {
+			const operation = pointerOperationRef.current;
+			if (!operation) return;
+			if (pointerId !== undefined && operation.pointerId !== pointerId) return;
+			pointerOperationRef.current = null;
+			setIsDragging(false);
+			persistOverlayFrame(storageKey, frameRef.current);
+			if (
+				operation.target &&
+				typeof operation.target.hasPointerCapture === "function" &&
+				operation.target.hasPointerCapture(operation.pointerId)
+			) {
+				operation.target.releasePointerCapture(operation.pointerId);
+			}
+		},
+		[storageKey],
+	);
 
 	useEffect(() => {
 		if (!isDragging) return;
@@ -461,7 +483,8 @@ export function PlayerStatsOverlay({
 					scrollEl &&
 					target === scrollEl &&
 					scrollEl.scrollHeight > scrollEl.clientHeight &&
-					event.clientX >= scrollEl.getBoundingClientRect().left + scrollEl.clientWidth
+					event.clientX >=
+						scrollEl.getBoundingClientRect().left + scrollEl.clientWidth
 				) {
 					return;
 				}
@@ -502,6 +525,42 @@ export function PlayerStatsOverlay({
 		[finishPointerOperation],
 	);
 
+	return {
+		overlayRef,
+		scrollContainerRef,
+		frame,
+		isDragging,
+		beginPointerOperation,
+		movePointerOperation,
+		endPointerOperation,
+	};
+}
+
+export type PlayerStatsSection = {
+	title: string;
+	rows: { label: string; value: string }[];
+};
+
+export function PlayerStatsOverlay({
+	nativeSections,
+	onClose,
+}: {
+	nativeSections: PlayerStatsSection[];
+	onClose: () => void;
+}) {
+	const {
+		overlayRef,
+		scrollContainerRef,
+		frame,
+		isDragging,
+		beginPointerOperation,
+		movePointerOperation,
+		endPointerOperation,
+	} = useDraggableOverlayFrame({
+		storageKey: STATS_FRAME_STORAGE_KEY,
+		initialFrame: STATS_INITIAL_FRAME,
+	});
+
 	const closeButton = (
 		<button
 			type="button"
@@ -528,7 +587,7 @@ export function PlayerStatsOverlay({
 			onPointerUp={endPointerOperation}
 			onPointerCancel={endPointerOperation}
 			className={cn(
-				"@container pointer-events-auto absolute z-[60] flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/80 text-zinc-100 shadow-2xl backdrop-blur-sm select-none touch-none",
+				"waluna-overlay-font @container pointer-events-auto absolute z-[60] flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/80 text-zinc-100 shadow-2xl backdrop-blur-sm select-none touch-none",
 				isDragging ? "cursor-grabbing" : "cursor-grab",
 			)}
 			style={{
@@ -545,17 +604,19 @@ export function PlayerStatsOverlay({
 			>
 				{nativeSections.map(({ title, rows }) => (
 					<section key={title} aria-label={title} className="min-w-0">
-						<h3 className="mb-1.5 text-xs font-semibold text-zinc-100">
+						<h3 className="mb-1.5 text-xs font-semibold tracking-tight text-zinc-100">
 							{title}
 						</h3>
-						<dl className="space-y-0.5 text-[clamp(0.6875rem,1.95cqi,0.8125rem)] leading-snug">
+						<dl className="space-y-1 text-[clamp(0.6875rem,1.95cqi,0.8125rem)] leading-snug">
 							{rows.map(({ label, value }) => (
 								<div
 									key={label}
 									className="grid grid-cols-1 items-baseline gap-x-2 @min-[15rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
 								>
-									<dt className="break-words text-zinc-300">{label}</dt>
-									<dd className="break-words font-mono tabular-nums text-zinc-100">
+									<dt className="break-words font-normal text-zinc-400">
+										{label}
+									</dt>
+									<dd className="break-words font-medium tabular-nums text-zinc-100">
 										{value}
 									</dd>
 								</div>

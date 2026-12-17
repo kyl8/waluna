@@ -5,27 +5,30 @@ import { CalendarTabs } from "./CalendarTabs";
 afterEach(cleanup);
 
 describe("CalendarTabs", () => {
-	it("switches independently between Releases and Episodes", () => {
+	it("places Episodes before Releases and switches cleanly", () => {
 		const onTabChange = vi.fn();
 		render(
 			<CalendarTabs
-				activeTab="releases"
+				activeTab="episodes"
 				viewMode="grid"
 				onTabChange={onTabChange}
 				onViewModeChange={vi.fn()}
 			/>,
 		);
 
+		const episodesBtn = screen.getByRole("button", { name: "Episódios" });
+		const releasesBtn = screen.getByRole("button", { name: "Releases" });
 		expect(
-			screen
-				.getByRole("button", { name: "Releases" })
-				.getAttribute("aria-pressed"),
-		).toBe("true");
-		fireEvent.click(screen.getByRole("button", { name: "Episódios" }));
-		expect(onTabChange).toHaveBeenCalledWith("episodes");
+			episodesBtn.compareDocumentPosition(releasesBtn) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(episodesBtn.getAttribute("aria-pressed")).toBe("true");
+
+		fireEvent.click(releasesBtn);
+		expect(onTabChange).toHaveBeenCalledWith("releases");
 	});
 
-	it("reuses the shared library grid/list control", () => {
+	it("switches between grid, list, and monthly calendar view modes", () => {
 		const onViewModeChange = vi.fn();
 		render(
 			<CalendarTabs
@@ -38,5 +41,8 @@ describe("CalendarTabs", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Modo Lista" }));
 		expect(onViewModeChange).toHaveBeenCalledWith("list");
+
+		fireEvent.click(screen.getByRole("button", { name: "Modo Calendário" }));
+		expect(onViewModeChange).toHaveBeenCalledWith("calendar");
 	});
 });

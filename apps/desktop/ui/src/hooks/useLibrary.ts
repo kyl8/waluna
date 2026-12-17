@@ -5,6 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import {
+	clearLibraryFn,
 	deleteLibraryAnimeFn,
 	deleteLibraryHistoryEntryFn,
 	getContinueWatchingFn,
@@ -28,6 +29,7 @@ import {
 	type LibrarySort,
 	type PatchLibraryAnimeInput,
 	patchLibraryAnimeFn,
+	previewAnilistLibraryFn,
 	runLibraryBackupFn,
 	type SaveLibraryProgressInput,
 	saveLibraryProgressFn,
@@ -119,13 +121,36 @@ export function useLibraryStats() {
 }
 
 export function useLibraryCalendarState(releases: LibraryCalendarRelease[]) {
-	const key = releases
-		.map((release) => `${release.anilistId}:${release.episodeNumber}`)
-		.join("|");
+	const uniqueIds = Array.from(
+		new Set(
+			releases
+				.map((release) => release.anilistId)
+				.filter((id) => Number.isFinite(id) && id > 0),
+		),
+	).sort((a, b) => a - b);
+	const key = uniqueIds.join(",");
 	return useQuery({
 		queryKey: libraryKeys.calendarState(key),
-		queryFn: () => getLibraryCalendarStateFn({ data: releases }),
-		enabled: releases.length > 0,
+		queryFn: () =>
+			getLibraryCalendarStateFn({
+				data: uniqueIds.map((anilistId) => ({ anilistId, episodeNumber: 1 })),
+			}),
+		enabled: uniqueIds.length > 0,
+		staleTime: LIBRARY_STALE_TIME,
+		gcTime: LIBRARY_GC_TIME,
+	});
+}
+
+export function useLibraryAllEntries(enabled = true) {
+	return useQuery<LibraryAnime[]>({
+		queryKey: ["library", "all-entries"] as const,
+		queryFn: async () => {
+			const page = (await getLibraryPageFn({
+				data: { kind: "all", limit: 500, sort: "recent" },
+			})) as LibraryPage<LibraryAnime>;
+			return page.items ?? [];
+		},
+		enabled,
 		staleTime: LIBRARY_STALE_TIME,
 		gcTime: LIBRARY_GC_TIME,
 	});
@@ -230,11 +255,26 @@ export function useSaveLibraryProgress() {
 	});
 }
 
+export function usePreviewAnilistLibrary() {
+	return useMutation({
+		mutationFn: (username: string) =>
+			previewAnilistLibraryFn({ data: username }),
+	});
+}
+
 export function useImportAnilistLibrary() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (payload: ImportAnilistInput) =>
 			importAnilistLibraryFn({ data: payload }),
+		onSuccess: () => invalidateLibrary(queryClient),
+	});
+}
+
+export function useClearLibrary() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => clearLibraryFn(),
 		onSuccess: () => invalidateLibrary(queryClient),
 	});
 }

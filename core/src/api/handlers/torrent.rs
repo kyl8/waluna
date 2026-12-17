@@ -17,6 +17,7 @@ use crate::infra::torrent::{
 pub struct StartDownloadBody {
     pub magnet: String,
     pub select_files: Option<bool>,
+    pub only_files: Option<Vec<usize>>,
 }
 
 static CLIENT: OnceCell<Arc<Client>> = OnceCell::const_new();
@@ -74,10 +75,12 @@ pub async fn start_download(Json(body): Json<StartDownloadBody>) -> Response {
     }
 
     if body.select_files.unwrap_or(false) {
-        let download_id = client.start_download_for_file_selection(magnet).await;
+        let (download_id, already_active) =
+            client.start_download_for_file_selection(magnet).await;
         return Json(json!({
             "ok": true,
             "download_id": download_id,
+            "already_active": already_active,
             "magnet": magnet,
             "pending_metadata": true,
             "message": "Torrent metadata inspection started"
@@ -85,7 +88,7 @@ pub async fn start_download(Json(body): Json<StartDownloadBody>) -> Response {
         .into_response();
     }
 
-    match client.start_download(magnet, None).await {
+    match client.start_download(magnet, body.only_files).await {
         Ok(download_id) => Json(json!({
             "ok": true,
             "download_id": download_id,

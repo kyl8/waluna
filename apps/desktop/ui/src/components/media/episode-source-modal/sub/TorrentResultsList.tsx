@@ -12,6 +12,7 @@ export function TorrentResultsList({
 	disabled,
 	onClearFilters,
 	onSelect,
+	onDownload,
 }: {
 	isLoading: boolean;
 	results: TorrentResult[];
@@ -19,10 +20,11 @@ export function TorrentResultsList({
 	disabled: boolean;
 	onClearFilters: () => void;
 	onSelect: (result: TorrentResult) => void;
+	onDownload?: (result: TorrentResult) => void;
 }) {
 	if (isLoading) {
 		return (
-			<div className="space-y-1 px-2 py-1 sm:space-y-0 sm:px-0 sm:py-0">
+			<div className="divide-y divide-white/[0.04]">
 				{LOADING_ROWS.map((slot) => (
 					<ResultRow key={slot} loading />
 				))}
@@ -32,16 +34,16 @@ export function TorrentResultsList({
 
 	if (results.length === 0) {
 		return (
-			<div className="flex min-h-[300px] flex-col items-center justify-center gap-2 text-center px-6">
-				<Search className="size-10 text-zinc-700" />
+			<div className="flex min-h-[280px] flex-col items-center justify-center gap-2 px-6 text-center">
+				<Search className="size-9 text-zinc-700" />
 				<p className="text-sm font-semibold text-zinc-300">
 					{t("torrents.noneFound")}
 				</p>
-				<p className="text-xs text-zinc-600">{t("torrents.noneFoundHint")}</p>
+				<p className="text-xs text-zinc-500">{t("torrents.noneFoundHint")}</p>
 				<button
 					type="button"
 					onClick={onClearFilters}
-					className="mt-2 text-xs font-semibold text-zinc-100 hover:text-white transition-colors"
+					className="mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-100 transition-colors hover:bg-zinc-900 hover:text-white"
 				>
 					{t("common.clearFilters")}
 				</button>
@@ -50,7 +52,7 @@ export function TorrentResultsList({
 	}
 
 	return (
-		<div className="space-y-1 px-2 py-1 sm:space-y-0 sm:px-0 sm:py-0">
+		<div className="divide-y divide-white/[0.04]">
 			{results.map((result, index) => (
 				<ResultRow
 					key={`${result.provider}-${result.id || result.infohash || index}`}
@@ -58,6 +60,7 @@ export function TorrentResultsList({
 					active={startingTitle === result.title}
 					disabled={disabled}
 					onSelect={() => onSelect(result)}
+					onDownload={onDownload ? () => onDownload(result) : undefined}
 					index={index}
 				/>
 			))}

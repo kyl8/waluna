@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+	Activity,
 	Database,
 	HardDrive,
 	KeyRound,
@@ -15,7 +16,8 @@ export type SettingsTabId =
 	| "playback"
 	| "storage"
 	| "integrations"
-	| "data";
+	| "data"
+	| "records";
 
 const tabs: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
 	{ id: "appearance", label: "Aparência", icon: Palette },
@@ -24,6 +26,7 @@ const tabs: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
 	{ id: "storage", label: "Armazenamento", icon: HardDrive },
 	{ id: "integrations", label: "Integrações", icon: KeyRound },
 	{ id: "data", label: "Dados", icon: Database },
+	{ id: "records", label: "Registros", icon: Activity },
 ];
 
 export function SettingsTabs({

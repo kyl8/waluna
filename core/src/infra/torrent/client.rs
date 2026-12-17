@@ -556,14 +556,17 @@ impl Client {
     /// librqbit resolves magnet metadata before returning a handle. That can take
     /// a while for multifile magnets, so the UI gets the deterministic info-hash
     /// id immediately and keeps polling files until metadata is available.
-    pub async fn start_download_for_file_selection(self: &Arc<Self>, magnet_url: &str) -> String {
+    pub async fn start_download_for_file_selection(
+        self: &Arc<Self>,
+        magnet_url: &str,
+    ) -> (String, bool) {
         let download_id = self.generate_download_id(magnet_url);
         let pending_key = download_id.to_ascii_lowercase();
 
         {
             let downloads = self.active_downloads.read().await;
             if downloads.contains_key(&download_id) {
-                return download_id;
+                return (download_id, true);
             }
         }
 
@@ -571,7 +574,7 @@ impl Client {
         {
             let mut pending = self.pending_downloads.write().await;
             if pending.contains_key(&pending_key) {
-                return download_id;
+                return (download_id, false);
             }
             pending.insert(pending_key.clone(), Arc::clone(&cancel));
         }
@@ -703,7 +706,7 @@ impl Client {
             }
         });
 
-        download_id
+        (download_id, false)
     }
 
     async fn cleanup_cancelled_pending(&self, download_id: &str) {

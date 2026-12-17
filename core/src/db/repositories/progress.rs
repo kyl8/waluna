@@ -127,6 +127,12 @@ pub async fn get_watched_episode_pairs(
     if pairs.is_empty() {
         return Ok(Vec::new());
     }
+    let mut anilist_ids = pairs.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    anilist_ids.sort_unstable();
+    anilist_ids.dedup();
+    if anilist_ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let started = Instant::now();
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT DISTINCT l.anilist_id AS anilist_id, CAST(h.episode AS REAL) AS episode_number
@@ -134,19 +140,14 @@ pub async fn get_watched_episode_pairs(
          INNER JOIN library_entries l ON l.id = h.entry_id
          WHERE h.profile_id = ",
     );
-    query.push_bind(profile_id).push(" AND l.anilist_id IS NOT NULL AND (");
-    for (index, (anilist_id, episode_number)) in pairs.iter().enumerate() {
-        if index > 0 {
-            query.push(" OR ");
-        }
-        query
-            .push("(l.anilist_id = ")
-            .push_bind(anilist_id)
-            .push(" AND h.episode = ")
-            .push_bind(episode_number.round() as i64)
-            .push(")");
+    query
+        .push_bind(profile_id)
+        .push(" AND h.completed = 1 AND l.anilist_id IN (");
+    let mut separated = query.separated(", ");
+    for anilist_id in anilist_ids {
+        separated.push_bind(anilist_id);
     }
-    query.push(")");
+    separated.push_unseparated(")");
     let rows = query
         .build_query_as::<WatchedEpisodeRow>()
         .fetch_all(pool)

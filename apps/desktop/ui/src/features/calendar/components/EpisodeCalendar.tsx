@@ -6,10 +6,9 @@ import {
 	Clock3,
 	RefreshCw,
 } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { memo, startTransition, useEffect, useMemo, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ContentViewMode } from "@/components/ui/view-mode-toggle";
 import {
 	AIRING_SEASON_LABELS,
 	getCurrentAiringSeason,
@@ -24,25 +23,39 @@ import { cn } from "@/lib/utils";
 import type { AiringSeason } from "@/server/anime";
 import { useCalendarClock } from "../hooks/useCalendarClock";
 import type {
+	CalendarFilter,
+	CalendarViewMode,
 	EpisodeCalendarItem,
 	EpisodeCalendarScope,
 } from "../types/calendar.types";
 import {
 	buildEpisodeCalendarItems,
+	filterCalendarReleases,
 	formatAiringCountdown,
-	formatLocalCalendarDate,
 	formatLocalTime,
+	formatMonthYearLabel,
 	getAiringState,
+	getDefaultMonthForSeason,
+	getSeasonForMonth,
 	groupEpisodeItemsByDay,
 } from "../utils/calendar-utils";
 import { CalendarDayHeader, CalendarMessage } from "./CalendarState";
+import { EpisodeMonthCalendar } from "./EpisodeMonthCalendar";
 
 const LOADING_EPISODES = ["one", "two", "three", "four", "five", "six"];
+const INITIAL_VISIBLE_DAYS = 5;
+const LOAD_MORE_DAYS = 5;
 
 const scopes: Array<{ id: EpisodeCalendarScope; label: string }> = [
 	{ id: "all", label: "Todos" },
 	{ id: "my-list", label: "Minha lista" },
 	{ id: "watching", label: "Assistindo" },
+];
+
+const temporalFilters: Array<{ id: CalendarFilter; label: string }> = [
+	{ id: "all", label: "Todos" },
+	{ id: "upcoming", label: "Próximos" },
+	{ id: "aired", label: "Anteriores" },
 ];
 
 export function EpisodeCalendar({
@@ -53,107 +66,276 @@ export function EpisodeCalendar({
 }: {
 	season: AiringSeason;
 	year: number;
-	viewMode: ContentViewMode;
+	viewMode: CalendarViewMode;
 	onSeasonChange: (next: { season: AiringSeason; year: number }) => void;
 }) {
 	const [scope, setScope] = useState<EpisodeCalendarScope>("all");
+	const [temporalFilter, setTemporalFilter] = useState<CalendarFilter>("all");
+	const [visibleDayCount, setVisibleDayCount] = useState(INITIAL_VISIBLE_DAYS);
+	const [loadMoreNode, setLoadMoreNode] = useState<HTMLDivElement | null>(null);
 	const now = useCalendarClock();
+	const [calendarMonth, setCalendarMonth] = useState(() =>
+		getDefaultMonthForSeason(season, year, now),
+	);
+
+	// Keep displayed month aligned if season/year changes from URL or season arrows
+	useEffect(() => {
+		const monthSeason = getSeasonForMonth(
+			calendarMonth.year,
+			calendarMonth.month,
+		);
+		if (monthSeason.season !== season || monthSeason.year !== year) {
+			setCalendarMonth(getDefaultMonthForSeason(season, year, now));
+		}
+	}, [calendarMonth.month, calendarMonth.year, now, season, year]);
+
+	// Reset progressive day window on filter/season/view change so switching Assistindo -> Todos mounts ~5 days instantly instead of 800+ DOM nodes at once
+	useEffect(() => {
+		setVisibleDayCount(INITIAL_VISIBLE_DAYS);
+	}, [scope, temporalFilter, season, year, viewMode]);
+
 	const calendar = useAiringCalendar({ season, year, perPage: 50 });
 	const releases = useMemo(
 		() => sortUpcomingReleases(normalizeCalendarResponse(calendar.data)),
 		[calendar.data],
 	);
-	const calendarMembershipRequest = useMemo(
-		() =>
-			releases.map((release) => ({
+	const calendarMembershipRequest = useMemo(() => {
+		const seen = new Set<number>();
+		const list: Array<{ anilistId: number; episodeNumber: number }> = [];
+		for (const release of releases) {
+			if (seen.has(release.animeId)) continue;
+			seen.add(release.animeId);
+			list.push({
 				anilistId: release.animeId,
 				episodeNumber: release.episode,
-			})),
-		[releases],
-	);
+			});
+		}
+		return list;
+	}, [releases]);
 	const library = useLibraryCalendarState(calendarMembershipRequest);
+
+	const scopeCounts = useMemo(() => {
+		const myListIds = new Set(
+			(library.data?.anime ?? []).map((entry) => entry.anilistId),
+		);
+		const watchingIds = new Set(
+			(library.data?.anime ?? [])
+				.filter((entry) => entry.status === "watching")
+				.map((entry) => entry.anilistId),
+		);
+		const seasonAnimeIds = new Set(releases.map((r) => r.animeId));
+		let myListCount = 0;
+		let watchingCount = 0;
+		for (const id of seasonAnimeIds) {
+			if (myListIds.has(id)) myListCount++;
+			if (watchingIds.has(id)) watchingCount++;
+		}
+		return { myListCount, watchingCount };
+	}, [library.data?.anime, releases]);
+
+	const filteredReleases = useMemo(
+		() =>
+			viewMode === "calendar"
+				? releases
+				: filterCalendarReleases(releases, "", temporalFilter, now),
+		[now, releases, temporalFilter, viewMode],
+	);
+
 	const items = useMemo(
-		() => buildEpisodeCalendarItems(releases, scope, library.data),
-		[library.data, releases, scope],
+		() => buildEpisodeCalendarItems(filteredReleases, scope, library.data),
+		[filteredReleases, library.data, scope],
 	);
 	const days = useMemo(() => groupEpisodeItemsByDay(items, now), [items, now]);
+	const visibleDays = useMemo(
+		() => days.slice(0, visibleDayCount),
+		[days, visibleDayCount],
+	);
+	const hasMoreDays = days.length > visibleDayCount;
+
+	useEffect(() => {
+		if (!loadMoreNode || !hasMoreDays || typeof IntersectionObserver === "undefined") {
+			return;
+		}
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (!entries[0]?.isIntersecting) return;
+				startTransition(() => {
+					setVisibleDayCount((current) => current + LOAD_MORE_DAYS);
+				});
+			},
+			{ rootMargin: "420px 0px" },
+		);
+		observer.observe(loadMoreNode);
+		return () => observer.disconnect();
+	}, [hasMoreDays, loadMoreNode]);
+
 	const previous = getPreviousAiringSeason(season, year);
 	const next = getNextAiringSeason(season, year);
-	const current = getCurrentAiringSeason();
+	const current = getCurrentAiringSeason(new Date(now));
+	const todayDate = new Date(now);
+	const isCurrentMonth =
+		calendarMonth.year === todayDate.getFullYear() &&
+		calendarMonth.month === todayDate.getMonth();
+
+	function shiftCalendarMonth(delta: number) {
+		const target = new Date(calendarMonth.year, calendarMonth.month + delta, 1);
+		const nextYear = target.getFullYear();
+		const nextMonth = target.getMonth();
+		setCalendarMonth({ year: nextYear, month: nextMonth });
+		const targetSeason = getSeasonForMonth(nextYear, nextMonth);
+		if (targetSeason.season !== season || targetSeason.year !== year) {
+			onSeasonChange(targetSeason);
+		}
+	}
+
+	function jumpToTodayMonth() {
+		const today = new Date(now);
+		const nextYear = today.getFullYear();
+		const nextMonth = today.getMonth();
+		setCalendarMonth({ year: nextYear, month: nextMonth });
+		const targetSeason = getSeasonForMonth(nextYear, nextMonth);
+		if (targetSeason.season !== season || targetSeason.year !== year) {
+			onSeasonChange(targetSeason);
+		}
+	}
 
 	return (
-		<section aria-label="Calendário de episódios" className="space-y-8">
+		<section aria-label="Calendário de episódios" className="space-y-7">
 			<div className="flex flex-wrap items-center gap-2.5">
-				<div className="inline-flex items-center rounded-lg bg-zinc-900/70 p-1">
-					<button
-						type="button"
-						onClick={() => onSeasonChange(previous)}
-						className="flex size-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-						aria-label="Season anterior"
-					>
-						<ChevronLeft className="size-4" aria-hidden="true" />
-					</button>
-					<div className="min-w-32 px-3 text-center text-sm font-medium tabular-nums text-zinc-100">
-						{AIRING_SEASON_LABELS[season]} {year}
-					</div>
-					<button
-						type="button"
-						onClick={() => onSeasonChange(next)}
-						className="flex size-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-						aria-label="Próxima season"
-					>
-						<ChevronRight className="size-4" aria-hidden="true" />
-					</button>
-				</div>
+				{viewMode === "calendar" ? (
+					<>
+						<div className="inline-flex items-center rounded-xl bg-zinc-900/55 p-1">
+							<button
+								type="button"
+								onClick={() => shiftCalendarMonth(-1)}
+								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
+								aria-label="Mês anterior"
+							>
+								<ChevronLeft className="size-4" aria-hidden="true" />
+							</button>
+							<div className="min-w-40 px-3 text-center text-sm font-medium tabular-nums text-zinc-100">
+								{formatMonthYearLabel(calendarMonth.year, calendarMonth.month)}
+							</div>
+							<button
+								type="button"
+								onClick={() => shiftCalendarMonth(1)}
+								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
+								aria-label="Próximo mês"
+							>
+								<ChevronRight className="size-4" aria-hidden="true" />
+							</button>
+						</div>
 
-				{(season !== current.season || year !== current.year) && (
-					<button
-						type="button"
-						onClick={() => onSeasonChange(current)}
-						className="h-10 rounded-lg px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
-					>
-						Season atual
-					</button>
+						{!isCurrentMonth && (
+							<button
+								type="button"
+								onClick={jumpToTodayMonth}
+								className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
+							>
+								Hoje
+							</button>
+						)}
+					</>
+				) : (
+					<>
+						<div className="inline-flex items-center rounded-xl bg-zinc-900/55 p-1">
+							<button
+								type="button"
+								onClick={() => onSeasonChange(previous)}
+								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
+								aria-label="Season anterior"
+							>
+								<ChevronLeft className="size-4" aria-hidden="true" />
+							</button>
+							<div className="min-w-32 px-3 text-center text-sm font-medium tabular-nums text-zinc-100">
+								{AIRING_SEASON_LABELS[season]} {year}
+							</div>
+							<button
+								type="button"
+								onClick={() => onSeasonChange(next)}
+								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
+								aria-label="Próxima season"
+							>
+								<ChevronRight className="size-4" aria-hidden="true" />
+							</button>
+						</div>
+
+						{(season !== current.season || year !== current.year) && (
+							<button
+								type="button"
+								onClick={() => onSeasonChange(current)}
+								className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
+							>
+								Season atual
+							</button>
+						)}
+
+						<div className="inline-flex items-center gap-1 rounded-xl bg-zinc-900/55 p-1">
+							{temporalFilters.map((filterItem) => {
+								const active = temporalFilter === filterItem.id;
+								return (
+									<button
+										key={filterItem.id}
+										type="button"
+										onClick={() =>
+											startTransition(() => setTemporalFilter(filterItem.id))
+										}
+										aria-pressed={active}
+										className={cn(
+											"h-8 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
+											active
+												? "bg-zinc-800/90 text-zinc-100"
+												: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
+										)}
+									>
+										{filterItem.label}
+									</button>
+								);
+							})}
+						</div>
+					</>
 				)}
 
-				<div className="ml-auto inline-flex items-center gap-1 rounded-lg bg-zinc-900/70 p-1">
+				<div className="ml-auto inline-flex items-center gap-1 rounded-xl bg-zinc-900/55 p-1">
 					{scopes.map((item) => {
 						const active = scope === item.id;
+						const count =
+							item.id === "my-list"
+								? scopeCounts.myListCount
+								: item.id === "watching"
+									? scopeCounts.watchingCount
+									: null;
 						return (
 							<button
 								key={item.id}
 								type="button"
-								onClick={() => setScope(item.id)}
+								onClick={() => startTransition(() => setScope(item.id))}
 								aria-pressed={active}
 								className={cn(
-									"h-8 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
+									"inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
 									active
-										? "bg-zinc-800 text-zinc-100"
+										? "bg-zinc-800/90 text-zinc-100"
 										: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
 								)}
 							>
-								{item.label}
+								<span>{item.label}</span>
+								{count !== null && count > 0 && (
+									<span
+										className={cn(
+											"text-[11px] tabular-nums",
+											active ? "text-zinc-300" : "text-zinc-500",
+										)}
+									>
+										{count}
+									</span>
+								)}
 							</button>
 						);
 					})}
 				</div>
 			</div>
 
-			{calendar.isLoading && releases.length === 0 ? (
-				<div className="space-y-4" aria-busy="true">
-					<span className="sr-only">Carregando episódios</span>
-					<CalendarDayHeader loading />
-					<div
-						className={cn(
-							viewMode === "grid" ? "waluna-content-card-grid" : "space-y-2.5",
-						)}
-					>
-						{LOADING_EPISODES.map((slot) => (
-							<EpisodeCalendarCard key={slot} loading viewMode={viewMode} />
-						))}
-					</div>
-				</div>
-			) : calendar.isError ? (
+			{calendar.isError ? (
 				<CalendarMessage
 					title="AniList indisponível"
 					copy="Não foi possível carregar o calendário de episódios."
@@ -168,50 +350,84 @@ export function EpisodeCalendar({
 						</button>
 					}
 				/>
+			) : viewMode === "calendar" ? (
+				<div
+					key={`calendar-${calendarMonth.year}-${calendarMonth.month}-${scope}`}
+					className="waluna-calendar-view-enter"
+				>
+					<EpisodeMonthCalendar
+						year={calendarMonth.year}
+						month={calendarMonth.month}
+						items={items}
+						now={now}
+						loading={calendar.isLoading && releases.length === 0}
+					/>
+				</div>
+			) : calendar.isLoading && releases.length === 0 ? (
+				<div className="space-y-4" aria-busy="true">
+					<span className="sr-only">Carregando episódios</span>
+					<CalendarDayHeader loading />
+					<div
+						className={cn(
+							viewMode === "grid" ? "waluna-content-card-grid" : "space-y-2.5",
+						)}
+					>
+						{LOADING_EPISODES.map((slot) => (
+							<EpisodeCalendarCard key={slot} loading viewMode={viewMode} />
+						))}
+					</div>
+				</div>
 			) : days.length === 0 ? (
 				<CalendarMessage
 					title="Nenhum episódio"
 					copy={
 						scope === "all"
-							? "Não há exibições nesta season."
-							: "Nenhum anime da sua biblioteca corresponde a este filtro."
+							? "Não há exibições para os filtros selecionados nesta season."
+							: "Nenhum anime da sua biblioteca corresponde a este filtro nesta season."
 					}
 				/>
 			) : (
-				<div className="space-y-10">
-					{days.map((day) => {
-						const timestamp = day.items[0]?.release.airingAt * 1000;
-						return (
-							<section key={day.key} className="space-y-4">
-								<CalendarDayHeader
-									title={day.title}
-									subtitle={
-										Number.isFinite(timestamp)
-											? formatLocalCalendarDate(timestamp)
-											: undefined
-									}
-									countLabel={`${day.items.length} ${day.items.length === 1 ? "episódio" : "episódios"}`}
-								/>
-								<div
-									className={cn(
-										viewMode === "grid"
-											? "waluna-content-card-grid"
-											: "space-y-2.5",
-									)}
-								>
-									{day.items.map((item, index) => (
-										<EpisodeCalendarCard
-											key={item.release.id}
-											item={item}
-											index={index}
-											now={now}
-											viewMode={viewMode}
-										/>
-									))}
-								</div>
-							</section>
-						);
-					})}
+				<div
+					key={`${viewMode}-${scope}-${temporalFilter}`}
+					className="waluna-calendar-view-enter space-y-10"
+				>
+					{visibleDays.map((day) => (
+						<section key={day.key} className="space-y-4">
+							<CalendarDayHeader title={day.title} />
+							<div
+								className={cn(
+									viewMode === "grid"
+										? "waluna-content-card-grid"
+										: "space-y-2.5",
+								)}
+							>
+								{day.items.map((item) => (
+									<EpisodeCalendarCard
+										key={item.release.id}
+										item={item}
+										now={now}
+										viewMode={viewMode}
+									/>
+								))}
+							</div>
+						</section>
+					))}
+
+					{hasMoreDays && (
+						<div ref={setLoadMoreNode} className="flex justify-center pt-2">
+							<button
+								type="button"
+								onClick={() =>
+									startTransition(() =>
+										setVisibleDayCount((current) => current + LOAD_MORE_DAYS),
+									)
+								}
+								className="inline-flex h-9 items-center rounded-xl bg-zinc-900/70 px-4 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+							>
+								Carregar mais dias
+							</button>
+						</div>
+					)}
 				</div>
 			)}
 		</section>
@@ -220,22 +436,20 @@ export function EpisodeCalendar({
 
 const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 	item,
-	index = 0,
 	now = 0,
 	viewMode,
 	loading = false,
 }: {
 	item?: EpisodeCalendarItem;
-	index?: number;
 	now?: number;
-	viewMode: ContentViewMode;
+	viewMode: "grid" | "list";
 	loading?: boolean;
 }) {
 	if (loading || !item) {
 		if (viewMode === "grid") {
 			return (
 				<article
-					className="flex h-full flex-col overflow-hidden rounded-xl border border-zinc-900/80 bg-zinc-950"
+					className="flex h-full flex-col overflow-hidden rounded-xl bg-zinc-900/35"
 					aria-busy="true"
 				>
 					<Skeleton
@@ -272,7 +486,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						<Skeleton width="68%" />
 						<Skeleton width="42%" />
 					</div>
-					<div className="hidden flex-col justify-center gap-1.5 border-l border-zinc-900 px-5 text-xs sm:flex">
+					<div className="hidden flex-col justify-center gap-1.5 px-5 text-xs sm:flex">
 						<Skeleton width={64} />
 						<Skeleton width={84} />
 					</div>
@@ -308,8 +522,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 				to="/info/$id"
 				params={{ id: String(release.animeId) }}
 				search={{ source: "anilist" }}
-				className="library-stagger-item group flex h-full flex-col overflow-hidden rounded-xl border border-zinc-900/80 bg-zinc-950 text-zinc-100 transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-zinc-800 hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-				style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
+				className="waluna-calendar-card group flex h-full flex-col overflow-hidden rounded-xl bg-zinc-900/35 text-zinc-100 hover:bg-zinc-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
 			>
 				<div className="relative isolate aspect-[2/3] overflow-hidden bg-zinc-900">
 					<OptimizedImage
@@ -317,10 +530,10 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						alt={release.displayTitle}
 						variant="poster"
 						className="size-full"
-						imgClassName="transform-gpu scale-[1.01] opacity-90 transition duration-300 group-hover:scale-[1.04] group-hover:opacity-100"
+						imgClassName="opacity-90 transition-opacity duration-200 group-hover:opacity-100"
 					/>
 					<div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-zinc-950/75 via-zinc-950/20 to-transparent" />
-					<div className="absolute left-2 top-2 rounded-md bg-zinc-950/90 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
+					<div className="absolute left-2 top-2 rounded-md bg-zinc-950/85 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
 						EP {release.episode}
 					</div>
 					{stateLabel && (
@@ -357,10 +570,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 	}
 
 	return (
-		<article
-			className="library-stagger-item group overflow-hidden rounded-xl border border-transparent bg-zinc-900/35 transition-[border-color,background-color] duration-200 hover:border-zinc-800/80 hover:bg-zinc-900/65"
-			style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
-		>
+		<article className="group overflow-hidden rounded-xl bg-zinc-900/35 transition-colors duration-150 hover:bg-zinc-900/65">
 			<div className="grid grid-cols-[84px_minmax(0,1fr)_176px]">
 				<Link
 					to="/info/$id"
@@ -373,9 +583,9 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						alt={release.displayTitle}
 						variant="poster"
 						className="size-full"
-						imgClassName="opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+						imgClassName="opacity-90 transition-opacity duration-200 group-hover:opacity-100"
 					/>
-					<div className="absolute left-1.5 top-1.5 rounded bg-zinc-950/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
+					<div className="absolute left-1.5 top-1.5 rounded bg-zinc-950/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
 						EP {release.episode}
 					</div>
 				</Link>
@@ -392,7 +602,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						{[`Episódio ${release.episode}`, ...meta].join(" · ")}
 					</p>
 				</div>
-				<div className="flex flex-col items-end justify-center border-l border-zinc-900 px-5 py-3 text-right">
+				<div className="flex flex-col items-end justify-center px-5 py-3 text-right">
 					{stateLabel && (
 						<EpisodeStateBadge
 							state={state}
@@ -432,10 +642,10 @@ function EpisodeStateBadge({
 			className={cn(
 				"inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold",
 				watched
-					? "bg-emerald-950/95 text-emerald-300"
+					? "bg-emerald-950/90 text-emerald-300"
 					: state === "today"
-						? "bg-red-950/95 text-red-200"
-						: "bg-zinc-950/90 text-zinc-300",
+						? "bg-zinc-100 text-zinc-950"
+						: "bg-zinc-950/85 text-zinc-300",
 			)}
 		>
 			{watched ? (
@@ -444,7 +654,7 @@ function EpisodeStateBadge({
 				<span
 					className={cn(
 						"size-1.5 rounded-full",
-						state === "today" ? "bg-red-400" : "bg-zinc-500",
+						state === "today" ? "bg-zinc-950" : "bg-zinc-500",
 					)}
 				/>
 			)}
@@ -457,9 +667,9 @@ function countdownClass(state: ReturnType<typeof getAiringState>) {
 	return cn(
 		"text-[11px] font-medium tabular-nums",
 		state === "today"
-			? "text-red-300"
+			? "text-zinc-100"
 			: state === "aired"
-				? "text-zinc-400"
-				: "text-zinc-300",
+				? "text-zinc-500"
+				: "text-zinc-400",
 	);
 }

@@ -34,8 +34,8 @@ export function EpisodeSourceFilters({
 	onVideoCodecChange: (value: VideoCodecFilter) => void;
 }) {
 	return (
-		<div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
-			<div className="flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+		<div className="grid grid-cols-3 gap-2">
+			<div className="flex h-10 min-w-0 items-center gap-2 rounded-xl bg-zinc-900/65 px-3">
 				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
 					{t("torrents.episode")}
 				</span>
@@ -50,7 +50,7 @@ export function EpisodeSourceFilters({
 					className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 				/>
 			</div>
-			<div className="relative flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+			<div className="relative flex h-10 min-w-0 items-center gap-2 rounded-xl bg-zinc-900/65 px-3">
 				<span className="shrink-0 text-xs font-medium text-zinc-500 max-sm:hidden">
 					{t("torrents.videoType")}
 				</span>
@@ -64,7 +64,7 @@ export function EpisodeSourceFilters({
 					>
 						<SelectValue placeholder={t("torrents.videoType.all")} />
 					</SelectTrigger>
-					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
+					<SelectContent className="rounded-xl border-0 bg-zinc-900 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100">
 						{VIDEO_TYPE_OPTIONS.map((option) => (
 							<SelectItem
 								key={option.value}
@@ -77,7 +77,7 @@ export function EpisodeSourceFilters({
 					</SelectContent>
 				</Select>
 			</div>
-			<div className="relative flex h-11 min-w-0 items-center gap-2 rounded-xl border border-white/[0.035] bg-zinc-900/80 px-3">
+			<div className="relative flex h-10 min-w-0 items-center gap-2 rounded-xl bg-zinc-900/65 px-3">
 				<Select
 					value={videoCodecFilter}
 					onValueChange={(value) =>
@@ -90,7 +90,7 @@ export function EpisodeSourceFilters({
 					>
 						<SelectValue placeholder={t("torrents.videoCodec.all")} />
 					</SelectTrigger>
-					<SelectContent className="rounded-lg border border-transparent bg-zinc-900 text-zinc-100">
+					<SelectContent className="rounded-xl border-0 bg-zinc-900 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100">
 						{VIDEO_CODEC_OPTIONS.map((option) => (
 							<SelectItem
 								key={option.value}
@@ -103,7 +103,7 @@ export function EpisodeSourceFilters({
 					</SelectContent>
 				</Select>
 				{isFetching && (
-					<Loader2 className="size-4 animate-spin text-zinc-500" />
+					<Loader2 className="size-3.5 animate-spin text-zinc-500" />
 				)}
 			</div>
 		</div>

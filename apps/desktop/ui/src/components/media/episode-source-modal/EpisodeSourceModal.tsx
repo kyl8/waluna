@@ -21,6 +21,7 @@ import type {
 	TorrentResult,
 } from "./types/episode-source.types";
 import { episodeLabel } from "./utils/torrent-result-utils";
+
 export function EpisodeSourceModal({
 	open,
 	onOpenChange,
@@ -58,6 +59,26 @@ export function EpisodeSourceModal({
 		],
 	);
 
+	const downloadResult = useCallback(
+		(result: TorrentResult) => {
+			void torrent.startSelectiveDownload(result, {
+				animeId,
+				animeTitle,
+				animeRomajiTitle,
+				infoSource,
+				episode: search.selectedEpisode,
+			});
+		},
+		[
+			animeId,
+			animeRomajiTitle,
+			animeTitle,
+			infoSource,
+			search.selectedEpisode,
+			torrent,
+		],
+	);
+
 	const handleAutoSelect = useCallback(() => {
 		const first = search.displayResults[0];
 		if (!first) {
@@ -66,6 +87,7 @@ export function EpisodeSourceModal({
 		}
 		selectResult(first);
 	}, [search.displayResults, selectResult]);
+
 	const handleOpenChange = useCallback(
 		(nextOpen: boolean) => {
 			if (!nextOpen) {
@@ -80,7 +102,7 @@ export function EpisodeSourceModal({
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent
 				showCloseButton={false}
-				className="episode-source-modal flex h-[min(90dvh,800px)] w-[calc(100vw-1rem)] max-w-[640px] overflow-hidden rounded-xl border border-white/[0.04] bg-[#08080a] p-0 text-zinc-100 shadow-2xl max-sm:top-[calc(env(safe-area-inset-top)+0.5rem)] max-sm:max-h-none max-sm:translate-y-0 max-sm:rounded-2xl sm:max-w-[640px]"
+				className="episode-source-modal flex h-[min(86dvh,760px)] w-[min(94vw,60rem)] overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 max-sm:top-[calc(env(safe-area-inset-top)+0.5rem)] max-sm:max-h-none max-sm:translate-y-0 sm:max-w-[60rem]"
 			>
 				<DialogHeader className="sr-only">
 					<DialogTitle>
@@ -92,26 +114,45 @@ export function EpisodeSourceModal({
 						{t("torrents.selectDescription")}
 					</DialogDescription>
 				</DialogHeader>
+
 				<div className="flex min-h-0 w-full flex-col">
-					<div className="shrink-0 px-3 pb-3 pt-4 sm:px-5 sm:pb-4 sm:pt-5">
+					<div className="shrink-0 space-y-3 px-4 pb-4 pt-5 sm:px-6">
 						<EpisodeSourceHeader
 							animeTitle={animeTitle}
 							manualQuery={search.manualQuery}
 							isFetching={search.isFetching}
+							resultCount={search.displayResults.length}
 							onClose={() => handleOpenChange(false)}
 							onQueryChange={search.setManualQuery}
 						/>
-						<EpisodeSourceFilters
-							episodeInput={search.episodeInput}
-							videoTypeFilter={search.videoTypeFilter}
-							videoCodecFilter={search.videoCodecFilter}
-							isFetching={search.isFetching}
-							onEpisodeChange={search.setEpisodeInput}
-							onVideoTypeChange={search.setVideoTypeFilter}
-							onVideoCodecChange={search.setVideoCodecFilter}
-						/>
+
+						<div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+							<div className="min-w-0 flex-1">
+								<EpisodeSourceFilters
+									episodeInput={search.episodeInput}
+									videoTypeFilter={search.videoTypeFilter}
+									videoCodecFilter={search.videoCodecFilter}
+									isFetching={search.isFetching}
+									onEpisodeChange={search.setEpisodeInput}
+									onVideoTypeChange={search.setVideoTypeFilter}
+									onVideoCodecChange={search.setVideoCodecFilter}
+								/>
+							</div>
+							<div className="shrink-0 lg:w-64">
+								<AutoSelectButton
+									onClick={handleAutoSelect}
+									loading={torrent.isStarting || torrent.resolvingFiles}
+									disabled={
+										search.displayResults.length === 0 ||
+										torrent.isStarting ||
+										torrent.resolvingFiles
+									}
+								/>
+							</div>
+						</div>
+
 						{search.fallback?.used && (
-							<p className="mt-2 truncate text-[11px] text-amber-300/80">
+							<p className="truncate text-[11px] text-amber-300/80">
 								Fallback:{" "}
 								{search.fallback.provider === "nyaa"
 									? "Nyaa"
@@ -119,27 +160,21 @@ export function EpisodeSourceModal({
 								{search.fallback.reason ? ` (${search.fallback.reason})` : ""}
 							</p>
 						)}
-						<AutoSelectButton
-							onClick={handleAutoSelect}
-							loading={torrent.isStarting || torrent.resolvingFiles}
-							disabled={
-								search.displayResults.length === 0 ||
-								torrent.isStarting ||
-								torrent.resolvingFiles
-							}
-						/>
 					</div>
 
-					<div className="episode-source-scrollbar min-h-0 flex-1 overscroll-contain overflow-y-auto border-t border-white/[0.035] bg-[#08080a] pb-[env(safe-area-inset-bottom)]">
+					<div className="episode-source-scrollbar min-h-0 flex-1 overscroll-contain overflow-y-auto border-t border-white/[0.05] bg-zinc-950 pb-[env(safe-area-inset-bottom)]">
 						{torrent.resolvingFiles ? (
 							<ResolvingState />
 						) : torrent.filePickerState ? (
 							<FilePickerView
 								title={torrent.filePickerState.title}
 								files={torrent.filePickerState.files}
+								preferredEpisode={torrent.filePickerState.context.episode}
+								mode={torrent.filePickerState.mode}
 								startingTitle={torrent.startingTitle}
 								onBack={torrent.cancelFilePicker}
 								onSelect={torrent.selectFile}
+								onDownloadFiles={torrent.downloadFiles}
 							/>
 						) : (
 							<TorrentResultsList
@@ -152,6 +187,7 @@ export function EpisodeSourceModal({
 									search.setVideoCodecFilter("all");
 								}}
 								onSelect={selectResult}
+								onDownload={downloadResult}
 							/>
 						)}
 					</div>

@@ -17,6 +17,7 @@ import {
 	memo,
 	type ReactNode,
 	Suspense,
+	startTransition,
 	useEffect,
 	useMemo,
 	useRef,
@@ -34,6 +35,7 @@ import {
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ContentViewMode } from "@/components/ui/view-mode-toggle";
+import { useLibraryAllEntries } from "@/hooks/useLibrary";
 import { useStartDownload } from "@/hooks/useTorrent";
 import { useTorrentPlayback } from "@/hooks/useTorrentPlayback";
 import { useTorrentProviderConfig } from "@/hooks/useTorrentProviderConfig";
@@ -45,9 +47,11 @@ import {
 } from "../hooks/useNekoBtReleases";
 import type {
 	CalendarReleaseGroup,
+	EpisodeCalendarScope,
 	ReleaseCalendarFilters,
 } from "../types/calendar.types";
 import {
+	filterReleaseGroupsByLibrary,
 	formatBytes,
 	formatLocalDateTime,
 	formatReleaseEpisode,
@@ -76,10 +80,17 @@ const LOADING_RELEASES = [
 	"eight",
 ];
 
+const releaseScopes: Array<{ id: EpisodeCalendarScope; label: string }> = [
+	{ id: "all", label: "Todos" },
+	{ id: "my-list", label: "Minha lista" },
+	{ id: "watching", label: "Assistindo" },
+];
+
 export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	const [filters, setFilters] = useState<ReleaseCalendarFilters>(() =>
 		emptyReleaseFilters(),
 	);
+	const [scope, setScope] = useState<EpisodeCalendarScope>("all");
 	const [filtersOpen, setFiltersOpen] = useState(false);
 	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 	const [gridAlternativesKey, setGridAlternativesKey] = useState<string | null>(
@@ -94,6 +105,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	const enabled =
 		config.data?.provider === "nekobt" &&
 		config.data.nekobt.apiKeyConfigured === true;
+	const libraryEntries = useLibraryAllEntries(enabled);
 	const layout = useReleaseLayout(viewMode);
 	const query = useNekoBtReleases({
 		filters,
@@ -106,10 +118,9 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	const [requestedGroupCount, setRequestedGroupCount] = useState(
 		layout.initialGroupCount,
 	);
-	const [visibleGroupCount, setVisibleGroupCount] = useState(0);
 	const paginationRef = useRef({
 		requestedGroupCount,
-		visibleGroupCount,
+		visibleGroupCount: 0,
 		rowSize: layout.rowSize,
 		hasNextPage: false,
 		bufferedGroupCount: 0,
@@ -134,10 +145,37 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 			Object.assign({}, ...(query.data?.pages.map((page) => page.media) ?? [])),
 		[query.data],
 	);
-	const groups = useMemo(
+	const allGroups = useMemo(
 		() => groupCalendarReleases(releases, media),
 		[media, releases],
 	);
+	const groups = useMemo(
+		() =>
+			filterReleaseGroupsByLibrary(
+				allGroups,
+				libraryEntries.data ?? [],
+				scope,
+			),
+		[allGroups, libraryEntries.data, scope],
+	);
+	const scopeCounts = useMemo(() => {
+		const entries = libraryEntries.data ?? [];
+		if (entries.length === 0 || allGroups.length === 0) {
+			return { myList: 0, watching: 0 };
+		}
+		return {
+			myList: filterReleaseGroupsByLibrary(allGroups, entries, "my-list").length,
+			watching: filterReleaseGroupsByLibrary(allGroups, entries, "watching")
+				.length,
+		};
+	}, [allGroups, libraryEntries.data]);
+	const isBufferingFirstPage =
+		!query.isError &&
+		groups.length < layout.initialGroupCount &&
+		Boolean(query.hasNextPage);
+	const visibleGroupCount = isBufferingFirstPage
+		? 0
+		: Math.min(groups.length, requestedGroupCount);
 	const visibleGroups = useMemo(
 		() => groups.slice(0, visibleGroupCount),
 		[groups, visibleGroupCount],
@@ -156,20 +194,21 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	const gridAlternatives = gridAlternativesKey
 		? (groups.find((group) => group.key === gridAlternativesKey) ?? null)
 		: null;
-	const queryResetKey = `${viewMode}:${searchQuery}:${JSON.stringify(filters)}`;
+	const queryResetKey = `${scope}:${searchQuery}:${JSON.stringify(filters)}`;
 	const hasMoreToDisplay = Boolean(
 		query.hasNextPage || groups.length > visibleGroupCount,
 	);
 	const isFillingGroupTarget = requestedGroupCount > visibleGroupCount;
 
-	// Only reset pagination when query/filter/view changes — never flash skeletons on window resize
+	// Only reset pagination when query/filter/scope changes — never on viewMode toggle or window resize
 	const initialGroupCountRef = useRef(layout.initialGroupCount);
 	initialGroupCountRef.current = layout.initialGroupCount;
+	const prevResetKeyRef = useRef(queryResetKey);
 
 	useEffect(() => {
-		if (!queryResetKey) return;
+		if (prevResetKeyRef.current === queryResetKey) return;
+		prevResetKeyRef.current = queryResetKey;
 		setRequestedGroupCount(initialGroupCountRef.current);
-		setVisibleGroupCount(0);
 	}, [queryResetKey]);
 
 	useEffect(() => {
@@ -180,14 +219,8 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 
 	useEffect(() => {
 		if (query.isLoading || query.isError) return;
-		if (groups.length >= requestedGroupCount) {
-			setVisibleGroupCount(requestedGroupCount);
-			return;
-		}
-		if (!query.hasNextPage) {
-			setVisibleGroupCount(groups.length);
-			return;
-		}
+		if (groups.length >= requestedGroupCount) return;
+		if (!query.hasNextPage) return;
 		if (!query.isFetchingNextPage) void query.fetchNextPage();
 	}, [
 		groups.length,
@@ -231,7 +264,21 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 		return () => observer.disconnect();
 	}, [loadMoreNode]);
 
-	async function handleDownload(result: TorrentResult) {
+	async function handleDownload(
+		result: TorrentResult,
+		group?: CalendarReleaseGroup,
+	) {
+		const isMultiFile =
+			result.release.batch === true || (result.files?.length ?? 0) > 1;
+		if (isMultiFile) {
+			setDetailsSelection(null);
+			setGridAlternativesKey(null);
+			void playback.startSelectiveDownload(result, {
+				animeTitle: group?.media?.title || result.title,
+				episode: group ? getSingleReleaseEpisode(group) : undefined,
+			});
+			return;
+		}
 		setDownloadingId(result.id ?? result.infohash ?? result.title);
 		try {
 			const response = await download.mutateAsync({
@@ -319,7 +366,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 			className="space-y-7"
 		>
 			<div className="flex flex-wrap items-center gap-2">
-				<label className="group relative min-w-[15rem] flex-1 sm:max-w-sm">
+				<label className="group relative min-w-[14rem] flex-1 sm:max-w-xs">
 					<span className="sr-only">Buscar releases</span>
 					<Search
 						className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-500 transition-colors group-focus-within:text-zinc-300"
@@ -330,7 +377,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 						value={searchInput}
 						onChange={(event) => setSearchInput(event.target.value)}
 						placeholder="Buscar anime ou release"
-						className="h-10 w-full rounded-lg border border-transparent bg-zinc-900/70 pl-9 pr-9 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:bg-zinc-900 focus:border-zinc-700 focus:bg-zinc-900"
+						className="h-10 w-full rounded-xl border-0 bg-zinc-900/55 pl-9 pr-9 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:bg-zinc-900/85 focus:bg-zinc-900 focus:ring-1 focus:ring-zinc-700"
 					/>
 					{searchInput ? (
 						<button
@@ -351,7 +398,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 				<button
 					type="button"
 					onClick={() => setFiltersOpen(true)}
-					className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-900/70 px-3.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
+					className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-900/55 px-3.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
 				>
 					<Filter className="size-3.5" aria-hidden="true" />
 					Filtros
@@ -366,24 +413,64 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					<button
 						type="button"
 						onClick={() => setFilters(emptyReleaseFilters())}
-						className="h-10 rounded-lg px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+						className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
 					>
 						Limpar filtros
 					</button>
 				)}
 
-				<button
-					type="button"
-					onClick={() => query.refetch()}
-					disabled={query.isFetching}
-					className="ml-auto inline-flex h-10 items-center gap-2 rounded-lg px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-50"
-				>
-					<RefreshCw
-						className={cn("size-3.5", query.isFetching && "animate-spin")}
-						aria-hidden="true"
-					/>
-					Atualizar
-				</button>
+				<div className="ml-auto flex flex-wrap items-center gap-2">
+					<div className="inline-flex items-center gap-1 rounded-xl bg-zinc-900/55 p-1">
+						{releaseScopes.map((item) => {
+							const active = scope === item.id;
+							const count =
+								item.id === "my-list"
+									? scopeCounts.myList
+									: item.id === "watching"
+										? scopeCounts.watching
+										: null;
+							return (
+								<button
+									key={item.id}
+									type="button"
+									onClick={() => startTransition(() => setScope(item.id))}
+									aria-pressed={active}
+									className={cn(
+										"inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
+										active
+											? "bg-zinc-800/90 text-zinc-100"
+											: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
+									)}
+								>
+									<span>{item.label}</span>
+									{count !== null && count > 0 && (
+										<span
+											className={cn(
+												"text-[11px] tabular-nums",
+												active ? "text-zinc-300" : "text-zinc-500",
+											)}
+										>
+											{count}
+										</span>
+									)}
+								</button>
+							);
+						})}
+					</div>
+
+					<button
+						type="button"
+						onClick={() => query.refetch()}
+						disabled={query.isFetching}
+						className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100 disabled:opacity-50"
+					>
+						<RefreshCw
+							className={cn("size-3.5", query.isFetching && "animate-spin")}
+							aria-hidden="true"
+						/>
+						Atualizar
+					</button>
+				</div>
 			</div>
 
 			{query.isLoading ||
@@ -412,13 +499,13 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					copy="Nenhum release encontrado com os filtros atuais."
 				/>
 			) : (
-				<div className="space-y-10">
+				<div
+					key={`${viewMode}-${scope}`}
+					className="waluna-calendar-view-enter space-y-10"
+				>
 					{days.map((day) => (
 						<section key={day.key} className="space-y-4">
-							<CalendarDayHeader
-								title={day.title}
-								countLabel={`${day.items.length} ${day.items.length === 1 ? "release" : "releases"}`}
-							/>
+							<CalendarDayHeader title={day.title} />
 							<div
 								className={cn(
 									viewMode === "grid" ? "calendar-release-grid" : "space-y-2.5",
@@ -431,11 +518,10 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 										: undefined
 								}
 							>
-								{day.items.map((group, index) => (
+								{day.items.map((group) => (
 									<ReleaseCard
 										key={group.key}
 										group={group}
-										index={index}
 										viewMode={viewMode}
 										expanded={expanded.has(group.key)}
 										downloadingId={downloadingId}
@@ -447,7 +533,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 														toggleSet(current, group.key),
 													)
 										}
-										onDownload={handleDownload}
+										onDownload={(release) => handleDownload(release, group)}
 										onDetails={(release) =>
 											setDetailsSelection(
 												createDetailsSelection(group, release),
@@ -525,7 +611,9 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 				onOpenChange={(open) => {
 					if (!open) setGridAlternativesKey(null);
 				}}
-				onDownload={handleDownload}
+				onDownload={(release) =>
+					handleDownload(release, gridAlternatives ?? undefined)
+				}
 				onDetails={(release) => {
 					if (gridAlternatives) {
 						setDetailsSelection(
@@ -546,6 +634,17 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 
 			<ReleaseDetailsDialog
 				selection={detailsSelection}
+				downloadingId={downloadingId}
+				startingTitle={playback.startingTitle}
+				onDownload={handleDownload}
+				onWatch={(release) => {
+					const current = detailsSelection;
+					setDetailsSelection(null);
+					void playback.startPlayback(release, {
+						animeTitle: current?.animeTitle || release.title,
+						episode: current?.episodeNumber,
+					});
+				}}
 				onOpenChange={(open) => {
 					if (!open) setDetailsSelection(null);
 				}}
@@ -557,20 +656,23 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					if (!open) playback.cancelFilePicker();
 				}}
 			>
-				<DialogContent className="max-w-xl rounded-xl border border-zinc-800/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
+				<DialogContent className="w-[min(94vw,54rem)] rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-[54rem]">
 					<DialogHeader className="sr-only">
 						<DialogTitle>Selecionar arquivo do release</DialogTitle>
 						<DialogDescription>
-							Escolha qual arquivo do torrent reproduzir.
+							Escolha qual arquivo do torrent reproduzir ou baixar.
 						</DialogDescription>
 					</DialogHeader>
 					{playback.filePickerState && (
 						<FilePickerView
 							title={playback.filePickerState.title}
 							files={playback.filePickerState.files}
+							preferredEpisode={playback.filePickerState.context.episode}
+							mode={playback.filePickerState.mode}
 							startingTitle={playback.startingTitle}
 							onBack={playback.cancelFilePicker}
 							onSelect={playback.selectFile}
+							onDownloadFiles={playback.downloadFiles}
 						/>
 					)}
 				</DialogContent>
@@ -581,7 +683,6 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 
 const ReleaseCard = memo(function ReleaseCard({
 	group,
-	index = 0,
 	viewMode,
 	expanded = false,
 	downloadingId = null,
@@ -593,7 +694,6 @@ const ReleaseCard = memo(function ReleaseCard({
 	loading = false,
 }: {
 	group?: CalendarReleaseGroup;
-	index?: number;
 	viewMode: ContentViewMode;
 	expanded?: boolean;
 	downloadingId?: string | null;
@@ -608,7 +708,7 @@ const ReleaseCard = memo(function ReleaseCard({
 		if (viewMode === "grid") {
 			return (
 				<article
-					className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-900/80 bg-zinc-950"
+					className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-zinc-900/35"
 					aria-busy="true"
 				>
 					<Skeleton
@@ -680,10 +780,7 @@ const ReleaseCard = memo(function ReleaseCard({
 	if (viewMode === "grid") {
 		const alternativeCount = group.releases.length - 1;
 		return (
-			<article
-				className="library-stagger-item group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-900/80 bg-zinc-950 text-zinc-100 transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-zinc-800 hover:bg-zinc-900/50"
-				style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
-			>
+			<article className="waluna-calendar-card group flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-zinc-900/35 text-zinc-100 hover:bg-zinc-900/70">
 				<div className="relative aspect-[2/3] overflow-hidden bg-zinc-900">
 					{image ? (
 						<OptimizedImage
@@ -691,7 +788,7 @@ const ReleaseCard = memo(function ReleaseCard({
 							alt={group.media?.title || primary.title}
 							variant="poster"
 							className="size-full"
-							imgClassName="opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+							imgClassName="opacity-90 transition-opacity duration-200 group-hover:opacity-100"
 						/>
 					) : (
 						<div className="flex size-full items-center justify-center">
@@ -724,10 +821,7 @@ const ReleaseCard = memo(function ReleaseCard({
 	}
 
 	return (
-		<article
-			className="library-stagger-item group overflow-hidden rounded-xl border border-transparent bg-zinc-900/35 transition-[border-color,background-color] duration-200 hover:border-zinc-800/80 hover:bg-zinc-900/65"
-			style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
-		>
+		<article className="group overflow-hidden rounded-xl bg-zinc-900/35 transition-colors duration-150 hover:bg-zinc-900/65">
 			<div className="grid items-start sm:grid-cols-[96px_minmax(0,1fr)]">
 				<div className="release-list-poster relative aspect-[2/3] w-full self-start overflow-hidden rounded-xl bg-zinc-900">
 					{image ? (
@@ -736,7 +830,7 @@ const ReleaseCard = memo(function ReleaseCard({
 							alt={group.media?.title || primary.title}
 							variant="poster"
 							className="size-full"
-							imgClassName="opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+							imgClassName="opacity-90 transition-opacity duration-200 group-hover:opacity-100"
 						/>
 					) : (
 						<div className="flex size-full items-center justify-center">
@@ -1113,8 +1207,8 @@ function ReleaseAlternativesDialog({
 	const alternatives = group?.releases.slice(1) ?? [];
 	return (
 		<Dialog open={Boolean(group)} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-2xl gap-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
-				<DialogHeader className="border-b border-zinc-900 px-6 pb-4 pt-5 pr-12">
+			<DialogContent className="gap-0 overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-2xl">
+				<DialogHeader className="px-6 pb-3 pt-5 pr-12 text-left">
 					<DialogTitle className="line-clamp-1 text-base font-semibold">
 						{group?.media?.title || group?.primary.title || "Outros releases"}
 					</DialogTitle>
@@ -1123,7 +1217,7 @@ function ReleaseAlternativesDialog({
 						alternativa
 					</DialogDescription>
 				</DialogHeader>
-				<div className="episode-source-scrollbar max-h-[min(65vh,34rem)] divide-y divide-zinc-900 overflow-y-auto px-4 py-2 sm:px-5">
+				<div className="episode-source-scrollbar max-h-[min(65vh,34rem)] divide-y divide-white/[0.05] overflow-y-auto px-5 pb-4 pt-1">
 					{alternatives.map((release) => (
 						<article
 							key={release.id ?? release.infohash ?? release.title}
@@ -1174,6 +1268,8 @@ interface ReleaseDetailsSelection {
 	release: TorrentResult;
 	animeTitle: string;
 	episodeLabel: string;
+	episodeNumber?: number;
+	posterUrl?: string | null;
 }
 
 function createDetailsSelection(
@@ -1184,181 +1280,273 @@ function createDetailsSelection(
 		release,
 		animeTitle: group.media?.title || release.autoTitle || release.title,
 		episodeLabel: formatReleaseEpisode(group),
+		episodeNumber: getSingleReleaseEpisode(group),
+		posterUrl: group.media?.bannerUrl ?? null,
 	};
 }
 
 function ReleaseDetailsDialog({
 	selection,
+	downloadingId,
+	startingTitle,
+	onDownload,
+	onWatch,
 	onOpenChange,
 }: {
 	selection: ReleaseDetailsSelection | null;
+	downloadingId: string | null;
+	startingTitle: string | null;
+	onDownload: (release: TorrentResult) => void;
+	onWatch: (release: TorrentResult) => void;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const details = useTorrentReleaseDetails(selection?.release ?? null);
 	const release = details.data ?? selection?.release ?? null;
+	const hasRichContent = Boolean(
+		release &&
+			(release.description ||
+				release.screenshots.length > 0 ||
+				(release.files && release.files.length > 0) ||
+				release.mediainfo),
+	);
 
 	return (
 		<Dialog open={Boolean(selection)} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-3xl gap-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
-				<DialogHeader className="border-b border-zinc-900 px-6 pb-4 pt-5 pr-14 sm:px-7">
-					<div className="flex items-start gap-3">
-						<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300">
-							<Info className="size-4" aria-hidden="true" />
-						</div>
+			<DialogContent
+				className={cn(
+					"gap-0 overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100",
+					hasRichContent
+						? "w-[min(94vw,62rem)] sm:max-w-[62rem]"
+						: "w-[min(94vw,44rem)] sm:max-w-[44rem]",
+				)}
+			>
+				<DialogHeader className="px-6 pb-4 pt-5 pr-14 text-left sm:px-7">
+					<div className="flex items-center gap-3.5">
+						{selection?.posterUrl ? (
+							<div className="relative aspect-[2/3] w-10 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+								<OptimizedImage
+									src={selection.posterUrl}
+									alt={selection.animeTitle}
+									variant="poster"
+									className="size-full"
+									imgClassName="size-full object-cover"
+								/>
+							</div>
+						) : (
+							<div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900/80 text-zinc-300">
+								<Info className="size-4" aria-hidden="true" />
+							</div>
+						)}
 						<div className="min-w-0">
-							<DialogTitle className="line-clamp-1 text-base font-semibold">
+							<DialogTitle className="line-clamp-1 text-base font-semibold tracking-tight text-zinc-100">
 								{selection?.animeTitle || "Detalhes do release"}
 							</DialogTitle>
-							<DialogDescription className="mt-0.5 text-xs text-zinc-400">
-								{selection?.episodeLabel || "Release"} · informações do nekoBT
+							<DialogDescription className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400">
+								<span>{selection?.episodeLabel || "Release"}</span>
+								<span className="text-zinc-600">·</span>
+								<span>nekoBT</span>
+								{release?.uploadedAt && (
+									<>
+										<span className="text-zinc-600">·</span>
+										<span className="tabular-nums">
+											{formatLocalDateTime(release.uploadedAt)}
+										</span>
+									</>
+								)}
 							</DialogDescription>
 						</div>
 					</div>
 				</DialogHeader>
 
 				{release && (
-					<div className="episode-source-scrollbar max-h-[min(74vh,46rem)] space-y-6 overflow-y-auto px-6 py-5 sm:px-7">
-						{details.isLoading && (
-							<div className="flex items-center gap-2 rounded-lg bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-400">
-								<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-								Carregando metadados completos
-							</div>
+					<div
+						className={cn(
+							"grid max-h-[min(76dvh,42rem)] min-h-0 overflow-hidden",
+							hasRichContent
+								? "grid-cols-1 lg:grid-cols-[21.5rem_minmax(0,1fr)]"
+								: "grid-cols-1",
 						)}
-						{details.isError && (
-							<div className="rounded-lg bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-								Os detalhes completos não puderam ser carregados. Exibindo os
-								dados disponíveis na busca.
-							</div>
-						)}
-
-						<section className="space-y-2">
-							<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-								Release
-							</p>
-							<p className="break-words rounded-lg bg-zinc-900/60 px-3.5 py-2.5 text-xs leading-5 text-zinc-200">
-								{release.title}
-							</p>
-						</section>
-
-						<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-							<DetailFact label="Grupo" value={getReleaseGroupName(release)} />
-							<DetailFact
-								label="Qualidade"
-								value={release.quality.videoType?.name || "Não informada"}
-							/>
-							<DetailFact
-								label="Codec"
-								value={release.quality.videoCodec?.name || "Não informado"}
-							/>
-							<DetailFact
-								label="Tamanho"
-								value={formatBytes(release.sizeBytes)}
-							/>
-							<DetailFact
-								label="Seeders"
-								value={String(release.seeders)}
-								accent={release.seeders > 0}
-							/>
-							<DetailFact label="Leechers" value={String(release.leechers)} />
-							<DetailFact label="Completos" value={String(release.completed)} />
-							<DetailFact
-								label="Health"
-								value={
-									release.health === null
-										? "Não informado"
-										: `${release.health}%`
-								}
-							/>
-						</div>
-
-						<ReleaseDetailLanguages release={release} />
-
-						<div className="flex flex-wrap gap-1.5">
-							{release.release.batch && <MetadataPill>Batch</MetadataPill>}
-							{release.quality.hardsub && (
-								<MetadataPill tone="amber">Hardsub</MetadataPill>
-							)}
-							{release.upgradedTo && (
-								<MetadataPill tone="amber">
-									Possui versão atualizada
-								</MetadataPill>
-							)}
-							{Boolean(release.animetosho) && (
-								<MetadataPill>AnimeTosho</MetadataPill>
-							)}
-							{release.origin.importedFromNyaa !== null && (
-								<MetadataPill>Importado do Nyaa</MetadataPill>
-							)}
-							{release.uploadedAt && (
-								<MetadataPill>
-									{formatLocalDateTime(release.uploadedAt)}
-								</MetadataPill>
-							)}
-						</div>
-
-						{release.description && (
-							<ReleaseDetailSection title="Descrição">
-								<Suspense
-									fallback={<Skeleton height={112} borderRadius={12} />}
-								>
-									<ReleaseMarkdown>{release.description}</ReleaseMarkdown>
-								</Suspense>
-							</ReleaseDetailSection>
-						)}
-
-						{release.screenshots.length > 0 && (
-							<ReleaseDetailSection title="Screenshots">
-								<div className="grid gap-2 sm:grid-cols-2">
-									{release.screenshots.slice(0, 4).map((screenshot) => (
-										<OptimizedImage
-											key={screenshot}
-											src={screenshot}
-											alt="Screenshot do release"
-											variant="original"
-											className="aspect-video overflow-hidden rounded-lg bg-zinc-900"
-											imgClassName="size-full object-cover"
-										/>
-									))}
+					>
+						<div className="episode-source-scrollbar min-w-0 space-y-4 overflow-y-auto px-6 pb-6 pt-1 sm:px-7 lg:pr-5">
+							{details.isLoading && (
+								<div className="flex items-center gap-2 rounded-xl bg-zinc-900/55 px-3.5 py-2.5 text-xs text-zinc-400">
+									<Loader2
+										className="size-3.5 animate-spin"
+										aria-hidden="true"
+									/>
+									Carregando metadados completos
 								</div>
-							</ReleaseDetailSection>
-						)}
+							)}
+							{details.isError && (
+								<div className="rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+									Detalhes completos indisponíveis. Exibindo dados da busca.
+								</div>
+							)}
 
-						{release.files && release.files.length > 0 && (
-							<ReleaseDetailSection
-								title={`Arquivos · ${release.files.length}`}
+							<section className="space-y-1.5">
+								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+									Release
+								</p>
+								<p className="break-words rounded-xl bg-zinc-900/50 px-3.5 py-2.5 text-xs leading-5 text-zinc-200">
+									{release.title}
+								</p>
+							</section>
+
+							<div className="grid grid-cols-2 gap-2">
+								<ActionButton
+									icon={Play}
+									label="Assistir"
+									busy={startingTitle === release.title}
+									onClick={() => onWatch(release)}
+									primary
+								/>
+								<ActionButton
+									icon={Download}
+									label="Baixar"
+									busy={
+										downloadingId ===
+										(release.id ?? release.infohash ?? release.title)
+									}
+									onClick={() => onDownload(release)}
+								/>
+							</div>
+
+							<div
+								className={cn(
+									"grid gap-2",
+									hasRichContent ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
+								)}
 							>
-								<div className="divide-y divide-zinc-800/70 overflow-hidden rounded-lg bg-zinc-900/50">
-									{release.files.slice(0, 10).map((file) => (
-										<div
-											key={`${file.index}:${file.path}`}
-											className="flex items-center justify-between gap-4 px-3.5 py-2 text-xs"
-										>
-											<span
-												className="min-w-0 truncate text-zinc-200"
-												title={file.path}
-											>
-												{file.name}
-											</span>
-											<span className="shrink-0 tabular-nums text-zinc-400">
-												{formatBytes(file.length)}
-											</span>
-										</div>
-									))}
-									{release.files.length > 10 && (
-										<p className="px-3.5 py-2.5 text-xs text-zinc-400">
-											+ {release.files.length - 10} arquivos
-										</p>
+								<DetailFact
+									label="Grupo"
+									value={getReleaseGroupName(release)}
+								/>
+								<DetailFact
+									label="Qualidade"
+									value={release.quality.videoType?.name || "Não informada"}
+								/>
+								<DetailFact
+									label="Codec"
+									value={release.quality.videoCodec?.name || "Não informado"}
+								/>
+								<DetailFact
+									label="Tamanho"
+									value={formatBytes(release.sizeBytes)}
+								/>
+								<DetailFact
+									label="Seeders"
+									value={String(release.seeders)}
+									accent={release.seeders > 0}
+								/>
+								<DetailFact label="Leechers" value={String(release.leechers)} />
+								<DetailFact
+									label="Completos"
+									value={String(release.completed)}
+								/>
+								<DetailFact
+									label="Health"
+									value={
+										release.health === null
+											? "Não informado"
+											: `${release.health}%`
+									}
+								/>
+							</div>
+
+							<ReleaseDetailLanguages release={release} />
+
+							{(release.release.batch ||
+								release.quality.hardsub ||
+								release.upgradedTo ||
+								Boolean(release.animetosho) ||
+								release.origin.importedFromNyaa !== null) && (
+								<div className="flex flex-wrap gap-1.5">
+									{release.release.batch && <MetadataPill>Batch</MetadataPill>}
+									{release.quality.hardsub && (
+										<MetadataPill tone="amber">Hardsub</MetadataPill>
+									)}
+									{release.upgradedTo && (
+										<MetadataPill tone="amber">
+											Possui versão atualizada
+										</MetadataPill>
+									)}
+									{Boolean(release.animetosho) && (
+										<MetadataPill>AnimeTosho</MetadataPill>
+									)}
+									{release.origin.importedFromNyaa !== null && (
+										<MetadataPill>Importado do Nyaa</MetadataPill>
 									)}
 								</div>
-							</ReleaseDetailSection>
-						)}
+							)}
+						</div>
 
-						{release.mediainfo && (
-							<ReleaseDetailSection title="MediaInfo">
-								<pre className="episode-source-scrollbar overflow-x-auto whitespace-pre-wrap rounded-lg bg-zinc-900/60 p-4 font-mono text-[11px] leading-5 text-zinc-300">
-									{release.mediainfo}
-								</pre>
-							</ReleaseDetailSection>
+						{hasRichContent && (
+							<div className="episode-source-scrollbar min-w-0 space-y-5 overflow-y-auto px-6 pb-6 pt-1 sm:px-7 lg:border-l lg:border-white/[0.06] lg:pl-6">
+								{release.description && (
+									<ReleaseDetailSection title="Descrição">
+										<Suspense
+											fallback={<Skeleton height={112} borderRadius={12} />}
+										>
+											<ReleaseMarkdown>{release.description}</ReleaseMarkdown>
+										</Suspense>
+									</ReleaseDetailSection>
+								)}
+
+								{release.screenshots.length > 0 && (
+									<ReleaseDetailSection title="Screenshots">
+										<div className="grid gap-2 sm:grid-cols-2">
+											{release.screenshots.slice(0, 4).map((screenshot) => (
+												<OptimizedImage
+													key={screenshot}
+													src={screenshot}
+													alt="Screenshot do release"
+													variant="original"
+													className="aspect-video overflow-hidden rounded-xl bg-zinc-900"
+													imgClassName="size-full object-cover"
+												/>
+											))}
+										</div>
+									</ReleaseDetailSection>
+								)}
+
+								{release.files && release.files.length > 0 && (
+									<ReleaseDetailSection
+										title={`Arquivos · ${release.files.length}`}
+									>
+										<div className="divide-y divide-white/[0.05] overflow-hidden rounded-xl bg-zinc-900/40">
+											{release.files.slice(0, 10).map((file) => (
+												<div
+													key={`${file.index}:${file.path}`}
+													className="flex items-center justify-between gap-4 px-3.5 py-2 text-xs"
+												>
+													<span
+														className="min-w-0 truncate text-zinc-200"
+														title={file.path}
+													>
+														{file.name}
+													</span>
+													<span className="shrink-0 tabular-nums text-zinc-400">
+														{formatBytes(file.length)}
+													</span>
+												</div>
+											))}
+											{release.files.length > 10 && (
+												<p className="px-3.5 py-2.5 text-xs text-zinc-400">
+													+ {release.files.length - 10} arquivos
+												</p>
+											)}
+										</div>
+									</ReleaseDetailSection>
+								)}
+
+								{release.mediainfo && (
+									<ReleaseDetailSection title="MediaInfo">
+										<pre className="episode-source-scrollbar overflow-x-auto whitespace-pre-wrap rounded-xl bg-zinc-900/45 p-4 font-mono text-[11px] leading-5 text-zinc-300">
+											{release.mediainfo}
+										</pre>
+									</ReleaseDetailSection>
+								)}
+							</div>
 						)}
 					</div>
 				)}
@@ -1483,10 +1671,10 @@ function calculateReleaseLayout(
 		);
 		return {
 			columns: 1,
-			rowSize: 1,
+			rowSize: 5,
 			initialGroupCount: rows,
-			initialRawPageSize: Math.min(50, rows * 2),
-			nextRawPageSize: 4,
+			initialRawPageSize: Math.min(50, Math.max(16, rows * 2)),
+			nextRawPageSize: 10,
 		};
 	}
 

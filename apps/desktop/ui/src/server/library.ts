@@ -237,9 +237,46 @@ export interface ImportReport {
 	total: number;
 }
 
+export interface AnilistUserSummary {
+	id?: number | null;
+	name: string;
+	avatarUrl?: string | null;
+	bannerUrl?: string | null;
+}
+
+export interface AnilistFacetCount {
+	key: string;
+	label: string;
+	count: number;
+}
+
+export interface AnilistPreviewItem {
+	anilistId: number;
+	status: string;
+	customLists: string[];
+	genres: string[];
+}
+
+export interface AnilistImportPreview {
+	user: AnilistUserSummary;
+	totalEntries: number;
+	statuses: AnilistFacetCount[];
+	customLists: AnilistFacetCount[];
+	genres: AnilistFacetCount[];
+	items: AnilistPreviewItem[];
+}
+
+export interface ClearLibraryResult {
+	deletedEntries: number;
+	deletedHistory: number;
+}
+
 export interface ImportAnilistInput {
 	username: string;
 	mode?: ImportMode;
+	statuses?: string[];
+	customLists?: string[];
+	genres?: string[];
 }
 
 export interface ImportFileInput {
@@ -327,13 +364,23 @@ export const getLibraryStatsFn = createServerFn({ method: "GET" }).handler(
 
 export const getLibraryCalendarStateFn = createServerFn({ method: "POST" })
 	.inputValidator((releases: LibraryCalendarRelease[]) => releases)
-	.handler(
-		async ({ data }): Promise<LibraryCalendarState> =>
-			requestJson<LibraryCalendarState>("/library/calendar-state", {
-				method: "POST",
-				body: JSON.stringify({ releases: data.slice(0, 200) }),
-			}),
-	);
+	.handler(async ({ data }): Promise<LibraryCalendarState> => {
+		const seenIds = new Set<number>();
+		const uniqueReleases: LibraryCalendarRelease[] = [];
+		for (const release of data) {
+			if (!Number.isFinite(release.anilistId) || release.anilistId <= 0) {
+				continue;
+			}
+			if (seenIds.has(release.anilistId)) continue;
+			seenIds.add(release.anilistId);
+			uniqueReleases.push(release);
+			if (uniqueReleases.length >= 500) break;
+		}
+		return requestJson<LibraryCalendarState>("/library/calendar-state", {
+			method: "POST",
+			body: JSON.stringify({ releases: uniqueReleases }),
+		});
+	});
 
 export const getLibraryPageFn = createServerFn({ method: "GET" })
 	.inputValidator((input: LibraryPageInput) => input)
@@ -451,6 +498,16 @@ export const saveLibraryProgressFn = createServerFn({ method: "POST" })
 		return payload;
 	});
 
+export const previewAnilistLibraryFn = createServerFn({ method: "POST" })
+	.inputValidator((username: string) => username)
+	.handler(
+		async ({ data }): Promise<AnilistImportPreview> =>
+			requestJson<AnilistImportPreview>("/library/import/anilist/preview", {
+				method: "POST",
+				body: JSON.stringify({ username: data }),
+			}),
+	);
+
 export const importAnilistLibraryFn = createServerFn({ method: "POST" })
 	.inputValidator((payload: ImportAnilistInput) => payload)
 	.handler(
@@ -460,6 +517,13 @@ export const importAnilistLibraryFn = createServerFn({ method: "POST" })
 				body: JSON.stringify(data),
 			}),
 	);
+
+export const clearLibraryFn = createServerFn({ method: "POST" }).handler(
+	async (): Promise<ClearLibraryResult> =>
+		requestJson<ClearLibraryResult>("/library/clear", {
+			method: "DELETE",
+		}),
+);
 
 export const importLibraryFileFn = createServerFn({ method: "POST" })
 	.inputValidator((payload: ImportFileInput) => payload)

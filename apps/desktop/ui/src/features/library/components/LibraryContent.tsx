@@ -25,6 +25,7 @@ interface LibraryContentProps {
 	onIncrement: (item: LibraryAnime) => void;
 	onToggleFavorite: (item: LibraryAnime) => void;
 	onEdit: (item: LibraryAnime) => void;
+	onCardFocusIndex?: (index: number) => void;
 	viewMode: ViewMode;
 	hasMore: boolean;
 	isLoadingMore: boolean;
@@ -42,6 +43,7 @@ export function LibraryContent({
 	onIncrement,
 	onToggleFavorite,
 	onEdit,
+	onCardFocusIndex,
 	viewMode,
 	hasMore,
 	isLoadingMore,
@@ -146,6 +148,7 @@ export function LibraryContent({
 				onIncrement={onIncrement}
 				onToggleFavorite={onToggleFavorite}
 				onEdit={onEdit}
+				onCardFocusIndex={onCardFocusIndex}
 				preferWatchLink={activeTab === "continue" || activeTab === "watching"}
 				viewMode={viewMode}
 				hasMore={hasMore}

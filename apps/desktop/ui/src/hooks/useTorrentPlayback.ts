@@ -51,12 +51,16 @@ export interface TorrentPlaybackFile {
 	index: number;
 }
 
+export type TorrentFilePickerMode = "watch" | "download";
+
 interface TorrentFilePickerState {
 	downloadId: string;
 	operationId: string;
 	title: string;
 	context: TorrentPlaybackContext;
 	files: TorrentPlaybackFile[];
+	mode: TorrentFilePickerMode;
+	alreadyActive: boolean;
 }
 
 export function useTorrentPlayback({
@@ -75,6 +79,7 @@ export function useTorrentPlayback({
 	const activeRequestRef = useRef<{
 		operationId: string;
 		downloadId: string | null;
+		alreadyActive: boolean;
 		cancelled: boolean;
 	} | null>(null);
 
@@ -84,12 +89,15 @@ export function useTorrentPlayback({
 		setFilePickerState(null);
 	}, []);
 
-	const cleanupUncommittedTorrent = useCallback((downloadId: string | null) => {
-		if (!downloadId) return;
-		void stopDownloadFn({ data: { id: downloadId, trash: false } }).catch(
-			() => {},
-		);
-	}, []);
+	const cleanupUncommittedTorrent = useCallback(
+		(downloadId: string | null, alreadyActive = false) => {
+			if (!downloadId || alreadyActive) return;
+			void stopDownloadFn({ data: { id: downloadId, trash: false } }).catch(
+				() => {},
+			);
+		},
+		[],
+	);
 
 	const waitForMetadataFiles = useCallback(
 		async (
@@ -133,6 +141,7 @@ export function useTorrentPlayback({
 			title: string,
 			file: TorrentPlaybackFile,
 			context: TorrentPlaybackContext,
+			alreadyActive = false,
 		) => {
 			reportPlayerMilestone(operationId, "stream_prepare_started");
 			try {
@@ -142,7 +151,7 @@ export function useTorrentPlayback({
 					operationId,
 				});
 			} catch (error) {
-				cleanupUncommittedTorrent(downloadId);
+				cleanupUncommittedTorrent(downloadId, alreadyActive);
 				reportPlayerFailure(operationId, error);
 				if (activeRequestRef.current?.operationId === operationId) {
 					toast.error(`Falha ao selecionar arquivo: ${String(error)}`);
@@ -156,7 +165,7 @@ export function useTorrentPlayback({
 				activeRequestRef.current?.operationId !== operationId ||
 				activeRequestRef.current.cancelled
 			) {
-				cleanupUncommittedTorrent(downloadId);
+				cleanupUncommittedTorrent(downloadId, alreadyActive);
 				return;
 			}
 
@@ -180,15 +189,26 @@ export function useTorrentPlayback({
 			onPlaybackStarted?.();
 			reset();
 		},
-		[cleanupUncommittedTorrent, navigate, onPlaybackStarted, reset, updateOnlyFiles],
+		[
+			cleanupUncommittedTorrent,
+			navigate,
+			onPlaybackStarted,
+			reset,
+			updateOnlyFiles,
+		],
 	);
 
-	const startPlayback = useCallback(
-		async (result: TorrentResult, context: TorrentPlaybackContext = {}) => {
+	const startSelectionFlow = useCallback(
+		async (
+			result: TorrentResult,
+			context: TorrentPlaybackContext = {},
+			mode: TorrentFilePickerMode = "watch",
+		) => {
 			const operationId = createPlayerOperationId();
 			activeRequestRef.current = {
 				operationId,
 				downloadId: null,
+				alreadyActive: false,
 				cancelled: false,
 			};
 			startPlayerOperation(operationId);
@@ -196,6 +216,7 @@ export function useTorrentPlayback({
 			setStartingTitle(result.title);
 			setResolvingFiles(true);
 			let startedDownloadId: string | null = null;
+			let alreadyActive = false;
 			try {
 				const selected =
 					result.capabilities.torrentDetails && result.id
@@ -223,14 +244,16 @@ export function useTorrentPlayback({
 					throw new Error(response?.error || "Torrent sem identificador.");
 				}
 				startedDownloadId = downloadId;
+				alreadyActive = Boolean(response.already_active);
 				if (
 					activeRequestRef.current?.operationId !== operationId ||
 					activeRequestRef.current.cancelled
 				) {
-					cleanupUncommittedTorrent(downloadId);
+					cleanupUncommittedTorrent(downloadId, alreadyActive);
 					return;
 				}
 				activeRequestRef.current.downloadId = downloadId;
+				activeRequestRef.current.alreadyActive = alreadyActive;
 
 				const structuredFiles = torrentVideoFiles(selected);
 				const files =
@@ -241,37 +264,52 @@ export function useTorrentPlayback({
 					activeRequestRef.current?.operationId !== operationId ||
 					activeRequestRef.current.cancelled
 				) {
-					cleanupUncommittedTorrent(downloadId);
+					cleanupUncommittedTorrent(downloadId, alreadyActive);
 					return;
 				}
 				setResolvingFiles(false);
 				if (files.length === 0) {
-					cleanupUncommittedTorrent(downloadId);
+					cleanupUncommittedTorrent(downloadId, alreadyActive);
 					throw new Error(
 						"A metadata do torrent não ficou disponível a tempo. Tente novamente em instantes.",
 					);
 				}
 				reportPlayerMilestone(operationId, "media_resolved");
 				if (files.length === 1) {
+					if (mode === "download") {
+						await updateOnlyFiles({
+							id: downloadId,
+							onlyFiles: [files[0].index],
+							operationId,
+						});
+						activeRequestRef.current = null;
+						toast.success(`Download iniciado: ${files[0].name}`);
+						reset();
+						return;
+					}
 					await proceedWithFile(
 						downloadId,
 						operationId,
 						selected.title,
 						files[0],
 						context,
+						alreadyActive,
 					);
 					return;
 				}
+				setStartingTitle(null);
 				setFilePickerState({
 					downloadId,
 					operationId,
 					title: selected.title,
 					context,
 					files,
+					mode,
+					alreadyActive,
 				});
 			} catch (error) {
 				if (startedDownloadId) {
-					cleanupUncommittedTorrent(startedDownloadId);
+					cleanupUncommittedTorrent(startedDownloadId, alreadyActive);
 				}
 				reportPlayerFailure(operationId, error);
 				if (activeRequestRef.current?.operationId === operationId) {
@@ -288,8 +326,21 @@ export function useTorrentPlayback({
 			proceedWithFile,
 			reset,
 			startDownload,
+			updateOnlyFiles,
 			waitForMetadataFiles,
 		],
+	);
+
+	const startPlayback = useCallback(
+		(result: TorrentResult, context: TorrentPlaybackContext = {}) =>
+			startSelectionFlow(result, context, "watch"),
+		[startSelectionFlow],
+	);
+
+	const startSelectiveDownload = useCallback(
+		(result: TorrentResult, context: TorrentPlaybackContext = {}) =>
+			startSelectionFlow(result, context, "download"),
+		[startSelectionFlow],
 	);
 
 	const selectFile = useCallback(
@@ -306,21 +357,53 @@ export function useTorrentPlayback({
 				filePickerState.title,
 				file,
 				filePickerState.context,
+				filePickerState.alreadyActive,
 			);
 		},
 		[filePickerState, proceedWithFile],
 	);
 
+	const downloadFiles = useCallback(
+		async (fileIndices: number[]) => {
+			if (!filePickerState || fileIndices.length === 0) return;
+			const unique = Array.from(new Set(fileIndices)).sort((a, b) => a - b);
+			setStartingTitle(filePickerState.title);
+			try {
+				await updateOnlyFiles({
+					id: filePickerState.downloadId,
+					onlyFiles: unique,
+					operationId: filePickerState.operationId,
+				});
+				activeRequestRef.current = null;
+				const label =
+					unique.length === 1
+						? (filePickerState.files.find((f) => f.index === unique[0])?.name ??
+							"1 arquivo")
+						: `${unique.length} arquivos`;
+				toast.success(`Baixando apenas: ${label}`);
+				reset();
+			} catch (error) {
+				toast.error(`Falha ao selecionar arquivos: ${String(error)}`);
+				setStartingTitle(null);
+			}
+		},
+		[filePickerState, reset, updateOnlyFiles],
+	);
+
 	const cancelFilePicker = useCallback(() => {
 		const activeDownloadId = activeRequestRef.current?.downloadId ?? null;
+		const activeAlready = activeRequestRef.current?.alreadyActive ?? false;
 		if (activeRequestRef.current) {
 			activeRequestRef.current.cancelled = true;
-			cleanupUncommittedTorrent(activeDownloadId);
+			cleanupUncommittedTorrent(activeDownloadId, activeAlready);
 		}
 		if (filePickerState) {
 			cancelPlayerOperation(filePickerState.operationId);
 			if (filePickerState.downloadId !== activeDownloadId) {
-				cleanupUncommittedTorrent(filePickerState.downloadId);
+				cleanupUncommittedTorrent(
+					filePickerState.downloadId,
+					filePickerState.alreadyActive,
+				);
 			}
 		}
 		activeRequestRef.current = null;
@@ -331,7 +414,10 @@ export function useTorrentPlayback({
 		return () => {
 			if (activeRequestRef.current) {
 				activeRequestRef.current.cancelled = true;
-				cleanupUncommittedTorrent(activeRequestRef.current.downloadId);
+				cleanupUncommittedTorrent(
+					activeRequestRef.current.downloadId,
+					activeRequestRef.current.alreadyActive,
+				);
 				activeRequestRef.current = null;
 			}
 		};
@@ -343,7 +429,9 @@ export function useTorrentPlayback({
 		resolvingFiles,
 		startingTitle,
 		startPlayback,
+		startSelectiveDownload,
 		selectFile,
+		downloadFiles,
 		cancelFilePicker,
 	};
 }
