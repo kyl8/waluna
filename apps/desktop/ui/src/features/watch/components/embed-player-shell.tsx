@@ -9,6 +9,7 @@ import { EmbedPlayerControls } from "./embed-player-controls";
 interface EmbedPlayerShellProps {
 	embedUrl: string;
 	title: string;
+	logo?: string;
 	episodeTitle: string;
 	season?: string;
 	episodes: Episode[];
@@ -25,6 +26,7 @@ interface EmbedPlayerShellProps {
 export function EmbedPlayerShell({
 	embedUrl,
 	title,
+	logo,
 	episodeTitle,
 	season,
 	episodes,
@@ -68,6 +70,7 @@ export function EmbedPlayerShell({
 
 			<EmbedPlayerControls
 				title={title}
+				logo={logo}
 				episodeTitle={episodeTitle}
 				sourceLabel={sourceLabel || "Embed"}
 				hasEpisodes={hasEpisodes}

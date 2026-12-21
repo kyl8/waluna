@@ -14,6 +14,7 @@ import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as PluginsRouteImport } from './routes/plugins'
+import { Route as MarketplaceRouteImport } from './routes/marketplace'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as CalendarRouteImport } from './routes/calendar'
@@ -44,6 +45,11 @@ const ProfilesRoute = ProfilesRouteImport.update({
 const PluginsRoute = PluginsRouteImport.update({
   id: '/plugins',
   path: '/plugins',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketplaceRoute = MarketplaceRouteImport.update({
+  id: '/marketplace',
+  path: '/marketplace',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof CalendarRoute
   '/catalog': typeof CatalogRoute
   '/library': typeof LibraryRoute
+  '/marketplace': typeof MarketplaceRoute
   '/plugins': typeof PluginsRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/calendar': typeof CalendarRoute
   '/catalog': typeof CatalogRoute
   '/library': typeof LibraryRoute
+  '/marketplace': typeof MarketplaceRoute
   '/plugins': typeof PluginsRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
@@ -109,6 +117,7 @@ export interface FileRoutesById {
   '/calendar': typeof CalendarRoute
   '/catalog': typeof CatalogRoute
   '/library': typeof LibraryRoute
+  '/marketplace': typeof MarketplaceRoute
   '/plugins': typeof PluginsRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
@@ -124,6 +133,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/catalog'
     | '/library'
+    | '/marketplace'
     | '/plugins'
     | '/profiles'
     | '/settings'
@@ -137,6 +147,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/catalog'
     | '/library'
+    | '/marketplace'
     | '/plugins'
     | '/profiles'
     | '/settings'
@@ -150,6 +161,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/catalog'
     | '/library'
+    | '/marketplace'
     | '/plugins'
     | '/profiles'
     | '/settings'
@@ -164,6 +176,7 @@ export interface RootRouteChildren {
   CalendarRoute: typeof CalendarRoute
   CatalogRoute: typeof CatalogRoute
   LibraryRoute: typeof LibraryRoute
+  MarketplaceRoute: typeof MarketplaceRoute
   PluginsRoute: typeof PluginsRoute
   ProfilesRoute: typeof ProfilesRoute
   SettingsRoute: typeof SettingsRoute
@@ -208,6 +221,13 @@ declare module '@tanstack/react-router' {
       path: '/plugins'
       fullPath: '/plugins'
       preLoaderRoute: typeof PluginsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketplace': {
+      id: '/marketplace'
+      path: '/marketplace'
+      fullPath: '/marketplace'
+      preLoaderRoute: typeof MarketplaceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -260,6 +280,7 @@ const rootRouteChildren: RootRouteChildren = {
   CalendarRoute: CalendarRoute,
   CatalogRoute: CatalogRoute,
   LibraryRoute: LibraryRoute,
+  MarketplaceRoute: MarketplaceRoute,
   PluginsRoute: PluginsRoute,
   ProfilesRoute: ProfilesRoute,
   SettingsRoute: SettingsRoute,

@@ -1018,10 +1018,9 @@ fn row_to_anime(row: lib_repo::LibraryEntryRow) -> LibraryAnime {
     };
     let current_time_sec = (row.last_position_ms as f64) / 1000.0;
     let duration_sec = (row.duration_ms as f64) / 1000.0;
-    let ep_completed = row.status == "COMPLETED"
-        || (row.current_episode > 0
-            && row.progress >= row.current_episode
-            && row.last_position_ms == 0);
+    let ep_completed = row.last_position_ms == 0
+        && (row.status == "COMPLETED"
+            || (row.current_episode > 0 && row.progress >= row.current_episode));
     let started = row.current_episode > 0 || row.progress > 0 || row.last_position_ms > 0;
 
     let progress = LibraryProgress {

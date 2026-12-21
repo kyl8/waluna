@@ -76,6 +76,40 @@ export function useWalunaRealtimeQueries() {
 				if (download) applyDownload(download);
 			}
 		});
+		const invalidateUiSlots = () => {
+			void queryClient.invalidateQueries({ queryKey: ["plugins", "ui-slots"] });
+		};
+		const stopUiSlots = walunaSocket.onType("plugin.ui.slots", invalidateUiSlots);
+		const stopUiState = walunaSocket.onType("plugin.ui.state", invalidateUiSlots);
+		const stopUiViews = walunaSocket.onType("plugin.ui.views", invalidateUiSlots);
+		const stopCleanup = walunaSocket.onType("plugin.cleanup", () => {
+			void queryClient.invalidateQueries({ queryKey: ["plugins"] });
+			invalidateUiSlots();
+		});
+		const stopSourcesChanged = walunaSocket.onType(
+			"extensions.sources.changed",
+			() => {
+				void queryClient.invalidateQueries({ queryKey: ["sources"] });
+				void queryClient.invalidateQueries({ queryKey: ["source-episodes"] });
+				window.dispatchEvent(
+					new CustomEvent("waluna:extensions-changed", {
+						detail: { kind: "source" },
+					}),
+				);
+			},
+		);
+		const stopPluginsChanged = walunaSocket.onType(
+			"extensions.plugins.changed",
+			() => {
+				void queryClient.invalidateQueries({ queryKey: ["plugins"] });
+				invalidateUiSlots();
+				window.dispatchEvent(
+					new CustomEvent("waluna:extensions-changed", {
+						detail: { kind: "plugin" },
+					}),
+				);
+			},
+		);
 		const stopStatus = walunaSocket.onStatus((status) => {
 			if (status !== "connected" && status !== "reconnecting") return;
 			void queryClient.refetchQueries({
@@ -92,6 +126,12 @@ export function useWalunaRealtimeQueries() {
 			stopProgress();
 			stopRemoved();
 			stopSnapshot();
+			stopUiSlots();
+			stopUiState();
+			stopUiViews();
+			stopCleanup();
+			stopSourcesChanged();
+			stopPluginsChanged();
 			stopStatus();
 		};
 	}, [queryClient]);

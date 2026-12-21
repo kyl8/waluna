@@ -597,7 +597,7 @@ fn default_subscriptions() -> HashSet<String> {
 fn topic_for_event(message_type: &str) -> &str {
     let prefix = message_type.split('.').next().unwrap_or_default();
     match prefix {
-        "plugin" => "plugins",
+        "plugin" | "marketplace" | "source" | "extensions" => "plugins",
         "download" => "downloads",
         _ => prefix,
     }

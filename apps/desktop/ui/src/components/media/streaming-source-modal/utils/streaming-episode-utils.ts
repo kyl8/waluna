@@ -74,6 +74,70 @@ export function directoryAnimePayload(episode: SourceEpisodeItem) {
 	};
 }
 
+export function extractEpisodeSeasons(episodes: SourceEpisodeItem[]): number[] {
+	const files = episodes.filter((episode) => !isDirectoryEpisode(episode));
+	const bySeason = new Map<number, Set<number>>();
+	for (const episode of files) {
+		const rawSeason =
+			typeof episode.season === "number"
+				? episode.season
+				: typeof episode.raw?.season === "number"
+					? episode.raw.season
+					: undefined;
+		if (!rawSeason || !Number.isInteger(rawSeason) || rawSeason <= 0) continue;
+		let bucket = bySeason.get(rawSeason);
+		if (!bucket) {
+			bucket = new Set();
+			bySeason.set(rawSeason, bucket);
+		}
+		bucket.add(episode.number);
+	}
+	if (bySeason.size <= 1) return [];
+	const seen = new Set<number>();
+	let hasReset = false;
+	for (const bucket of bySeason.values()) {
+		for (const num of bucket) {
+			if (seen.has(num)) {
+				hasReset = true;
+				break;
+			}
+			seen.add(num);
+		}
+		if (hasReset) break;
+	}
+	return hasReset ? [...bySeason.keys()].sort((a, b) => a - b) : [];
+}
+
+export function detectPreferredSeason(
+	seasons: number[],
+	titles: string[],
+): number {
+	if (seasons.length === 0) return 0;
+	for (const raw of titles) {
+		const text = String(raw || "").trim();
+		if (!text) continue;
+		const match =
+			/\b(?:season|temporada|s)\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th|[º°ª])\s*(?:season|temporada)\b/i.exec(
+				text,
+			);
+		const candidate = Number.parseInt(match?.[1] || match?.[2] || "", 10);
+		if (Number.isInteger(candidate) && seasons.includes(candidate)) {
+			return candidate;
+		}
+	}
+	return seasons[0];
+}
+
+export function episodeSeasonNumber(episode: SourceEpisodeItem): number {
+	if (typeof episode.season === "number" && episode.season > 0) {
+		return episode.season;
+	}
+	if (typeof episode.raw?.season === "number" && episode.raw.season > 0) {
+		return episode.raw.season;
+	}
+	return 0;
+}
+
 function stringValue(value: unknown) {
 	return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }

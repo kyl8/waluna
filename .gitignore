@@ -130,6 +130,9 @@ userkeys.json
 .cache-webpack/
 .nyc_output/
 
+# Separate extensions scaffold repo
+/waluna-extensions/
+
 # System & IDE
 .DS_Store
 Thumbs.db

@@ -25,6 +25,10 @@ export const AnimePlayer = memo(function AnimePlayer(props: PlayerProps) {
 				<MpvLoadingStage
 					onBack={props.onBack}
 					imageSrc={props.loadingImageSrc}
+					title={props.title}
+					logo={props.logo}
+					episodeTitle={props.episodeTitle}
+					poster={props.poster}
 				/>
 			}
 		>

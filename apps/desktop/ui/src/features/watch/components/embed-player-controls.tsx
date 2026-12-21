@@ -1,8 +1,10 @@
 import { ChevronLeft, Expand, List, SkipForward } from "lucide-react";
+import { OptimizedImage } from "@/components/ui/optimized-image";
 import { cn } from "@/lib/utils";
 
 interface EmbedPlayerControlsProps {
 	title: string;
+	logo?: string;
 	episodeTitle: string;
 	sourceLabel: string;
 	hasEpisodes: boolean;
@@ -16,6 +18,7 @@ interface EmbedPlayerControlsProps {
 
 export function EmbedPlayerControls({
 	title,
+	logo,
 	episodeTitle,
 	sourceLabel,
 	hasEpisodes,
@@ -43,9 +46,26 @@ export function EmbedPlayerControls({
 					<p className="truncate text-[11px] font-black uppercase tracking-[0.28em] text-white/45">
 						{sourceLabel} embed
 					</p>
-					<h2 className="truncate text-lg font-black leading-tight text-white">
-						{title}
-					</h2>
+					{logo ? (
+						<OptimizedImage
+							src={logo}
+							alt={title}
+							variant="logo"
+							priority
+							placeholder="none"
+							className="h-8 w-[min(220px,50vw)] bg-transparent"
+							imgClassName="object-contain object-left drop-shadow"
+							fallback={
+								<h2 className="truncate text-lg font-black leading-tight text-white">
+									{title}
+								</h2>
+							}
+						/>
+					) : (
+						<h2 className="truncate text-lg font-black leading-tight text-white">
+							{title}
+						</h2>
+					)}
 					{episodeTitle && (
 						<p className="truncate text-sm font-medium text-white/65">
 							{episodeTitle}

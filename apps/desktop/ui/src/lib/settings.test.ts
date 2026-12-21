@@ -12,10 +12,16 @@ vi.mock("@/server/settings", () => ({
 
 import {
 	applyAppearancePreferencesToDocument,
+	DEFAULT_TOP_BAR_ORDER,
 	getAppearancePreferences,
 	getSettings,
+	getTopBarItemPosition,
 	loadSettings,
+	moveTopBarItem,
 	normalizeSettings,
+	placeTopBarItemAt,
+	placeTopBarItemAtCenter,
+	resetTopBarPreferences,
 	UI_PREFERENCES_STORAGE_KEY,
 	updateAppearancePreferences,
 	updateSettings,
@@ -57,6 +63,21 @@ describe("settings audit contracts", () => {
 			playback: {
 				autoplay: false,
 				trailerPreviews: false,
+				exponentialVolume: false,
+				autoplayNext: true,
+				autoplayCountdownSec: 5,
+				skipFillers: false,
+				onWindowBlurAction: "pip",
+				autoResumeOnFocus: false,
+				miniplayerEnabled: true,
+				backToMiniplayer: true,
+				quickSkip85sEnabled: true,
+				wheelVolumeEnabled: true,
+				doubleClickFullscreenEnabled: true,
+				rememberTrackLanguages: true,
+				preferredAudioLang: "",
+				preferredSubtitleLang: "",
+				subtitleDelayEnabled: true,
 			},
 		});
 	});
@@ -78,6 +99,42 @@ describe("settings audit contracts", () => {
 		expect(
 			JSON.parse(localStorage.getItem(UI_PREFERENCES_STORAGE_KEY) || "{}"),
 		).toEqual({ appearance: next });
+	});
+
+	it("resets the top bar layout to the default arrangement", () => {
+		const defaults = resetTopBarPreferences();
+		updateAppearancePreferences({
+			topBar: {
+				serverPosition: "right",
+				clockPosition: "left",
+				notificationsPosition: "center",
+				metricsPosition: "left",
+				itemOrder: [
+					"ram",
+					"cpu",
+					"cpuGhz",
+					"temperature",
+					"clock",
+					"server",
+					"notifications",
+				],
+			},
+		});
+
+		const reset = updateAppearancePreferences({
+			topBar: resetTopBarPreferences(),
+		});
+
+		expect(reset.topBar).toEqual(defaults);
+		expect(reset.topBar.itemOrder).toEqual([...DEFAULT_TOP_BAR_ORDER]);
+		expect(reset.topBar.notificationsPosition).toBe("right");
+		expect(reset.topBar.clockPosition).toBe("center");
+		expect(getAppearancePreferences().topBar).toEqual(defaults);
+		// Reset returns a fresh copy; mutating it cannot corrupt future defaults.
+		reset.topBar.itemOrder.push("clock");
+		expect(resetTopBarPreferences().itemOrder).toEqual([
+			...DEFAULT_TOP_BAR_ORDER,
+		]);
 	});
 
 	it("migrates the old theme key into the single UI preference record", () => {
@@ -134,7 +191,7 @@ describe("settings audit contracts", () => {
 		expect(getAppearancePreferences().showScrollbars).toBe(true);
 	});
 
-	it("persists and merges customizable topBar positions and toggles", () => {
+	it("persists and merges customizable topBar positions, notifications, and drag order", () => {
 		const initial = getAppearancePreferences();
 		expect(initial.topBar).toEqual({
 			serverEnabled: true,
@@ -144,13 +201,27 @@ describe("settings audit contracts", () => {
 			clockPosition: "center",
 			showDate: true,
 			showTime: true,
+			notificationsEnabled: true,
+			notificationsPosition: "right",
 			metricsEnabled: true,
 			metricsPosition: "right",
 			showRam: true,
 			showCpu: true,
 			showCpuGhz: true,
 			showTemperature: true,
+			itemOrder: [...DEFAULT_TOP_BAR_ORDER],
+			itemPositions: {},
 		});
+
+		const reordered = moveTopBarItem(
+			initial.topBar,
+			"notifications",
+			"left",
+			"server",
+			false,
+		);
+		expect(reordered.notificationsPosition).toBe("left");
+		expect(reordered.itemOrder[0]).toBe("notifications");
 
 		const updated = updateAppearancePreferences({
 			topBar: {
@@ -158,9 +229,20 @@ describe("settings audit contracts", () => {
 				serverPosition: "right",
 				serverIp: "192.168.1.7",
 				clockPosition: "left",
+				notificationsEnabled: false,
+				notificationsPosition: "center",
 				metricsPosition: "center",
 				showDate: false,
 				showCpuGhz: false,
+				itemOrder: [
+					"notifications",
+					"clock",
+					"ram",
+					"cpu",
+					"cpuGhz",
+					"temperature",
+					"server",
+				],
 			},
 		});
 
@@ -172,13 +254,167 @@ describe("settings audit contracts", () => {
 			clockPosition: "left",
 			showDate: false,
 			showTime: true,
+			notificationsEnabled: false,
+			notificationsPosition: "center",
 			metricsEnabled: true,
 			metricsPosition: "center",
 			showRam: true,
 			showCpu: true,
 			showCpuGhz: false,
 			showTemperature: true,
+			itemOrder: [
+				"notifications",
+				"clock",
+				"ram",
+				"cpu",
+				"cpuGhz",
+				"temperature",
+				"server",
+			],
+			itemPositions: {},
 		});
 		expect(getAppearancePreferences().topBar).toEqual(updated.topBar);
+	});
+
+	it("places top-bar items at the exact index inside a slot", () => {
+		const initial = getAppearancePreferences().topBar;
+		const inSlot = (
+			topBar: typeof initial,
+			slot: "left" | "center" | "right",
+		) =>
+			topBar.itemOrder.filter(
+				(id) => getTopBarItemPosition(topBar, id) === slot,
+			);
+
+		// Drop above the first item in a populated slot.
+		const beforeFirst = placeTopBarItemAt(initial, "ram", "right", 0);
+		expect(inSlot(beforeFirst, "right")).toEqual([
+			"ram",
+			"notifications",
+			"cpu",
+			"cpuGhz",
+			"temperature",
+		]);
+
+		// Drop between/after existing items.
+		const between = placeTopBarItemAt(initial, "ram", "right", 1);
+		expect(inSlot(between, "right")).toEqual([
+			"notifications",
+			"ram",
+			"cpu",
+			"cpuGhz",
+			"temperature",
+		]);
+
+		// Move from center into left before the first item.
+		const intoLeft = placeTopBarItemAt(initial, "clock", "left", 0);
+		expect(inSlot(intoLeft, "left")).toEqual(["clock", "server"]);
+		expect(inSlot(intoLeft, "center")).toEqual([]);
+
+		// Drop into an empty slot.
+		const intoEmptyCenter = placeTopBarItemAt(
+			intoLeft,
+			"notifications",
+			"center",
+			0,
+		);
+		expect(inSlot(intoEmptyCenter, "center")).toEqual(["notifications"]);
+		expect(inSlot(intoEmptyCenter, "right")).toEqual([
+			"ram",
+			"cpu",
+			"cpuGhz",
+			"temperature",
+		]);
+
+		// Out-of-range indices clamp instead of throwing.
+		const clamped = placeTopBarItemAt(initial, "ram", "right", 999);
+		expect(inSlot(clamped, "right")).toEqual([
+			"notifications",
+			"cpu",
+			"cpuGhz",
+			"temperature",
+			"ram",
+		]);
+	});
+
+	it("persists free positions and re-anchors when a slot is chosen manually", () => {
+		const initial = getAppearancePreferences().topBar;
+		const placed = placeTopBarItemAtCenter(initial, "clock", 0.82, "right", {
+			ram: 0.95,
+			notifications: 0.5,
+		});
+		expect(placed.clockPosition).toBe("right");
+		expect(placed.itemPositions).toEqual({
+			clock: 0.82,
+			ram: 0.95,
+			notifications: 0.5,
+		});
+
+		const persisted = updateAppearancePreferences({ topBar: placed });
+		expect(persisted.topBar.itemPositions).toEqual(placed.itemPositions);
+		expect(persisted.topBar.clockPosition).toBe("right");
+
+		// Choosing a slot in Settings anchors that widget again while keeping
+		// the free placement of untouched widgets.
+		const reanchored = updateAppearancePreferences({
+			topBar: { clockPosition: "left" },
+		});
+		expect(reanchored.topBar.clockPosition).toBe("left");
+		expect(reanchored.topBar.itemPositions).toEqual({
+			ram: 0.95,
+			notifications: 0.5,
+		});
+	});
+
+	it("re-anchors all metric widgets when the legacy metrics slot changes", () => {
+		updateAppearancePreferences({
+			topBar: {
+				itemPositions: {
+					ram: 0.1,
+					cpu: 0.2,
+					cpuGhz: 0.3,
+					temperature: 0.4,
+					notifications: 0.5,
+				},
+			},
+		});
+
+		const reanchored = updateAppearancePreferences({
+			topBar: { metricsPosition: "left" },
+		});
+
+		expect(reanchored.topBar.metricsPosition).toBe("left");
+		expect(reanchored.topBar.itemPositions).toEqual({ notifications: 0.5 });
+	});
+
+	it("migrates the legacy grouped metrics widget into independent items", () => {
+		localStorage.setItem(
+			UI_PREFERENCES_STORAGE_KEY,
+			JSON.stringify({
+				appearance: {
+					topBar: {
+						itemOrder: ["server", "notifications", "clock", "metrics"],
+						itemPositions: { metrics: 0.4 },
+					},
+				},
+			}),
+		);
+
+		const migrated = getAppearancePreferences().topBar;
+		expect(migrated.itemOrder).toEqual([
+			"server",
+			"notifications",
+			"clock",
+			"ram",
+			"cpu",
+			"cpuGhz",
+			"temperature",
+		]);
+		expect(migrated.itemPositions).toEqual({
+			ram: 0.4,
+			cpu: 0.4,
+			cpuGhz: 0.4,
+			temperature: 0.4,
+		});
 	});
 });

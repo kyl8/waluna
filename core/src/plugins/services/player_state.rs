@@ -1,11 +1,6 @@
 //! Provedor de estado atual do player e comandos realtime para o frontend.
-//!
-//! O backend não mantém estado do player diretamente — o player roda no
-//! frontend. Este provider é atualizado via `POST /plugins/context/update`
-//! e consumido por `waluna.player.get_state`, `waluna.anime.get_current`, etc.
-//!
-//! Também emite comandos de playback via WebSocket para o frontend.
 
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, RwLock,
@@ -13,6 +8,23 @@ use std::sync::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipSegment {
+    pub start: f64,
+    pub end: f64,
+    #[serde(default = "default_skip_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub plugin_id: String,
+}
+
+fn default_skip_kind() -> String {
+    "op".to_string()
+}
 
 /// Snapshot completo do contexto do player/página enviado pelo frontend.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -44,6 +56,7 @@ pub struct PluginCommand {
 #[derive(Clone)]
 pub struct PlayerStateProvider {
     snapshot: Arc<RwLock<PlayerContextSnapshot>>,
+    skip_segments_by_plugin: Arc<RwLock<HashMap<String, Vec<SkipSegment>>>>,
     cmd_counter: Arc<AtomicU64>,
 }
 
@@ -51,6 +64,7 @@ impl Default for PlayerStateProvider {
     fn default() -> Self {
         Self {
             snapshot: Arc::new(RwLock::new(PlayerContextSnapshot::default())),
+            skip_segments_by_plugin: Arc::new(RwLock::new(HashMap::new())),
             cmd_counter: Arc::new(AtomicU64::new(0)),
         }
     }
@@ -89,6 +103,47 @@ impl PlayerStateProvider {
         if let Ok(mut state) = self.snapshot.write() {
             state.page = page;
         }
+    }
+
+    pub fn set_skip_segments(&self, plugin_id: &str, mut segments: Vec<SkipSegment>) {
+        for seg in &mut segments {
+            seg.plugin_id = plugin_id.to_string();
+        }
+        segments.retain(|seg| seg.start.is_finite() && seg.end.is_finite() && seg.end > seg.start);
+        let all = if let Ok(mut map) = self.skip_segments_by_plugin.write() {
+            map.insert(plugin_id.to_string(), segments);
+            flatten_skip_segments(&map)
+        } else {
+            return;
+        };
+        crate::api::handlers::ws::socket_hub().emit(
+            "player.skip_segments",
+            None,
+            json!({ "pluginId": plugin_id, "segments": all }),
+        );
+    }
+
+    pub fn clear_skip_segments(&self, plugin_id: &str) {
+        let all = if let Ok(mut map) = self.skip_segments_by_plugin.write() {
+            if map.remove(plugin_id).is_none() {
+                return;
+            }
+            flatten_skip_segments(&map)
+        } else {
+            return;
+        };
+        crate::api::handlers::ws::socket_hub().emit(
+            "player.skip_segments",
+            None,
+            json!({ "pluginId": plugin_id, "segments": all }),
+        );
+    }
+
+    pub fn list_skip_segments(&self) -> Vec<SkipSegment> {
+        self.skip_segments_by_plugin
+            .read()
+            .map(|map| flatten_skip_segments(&map))
+            .unwrap_or_default()
     }
 
     pub fn snapshot(&self) -> Value {
@@ -133,8 +188,6 @@ impl PlayerStateProvider {
             .unwrap_or(Value::Null)
     }
 
-    /// Mescla snapshot global com fragmentos vindos do `PluginContext` do
-    /// hook em execução.
     pub fn snapshot_with_ctx(
         &self,
         player: Option<&Value>,
@@ -161,10 +214,10 @@ impl PlayerStateProvider {
             "episode": episode_val,
             "stream": stream_val,
             "page": snap.page,
+            "skipSegments": self.list_skip_segments(),
         })
     }
 
-    /// Emite um comando para o frontend consumir via WebSocket.
     pub fn push_command(&self, plugin_id: String, command: String, payload: Value) -> u64 {
         let id = self.cmd_counter.fetch_add(1, Ordering::Relaxed) + 1;
         let cmd = PluginCommand {
@@ -177,4 +230,17 @@ impl PlayerStateProvider {
         crate::api::handlers::ws::socket_hub().emit("plugin.command", None, ws_payload);
         id
     }
+}
+
+fn flatten_skip_segments(map: &HashMap<String, Vec<SkipSegment>>) -> Vec<SkipSegment> {
+    let mut keys: Vec<_> = map.keys().cloned().collect();
+    keys.sort();
+    let mut out = Vec::new();
+    for key in keys {
+        if let Some(items) = map.get(&key) {
+            out.extend(items.iter().cloned());
+        }
+    }
+    out.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+    out
 }

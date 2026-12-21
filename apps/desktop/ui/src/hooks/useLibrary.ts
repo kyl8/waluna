@@ -4,6 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { clearLibraryLogoCache } from "@/features/library/utils/logo-preload";
 import {
 	clearLibraryFn,
 	deleteLibraryAnimeFn,
@@ -108,7 +109,10 @@ export function useLibraryPageWindow<
 	return useInfiniteQuery<LibraryPage<T>>({
 		...libraryPageQueryOptions<T>(kind, search, sort),
 		enabled,
-		placeholderData: (previousData) => previousData,
+		// Keep previous rows only while refining search/sort on the SAME tab;
+		// never leak another tab's cached items across tab switches.
+		placeholderData: (previousData, previousQuery) =>
+			previousQuery?.queryKey?.[2] === kind ? previousData : undefined,
 	});
 }
 
@@ -191,6 +195,11 @@ function invalidateLibrary(
 	queryClient: ReturnType<typeof useQueryClient>,
 	id?: number | string,
 ) {
+	// Drop stale inactive tab pages immediately so switching tabs never flashes deleted/moved items.
+	queryClient.removeQueries({
+		queryKey: ["library", "page"],
+		type: "inactive",
+	});
 	queryClient.invalidateQueries({ queryKey: libraryKeys.all });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.continueWatching });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.history });
@@ -275,7 +284,25 @@ export function useClearLibrary() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: () => clearLibraryFn(),
-		onSuccess: () => invalidateLibrary(queryClient),
+		onSuccess: () => {
+			clearLibraryLogoCache();
+			void queryClient.cancelQueries({ queryKey: libraryKeys.all });
+			// Wipe every cached tab page (including prefetched inactive tabs like planned/history)
+			// so switching tabs immediately shows the empty state with zero stale glimpse.
+			queryClient.removeQueries({ queryKey: libraryKeys.all });
+			queryClient.setQueryData(libraryKeys.counts, {
+				continueWatching: 0,
+				watching: 0,
+				planned: 0,
+				completed: 0,
+				paused: 0,
+				dropped: 0,
+				favorites: 0,
+				history: 0,
+			});
+			queryClient.setQueryData(libraryKeys.continueWatching, []);
+			invalidateLibrary(queryClient);
+		},
 	});
 }
 

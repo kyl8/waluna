@@ -6,6 +6,13 @@
   "description": "Aplica cursores personalizados (.inf e inf.json) com preview visual exclusivamente dentro do Waluna.",
   "author": "Waluna",
   "enabled": true,
+  "platforms": ["desktop"],
+  "allow": {
+    "domains": [],
+    "readPaths": [],
+    "writePaths": []
+  },
+  "unsafeFlags": [],
   "permissions": [
     "log:write",
     "assets:read",

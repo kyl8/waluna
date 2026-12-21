@@ -51,17 +51,3 @@ if (Test-Path $zipPath) {
 }
 Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
 Write-Host "Portable pronto: $zipPath"
-
-$pluginsSourcesDir = Join-Path $outputDir "Waluna-$version-Plugins-Sources"
-$pluginsSourcesZip = Join-Path $outputDir "Waluna-$version-Plugins-Sources.zip"
-if (Test-Path $pluginsSourcesDir) {
-    Remove-Item -LiteralPath $pluginsSourcesDir -Recurse -Force
-}
-New-Item -ItemType Directory -Path $pluginsSourcesDir | Out-Null
-Copy-Item (Join-Path $repoRoot "core\bundled\sources") (Join-Path $pluginsSourcesDir "sources") -Recurse
-Copy-Item (Join-Path $repoRoot "core\bundled\plugins") (Join-Path $pluginsSourcesDir "plugins") -Recurse
-if (Test-Path $pluginsSourcesZip) {
-    Remove-Item -LiteralPath $pluginsSourcesZip -Force
-}
-Compress-Archive -Path (Join-Path $pluginsSourcesDir "*") -DestinationPath $pluginsSourcesZip -CompressionLevel Optimal
-Write-Host "Plugins e Sources pronto: $pluginsSourcesZip"

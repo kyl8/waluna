@@ -71,7 +71,10 @@ async fn update_settings(
     let current = normalize_settings(&current);
 
     match persist_settings_value(&state, &current).await {
-        Ok(_) => Json(json!({ "ok": true, "data": current })).into_response(),
+        Ok(_) => {
+            apply_browser_settings(&current);
+            Json(json!({ "ok": true, "data": current })).into_response()
+        }
         Err(error) => Json(json!({ "ok": false, "error": error.to_string() })).into_response(),
     }
 }
@@ -82,7 +85,10 @@ async fn reset_settings(State(state): State<CoreState>) -> impl IntoResponse {
         next["torrent"] = torrent;
     }
     match persist_settings_value(&state, &next).await {
-        Ok(_) => Json(json!({ "ok": true, "data": next })).into_response(),
+        Ok(_) => {
+            apply_browser_settings(&next);
+            Json(json!({ "ok": true, "data": next })).into_response()
+        }
         Err(error) => Json(json!({ "ok": false, "error": error.to_string() })).into_response(),
     }
 }
@@ -199,7 +205,44 @@ pub(crate) async fn persist_settings_value(
     .await
 }
 
+pub(crate) async fn load_browser_settings_on_startup(pool: &sqlx::SqlitePool) {
+    if let Ok(Some(raw)) = db::repositories::settings::get(pool, SETTINGS_KEY).await {
+        if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+            let normalized = normalize_settings(&value);
+            apply_browser_settings(&normalized);
+        }
+    }
+}
+
+pub(crate) fn apply_browser_settings(settings: &Value) {
+    if let Some(browser) = settings.get("browser").and_then(Value::as_object) {
+        let cfg = crate::config::BrowserConfig {
+            enabled: browser.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+            executable_path: browser
+                .get("executablePath")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+            cdp_url: browser
+                .get("cdpUrl")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+            flaresolverr_url: browser
+                .get("flaresolverrUrl")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+        };
+        crate::config::set_browser_config_override(cfg);
+    }
+}
+
 pub(crate) fn default_settings() -> Value {
+    let browser = crate::config::AppConfig::active().browser;
     json!({
         "content": {
             "hideAdultContent": true,
@@ -209,10 +252,31 @@ pub(crate) fn default_settings() -> Value {
         "playback": {
             "autoplay": true,
             "trailerPreviews": true,
+            "exponentialVolume": false,
+            "autoplayNext": true,
+            "autoplayCountdownSec": 5,
+            "skipFillers": false,
+            "onWindowBlurAction": "pip",
+            "autoResumeOnFocus": false,
+            "miniplayerEnabled": true,
+            "backToMiniplayer": true,
+            "quickSkip85sEnabled": true,
+            "wheelVolumeEnabled": true,
+            "doubleClickFullscreenEnabled": true,
+            "rememberTrackLanguages": true,
+            "preferredAudioLang": "",
+            "preferredSubtitleLang": "",
+            "subtitleDelayEnabled": true,
         },
         "torrent": {
             "provider": "nekobt",
             "fallback": { "provider": "nyaa", "enabled": true }
+        },
+        "browser": {
+            "enabled": browser.enabled,
+            "executablePath": browser.executable_path,
+            "cdpUrl": browser.cdp_url,
+            "flaresolverrUrl": browser.flaresolverr_url,
         }
     })
 }
@@ -244,6 +308,77 @@ fn normalize_settings(input: &Value) -> Value {
         .pointer("/playback/trailerPreviews")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let exponential_volume = input
+        .pointer("/playback/exponentialVolume")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let autoplay_next = input
+        .pointer("/playback/autoplayNext")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let autoplay_countdown_sec = input
+        .pointer("/playback/autoplayCountdownSec")
+        .and_then(Value::as_u64)
+        .map(|v| v.clamp(0, 30))
+        .unwrap_or(5);
+    let skip_fillers = input
+        .pointer("/playback/skipFillers")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let on_window_blur_action = input
+        .pointer("/playback/onWindowBlurAction")
+        .and_then(Value::as_str)
+        .filter(|value| matches!(*value, "none" | "pause" | "pip"))
+        .unwrap_or("pip");
+    let auto_resume_on_focus = input
+        .pointer("/playback/autoResumeOnFocus")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let miniplayer_enabled = input
+        .pointer("/playback/miniplayerEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let back_to_miniplayer = input
+        .pointer("/playback/backToMiniplayer")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let quick_skip_85s_enabled = input
+        .pointer("/playback/quickSkip85sEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let wheel_volume_enabled = input
+        .pointer("/playback/wheelVolumeEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let double_click_fullscreen_enabled = input
+        .pointer("/playback/doubleClickFullscreenEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let remember_track_languages = input
+        .pointer("/playback/rememberTrackLanguages")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let preferred_audio_lang = input
+        .pointer("/playback/preferredAudioLang")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(32)
+        .collect::<String>();
+    let preferred_subtitle_lang = input
+        .pointer("/playback/preferredSubtitleLang")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(32)
+        .collect::<String>();
+    let subtitle_delay_enabled = input
+        .pointer("/playback/subtitleDelayEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let browser = normalized_browser(input, &defaults["browser"]);
     json!({
         "content": {
             "hideAdultContent": hide_adult,
@@ -253,8 +388,55 @@ fn normalize_settings(input: &Value) -> Value {
         "playback": {
             "autoplay": autoplay,
             "trailerPreviews": trailer_previews,
+            "exponentialVolume": exponential_volume,
+            "autoplayNext": autoplay_next,
+            "autoplayCountdownSec": autoplay_countdown_sec,
+            "skipFillers": skip_fillers,
+            "onWindowBlurAction": on_window_blur_action,
+            "autoResumeOnFocus": auto_resume_on_focus,
+            "miniplayerEnabled": miniplayer_enabled,
+            "backToMiniplayer": back_to_miniplayer,
+            "quickSkip85sEnabled": quick_skip_85s_enabled,
+            "wheelVolumeEnabled": wheel_volume_enabled,
+            "doubleClickFullscreenEnabled": double_click_fullscreen_enabled,
+            "rememberTrackLanguages": remember_track_languages,
+            "preferredAudioLang": preferred_audio_lang,
+            "preferredSubtitleLang": preferred_subtitle_lang,
+            "subtitleDelayEnabled": subtitle_delay_enabled,
         },
         "torrent": normalized_torrent(input).unwrap_or_else(|| defaults["torrent"].clone()),
+        "browser": browser,
+    })
+}
+
+fn normalized_browser(input: &Value, default_browser: &Value) -> Value {
+    let enabled = input
+        .pointer("/browser/enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| default_browser["enabled"].as_bool().unwrap_or(false));
+    let executable_path = input
+        .pointer("/browser/executablePath")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| default_browser["executablePath"].as_str().unwrap_or(""))
+        .trim()
+        .to_string();
+    let cdp_url = input
+        .pointer("/browser/cdpUrl")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| default_browser["cdpUrl"].as_str().unwrap_or(""))
+        .trim()
+        .to_string();
+    let flaresolverr_url = input
+        .pointer("/browser/flaresolverrUrl")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| default_browser["flaresolverrUrl"].as_str().unwrap_or(""))
+        .trim()
+        .to_string();
+    json!({
+        "enabled": enabled,
+        "executablePath": executable_path,
+        "cdpUrl": cdp_url,
+        "flaresolverrUrl": flaresolverr_url,
     })
 }
 
@@ -264,9 +446,33 @@ fn validated_settings_patch(patch: Value) -> Result<Value, &'static str> {
         .ok_or("A configuração enviada precisa ser um objeto")?;
     if object
         .keys()
-        .any(|key| !matches!(key.as_str(), "content" | "playback"))
+        .any(|key| !matches!(key.as_str(), "content" | "playback" | "browser"))
     {
         return Err("Configuração desconhecida");
+    }
+    if let Some(browser) = object.get("browser") {
+        let browser = browser
+            .as_object()
+            .ok_or("Configuração de browser inválida")?;
+        if browser.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "enabled" | "executablePath" | "cdpUrl" | "flaresolverrUrl"
+            )
+        }) {
+            return Err("Configuração de browser desconhecida");
+        }
+        for (key, value) in browser {
+            match key.as_str() {
+                "enabled" if !value.is_boolean() => {
+                    return Err("Configuração de browser inválida")
+                }
+                "executablePath" | "cdpUrl" | "flaresolverrUrl" if !value.is_string() => {
+                    return Err("Configuração de browser inválida")
+                }
+                _ => {}
+            }
+        }
     }
     if let Some(content) = object.get("content") {
         let content = content
@@ -299,14 +505,45 @@ fn validated_settings_patch(patch: Value) -> Result<Value, &'static str> {
         let playback = playback
             .as_object()
             .ok_or("Configuração de playback inválida")?;
-        if playback
-            .keys()
-            .any(|key| !matches!(key.as_str(), "autoplay" | "trailerPreviews"))
-        {
-            return Err("Configuração de playback desconhecida");
-        }
-        if playback.values().any(|value| !value.is_boolean()) {
-            return Err("Configuração de playback inválida");
+        for (key, value) in playback {
+            match key.as_str() {
+                "autoplay"
+                | "trailerPreviews"
+                | "exponentialVolume"
+                | "autoplayNext"
+                | "skipFillers"
+                | "autoResumeOnFocus"
+                | "miniplayerEnabled"
+                | "backToMiniplayer"
+                | "quickSkip85sEnabled"
+                | "wheelVolumeEnabled"
+                | "doubleClickFullscreenEnabled"
+                | "rememberTrackLanguages"
+                | "subtitleDelayEnabled" => {
+                    if !value.is_boolean() {
+                        return Err("Configuração de playback inválida");
+                    }
+                }
+                "autoplayCountdownSec" => {
+                    if !value.as_u64().is_some_and(|v| v <= 30) {
+                        return Err("Contagem de autoplay inválida");
+                    }
+                }
+                "onWindowBlurAction" => {
+                    if !value
+                        .as_str()
+                        .is_some_and(|v| matches!(v, "none" | "pause" | "pip"))
+                    {
+                        return Err("Ação ao perder foco inválida");
+                    }
+                }
+                "preferredAudioLang" | "preferredSubtitleLang" => {
+                    if !value.as_str().is_some_and(|v| v.len() <= 32) {
+                        return Err("Idioma preferido inválido");
+                    }
+                }
+                _ => return Err("Configuração de playback desconhecida"),
+            }
         }
     }
     Ok(patch)
@@ -513,5 +750,58 @@ mod tests {
     #[test]
     fn old_install_without_torrent_keeps_nyaa_migration_available() {
         assert!(normalized_torrent(&json!({ "autoplay": true })).is_none());
+    }
+
+    #[test]
+    fn playback_ux_settings_validate_and_normalize() {
+        assert!(validated_settings_patch(json!({
+            "playback": {
+                "exponentialVolume": true,
+                "autoplayNext": true,
+                "autoplayCountdownSec": 5,
+                "skipFillers": true,
+                "onWindowBlurAction": "pip",
+                "autoResumeOnFocus": true,
+                "miniplayerEnabled": true,
+                "backToMiniplayer": true,
+                "quickSkip85sEnabled": true,
+                "wheelVolumeEnabled": true,
+                "doubleClickFullscreenEnabled": true,
+                "rememberTrackLanguages": true,
+                "preferredAudioLang": "jpn",
+                "preferredSubtitleLang": "por",
+                "subtitleDelayEnabled": true
+            }
+        }))
+        .is_ok());
+
+        assert!(validated_settings_patch(json!({
+            "playback": { "onWindowBlurAction": "minimize" }
+        }))
+        .is_err());
+        assert!(validated_settings_patch(json!({
+            "playback": { "autoplayCountdownSec": 60 }
+        }))
+        .is_err());
+
+        let normalized = normalize_settings(&json!({
+            "playback": {
+                "autoplayCountdownSec": 99,
+                "onWindowBlurAction": "invalid",
+                "preferredAudioLang": "  jpn  "
+            }
+        }));
+        assert_eq!(
+            normalized.pointer("/playback/autoplayCountdownSec"),
+            Some(&json!(30))
+        );
+        assert_eq!(
+            normalized.pointer("/playback/onWindowBlurAction"),
+            Some(&json!("pip"))
+        );
+        assert_eq!(
+            normalized.pointer("/playback/preferredAudioLang"),
+            Some(&json!("jpn"))
+        );
     }
 }

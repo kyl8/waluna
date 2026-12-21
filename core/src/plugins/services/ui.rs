@@ -4,8 +4,12 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::sync::watch;
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +32,37 @@ pub struct PluginUiSlot {
     pub placement: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default)]
+    pub loading: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_run: Option<String>,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUiView {
+    pub id: String,
+    pub plugin_id: String,
+    pub title: String,
+    pub entry_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
     #[serde(default)]
     pub payload: Value,
 }
@@ -51,6 +86,20 @@ struct PluginUiSlotInput {
     placement: Option<String>,
     #[serde(default)]
     badge: Option<String>,
+    #[serde(default)]
+    shortcut: Option<String>,
+    #[serde(default)]
+    tooltip: Option<String>,
+    #[serde(default)]
+    loading: bool,
+    #[serde(default)]
+    disabled: bool,
+    #[serde(default = "default_true")]
+    visible: bool,
+    #[serde(default)]
+    variant: Option<String>,
+    #[serde(default, alias = "on_run")]
+    on_run: Option<String>,
     #[serde(default)]
     payload: Value,
 }
@@ -163,6 +212,8 @@ fn default_native_cursor_size() -> i32 {
 #[derive(Clone)]
 pub struct PluginUiRegistry {
     slots_by_plugin: Arc<RwLock<HashMap<String, Vec<PluginUiSlot>>>>,
+    views_by_plugin: Arc<RwLock<HashMap<String, Vec<PluginUiView>>>>,
+    state_by_plugin: Arc<RwLock<HashMap<String, HashMap<String, Value>>>>,
     settings_by_plugin: Arc<RwLock<HashMap<String, PluginSettingsSchema>>>,
     styles_by_plugin: Arc<RwLock<HashMap<String, Vec<PluginUiStyle>>>>,
     native_cursors_by_plugin: Arc<RwLock<HashMap<String, PluginNativeCursorProfile>>>,
@@ -180,6 +231,8 @@ impl Default for PluginUiRegistry {
         let (tx, _rx) = watch::channel(None);
         Self {
             slots_by_plugin: Arc::new(RwLock::new(HashMap::new())),
+            views_by_plugin: Arc::new(RwLock::new(HashMap::new())),
+            state_by_plugin: Arc::new(RwLock::new(HashMap::new())),
             settings_by_plugin: Arc::new(RwLock::new(HashMap::new())),
             styles_by_plugin: Arc::new(RwLock::new(HashMap::new())),
             native_cursors_by_plugin: Arc::new(RwLock::new(HashMap::new())),
@@ -219,7 +272,206 @@ impl PluginUiRegistry {
         let slots = slots_by_plugin.entry(plugin_id.to_string()).or_default();
         slots.retain(|existing| !(existing.kind == slot.kind && existing.id == slot.id));
         slots.push(slot.clone());
+        drop(slots_by_plugin);
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.ui.slots",
+            None,
+            json!({ "pluginId": plugin_id, "slot": slot }),
+        );
         Ok(slot)
+    }
+
+    pub fn update_slot_blocking(
+        &self,
+        plugin_id: &str,
+        id: &str,
+        patch: Value,
+    ) -> Result<Option<PluginUiSlot>, String> {
+        let mut slots_by_plugin = self
+            .slots_by_plugin
+            .write()
+            .map_err(|_| "ui slot registry lock poisoned".to_string())?;
+        let Some(slots) = slots_by_plugin.get_mut(plugin_id) else {
+            return Ok(None);
+        };
+        let Some(slot) = slots.iter_mut().find(|slot| slot.id == id) else {
+            return Ok(None);
+        };
+        if let Some(obj) = patch.as_object() {
+            if let Some(label) = obj.get("label").and_then(Value::as_str) {
+                let trimmed = label.trim();
+                if !trimmed.is_empty() {
+                    slot.label = trimmed.to_string();
+                }
+            }
+            if let Some(v) = obj.get("loading").and_then(Value::as_bool) {
+                slot.loading = v;
+            }
+            if let Some(v) = obj.get("disabled").and_then(Value::as_bool) {
+                slot.disabled = v;
+            }
+            if let Some(v) = obj.get("visible").and_then(Value::as_bool) {
+                slot.visible = v;
+            }
+            if obj.contains_key("tooltip") {
+                slot.tooltip = obj.get("tooltip").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            }
+            if obj.contains_key("variant") {
+                slot.variant = obj.get("variant").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            }
+            if obj.contains_key("badge") {
+                slot.badge = obj.get("badge").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            }
+        }
+        let updated = slot.clone();
+        drop(slots_by_plugin);
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.ui.slots",
+            None,
+            json!({ "pluginId": plugin_id, "slot": updated }),
+        );
+        Ok(Some(updated))
+    }
+
+    pub fn remove_slot_blocking(&self, plugin_id: &str, id: &str) -> Result<bool, String> {
+        let mut slots_by_plugin = self
+            .slots_by_plugin
+            .write()
+            .map_err(|_| "ui slot registry lock poisoned".to_string())?;
+        let Some(slots) = slots_by_plugin.get_mut(plugin_id) else {
+            return Ok(false);
+        };
+        let before = slots.len();
+        slots.retain(|slot| slot.id != id);
+        let removed = slots.len() != before;
+        drop(slots_by_plugin);
+        if removed {
+            crate::api::handlers::ws::socket_hub().emit(
+                "plugin.ui.slots",
+                None,
+                json!({ "pluginId": plugin_id, "removedId": id }),
+            );
+        }
+        Ok(removed)
+    }
+
+    pub fn set_state_blocking(&self, plugin_id: &str, key: &str, value: Value) -> Result<(), String> {
+        let k = key.trim();
+        if k.is_empty() {
+            return Err("state key is required".to_string());
+        }
+        let mut map = self
+            .state_by_plugin
+            .write()
+            .map_err(|_| "ui state registry lock poisoned".to_string())?;
+        map.entry(plugin_id.to_string())
+            .or_default()
+            .insert(k.to_string(), value.clone());
+        drop(map);
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.ui.state",
+            None,
+            json!({ "pluginId": plugin_id, "key": k, "value": value }),
+        );
+        Ok(())
+    }
+
+    pub fn get_state_blocking(&self, plugin_id: &str, key: &str) -> Value {
+        self.state_by_plugin
+            .read()
+            .ok()
+            .and_then(|map| map.get(plugin_id).and_then(|m| m.get(key.trim()).cloned()))
+            .unwrap_or(Value::Null)
+    }
+
+    pub async fn list_state(&self) -> HashMap<String, HashMap<String, Value>> {
+        self.state_by_plugin
+            .read()
+            .map(|map| map.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn mount_view_blocking(&self, plugin_id: &str, value: Value) -> Result<PluginUiView, String> {
+        let obj = value
+            .as_object()
+            .ok_or_else(|| "mount_view expects a table".to_string())?;
+        let raw_id = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "view id is required".to_string())?;
+        let id = normalize_identifier(raw_id, "ui view id")?;
+        let title = obj
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&id)
+            .to_string();
+        let entry = obj
+            .get("entry")
+            .or_else(|| obj.get("path"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().trim_start_matches('/').replace('\\', "/"))
+            .filter(|s| !s.is_empty() && !s.contains(".."))
+            .ok_or_else(|| "view entry html path is required".to_string())?;
+        let entry_url = format!("/plugins/{plugin_id}/view/{entry}");
+        let view = PluginUiView {
+            id: id.clone(),
+            plugin_id: plugin_id.to_string(),
+            title,
+            entry_url,
+            placement: clean_optional(obj.get("placement").and_then(Value::as_str).map(ToString::to_string)),
+            width: obj.get("width").and_then(Value::as_u64).map(|v| v as u32),
+            height: obj.get("height").and_then(Value::as_u64).map(|v| v as u32),
+            payload: obj.get("payload").cloned().unwrap_or(Value::Null),
+        };
+        let mut views = self
+            .views_by_plugin
+            .write()
+            .map_err(|_| "ui view registry lock poisoned".to_string())?;
+        let list = views.entry(plugin_id.to_string()).or_default();
+        list.retain(|v| v.id != id);
+        list.push(view.clone());
+        drop(views);
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.ui.views",
+            None,
+            json!({ "pluginId": plugin_id, "view": view }),
+        );
+        Ok(view)
+    }
+
+    pub fn unmount_view_blocking(&self, plugin_id: &str, id: &str) -> Result<bool, String> {
+        let mut views = self
+            .views_by_plugin
+            .write()
+            .map_err(|_| "ui view registry lock poisoned".to_string())?;
+        let Some(list) = views.get_mut(plugin_id) else {
+            return Ok(false);
+        };
+        let before = list.len();
+        list.retain(|v| v.id != id);
+        let removed = list.len() != before;
+        drop(views);
+        if removed {
+            crate::api::handlers::ws::socket_hub().emit(
+                "plugin.ui.views",
+                None,
+                json!({ "pluginId": plugin_id, "removedId": id }),
+            );
+        }
+        Ok(removed)
+    }
+
+    pub async fn list_views(&self) -> Vec<PluginUiView> {
+        let Ok(map) = self.views_by_plugin.read() else {
+            return Vec::new();
+        };
+        let mut ids: Vec<_> = map.keys().cloned().collect();
+        ids.sort();
+        ids.into_iter()
+            .flat_map(|id| map.get(&id).cloned().unwrap_or_default())
+            .collect()
     }
 
     pub fn set_badge_blocking(
@@ -262,6 +514,12 @@ impl PluginUiRegistry {
         if let Ok(mut slots_by_plugin) = self.slots_by_plugin.write() {
             slots_by_plugin.remove(plugin_id);
         }
+        if let Ok(mut views_by_plugin) = self.views_by_plugin.write() {
+            views_by_plugin.remove(plugin_id);
+        }
+        if let Ok(mut state_by_plugin) = self.state_by_plugin.write() {
+            state_by_plugin.remove(plugin_id);
+        }
         if let Ok(mut settings_by_plugin) = self.settings_by_plugin.write() {
             settings_by_plugin.remove(plugin_id);
         }
@@ -278,6 +536,12 @@ impl PluginUiRegistry {
     pub async fn retain_plugins(&self, valid_plugin_ids: &[String]) {
         if let Ok(mut slots_by_plugin) = self.slots_by_plugin.write() {
             slots_by_plugin.retain(|id, _| valid_plugin_ids.iter().any(|valid| valid == id));
+        }
+        if let Ok(mut views_by_plugin) = self.views_by_plugin.write() {
+            views_by_plugin.retain(|id, _| valid_plugin_ids.iter().any(|valid| valid == id));
+        }
+        if let Ok(mut state_by_plugin) = self.state_by_plugin.write() {
+            state_by_plugin.retain(|id, _| valid_plugin_ids.iter().any(|valid| valid == id));
         }
         if let Ok(mut settings_by_plugin) = self.settings_by_plugin.write() {
             settings_by_plugin.retain(|id, _| valid_plugin_ids.iter().any(|valid| valid == id));
@@ -505,6 +769,13 @@ fn normalize_slot(
         event: clean_optional(input.event),
         placement: clean_optional(input.placement),
         badge: clean_optional(input.badge),
+        shortcut: clean_optional(input.shortcut),
+        tooltip: clean_optional(input.tooltip),
+        loading: input.loading,
+        disabled: input.disabled,
+        visible: input.visible,
+        variant: clean_optional(input.variant),
+        on_run: clean_optional(input.on_run),
         payload: input.payload,
     })
 }

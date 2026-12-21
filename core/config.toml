@@ -23,3 +23,9 @@ stale_ttl_seconds = 2592000
 # Plugins com permissao discord:rpc receberao erro claro nesse caso.
 [discord]
 app_id = "1507653178429014016"
+
+[browser]
+enabled = false
+executable_path = ""
+cdp_url = ""
+flaresolverr_url = ""

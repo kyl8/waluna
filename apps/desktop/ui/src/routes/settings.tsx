@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-	ArrowLeftRight,
 	Calendar,
 	Clock,
 	Cpu,
@@ -21,6 +20,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiKeysSettings } from "@/components/settings/ApiKeysSettings";
+import { MarketplaceSecuritySettings } from "@/components/settings/MarketplaceSecuritySettings";
 import { TorrentProviderSettings } from "@/components/settings/TorrentProviderSettings";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
@@ -48,12 +48,11 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { SettingsRecordsTab } from "@/features/settings/components/SettingsRecordsTab";
 import {
 	type SettingsTabId,
 	SettingsTabs,
 } from "@/features/settings/components/SettingsTabs";
-import { SettingsRecordsTab } from "@/features/settings/components/SettingsRecordsTab";
-import { useNetworkAddresses } from "@/hooks/useNetworkAddresses";
 import {
 	type AppearancePreferences,
 	type AppearancePreferencesPatch,
@@ -61,9 +60,9 @@ import {
 	getSettings,
 	loadSettings,
 	resetAppearancePreferences,
+	resetTopBarPreferences,
 	type ThemePreference,
 	type TopBarPreferences,
-	type TopBarSlot,
 	updateAppearancePreferences,
 	updateSettings,
 	type WalunaSettings,
@@ -94,15 +93,6 @@ export function Settings() {
 	const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
 	const { setTheme } = useTheme();
 	const queryClient = useQueryClient();
-	const { data: addresses = [], isError: networkError, isLoading: loadingAddresses } =
-		useNetworkAddresses(activeTab === "appearance" && appearance.topBar.serverEnabled);
-	const preferredIp = appearance.topBar.serverIp;
-	const missingIp = preferredIp && !addresses.some(({ ip }) => ip === preferredIp);
-	const ipOptions: Array<[string, string]> = [
-		["auto", addresses.length ? `Automático · ${addresses[0].ip}` : "Automático"],
-		...addresses.map(({ ip }): [string, string] => [ip, ip]),
-	];
-	if (missingIp) ipOptions.push([preferredIp, `${preferredIp} · indisponível`]);
 
 	useEffect(() => {
 		let mounted = true;
@@ -122,6 +112,19 @@ export function Settings() {
 		return () => {
 			mounted = false;
 		};
+	}, []);
+
+	useEffect(() => {
+		const onAppearanceChanged = (event: Event) => {
+			const detail = (event as CustomEvent<AppearancePreferences>).detail;
+			if (detail) setAppearance(detail);
+		};
+		window.addEventListener("waluna-appearance-changed", onAppearanceChanged);
+		return () =>
+			window.removeEventListener(
+				"waluna-appearance-changed",
+				onAppearanceChanged,
+			);
 	}, []);
 
 	async function patch(partial: WalunaSettingsPatch, message?: string) {
@@ -145,11 +148,9 @@ export function Settings() {
 		patchAppearance({ topBar: partial });
 	}
 
-	function swapTopBarPositions() {
-		patchTopBar({
-			clockPosition: appearance.topBar.metricsPosition,
-			metricsPosition: appearance.topBar.clockPosition,
-		});
+	function resetTopBarLayout() {
+		patchAppearance({ topBar: resetTopBarPreferences() });
+		toast.success("Layout da barra superior restaurado");
 	}
 
 	async function refreshCacheInfo() {
@@ -174,7 +175,7 @@ export function Settings() {
 	}
 
 	return (
-		<div className="min-h-screen text-zinc-100">
+		<div className="min-h-screen overflow-x-hidden text-zinc-100">
 			<div className="waluna-page-gutter mx-auto flex w-full max-w-[1040px] flex-col gap-6 py-8">
 				<header className="sources-reveal">
 					<p className="text-xs font-bold uppercase tracking-[0.28em] text-zinc-600">
@@ -190,9 +191,9 @@ export function Settings() {
 
 				<SettingsTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
-				<div className="grid gap-5">
+				<div className="grid min-w-0 grid-cols-1 gap-5">
 					{activeTab === "appearance" && (
-						<div className="grid gap-5">
+						<div className="grid min-w-0 grid-cols-1 gap-5">
 							<SettingsSection
 								icon={Palette}
 								title="Aparência"
@@ -246,24 +247,37 @@ export function Settings() {
 							<SettingsSection
 								icon={PanelTop}
 								title="Barra superior"
-								description="Personalize a posição e os itens exibidos na faixa superior da janela."
+								description="Ative ou desative os itens exibidos na faixa superior da janela."
 								headerAction={
 									<Button
 										type="button"
 										variant="ghost"
 										size="sm"
-										onClick={swapTopBarPositions}
-										disabled={
-											appearance.topBar.clockPosition ===
-											appearance.topBar.metricsPosition
-										}
+										onClick={resetTopBarLayout}
+										title="Restaurar posições, ordem e itens padrão da barra superior"
 										className="shrink-0 rounded-md bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
 									>
-										<ArrowLeftRight className="size-3.5" />
-										Inverter posições
+										<RotateCcw className="size-3.5" />
+										Resetar barra
 									</Button>
 								}
 							>
+								<div className="space-y-4 py-4">
+									<div className="flex items-center justify-between gap-5">
+										<SettingText
+											label="Notificações"
+											description="Exibe o sino animado na barra superior com centro de notificações e redirecionamento."
+										/>
+										<Switch
+											aria-label="Exibir notificações na barra superior"
+											checked={appearance.topBar.notificationsEnabled}
+											onCheckedChange={(notificationsEnabled) =>
+												patchTopBar({ notificationsEnabled })
+											}
+										/>
+									</div>
+								</div>
+
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
@@ -273,31 +287,11 @@ export function Settings() {
 										<Switch
 											aria-label="Exibir endereço do servidor"
 											checked={appearance.topBar.serverEnabled}
-											onCheckedChange={(serverEnabled) => patchTopBar({ serverEnabled })}
+											onCheckedChange={(serverEnabled) =>
+												patchTopBar({ serverEnabled })
+											}
 										/>
 									</div>
-									<PositionSelectorRow
-										label="Posição do IP na rede"
-										value={appearance.topBar.serverPosition}
-										disabled={!appearance.topBar.serverEnabled}
-										onChange={(serverPosition) => patchTopBar({ serverPosition })}
-									/>
-									<SelectRow
-										label="Endereço exibido"
-										description={loadingAddresses
-											? "Buscando endereços na rede…"
-											: networkError
-												? "Não foi possível ler as interfaces de rede."
-												: !addresses.length
-													? "Nenhum endereço de rede detectado."
-													: missingIp
-														? `IP indisponível. Exibindo ${addresses[0].ip} por enquanto.`
-														: "Escolha um IP ou deixe o Waluna dar preferência à rede 192.168.x.x."}
-										value={preferredIp ?? "auto"}
-										options={ipOptions}
-										disabled={!appearance.topBar.serverEnabled || addresses.length === 0}
-										onChange={(ip) => patchTopBar({ serverIp: ip === "auto" ? null : ip })}
-									/>
 								</div>
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
@@ -313,15 +307,6 @@ export function Settings() {
 											}
 										/>
 									</div>
-
-									<PositionSelectorRow
-										label="Posição da data e hora"
-										value={appearance.topBar.clockPosition}
-										disabled={!appearance.topBar.clockEnabled}
-										onChange={(clockPosition) =>
-											patchTopBar({ clockPosition })
-										}
-									/>
 
 									<div className="grid gap-2.5 sm:grid-cols-2">
 										<CompactToggleCard
@@ -357,15 +342,6 @@ export function Settings() {
 											}
 										/>
 									</div>
-
-									<PositionSelectorRow
-										label="Posição do monitoramento"
-										value={appearance.topBar.metricsPosition}
-										disabled={!appearance.topBar.metricsEnabled}
-										onChange={(metricsPosition) =>
-											patchTopBar({ metricsPosition })
-										}
-									/>
 
 									<div className="grid gap-2.5 sm:grid-cols-2">
 										<CompactToggleCard
@@ -457,22 +433,154 @@ export function Settings() {
 						<SettingsSection
 							icon={Play}
 							title="Reprodução"
-							description="Opções lidas diretamente pelo player e pelo fluxo de torrents."
+							description="Comportamento e atalhos do player."
 						>
 							<SwitchRow
 								label="Autoplay"
-								description="Inicia o vídeo quando o stream estiver pronto."
 								checked={settings.playback.autoplay}
 								disabled={busy === "setting"}
 								onChange={(autoplay) => void patch({ playback: { autoplay } })}
 							/>
 							<SwitchRow
 								label="Prévia de trailers"
-								description="Reproduz trailers mutados nos cards e na página do anime."
 								checked={settings.playback.trailerPreviews}
 								disabled={busy === "setting"}
 								onChange={(trailerPreviews) =>
 									void patch({ playback: { trailerPreviews } })
+								}
+							/>
+							<SwitchRow
+								label="Volume exponencial"
+								description="Controle mais fino em volumes baixos."
+								checked={settings.playback.exponentialVolume}
+								disabled={busy === "setting"}
+								onChange={(exponentialVolume) =>
+									void patch({ playback: { exponentialVolume } })
+								}
+							/>
+							<SwitchRow
+								label="Próximo episódio automático"
+								checked={settings.playback.autoplayNext}
+								disabled={busy === "setting"}
+								onChange={(autoplayNext) =>
+									void patch({ playback: { autoplayNext } })
+								}
+							/>
+							{settings.playback.autoplayNext && (
+								<SelectRow
+									label="Contagem do próximo episódio"
+									value={String(settings.playback.autoplayCountdownSec)}
+									disabled={busy === "setting"}
+									onChange={(value) =>
+										void patch({
+											playback: {
+												autoplayCountdownSec: Number(value) || 0,
+											},
+										})
+									}
+									options={[
+										["0", "Imediato"],
+										["3", "3 segundos"],
+										["5", "5 segundos"],
+										["10", "10 segundos"],
+									]}
+								/>
+							)}
+							<SwitchRow
+								label="Pular fillers"
+								checked={settings.playback.skipFillers}
+								disabled={busy === "setting"}
+								onChange={(skipFillers) =>
+									void patch({ playback: { skipFillers } })
+								}
+							/>
+							<SwitchRow
+								label="Miniplayer flutuante"
+								description="Atalho I"
+								checked={settings.playback.miniplayerEnabled}
+								disabled={busy === "setting"}
+								onChange={(miniplayerEnabled) =>
+									void patch({ playback: { miniplayerEnabled } })
+								}
+							/>
+							{settings.playback.miniplayerEnabled && (
+								<SwitchRow
+									label="Voltar ativa o miniplayer"
+									checked={settings.playback.backToMiniplayer}
+									disabled={busy === "setting"}
+									onChange={(backToMiniplayer) =>
+										void patch({ playback: { backToMiniplayer } })
+									}
+								/>
+							)}
+							<SelectRow
+								label="Ao sair da janela (Alt+Tab)"
+								value={settings.playback.onWindowBlurAction}
+								disabled={busy === "setting"}
+								onChange={(value) =>
+									void patch({
+										playback: {
+											onWindowBlurAction: value as "none" | "pause" | "pip",
+										},
+									})
+								}
+								options={[
+									["pip", "Picture-in-Picture"],
+									["pause", "Pausar"],
+									["none", "Desligado"],
+								]}
+							/>
+							{settings.playback.onWindowBlurAction === "pause" && (
+								<SwitchRow
+									label="Retomar ao voltar"
+									checked={settings.playback.autoResumeOnFocus}
+									disabled={busy === "setting"}
+									onChange={(autoResumeOnFocus) =>
+										void patch({ playback: { autoResumeOnFocus } })
+									}
+								/>
+							)}
+							<SwitchRow
+								label="Atalho +85s"
+								description="Tecla S"
+								checked={settings.playback.quickSkip85sEnabled}
+								disabled={busy === "setting"}
+								onChange={(quickSkip85sEnabled) =>
+									void patch({ playback: { quickSkip85sEnabled } })
+								}
+							/>
+							<SwitchRow
+								label="Scroll para volume"
+								checked={settings.playback.wheelVolumeEnabled}
+								disabled={busy === "setting"}
+								onChange={(wheelVolumeEnabled) =>
+									void patch({ playback: { wheelVolumeEnabled } })
+								}
+							/>
+							<SwitchRow
+								label="Duplo clique para tela cheia"
+								checked={settings.playback.doubleClickFullscreenEnabled}
+								disabled={busy === "setting"}
+								onChange={(doubleClickFullscreenEnabled) =>
+									void patch({ playback: { doubleClickFullscreenEnabled } })
+								}
+							/>
+							<SwitchRow
+								label="Lembrar idiomas"
+								description="Mantém áudio e legenda escolhidos."
+								checked={settings.playback.rememberTrackLanguages}
+								disabled={busy === "setting"}
+								onChange={(rememberTrackLanguages) =>
+									void patch({ playback: { rememberTrackLanguages } })
+								}
+							/>
+							<SwitchRow
+								label="Atraso de legenda"
+								description="Atalhos [ e ] · reset \"
+								checked={settings.playback.subtitleDelayEnabled}
+								disabled={busy === "setting"}
+								onChange={(subtitleDelayEnabled) =>
+									void patch({ playback: { subtitleDelayEnabled } })
 								}
 							/>
 						</SettingsSection>
@@ -546,7 +654,8 @@ export function Settings() {
 					)}
 
 					{activeTab === "integrations" && (
-						<div className="grid gap-5">
+						<div className="grid min-w-0 grid-cols-1 gap-5">
+							<MarketplaceSecuritySettings />
 							<TorrentProviderSettings />
 							<ApiKeysSettings />
 						</div>
@@ -594,6 +703,9 @@ export function Settings() {
 													async () => {
 														const result = await clearLocalDataFn({
 															data: { kind },
+														});
+														await queryClient.cancelQueries({
+															queryKey: ["library"],
 														});
 														queryClient.removeQueries({
 															queryKey: ["library"],
@@ -685,63 +797,6 @@ function SettingsSection({
 	);
 }
 
-const TOP_BAR_SLOTS: Array<{ value: TopBarSlot; label: string }> = [
-	{ value: "left", label: "Esquerda" },
-	{ value: "center", label: "Centro" },
-	{ value: "right", label: "Direita" },
-];
-
-function PositionSelectorRow({
-	label,
-	value,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	value: TopBarSlot;
-	disabled?: boolean;
-	onChange: (slot: TopBarSlot) => void;
-}) {
-	return (
-		<div
-			className={cn(
-				"flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between",
-				disabled && "opacity-50",
-			)}
-		>
-			<span className="text-xs font-medium text-zinc-400">{label}</span>
-			<div
-				role="radiogroup"
-				aria-label={label}
-				className="inline-flex rounded-lg border border-zinc-800/90 bg-zinc-950 p-0.5"
-			>
-				{TOP_BAR_SLOTS.map((slot) => {
-					const active = value === slot.value;
-					return (
-						<button
-							key={slot.value}
-							type="button"
-							role="radio"
-							aria-checked={active}
-							disabled={disabled}
-							onClick={() => onChange(slot.value)}
-							className={cn(
-								"rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
-								active
-									? "bg-zinc-800 text-zinc-100"
-									: "text-zinc-500 hover:text-zinc-200",
-								disabled && "pointer-events-none",
-							)}
-						>
-							{slot.label}
-						</button>
-					);
-				})}
-			</div>
-		</div>
-	);
-}
-
 function CompactToggleCard({
 	icon: Icon,
 	label,
@@ -791,13 +846,13 @@ function SwitchRow({
 	onChange,
 }: {
 	label: string;
-	description: string;
+	description?: string;
 	checked: boolean;
 	disabled?: boolean;
 	onChange: (value: boolean) => void;
 }) {
 	return (
-		<div className="flex items-center justify-between gap-5 py-4">
+		<div className="flex items-center justify-between gap-5 py-3.5">
 			<SettingText label={label} description={description} />
 			<Switch
 				aria-label={label}
@@ -818,14 +873,14 @@ function SelectRow({
 	onChange,
 }: {
 	label: string;
-	description: string;
+	description?: string;
 	value: string;
 	options: Array<[string, string]>;
 	disabled?: boolean;
 	onChange: (value: string) => void;
 }) {
 	return (
-		<div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+		<div className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
 			<SettingText label={label} description={description} />
 			<Select value={value} disabled={disabled} onValueChange={onChange}>
 				<SelectTrigger
@@ -851,14 +906,16 @@ function SettingText({
 	description,
 }: {
 	label: string;
-	description: string;
+	description?: string;
 }) {
 	return (
 		<div className="min-w-0">
 			<Label className="text-sm font-semibold text-zinc-200">{label}</Label>
-			<p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
-				{description}
-			</p>
+			{description && (
+				<p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
+					{description}
+				</p>
+			)}
 		</div>
 	);
 }

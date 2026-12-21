@@ -7,6 +7,7 @@ import {
 } from "@/features/plugins/constants";
 import type { JsonValue } from "@/server/json";
 import {
+	approvePluginFn,
 	clearPluginLogsFn,
 	deletePluginStorageFn,
 	disablePluginFn,
@@ -68,6 +69,16 @@ export function useDisablePlugin() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (id: string) => disablePluginFn({ data: id }),
+		onSuccess: () => {
+			invalidatePluginRuntimeData(queryClient);
+		},
+	});
+}
+
+export function useApprovePlugin() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => approvePluginFn({ data: id }),
 		onSuccess: () => {
 			invalidatePluginRuntimeData(queryClient);
 		},

@@ -108,12 +108,25 @@ pub struct SourceMatchRequest {
 pub async fn list_sources(State(manager): State<SourceManager>) -> impl IntoResponse {
     let sources = manager.list_all_sources().await;
     let stats = manager.get_statistics().await;
+    let count = sources.len();
+    let logs = crate::infra::extension_logs::global_extension_logs();
+    let data: Vec<Value> = sources
+        .into_iter()
+        .map(|source| {
+            let log_count = logs.count("source", &source.id);
+            let mut val = serde_json::to_value(source).unwrap_or(Value::Null);
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("log_count".to_string(), json!(log_count));
+            }
+            val
+        })
+        .collect();
 
     Json(json!({
         "ok": true,
-        "count": sources.len(),
+        "count": count,
         "statistics": stats,
-        "data": sources
+        "data": data
     }))
 }
 
@@ -610,16 +623,39 @@ pub async fn get_source_episodes(
     };
 
     match result {
-        Ok((matched, episodes)) => Json(json!({
-            "ok": true,
-            "source": source_id,
-            "animeTitle": title,
-            "matched": matched,
-            "count": episodes.len(),
-            "episodes": episodes,
-            "data": episodes
-        }))
-        .into_response(),
+        Ok((matched, mut episodes)) => {
+            if let Some(bus) = crate::plugins::global_hook_bus() {
+                if bus.has_interceptors("filter_episodes") {
+                    let mut ctx = crate::plugins::PluginContext::default_for_test();
+                    ctx.anime = Some(json!({ "title": title, "sourceId": source_id }));
+                    if let crate::plugins::InterceptResult::Continue(next) = bus
+                        .intercept(
+                            "filter_episodes",
+                            ctx,
+                            json!({ "sourceId": source_id, "episodes": episodes }),
+                            crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+                        )
+                        .await
+                    {
+                        if let Some(arr) = next.get("episodes").cloned() {
+                            if let Ok(parsed) = serde_json::from_value(arr) {
+                                episodes = parsed;
+                            }
+                        }
+                    }
+                }
+            }
+            Json(json!({
+                "ok": true,
+                "source": source_id,
+                "animeTitle": title,
+                "matched": matched,
+                "count": episodes.len(),
+                "episodes": episodes,
+                "data": episodes
+            }))
+            .into_response()
+        }
         Err(err) => Json(json!({
             "ok": false,
             "source": source_id,
@@ -796,6 +832,34 @@ pub async fn get_source_streams(
                     .units(streams.len() as u64)
                     .correlation_id(correlation_id.clone().unwrap_or_else(|| root_id.clone())),
             );
+            let mut streams = streams;
+            if let Some(bus) = crate::plugins::global_hook_bus() {
+                if bus.has_interceptors("filter_streams") {
+                    let mut ctx = crate::plugins::PluginContext::default_for_test();
+                    ctx.anime = Some(json!({ "title": title, "sourceId": source_id }));
+                    ctx.episode = Some(episode.clone());
+                    match bus
+                        .intercept(
+                            "filter_streams",
+                            ctx,
+                            json!({ "sourceId": source_id, "streams": streams }),
+                            crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+                        )
+                        .await
+                    {
+                        crate::plugins::InterceptResult::Continue(next) => {
+                            if let Some(arr) = next.get("streams").cloned() {
+                                if let Ok(parsed) = serde_json::from_value(arr) {
+                                    streams = parsed;
+                                }
+                            }
+                        }
+                        crate::plugins::InterceptResult::Cancelled => {
+                            streams.clear();
+                        }
+                    }
+                }
+            }
             let streams = proxify_source_streams(&source_id, streams).await;
             proxy_task.set_completed(streams.len() as u64);
             proxy_task.complete();
@@ -879,10 +943,13 @@ pub async fn list_by_type(
         "anime" => SourceType::Anime,
         "torrent" => SourceType::Torrent,
         "streaming" => SourceType::Streaming,
+        "catalog" => SourceType::Catalog,
+        "subtitles" => SourceType::Subtitles,
+        "debrid" => SourceType::Debrid,
         _ => {
             return Json(json!({
                 "ok": false,
-                "error": "Invalid source type. Use: anime, torrent, streaming"
+                "error": "Invalid source type. Use: anime, torrent, streaming, catalog, subtitles, debrid"
             }))
             .into_response()
         }
@@ -927,6 +994,9 @@ pub async fn create_source(
         "anime" => SourceType::Anime,
         "torrent" => SourceType::Torrent,
         "streaming" => SourceType::Streaming,
+        "catalog" => SourceType::Catalog,
+        "subtitles" => SourceType::Subtitles,
+        "debrid" => SourceType::Debrid,
         _ => {
             return Json(json!({
                 "ok": false,
@@ -959,6 +1029,9 @@ pub async fn create_source(
         version: "0.0.0".to_string(),
         runtime: "quickjs".to_string(),
         file: String::new(),
+        settings: Vec::new(),
+        platforms: Vec::new(),
+        nsfw: false,
     };
 
     match manager.add_custom_source(source).await {
@@ -1172,11 +1245,140 @@ fn best_stream<'a>(
         .or_else(|| streams.first())
 }
 
+pub async fn source_healthcheck(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+) -> impl IntoResponse {
+    match manager.healthcheck_source(&source_id).await {
+        Ok(data) => Json(json!({ "ok": data["ok"].as_bool().unwrap_or(false), "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn get_source_settings(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+) -> impl IntoResponse {
+    match manager.get_source_settings_masked(&source_id).await {
+        Ok(data) => Json(json!({ "ok": true, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveSourceSettingsRequest {
+    pub values: std::collections::HashMap<String, Value>,
+}
+
+pub async fn update_source_settings(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<SaveSourceSettingsRequest>,
+) -> impl IntoResponse {
+    match manager.save_source_settings(&source_id, req.values).await {
+        Ok(data) => Json(json!({ "ok": true, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextOnlyRequest {
+    #[serde(default)]
+    pub context: SourceContext,
+    #[serde(default)]
+    pub item: Option<Value>,
+    #[serde(default)]
+    pub season: Option<Value>,
+    #[serde(default)]
+    pub hashes: Vec<String>,
+    #[serde(default)]
+    pub magnet_or_hash: Option<String>,
+}
+
+pub async fn get_source_subtitles(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    match manager.get_subtitles(&source_id, req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn debrid_check(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    match manager.debrid_check_cached(&source_id, req.hashes, req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn debrid_resolve(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    let target = req.magnet_or_hash.unwrap_or_default();
+    match manager.debrid_resolve_stream(&source_id, &target, req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn catalog_trending(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    match manager.get_catalog_trending(&source_id, req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn catalog_season(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    match manager.get_catalog_season(&source_id, req.season.unwrap_or(Value::Null), req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
+pub async fn catalog_details(
+    State(manager): State<SourceManager>,
+    Path(source_id): Path<String>,
+    Json(req): Json<ContextOnlyRequest>,
+) -> impl IntoResponse {
+    match manager.get_catalog_details(&source_id, req.item.unwrap_or(Value::Null), req.context).await {
+        Ok(data) => Json(json!({ "ok": true, "source": source_id, "data": data })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "source": source_id, "error": err.message, "code": err.code })).into_response(),
+    }
+}
+
 pub fn router(manager: SourceManager) -> Router {
     Router::new()
         .route("/search", get(super::unified::unified_search))
         .route("/auth", get(list_source_auth))
         .route("/reload", post(reload_sources))
+        .route("/:id/healthcheck", post(source_healthcheck))
+        .route(
+            "/:id/settings",
+            get(get_source_settings).put(update_source_settings),
+        )
+        .route("/:id/subtitles", post(get_source_subtitles))
+        .route("/:id/debrid/check", post(debrid_check))
+        .route("/:id/debrid/resolve", post(debrid_resolve))
+        .route("/:id/catalog/trending", post(catalog_trending))
+        .route("/:id/catalog/season", post(catalog_season))
+        .route("/:id/catalog/details", post(catalog_details))
         .route("/:id/search", post(search_source))
         .route("/:id/candidates", post(search_source_candidates))
         .route("/:id/cache", delete(clear_source_cache))

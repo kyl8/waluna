@@ -62,8 +62,8 @@ export const HistoryCard = memo(function HistoryCard({
 
 	return (
 		<article
-			className="library-stagger-item group flex items-center gap-3.5 rounded-lg p-2.5 pr-3 transition-colors duration-150 hover:bg-zinc-800/35"
-			style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}
+			className="library-stagger-item waluna-card-hover group flex items-center gap-3.5 rounded-lg p-2.5 pr-3 [contain:layout_style_paint] hover:bg-zinc-800/35"
+			style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
 		>
 			<Link
 				{...cardLinkProps}
@@ -74,7 +74,7 @@ export const HistoryCard = memo(function HistoryCard({
 					alt={item.title}
 					variant="poster"
 					className="size-full"
-					imgClassName="opacity-95 transition duration-300 group-hover:scale-105"
+					imgClassName="waluna-media-zoom opacity-95 group-hover:scale-105"
 				/>
 				<div className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
 					<Play className="size-4 fill-current text-zinc-100" />

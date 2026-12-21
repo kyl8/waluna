@@ -12,9 +12,9 @@ use tauri::{
 
 const LABEL: &str = "tray-panel";
 #[cfg(windows)]
-const WIDTH: f64 = 240.0;
+const WIDTH: f64 = 232.0;
 #[cfg(windows)]
-const HEIGHT: f64 = 310.0;
+const HEIGHT: f64 = 304.0;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -251,7 +251,7 @@ mod tests {
         let work = (0, 0, 1920, 1040);
         assert_eq!(
             popup_origin(PhysicalPosition::new(1890.0, 1058.0), work, 1.0),
-            PhysicalPosition::new(1654, 730)
+            PhysicalPosition::new(1662, 736)
         );
         assert_eq!(
             popup_origin(

@@ -35,10 +35,10 @@ export function SourceTabs({
 		return (
 			<aside
 				aria-label="Fontes"
-				className="flex shrink-0 gap-2 px-4 py-2 sm:w-[216px] sm:flex-col sm:px-3"
+				className="flex shrink-0 gap-1.5 sm:w-[208px] sm:flex-col"
 			>
 				{["a", "b", "c", "d"].map((slot) => (
-					<Skeleton key={slot} width="100%" height={36} borderRadius={8} />
+					<Skeleton key={slot} width="100%" height={40} borderRadius={8} />
 				))}
 			</aside>
 		);
@@ -47,11 +47,11 @@ export function SourceTabs({
 	return (
 		<aside
 			aria-label="Fontes"
-			className="flex shrink-0 flex-col sm:min-h-0 sm:w-[216px]"
+			className="flex shrink-0 flex-col sm:min-h-0 sm:w-[208px]"
 		>
 			{showFilter && (
-				<div className="hidden shrink-0 px-3 pt-2 pb-1.5 sm:block">
-					<div className="flex h-8 items-center gap-2 rounded-lg bg-zinc-900/60 px-2.5 focus-within:bg-zinc-900">
+				<div className="hidden shrink-0 pb-2 sm:block">
+					<div className="flex h-9 items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 transition-colors focus-within:bg-white/[0.07]">
 						<Search className="size-3.5 shrink-0 text-zinc-500" />
 						<input
 							type="text"
@@ -66,7 +66,7 @@ export function SourceTabs({
 								type="button"
 								aria-label="Limpar filtro"
 								onClick={() => setQuery("")}
-								className="text-zinc-500 hover:text-zinc-200"
+								className="text-zinc-500 transition-colors hover:text-zinc-200"
 							>
 								<X className="size-3" />
 							</button>
@@ -77,8 +77,8 @@ export function SourceTabs({
 
 			<div
 				className={cn(
-					"episode-source-scrollbar flex gap-1.5 overflow-x-auto px-4 py-2",
-					"sm:min-h-0 sm:flex-1 sm:flex-col sm:gap-1 sm:overflow-x-hidden sm:overflow-y-auto sm:px-3 sm:py-2",
+					"player-settings-scrollbar flex gap-1 overflow-x-auto",
+					"sm:min-h-0 sm:flex-1 sm:flex-col sm:gap-0.5 sm:overflow-x-hidden sm:overflow-y-auto sm:pr-0.5",
 				)}
 			>
 				{filteredSources.length === 0 ? (
@@ -96,19 +96,19 @@ export function SourceTabs({
 								aria-pressed={active}
 								title={source.name}
 								className={cn(
-									"group flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-semibold transition-colors",
-									"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 sm:w-full",
+									"group flex h-10 w-auto shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left transition-[color,background-color] duration-150 sm:w-full",
+									"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/25",
 									active
-										? "bg-zinc-800/80 text-white"
-										: "bg-transparent text-zinc-500 hover:bg-zinc-900/70 hover:text-zinc-200",
+										? "bg-white/[0.09] text-white"
+										: "bg-transparent text-zinc-400 hover:bg-white/[0.045] hover:text-zinc-100",
 								)}
 							>
 								<SourceIcon
 									source={source}
-									className="size-5 rounded"
-									iconClassName="size-3.5"
+									className="size-5 shrink-0 rounded-md"
+									iconClassName="size-4"
 								/>
-								<span className="truncate whitespace-nowrap">
+								<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-tight">
 									{source.name}
 								</span>
 							</button>

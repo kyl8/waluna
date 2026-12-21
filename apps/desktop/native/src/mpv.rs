@@ -199,6 +199,8 @@ impl Player {
             ("gpu-api", "d3d11"),
             ("hwdec", "auto-safe"),
             ("keepaspect", "yes"),
+            ("alang", "jpn,ja,por,pt-BR,pt,eng,en"),
+            ("slang", "por,pt-BR,pt,pob,eng,en"),
             ("background-color", "#000000"),
             ("osc", "no"),
             ("load-scripts", "no"),
@@ -502,6 +504,7 @@ impl Player {
             buffered_ranges: (!buffered_ranges.is_empty()).then_some(buffered_ranges),
             volume: number("volume") / 100.0,
             speed: number("speed"),
+            sub_delay: number("sub-delay"),
             render_mode: self.render_mode,
             video_aspect,
             tracks,
@@ -663,6 +666,7 @@ pub(crate) struct Snapshot {
     buffered_ranges: Option<Vec<BufferedRange>>,
     volume: f64,
     speed: f64,
+    sub_delay: f64,
     render_mode: RenderMode,
     #[serde(skip_serializing_if = "Option::is_none")]
     video_aspect: Option<f64>,
@@ -686,6 +690,26 @@ pub(crate) enum Control {
     Subtitle(Option<u32>),
     SubtitleScale(f64),
     SubtitlePosition(f64),
+    SubtitleDelay(f64),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ViewportRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    #[serde(default)]
+    min_x: Option<f64>,
+    #[serde(default)]
+    min_y: Option<f64>,
+    #[serde(default)]
+    max_x: Option<f64>,
+    #[serde(default)]
+    max_y: Option<f64>,
+    #[serde(default)]
+    radius: Option<f64>,
 }
 
 #[derive(Default)]
@@ -734,6 +758,16 @@ pub(crate) fn destroy_surface<R: Runtime>(app: &AppHandle<R>) {
         .ok()
         .and_then(|mut guard| guard.take());
     drop(taken);
+}
+
+#[cfg(windows)]
+pub(crate) fn last_activation_was_click() -> bool {
+    win_surface::last_activation_was_click()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn last_activation_was_click() -> bool {
+    false
 }
 
 #[cfg(not(windows))]
@@ -1131,9 +1165,85 @@ pub(crate) async fn waluna_mpv_control<R: Runtime>(
             Control::SubtitlePosition(v) => {
                 player.set("sub-pos", &v.clamp(65.0, 100.0).to_string())
             }
+            Control::SubtitleDelay(v) => {
+                let clamped = v.clamp(-60.0, 60.0);
+                player.set("sub-delay", &format!("{clamped:.2}"))
+            }
         })
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) fn waluna_mpv_set_viewport<R: Runtime>(
+    window: WebviewWindow<R>,
+    app: AppHandle<R>,
+    rect: Option<ViewportRect>,
+) -> Result<(), String> {
+    assert_main(&window)?;
+    #[cfg(windows)]
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let physical = rect.and_then(|r| {
+            if !r.x.is_finite()
+                || !r.y.is_finite()
+                || !r.width.is_finite()
+                || !r.height.is_finite()
+                || r.width <= 0.0
+                || r.height <= 0.0
+            {
+                return None;
+            }
+            let x = (r.x * scale).round() as i32;
+            let y = (r.y * scale).round() as i32;
+            let width = (r.width * scale).round().max(1.0) as i32;
+            let height = (r.height * scale).round().max(1.0) as i32;
+            let min_x = r
+                .min_x
+                .filter(|v| v.is_finite())
+                .map(|v| (v * scale).round() as i32)
+                .unwrap_or(0);
+            let min_y = r
+                .min_y
+                .filter(|v| v.is_finite())
+                .map(|v| (v * scale).round() as i32)
+                .unwrap_or(0);
+            let max_x = r
+                .max_x
+                .filter(|v| v.is_finite())
+                .map(|v| (v * scale).round() as i32)
+                .unwrap_or(i32::MAX / 2);
+            let max_y = r
+                .max_y
+                .filter(|v| v.is_finite())
+                .map(|v| (v * scale).round() as i32)
+                .unwrap_or(i32::MAX / 2);
+            let radius_px = (r.radius.filter(|v| v.is_finite()).unwrap_or(8.0) * scale)
+                .round()
+                .max(0.0) as i32;
+            Some(win_surface::SurfaceViewport {
+                x,
+                y,
+                width,
+                height,
+                min_x,
+                min_y,
+                max_x,
+                max_y,
+                radius_px,
+            })
+        });
+        if let Ok(guard) = app.state::<DesktopMpv>().surface.lock() {
+            if let Some(surface) = guard.as_ref() {
+                surface.set_viewport(physical, scale);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, rect);
+    }
+    Ok(())
 }
 
 fn sanitize_screenshot_stem(title: Option<&str>) -> String {

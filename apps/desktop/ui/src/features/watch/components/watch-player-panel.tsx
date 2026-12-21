@@ -1,10 +1,13 @@
+import { useCallback, useEffect, useState } from "react";
 import {
 	MpvLoadingStage,
 	useMpvLoadingImage,
 } from "@/components/player/mpv/mpv-loading-stage";
+import { getPrimarySrc } from "@/components/player/utils/source-utils";
 import { AnimePlayer } from "@/components/player/videoplayer";
 import { usePlayerOperationTask } from "@/lib/observability-store";
 import { isDesktopRuntime } from "@/server/utils";
+import { usePlayerSession } from "../context/player-session-store";
 import type { WatchPlayerPanelProps } from "../types/watch-player-panel.types";
 import { EmbedPlayerShell } from "./embed-player-shell";
 import {
@@ -29,6 +32,38 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 		`${props.operationId ?? props.title}:${props.currentEpisodeIndex}`,
 		desktopMpv,
 	);
+	const playerSession = usePlayerSession();
+	const isMiniMode = playerSession?.mode === "mini";
+	const primarySrc = getPrimarySrc(props.playerSrc);
+	const [readySrc, setReadySrc] = useState<string>("");
+	useEffect(() => {
+		if (!primarySrc || resolvingStream || resumeCheckPending || resumePrompt) {
+			setReadySrc("");
+		}
+	}, [primarySrc, resolvingStream, resumeCheckPending, resumePrompt]);
+	const handleReadyToDisplay = useCallback(() => {
+		if (primarySrc) setReadySrc(primarySrc);
+	}, [primarySrc]);
+	const canMountDesktopPlayer =
+		desktopMpv &&
+		!resolvingStream &&
+		!resumeCheckPending &&
+		!resumePrompt &&
+		Boolean(primarySrc);
+	const waitingForPlayer =
+		desktopMpv &&
+		!isMiniMode &&
+		!resolvingStream &&
+		!resumeCheckPending &&
+		!resumePrompt &&
+		(!primarySrc || readySrc !== primarySrc);
+	const showDesktopLoadingStage =
+		desktopMpv &&
+		!isMiniMode &&
+		(resolvingStream ||
+			resumeCheckPending ||
+			Boolean(resumePrompt) ||
+			waitingForPlayer);
 	const playbackSurfaceKey = resolvingStream
 		? "resolving"
 		: externalStreamFailed
@@ -41,15 +76,64 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 						? "embed-player"
 						: "anime-player";
 
-	if (desktopMpv && (resolvingStream || resumeCheckPending || resumePrompt)) {
+	if (desktopMpv) {
 		return (
-			<MpvLoadingStage
-				onBack={props.onBack}
-				imageSrc={loadingImageSrc}
-				resumePrompt={
-					resolvingStream || resumeCheckPending ? null : resumePrompt
-				}
-			/>
+			<>
+				{showDesktopLoadingStage && (
+					<MpvLoadingStage
+						elevated={canMountDesktopPlayer}
+						onBack={props.onBack}
+						imageSrc={loadingImageSrc}
+						title={props.title}
+						logo={props.logo}
+						episodeTitle={props.episodeTitle}
+						poster={props.poster}
+						backdrop={props.backdrop}
+						resumePrompt={
+							resolvingStream || resumeCheckPending ? null : resumePrompt
+						}
+					/>
+				)}
+				{canMountDesktopPlayer && (
+					<div className="contents">
+						<AnimePlayer
+							loadingImageSrc={loadingImageSrc}
+							operationId={props.operationId}
+							src={props.playerSrc}
+							poster={props.poster}
+							logo={props.logo}
+							autoPlay={props.autoPlay}
+							title={props.title}
+							season={props.season}
+							episodeTitle={props.episodeTitle}
+							episodes={props.episodes}
+							currentEpisodeIndex={props.currentEpisodeIndex}
+							subtitles={props.subtitles}
+							audioTracks={props.audioTracks}
+							sourceAudioOptions={props.sourceAudioOptions}
+							selectedSourceAudio={props.selectedSourceAudio}
+							onSourceAudioChange={props.onSourceAudioChange}
+							qualities={props.qualities}
+							selectedQuality={props.selectedQuality}
+							onQualityChange={props.onQualityChange}
+							skipIntro={props.skipIntro}
+							durationSecondsOverride={props.durationSecondsOverride}
+							initialTimeSeconds={props.initialTimeSeconds ?? null}
+							episodeSkipIds={props.episodeSkipIds}
+							onPlaybackProgress={props.onPlaybackProgress}
+							onBack={props.onBack}
+							onEpisodeSelect={props.onEpisodeSelect}
+							onNextEpisode={props.onNextEpisode}
+							onPlaybackError={props.onPlaybackError}
+							scrobbleTelemetry={props.scrobbleTelemetry}
+							scrobbleNotice={props.scrobbleNotice}
+							onForceScrobble={props.onForceScrobble}
+							suppressInitialLoading={showDesktopLoadingStage}
+							onReadyToDisplay={handleReadyToDisplay}
+						/>
+					</div>
+				)}
+			</>
 		);
 	}
 
@@ -90,6 +174,7 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 					<EmbedPlayerShell
 						embedUrl={props.embedUrl}
 						title={props.title}
+						logo={props.logo}
 						episodeTitle={props.episodeTitle}
 						season={props.season}
 						episodes={props.episodes}
@@ -108,6 +193,7 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 						operationId={props.operationId}
 						src={props.playerSrc}
 						poster={props.poster}
+						logo={props.logo}
 						autoPlay={props.autoPlay}
 						title={props.title}
 						season={props.season}
@@ -116,6 +202,9 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 						currentEpisodeIndex={props.currentEpisodeIndex}
 						subtitles={props.subtitles}
 						audioTracks={props.audioTracks}
+						sourceAudioOptions={props.sourceAudioOptions}
+						selectedSourceAudio={props.selectedSourceAudio}
+						onSourceAudioChange={props.onSourceAudioChange}
 						qualities={props.qualities}
 						selectedQuality={props.selectedQuality}
 						onQualityChange={props.onQualityChange}

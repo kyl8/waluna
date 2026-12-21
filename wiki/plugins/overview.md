@@ -1,21 +1,25 @@
 # Sistema de Plugins (Lua 5.4)
 
-Os plugins do Waluna rodam em uma sandbox **Lua 5.4** embutida (`mlua` em `core/src/plugins/lua_runtime.rs`), sem acesso direto ao sistema de arquivos do host nem a bibliotecas inseguras.
+Um plugin do Waluna roda em Lua 5.4 numa sandbox embutida (`mlua` em `core/src/plugins/lua_runtime.rs`). O script não acessa o sistema de arquivos do host e também não importa bibliotecas inseguras.
 
-## Sandbox e Limites
+Plugins do repositório ficam em `core/bundled/plugins/`. No desktop, o core copia os embutidos para `<data_dir>/data/plugins/` e carrega cada plugin de uma subpasta própria, como `<data_dir>/data/plugins/meu-plugin/`. No modo web ou standalone, a pasta base é `<cache_dir>/plugins/`.
 
-- **Bibliotecas habilitadas**: `coroutine`, `table`, `string`, `utf8`, `math`.
-- **Bloqueadas**: `io`, `os`, `package`, `debug`, `dofile`, `loadfile`, `load`.
-- **Isolamento por chamada**: cada disparo de hook cria uma VM limpa, carrega o bytecode compilado em cache (até 64 entradas por `(len, mtime)`) e chama a função global `hook(ctx, payload)`.
-- **Limites padrão**:
-  - Memória Lua: `4 MiB` (ajustável via `WALUNA_PLUGIN_LUA_MEM_LIMIT_BYTES`).
-  - Instruções por hook: `50.000.000` (`5.000` ticks × `10.000` instruções).
-  - Tempo máximo por hook: `300s`.
-  - Resposta HTTP (`waluna.http`): até `16 MiB`.
+## Sandbox e limites
 
-## Manifesto (`plugin.json`)
+Só estas bibliotecas ficam disponíveis: `coroutine`, `table`, `string`, `utf8` e `math`. Já `io`, `os`, `package`, `debug`, `dofile`, `loadfile` e `load` ficam bloqueadas.
 
-Cada plugin vive em uma subpasta dentro do diretório de plugins contendo `plugin.json` e seu arquivo de entrada (`entry`, geralmente `plugin.lua`):
+Cada disparo de hook cria uma VM limpa, carrega o bytecode compilado em cache (até 64 entradas por `(len, mtime)`) e chama a função global `hook(ctx, payload)`.
+
+| Limite | Valor padrão |
+| --- | --- |
+| Memória Lua | `4 MiB` (ajustável por `WALUNA_PLUGIN_LUA_MEM_LIMIT_BYTES`) |
+| Instruções por hook | `50.000.000` (5.000 ticks de 10.000 instruções) |
+| Tempo máximo por hook | `300s` |
+| Resposta HTTP (`waluna.http`) | até `16 MiB` |
+
+## Manifesto (plugin.json)
+
+Cada plugin mora numa subpasta do diretório de plugins. Essa pasta precisa de um `plugin.json` e do arquivo de entrada apontado por `entry`, quase sempre `plugin.lua`.
 
 ```json
 {
@@ -42,10 +46,11 @@ Cada plugin vive em uma subpasta dentro do diretório de plugins contendo `plugi
 }
 ```
 
-- `id`: apenas ASCII `[a-zA-Z0-9-_.]`.
-- Qualquer chamada a uma API sem a permissão correspondente em `permissions` lança `missing plugin permission '<perm>'`.
+O `id` aceita apenas ASCII em `[a-zA-Z0-9-_.]`. Se o script chamar uma API sem a permissão correspondente em `permissions`, o runtime lança `missing plugin permission '<perm>'`.
 
-## Permissões Reais
+## Permissões
+
+Cada permissão libera um conjunto fechado de funções. A referência completa de assinaturas, tipos, exemplos e notas de integração fica na página [Referência de APIs](/reference/apis).
 
 | Permissão | Módulo liberado |
 | --- | --- |
@@ -69,18 +74,20 @@ Cada plugin vive em uma subpasta dentro do diretório de plugins contendo `plugi
 | `settings:read` / `settings:write` | Configurações globais do Waluna |
 | `profiles:read` / `profiles:write` / `profiles:avatars` | Perfis e packs de avatar |
 
-## Ciclo de Vida e Hooks
+## Ciclo de vida e hooks
 
-### Hooks de ciclo de vida
-- `on_app_start(ctx, payload)`: inicialização do app (registre settings, slots, estilos ou schedules aqui).
-- `on_settings_change(ctx, payload)`: disparado ao salvar configurações do próprio plugin (`payload = { pluginId, values, settings }`).
-- `on_plugin_disabled(ctx, payload)`: limpeza obrigatória (limpe estilos, cursores nativos, Rich Presence ou schedules).
+Os hooks de ciclo de vida são disparados pelo próprio gerenciador de plugins:
 
-### Hooks de reprodução e app
-Disparados via `POST /plugins/context/update`:
+- `on_app_start(ctx, payload)`: inicialização do app. Use aqui para registrar settings, slots, estilos ou schedules.
+- `on_settings_change(ctx, payload)`: disparado quando as configurações do plugin são salvas (`payload = { pluginId, values, settings }`).
+- `on_plugin_disabled(ctx, payload)`: limpeza obrigatória. Remova estilos, cursores nativos, Rich Presence e schedules registrados.
+
+Os hooks de reprodução e de app chegam por `POST /plugins/context/update`:
+
 - Player: `on_stream_started`, `on_player_pause`, `on_player_resume`, `on_player_ended`, `on_player_seek`, `on_player_timeupdate`, `on_episode_change`, `on_player_track_changed`, `on_player_speed_changed`.
 - App: `on_page_changed`, `on_profile_changed`, `on_library_updated`, `on_download_started`, `on_download_progress`, `on_download_finished`, `on_source_enabled`, `on_settings_changed`.
 
-Estrutura recebida em toda função de hook:
+Toda função de hook recebe dois argumentos:
+
 - `ctx`: `{ app = { version, desktop }, profile, anime, episode, player, stream, extra }`.
-- `payload`: `{ type, playback, anime, episode, stream, page }` (ou objeto específico do hook).
+- `payload`: `{ type, playback, anime, episode, stream, page }`, ou um objeto específico do hook.

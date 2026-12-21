@@ -233,7 +233,8 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 		path.includes("/stream/") ||
 		path.includes("/proxy/") ||
 		path.includes("/assets/") ||
-		path.includes("/avatars/")
+		path.includes("/avatars/") ||
+		path.includes("/view/")
 	) {
 		return false;
 	}
@@ -251,6 +252,9 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 		"/profiles",
 		"/library",
 		"/plugins",
+		"/marketplace",
+		"/extensions",
+		"/playground",
 		"/app/",
 		"/config",
 		"/system/",

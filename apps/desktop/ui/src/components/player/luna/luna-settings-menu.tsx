@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import type { PlaybackSettings } from "@/hooks/usePlaybackSettings";
 import { type CaptionAppearance, SPEEDS } from "../constants/captions";
 import type { AudioTrack, QualityLevel, SubtitleTrack } from "../player-types";
 import { PopupShell } from "../ui/player-primitives";
@@ -21,6 +22,10 @@ interface LunaSettingsMenuProps {
 	currentSubLabel: string;
 	currentAudioLabel: string;
 	currentQualityLabel: string;
+	subtitleDelay?: number;
+	onSubtitleDelayChange?: (nextSeconds: number) => void;
+	playbackSettings?: PlaybackSettings;
+	onPatchPlayback?: (partial: Partial<PlaybackSettings>) => void;
 	onSpeed: (value: number) => void;
 	onQuality: (id: string) => void;
 	onSubtitle: (id: string) => void;
@@ -53,6 +58,10 @@ export function LunaSettingsMenu(props: LunaSettingsMenuProps) {
 				currentSubLabel={props.currentSubLabel}
 				currentAudioLabel={props.currentAudioLabel}
 				currentQualityLabel={props.currentQualityLabel}
+				subtitleDelay={props.subtitleDelay}
+				onSubtitleDelayChange={props.onSubtitleDelayChange}
+				playbackSettings={props.playbackSettings}
+				onPatchPlayback={props.onPatchPlayback}
 			/>
 		</PopupShell>
 	);

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlayerStatsOverlay } from "./player-overlays";
+import { PlayerPausedTitle, PlayerStatsOverlay } from "./player-overlays";
 
 const SAMPLE_SECTIONS = [
 	{
@@ -162,5 +162,51 @@ describe("PlayerStatsOverlay", () => {
 		expect(dialog.style.top).toBe(initialTop);
 		expect(Number.parseFloat(dialog.style.width)).toBe(initialWidth + 100);
 		expect(Number.parseFloat(dialog.style.height)).toBe(initialHeight + 80);
+	});
+
+	it("shows the anime clear logo in the paused title", () => {
+		const { container, rerender } = render(
+			<PlayerPausedTitle
+				title="O Tio de Outro Mundo"
+				logo="https://assets.fanart.tv/fanart/tv/1/clearlogo/tio.png"
+				episodeTitle="Episódio 1 • Classe Lendária"
+			/>,
+		);
+
+		const overlay = container.querySelector(".waluna-paused-title");
+		expect(overlay?.getAttribute("data-visible")).toBe("true");
+		const logo = screen.getByRole("img", { name: "O Tio de Outro Mundo" });
+		expect(logo.getAttribute("src")).toBeTruthy();
+		expect(logo.parentElement?.className).toContain("waluna-paused-logo");
+		expect(logo.parentElement?.className).toContain("h-16");
+		expect(logo.parentElement?.className).toContain("md:h-24");
+		const label = screen.getByText("Você está assistindo");
+		expect(label.className).toContain("waluna-paused-label");
+		expect(label.className).toContain("text-sm");
+		const episode = screen.getByText("Episódio 1 • Classe Lendária");
+		expect(episode.className).toContain("waluna-paused-episode");
+		expect(episode.className).toContain("text-zinc-500");
+		expect(episode.className).toContain("text-base");
+		expect(
+			screen.queryByRole("heading", { name: "O Tio de Outro Mundo" }),
+		).toBeNull();
+
+		rerender(
+			<PlayerPausedTitle
+				title="O Tio de Outro Mundo"
+				logo="https://assets.fanart.tv/fanart/tv/1/clearlogo/tio.png"
+				episodeTitle="Episódio 1 • Classe Lendária"
+				active={false}
+			/>,
+		);
+		expect(overlay?.getAttribute("data-visible")).toBe("false");
+	});
+
+	it("falls back to the plain title when the anime has no logo", () => {
+		render(<PlayerPausedTitle title="O Tio de Outro Mundo" />);
+
+		expect(
+			screen.getByRole("heading", { name: "O Tio de Outro Mundo" }),
+		).toBeTruthy();
 	});
 });

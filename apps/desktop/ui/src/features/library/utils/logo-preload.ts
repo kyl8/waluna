@@ -54,7 +54,7 @@ function decodeImage(src: string): Promise<HTMLImageElement | null> {
 	if (!src || typeof Image === "undefined") return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const img = new Image();
-		img.decoding = "sync";
+		img.decoding = "async";
 		img.onload = () => {
 			if (typeof img.decode === "function") {
 				void img

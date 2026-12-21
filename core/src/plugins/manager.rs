@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
+use crate::infra::extension_logs::global_extension_logs;
+
 use super::{
     config::PluginConfig,
     context::PluginContext,
@@ -65,6 +67,9 @@ pub struct PluginManager {
     storage_root: PathBuf,
     log_root: PathBuf,
     bundled_dir: Option<PathBuf>,
+    local_dir: Option<PathBuf>,
+    installed_dir: Option<PathBuf>,
+    db: Option<sqlx::SqlitePool>,
     plugins: Arc<RwLock<HashMap<String, LoadedPlugin>>>,
     subscribed_hooks: Arc<RwLock<HashSet<String>>>,
     scheduler_started: Arc<AtomicBool>,
@@ -86,6 +91,9 @@ impl PluginManager {
             storage_root: storage_root.into(),
             log_root: log_root.into(),
             bundled_dir: None,
+            local_dir: None,
+            installed_dir: None,
+            db: None,
             plugins: Arc::new(RwLock::new(HashMap::new())),
             subscribed_hooks: Arc::new(RwLock::new(HashSet::new())),
             scheduler_started: Arc::new(AtomicBool::new(false)),
@@ -94,6 +102,21 @@ impl PluginManager {
             config: PluginConfig::default(),
             desktop: false,
         }
+    }
+
+    pub fn with_db(mut self, db: sqlx::SqlitePool) -> Self {
+        self.db = Some(db);
+        self
+    }
+
+    pub fn with_local_dir(mut self, local_dir: Option<PathBuf>) -> Self {
+        self.local_dir = local_dir;
+        self
+    }
+
+    pub fn with_installed_dir(mut self, installed_dir: Option<PathBuf>) -> Self {
+        self.installed_dir = installed_dir;
+        self
     }
 
     pub fn with_desktop(mut self, desktop: bool) -> Self {
@@ -166,58 +189,113 @@ impl PluginManager {
         }
 
         // Seed bundled plugins (apenas plugins que ainda nao existem em root_dir).
-        self.seed_bundled_plugins(&mut report);
-
-        let entries = match fs::read_dir(&self.root_dir) {
-            Ok(entries) => entries,
-            Err(err) => {
-                report.failed += 1;
-                report.errors.push(format!(
-                    "failed to read plugin directory {}: {}",
-                    self.root_dir.display(),
-                    err
-                ));
-                return report;
+        let (auto_approved_bundled, existing_stock_bundled) =
+            self.seed_bundled_plugins(&mut report);
+        if let Some(pool) = self.db.as_ref() {
+            let now = chrono::Utc::now().timestamp_millis();
+            for (plugin_id, hash) in auto_approved_bundled {
+                let _ = sqlx::query(
+                    "INSERT INTO plugin_approvals (plugin_id, permissions_hash, approved_at)
+                     VALUES (?, ?, ?)
+                     ON CONFLICT(plugin_id) DO UPDATE SET
+                        permissions_hash = excluded.permissions_hash,
+                        approved_at = excluded.approved_at",
+                )
+                .bind(&plugin_id)
+                .bind(&hash)
+                .bind(now)
+                .execute(pool)
+                .await;
             }
-        };
+            for (plugin_id, hash) in existing_stock_bundled {
+                let _ = sqlx::query(
+                    "INSERT OR IGNORE INTO plugin_approvals (plugin_id, permissions_hash, approved_at)
+                     VALUES (?, ?, ?)",
+                )
+                .bind(&plugin_id)
+                .bind(&hash)
+                .bind(now)
+                .execute(pool)
+                .await;
+            }
+        }
 
-        for entry in entries.flatten() {
-            let plugin_dir = entry.path();
-            if !plugin_dir.is_dir() {
+        let previous_plugins = self.plugins.read().await.clone();
+
+        // Precedence: root_dir (bundled/legacy) < installed_dir (marketplace) < local_dir (dev)
+        let mut scan_dirs = vec![self.root_dir.clone()];
+        if let Some(dir) = self.installed_dir.as_ref() {
+            let _ = fs::create_dir_all(dir);
+            scan_dirs.push(dir.clone());
+        }
+        if let Some(dir) = self.local_dir.as_ref() {
+            let _ = fs::create_dir_all(dir);
+            scan_dirs.push(dir.clone());
+        }
+
+        for dir in scan_dirs {
+            let Ok(entries) = fs::read_dir(&dir) else {
                 continue;
-            }
-
-            let manifest_path = plugin_dir.join("plugin.json");
-            if !manifest_path.exists() {
-                continue;
-            }
-
-            match self.load_manifest(&plugin_dir, &manifest_path) {
-                Ok(plugin) => {
-                    if plugin.manifest.enabled {
-                        report.loaded += 1;
-                    } else {
-                        report.disabled += 1;
-                    }
-                    loaded.insert(plugin.manifest.id.clone(), plugin);
+            };
+            for entry in entries.flatten() {
+                let plugin_dir = entry.path();
+                if !plugin_dir.is_dir() {
+                    continue;
                 }
-                Err(err) => {
-                    report.failed += 1;
-                    report
-                        .errors
-                        .push(format!("{}: {}", manifest_path.display(), err));
+                let manifest_path = plugin_dir.join("plugin.json");
+                if !manifest_path.exists() {
+                    continue;
+                }
+                match self.load_manifest(&plugin_dir, &manifest_path) {
+                    Ok(mut plugin) => {
+                        if plugin.manifest.enabled && !self.is_plugin_approved(&plugin).await {
+                            plugin.runtime_status = PluginRuntimeStatus::PendingApproval;
+                            plugin.last_error = None;
+                        }
+                        if matches!(plugin.runtime_status, PluginRuntimeStatus::Disabled) {
+                            report.disabled += 1;
+                        } else if matches!(
+                            plugin.runtime_status,
+                            PluginRuntimeStatus::ManifestLoaded
+                                | PluginRuntimeStatus::Loaded
+                                | PluginRuntimeStatus::PendingApproval
+                        ) {
+                            report.loaded += 1;
+                        }
+                        loaded.insert(plugin.manifest.id.clone(), plugin);
+                    }
+                    Err(err) => {
+                        report.failed += 1;
+                        report
+                            .errors
+                            .push(format!("{}: {}", manifest_path.display(), err));
+                    }
                 }
             }
         }
 
-        let plugin_ids = loaded.keys().cloned().collect::<Vec<_>>();
-        let enabled_ids = loaded
+        let active_ids = loaded
             .values()
-            .filter(|plugin| plugin.manifest.enabled)
+            .filter(|plugin| {
+                plugin.manifest.enabled
+                    && !matches!(
+                        plugin.runtime_status,
+                        PluginRuntimeStatus::PendingApproval | PluginRuntimeStatus::Disabled
+                    )
+            })
             .map(|plugin| plugin.manifest.id.clone())
             .collect::<Vec<_>>();
+        let active_set: HashSet<&str> = active_ids.iter().map(String::as_str).collect();
+
+        for (prev_id, prev_plugin) in &previous_plugins {
+            if !active_set.contains(prev_id.as_str()) {
+                self.cleanup_plugin_resources(prev_id, &prev_plugin.manifest.permissions)
+                    .await;
+            }
+        }
+
         if let Some(scheduler) = self.services.scheduler.as_ref() {
-            for plugin_id in &plugin_ids {
+            for plugin_id in &active_ids {
                 if let Err(err) = scheduler.load_plugin(plugin_id) {
                     report.errors.push(format!(
                         "failed to load plugin schedules for {}: {}",
@@ -225,15 +303,24 @@ impl PluginManager {
                     ));
                 }
             }
-            scheduler.retain_plugins(plugin_ids);
+            scheduler.retain_plugins(active_ids.clone());
         }
         if let Some(ui_registry) = self.services.ui_registry.as_ref() {
-            ui_registry.retain_plugins(&enabled_ids).await;
+            ui_registry.retain_plugins(&active_ids).await;
         }
         lua_runtime::invalidate_bytecode_cache(None);
 
         *self.plugins.write().await = loaded;
         self.rebuild_subscribed_hooks().await;
+        crate::api::handlers::ws::socket_hub().emit(
+            "extensions.plugins.changed",
+            None,
+            json!({
+                "loaded": report.loaded,
+                "disabled": report.disabled,
+                "failed": report.failed
+            }),
+        );
         info!(
             loaded = report.loaded,
             disabled = report.disabled,
@@ -243,16 +330,139 @@ impl PluginManager {
         report
     }
 
+    async fn is_plugin_approved(&self, plugin: &LoadedPlugin) -> bool {
+        let Some(pool) = self.db.as_ref() else {
+            return true;
+        };
+        let expected_hash = plugin.manifest.permissions_hash();
+        let row: Option<(String,)> = sqlx::query_as(
+            "SELECT permissions_hash FROM plugin_approvals WHERE plugin_id = ? LIMIT 1",
+        )
+        .bind(&plugin.manifest.id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        row.is_some_and(|(stored,)| stored == expected_hash)
+    }
+
+    pub async fn approve_plugin(&self, plugin_id: &str) -> Result<LoadedPlugin, String> {
+        validate_plugin_id(plugin_id)?;
+        let plugin = self
+            .get_plugin(plugin_id)
+            .await
+            .ok_or_else(|| format!("plugin '{}' not found", plugin_id))?;
+        let hash = plugin.manifest.permissions_hash();
+        if let Some(pool) = self.db.as_ref() {
+            let now = chrono::Utc::now().timestamp_millis();
+            sqlx::query(
+                "INSERT INTO plugin_approvals (plugin_id, permissions_hash, approved_at)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT(plugin_id) DO UPDATE SET
+                    permissions_hash = excluded.permissions_hash,
+                    approved_at = excluded.approved_at",
+            )
+            .bind(plugin_id)
+            .bind(&hash)
+            .bind(now)
+            .execute(pool)
+            .await
+            .map_err(|e| format!("failed to persist plugin approval: {e}"))?;
+        }
+
+        let mut updated = plugin.clone();
+        if updated.manifest.enabled {
+            updated.runtime_status = if updated.entry_path.exists() {
+                PluginRuntimeStatus::ManifestLoaded
+            } else {
+                PluginRuntimeStatus::Error
+            };
+        } else {
+            updated.runtime_status = PluginRuntimeStatus::Disabled;
+        }
+        updated.last_error = None;
+        self.plugins
+            .write()
+            .await
+            .insert(plugin_id.to_string(), updated.clone());
+        if let Some(scheduler) = self.services.scheduler.as_ref() {
+            let _ = scheduler.load_plugin(plugin_id);
+        }
+        self.rebuild_subscribed_hooks().await;
+        if updated.manifest.enabled {
+            self.execute_lifecycle_hook(
+                updated.clone(),
+                APP_START_HOOK,
+                json!({
+                    "enabled": true,
+                    "reason": "approved",
+                    "pluginId": plugin_id,
+                    "hook": APP_START_HOOK,
+                }),
+            )
+            .await;
+        }
+        Ok(updated)
+    }
+
+    pub async fn cleanup_plugin_resources(&self, plugin_id: &str, permissions: &[String]) {
+        if let Some(registry) = self.services.profile_avatars.as_ref() {
+            registry.clear_plugin(plugin_id).await;
+        }
+        if let Some(registry) = self.services.ui_registry.as_ref() {
+            registry.clear_plugin(plugin_id).await;
+        }
+        if let Some(scheduler) = self.services.scheduler.as_ref() {
+            scheduler.clear_plugin(plugin_id);
+        }
+        if let Some(player_state) = self.services.player_state.as_ref() {
+            player_state.clear_skip_segments(plugin_id);
+        }
+        if let Some(plugin_db) = self.services.plugin_db.as_ref() {
+            plugin_db.close_plugin(plugin_id).await;
+        }
+        if let Some(bus) = self.services.events.as_ref() {
+            bus.publish(
+                "ui.style.updated",
+                plugin_id.to_string(),
+                None,
+                json!({ "clearAll": true }),
+            );
+        }
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.cleanup",
+            None,
+            json!({ "pluginId": plugin_id }),
+        );
+        crate::api::handlers::ws::socket_hub().emit(
+            "plugin.ui.slots",
+            None,
+            json!({ "pluginId": plugin_id, "cleared": true }),
+        );
+
+        let perms = PermissionSet::new(permissions.iter().cloned());
+        if perms.allows("discord:rpc") {
+            if let Some(discord) = self.services.discord_rpc.as_ref() {
+                let _ = discord.clear_and_disconnect();
+            }
+        }
+    }
+
     /// Copia plugins bundled (ex: ./plugins/api-showcase) para `root_dir` se
     /// ainda nao existirem e atualiza copias stock quando uma nova versao do
     /// Waluna traz alteracoes, sem sobrescrever customizacoes do usuario nem
     /// perder `enabled` ou o `plugin-storage`.
-    fn seed_bundled_plugins(&self, report: &mut PluginLoadReport) {
+    fn seed_bundled_plugins(
+        &self,
+        report: &mut PluginLoadReport,
+    ) -> (Vec<(String, String)>, Vec<(String, String)>) {
+        let mut auto_approved = Vec::new();
+        let mut existing_stock = Vec::new();
         let Some(bundled) = self.bundled_dir.as_ref() else {
-            return;
+            return (auto_approved, existing_stock);
         };
         if !bundled.exists() {
-            return;
+            return (auto_approved, existing_stock);
         }
         let entries = match fs::read_dir(bundled) {
             Ok(entries) => entries,
@@ -262,7 +472,7 @@ impl PluginManager {
                     bundled.display(),
                     err
                 ));
-                return;
+                return (auto_approved, existing_stock);
             }
         };
         for entry in entries.flatten() {
@@ -306,6 +516,10 @@ impl PluginManager {
                             files: bundled_hashes,
                         },
                     );
+                    auto_approved.push((
+                        bundled_manifest.id.clone(),
+                        bundled_manifest.permissions_hash(),
+                    ));
                     info!(plugin = ?name, "Seeded bundled plugin");
                 }
                 continue;
@@ -330,6 +544,10 @@ impl PluginManager {
             let obsolete_files: Vec<String>;
             if let Some(state) = existing_state {
                 if state.version == bundled_manifest.version && state.files == bundled_hashes {
+                    existing_stock.push((
+                        bundled_manifest.id.clone(),
+                        bundled_manifest.permissions_hash(),
+                    ));
                     continue;
                 }
                 if !tracked_files_match(&dest, &state.files) {
@@ -353,6 +571,10 @@ impl PluginManager {
                         files: bundled_hashes,
                     },
                 );
+                existing_stock.push((
+                    bundled_manifest.id.clone(),
+                    bundled_manifest.permissions_hash(),
+                ));
                 continue;
             } else {
                 let entry_path = installed_manifest.entry_path(&dest);
@@ -405,7 +627,42 @@ impl PluginManager {
                 to = %bundled_manifest.version,
                 "Updated bundled plugin"
             );
+            auto_approved.push((
+                bundled_manifest.id.clone(),
+                bundled_manifest.permissions_hash(),
+            ));
         }
+
+        // Remove unmodified seeded copies whose bundled folder was deleted by the user.
+        if let Ok(root_entries) = fs::read_dir(&self.root_dir) {
+            for entry in root_entries.flatten() {
+                let dest = entry.path();
+                if !dest.is_dir() {
+                    continue;
+                }
+                let Some(name) = dest.file_name() else {
+                    continue;
+                };
+                if bundled.join(name).exists() {
+                    continue;
+                }
+                let state_path = dest.join(BUNDLED_STATE_FILE);
+                let Some(state) = fs::read_to_string(&state_path)
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<BundledPluginState>(&raw).ok())
+                else {
+                    continue;
+                };
+                if tracked_files_match(&dest, &state.files) {
+                    if let Err(err) = fs::remove_dir_all(&dest) {
+                        warn!(plugin = ?name, error = %err, "Failed to prune removed bundled plugin");
+                    } else {
+                        info!(plugin = ?name, "Pruned deleted bundled plugin copy");
+                    }
+                }
+            }
+        }
+        (auto_approved, existing_stock)
     }
 
     fn load_manifest(
@@ -497,9 +754,13 @@ impl PluginManager {
             .map_err(|err| format!("failed to write manifest: {}", err))?;
 
         // Recarrega o plugin individualmente.
-        let reloaded = self
+        let mut reloaded = self
             .load_manifest(&plugin_dir, &manifest_path)
             .map_err(|err| format!("failed to reload manifest: {}", err))?;
+        if reloaded.manifest.enabled && !self.is_plugin_approved(&reloaded).await {
+            reloaded.runtime_status = PluginRuntimeStatus::PendingApproval;
+            reloaded.last_error = None;
+        }
         let mut plugins = self.plugins.write().await;
         plugins.insert(plugin_id.to_string(), reloaded.clone());
         drop(plugins);
@@ -521,21 +782,23 @@ impl PluginManager {
                 self.cleanup_disabled_plugin(&existing).await;
             }
             (false, true) => {
-                self.execute_lifecycle_hook(
-                    reloaded.clone(),
-                    APP_START_HOOK,
-                    json!({
-                        "enabled": true,
-                        "reason": "enabled",
-                        "pluginId": plugin_id,
-                        "hook": APP_START_HOOK,
-                    }),
-                )
-                .await;
-                let manager = self.clone();
-                tokio::spawn(async move {
-                    let _ = manager.run_due_schedules_once().await;
-                });
+                if !matches!(reloaded.runtime_status, PluginRuntimeStatus::PendingApproval) {
+                    self.execute_lifecycle_hook(
+                        reloaded.clone(),
+                        APP_START_HOOK,
+                        json!({
+                            "enabled": true,
+                            "reason": "enabled",
+                            "pluginId": plugin_id,
+                            "hook": APP_START_HOOK,
+                        }),
+                    )
+                    .await;
+                    let manager = self.clone();
+                    tokio::spawn(async move {
+                        let _ = manager.run_due_schedules_once().await;
+                    });
+                }
             }
             _ => {}
         }
@@ -675,15 +938,68 @@ impl PluginManager {
     }
 
     async fn rebuild_subscribed_hooks(&self) {
-        let next: HashSet<String> = self
-            .plugins
-            .read()
-            .await
+        let plugins_snapshot = self.plugins.read().await;
+        let active: Vec<LoadedPlugin> = plugins_snapshot
             .values()
-            .filter(|plugin| plugin.manifest.enabled)
+            .filter(|plugin| {
+                plugin.manifest.enabled
+                    && !matches!(
+                        plugin.runtime_status,
+                        PluginRuntimeStatus::PendingApproval | PluginRuntimeStatus::Disabled
+                    )
+            })
+            .cloned()
+            .collect();
+        drop(plugins_snapshot);
+
+        let next: HashSet<String> = active
+            .iter()
             .flat_map(|plugin| plugin.manifest.hooks.iter().cloned())
             .collect();
         *self.subscribed_hooks.write().await = next;
+
+        let mut interceptors = Vec::new();
+        for plugin in active {
+            for hook in plugin
+                .manifest
+                .hooks
+                .iter()
+                .filter(|h| h.starts_with("filter_"))
+            {
+                let plugin_for_cb = plugin.clone();
+                let services = self.services.clone();
+                let config = self.config.clone();
+                let callback: super::hook_bus::InterceptCallback = Arc::new(
+                    move |hook_name, ctx, payload, timeout| {
+                        let plugin_clone = plugin_for_cb.clone();
+                        let services_clone = services.clone();
+                        let config_clone = config.clone();
+                        Box::pin(async move {
+                            tokio::task::spawn_blocking(move || {
+                                lua_runtime::execute_hook_with_timeout(
+                                    &plugin_clone,
+                                    &hook_name,
+                                    &ctx,
+                                    &payload,
+                                    &services_clone,
+                                    &config_clone,
+                                    Some(timeout),
+                                )
+                            })
+                            .await
+                            .map_err(|e| format!("interceptor task panicked: {e}"))?
+                        })
+                    },
+                );
+                interceptors.push(super::hook_bus::RegisteredInterceptor {
+                    plugin_id: plugin.manifest.id.clone(),
+                    hook: hook.clone(),
+                    priority: plugin.manifest.priority,
+                    callback,
+                });
+            }
+        }
+        self.hook_bus.replace_interceptors(interceptors);
     }
 
     pub async fn run_due_schedules_once(&self) -> usize {
@@ -953,60 +1269,8 @@ impl PluginManager {
     }
 
     async fn cleanup_disabled_plugin(&self, plugin: &LoadedPlugin) {
-        let plugin_id = plugin.manifest.id.as_str();
-
-        if let Some(registry) = self.services.profile_avatars.as_ref() {
-            registry.clear_plugin(plugin_id).await;
-        }
-        if let Some(registry) = self.services.ui_registry.as_ref() {
-            registry.clear_plugin(plugin_id).await;
-        }
-        if let Some(bus) = self.services.events.as_ref() {
-            bus.publish(
-                "ui.style.updated",
-                plugin_id.to_string(),
-                None,
-                json!({ "clearAll": true }),
-            );
-        }
-
-        let permissions = PermissionSet::new(plugin.manifest.permissions.clone());
-        if permissions.allows("discord:rpc") {
-            if let Some(discord) = self.services.discord_rpc.as_ref() {
-                match discord.clear_and_disconnect() {
-                    Ok(()) => {
-                        let _ = self.append_plugin_log(
-                            plugin_id,
-                            "hook",
-                            json!({
-                                "hook": PLUGIN_DISABLED_HOOK,
-                                "status": "ok",
-                                "trigger": "manager-cleanup",
-                                "resource": "discord:rpc"
-                            }),
-                        );
-                    }
-                    Err(err) => {
-                        warn!(
-                            plugin = %plugin_id,
-                            error = %err,
-                            "Discord RPC cleanup failed while disabling plugin"
-                        );
-                        let _ = self.append_plugin_log(
-                            plugin_id,
-                            "error",
-                            json!({
-                                "hook": PLUGIN_DISABLED_HOOK,
-                                "status": "error",
-                                "trigger": "manager-cleanup",
-                                "resource": "discord:rpc",
-                                "error": err
-                            }),
-                        );
-                    }
-                }
-            }
-        }
+        self.cleanup_plugin_resources(&plugin.manifest.id, &plugin.manifest.permissions)
+            .await;
     }
 
     async fn execute_lifecycle_hook(&self, plugin: LoadedPlugin, hook: &str, payload: Value) {
@@ -1083,7 +1347,12 @@ impl PluginManager {
             .await
             .values()
             .filter(|plugin| {
-                plugin.manifest.enabled && plugin.manifest.hooks.iter().any(|h| h == hook)
+                plugin.manifest.enabled
+                    && !matches!(
+                        plugin.runtime_status,
+                        PluginRuntimeStatus::PendingApproval | PluginRuntimeStatus::Disabled
+                    )
+                    && plugin.manifest.hooks.iter().any(|h| h == hook)
             })
             .cloned()
             .collect();
@@ -1279,6 +1548,14 @@ impl PluginManager {
         payload: Value,
     ) -> Result<(), String> {
         validate_plugin_id(plugin_id)?;
+        let summary = payload
+            .get("error")
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+            .unwrap_or_else(|| payload.to_string());
+        if level.eq_ignore_ascii_case("error") || level.eq_ignore_ascii_case("warn") {
+            global_extension_logs().push("plugin", plugin_id, level, summary, None);
+        }
         let log_path = self.log_root.join(format!("{}.log", plugin_id));
         append_bounded_log_line(&log_path, level, payload, self.config.log_max_bytes)
     }
@@ -2377,6 +2654,305 @@ end
         manager.set_plugin_enabled("custom-cursors", false).await.unwrap();
         assert!(ui_registry.list_styles().await.is_empty());
         assert!(ui_registry.current_native_cursors().is_none());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn phase2_hardening_allowlist_pending_approval_and_cleanup() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        let options = SqliteConnectOptions::new()
+            .filename(":memory:")
+            .create_if_missing(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        crate::db::run_migrations(&pool).await.unwrap();
+
+        let root = temp_root("phase2-security");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+
+        // 1. Sandbox strips io/os/package/debug/dofile/loadfile/load + blocks http without allow.domains
+        write_plugin(
+            &plugins_root.join("sec-test"),
+            json!({
+                "id": "sec-test",
+                "name": "Security Test",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["http:request", "ui:slot"],
+                "allow": { "domains": [] },
+                "hooks": ["on_app_start", "on_check"]
+            }),
+            r#"
+function on_app_start(ctx, payload)
+  waluna.ui.add_sidebar_item({ id = "s1", label = "Sec" })
+  local ok_http, http_err = pcall(function()
+    waluna.http.request({ url = "https://example.com/data" })
+  end)
+  return {
+    io_type = type(io),
+    os_type = type(os),
+    pkg_type = type(package),
+    dbg_type = type(debug),
+    dofile_type = type(dofile),
+    loadfile_type = type(loadfile),
+    load_type = type(load),
+    http_ok = ok_http,
+    http_err = tostring(http_err),
+  }
+end
+"#,
+        );
+
+        let ui_registry = crate::plugins::services::PluginUiRegistry::default();
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root.clone(),
+            log_root,
+            HookBus::default(),
+        )
+        .with_db(pool.clone())
+        .with_services(PluginRuntimeServices::new().with_ui_registry(ui_registry.clone()));
+
+        let report = manager.load_installed().await;
+        assert_eq!(report.loaded, 1);
+        let p = manager.get_plugin("sec-test").await.unwrap();
+        assert_eq!(p.runtime_status, PluginRuntimeStatus::PendingApproval);
+        assert_eq!(
+            manager
+                .emit_hook("on_app_start", PluginContext::app_start("0.1.10", true), json!({}))
+                .await,
+            0
+        );
+
+        let approved = manager.approve_plugin("sec-test").await.unwrap();
+        assert_eq!(approved.runtime_status, PluginRuntimeStatus::ManifestLoaded);
+        let res = manager
+            .execute_test_hook(
+                "sec-test",
+                "on_app_start",
+                PluginContext::app_start("0.1.10", true),
+                json!({}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res["io_type"], "nil");
+        assert_eq!(res["os_type"], "nil");
+        assert_eq!(res["pkg_type"], "nil");
+        assert_eq!(res["dbg_type"], "nil");
+        assert_eq!(res["dofile_type"], "nil");
+        assert_eq!(res["loadfile_type"], "nil");
+        assert_eq!(res["load_type"], "nil");
+        assert_eq!(res["http_ok"], false);
+        assert!(res["http_err"].as_str().unwrap().contains("allow.domains"));
+        assert_eq!(ui_registry.list_slots().await.len(), 1);
+
+        // Auto-cleanup on disable
+        manager.set_plugin_enabled("sec-test", false).await.unwrap();
+        assert!(ui_registry.list_slots().await.is_empty());
+
+        // Changing allow.domains re-gates into PendingApproval
+        write_plugin(
+            &plugins_root.join("sec-test"),
+            json!({
+                "id": "sec-test",
+                "name": "Security Test",
+                "version": "1.0.1",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["http:request", "ui:slot"],
+                "allow": { "domains": ["*.anilist.co"] },
+                "hooks": ["on_app_start"]
+            }),
+            "function on_app_start() return { ok = true } end",
+        );
+        manager.load_installed().await;
+        assert_eq!(
+            manager.get_plugin("sec-test").await.unwrap().runtime_status,
+            PluginRuntimeStatus::PendingApproval
+        );
+
+        assert!(crate::plugins::host_matches_domain_allowlist(
+            "graphql.anilist.co",
+            &["*.anilist.co".to_string()]
+        ));
+        assert!(!crate::plugins::host_matches_domain_allowlist(
+            "evil-anilist.co",
+            &["*.anilist.co".to_string()]
+        ));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn phase3_lua_filter_chain_mutates_and_cancels() {
+        let root = temp_root("phase3-filters");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+
+        write_plugin(
+            &plugins_root.join("p-high"),
+            json!({
+                "id": "p-high",
+                "name": "High",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "priority": 10,
+                "permissions": [],
+                "hooks": ["filter_episodes"]
+            }),
+            r#"
+function filter_episodes(ctx, payload)
+  payload.tag = (payload.tag or "") .. "A"
+  return payload
+end
+"#,
+        );
+        write_plugin(
+            &plugins_root.join("p-low"),
+            json!({
+                "id": "p-low",
+                "name": "Low",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "priority": 20,
+                "permissions": [],
+                "hooks": ["filter_episodes"]
+            }),
+            r#"
+function filter_episodes(ctx, payload)
+  payload.tag = (payload.tag or "") .. "B"
+  return payload
+end
+"#,
+        );
+
+        let bus = HookBus::default();
+        let manager = PluginManager::new(plugins_root, storage_root, log_root, bus.clone());
+        manager.load_installed().await;
+
+        let out = bus
+            .intercept(
+                "filter_episodes",
+                PluginContext::default_for_test(),
+                json!({ "episodes": [] }),
+                400,
+            )
+            .await;
+        assert_eq!(
+            out,
+            super::super::hook_bus::InterceptResult::Continue(
+                json!({ "episodes": [], "tag": "AB" })
+            )
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn phase4_skip_db_fs_ids_and_reactive_ui_handles_work() {
+        let root = temp_root("phase4-modules");
+        let plugins_root = root.join("plugins");
+        let storage_root = root.join("storage");
+        let log_root = root.join("logs");
+        let allowed_dir = storage_root.join("deep").join("sandbox");
+        fs::create_dir_all(&allowed_dir).unwrap();
+
+        write_plugin(
+            &plugins_root.join("deep"),
+            json!({
+                "id": "deep",
+                "name": "Deep SDK",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "permissions": ["skip:write", "db:read", "db:write", "fs:read", "fs:write", "ui:slot", "ui:view"],
+                "allow": {
+                    "domains": [],
+                    "readPaths": ["$STORAGE_DIR/sandbox"],
+                    "writePaths": ["$STORAGE_DIR/sandbox"]
+                },
+                "hooks": ["on_deep"]
+            }),
+            r#"
+function on_deep(ctx, payload)
+  waluna.skip.set_segments({ { start = 90, ["end"] = 180, kind = "op", label = "Abertura" } })
+  waluna.db.exec("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT)", {})
+  waluna.db.exec("INSERT INTO notes (body) VALUES (?)", { "hello" })
+  local rows = waluna.db.query("SELECT body FROM notes", {})
+  local ok_attach = pcall(function() waluna.db.exec("ATTACH DATABASE 'other.db' AS x", {}) end)
+
+  waluna.fs.write_text("sandbox/note.txt", "ok-fs")
+  local fs_txt = waluna.fs.read_text("sandbox/note.txt")
+  local ok_trav = pcall(function() waluna.fs.read_text("sandbox/../../secret.txt") end)
+
+  local slot = waluna.ui.add_command({ id = "cmd1", label = "Abrir", shortcut = "Ctrl+J" })
+  local updated = waluna.ui.update_slot("cmd1", { label = "Abrindo", loading = true })
+  waluna.ui.set_state("counter", 7)
+  local st = waluna.ui.get_state("counter")
+  local view = waluna.ui.mount_view({ id = "panel", title = "Panel", entry = "panel.html" })
+  return {
+    rows = rows,
+    ok_attach = ok_attach,
+    fs_txt = fs_txt,
+    ok_trav = ok_trav,
+    slot_id = slot.id,
+    updated_label = updated.label,
+    updated_loading = updated.loading,
+    state_val = st,
+    view_url = view.entryUrl,
+  }
+end
+"#,
+        );
+
+        let player_state = crate::plugins::services::PlayerStateProvider::new();
+        let ui_registry = crate::plugins::services::PluginUiRegistry::default();
+        let plugin_db = crate::plugins::services::PluginDbManager::new();
+        let services = PluginRuntimeServices::new()
+            .with_player_state(player_state.clone())
+            .with_ui_registry(ui_registry.clone())
+            .with_plugin_db(plugin_db.clone());
+        let manager = PluginManager::new(
+            plugins_root.clone(),
+            storage_root,
+            log_root,
+            HookBus::default(),
+        )
+        .with_services(services);
+        manager.load_installed().await;
+
+        let res = manager
+            .execute_test_hook("deep", "on_deep", PluginContext::default_for_test(), json!({}))
+            .await
+            .unwrap();
+        assert_eq!(res["rows"][0]["body"], "hello");
+        assert_eq!(res["ok_attach"], false);
+        assert_eq!(res["fs_txt"], "ok-fs");
+        assert_eq!(res["ok_trav"], false);
+        assert_eq!(res["slot_id"], "cmd1");
+        assert_eq!(res["updated_label"], "Abrindo");
+        assert_eq!(res["updated_loading"], true);
+        assert_eq!(res["state_val"], 7);
+        assert_eq!(res["view_url"], "/plugins/deep/view/panel.html");
+        assert_eq!(player_state.list_skip_segments().len(), 1);
+        assert_eq!(ui_registry.list_views().await.len(), 1);
+        assert!(plugins_root.join("deep").join("plugin.db").exists());
+
+        // Auto-cleanup clears skip segments, views, slots, state
+        manager.set_plugin_enabled("deep", false).await.unwrap();
+        assert!(player_state.list_skip_segments().is_empty());
+        assert!(ui_registry.list_views().await.is_empty());
+        assert!(ui_registry.list_slots().await.is_empty());
+        assert!(ui_registry.list_state().await.is_empty());
 
         let _ = fs::remove_dir_all(root);
     }

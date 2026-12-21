@@ -11,8 +11,10 @@ import type { WatchPlayerPanelProps } from "../types/watch-player-panel.types";
 import { WatchPlayerPanel } from "./watch-player-panel";
 
 vi.mock("@/components/player/mpv/mpv-player", () => ({
-	MpvPlayer: ({ initialTimeSeconds }: PlayerProps) => (
-		<div data-testid="mpv-start">{initialTimeSeconds ?? 0}</div>
+	MpvPlayer: ({ initialTimeSeconds, logo }: PlayerProps) => (
+		<div data-testid="mpv-start" data-logo={logo ?? ""}>
+			{initialTimeSeconds ?? 0}
+		</div>
 	),
 }));
 
@@ -81,7 +83,11 @@ it("picks once per playback and reads a new list when the episode changes", asyn
 	const fetch = vi
 		.fn()
 		.mockResolvedValueOnce(
-			Response.json(["/brand/emotes/distant.webp", first, "/loading/intro.gif"]),
+			Response.json([
+				"/brand/emotes/distant.webp",
+				first,
+				"/loading/intro.gif",
+			]),
 		)
 		.mockResolvedValueOnce(Response.json([second]));
 	vi.stubGlobal("fetch", fetch);
@@ -101,4 +107,36 @@ it("picks once per playback and reads a new list when the episode changes", asyn
 	fireEvent.error(image);
 	expect(artwork()?.getAttribute("src")).toBe("/brand/loading.webp");
 	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
+});
+
+it("passes the anime logo to the desktop player and embed controls", async () => {
+	vi.stubGlobal("__WALUNA_DESKTOP", true);
+	const logo = "https://assets.fanart.tv/fanart/tv/1/clearlogo/mushishi.png";
+	const { rerender } = render(<WatchPlayerPanel {...panelProps} logo={logo} />);
+
+	const player = await screen.findByTestId("mpv-start");
+	expect(player.getAttribute("data-logo")).toBe(logo);
+
+	rerender(
+		<WatchPlayerPanel
+			{...panelProps}
+			embedUrl="https://example.com/embed"
+			logo={logo}
+		/>,
+	);
+	expect(screen.getByRole("img", { name: "Mushishi" })).toBeTruthy();
+});
+
+it("keeps showing the loading stage instead of a blank black screen when playerSrc is empty", () => {
+	vi.stubGlobal("__WALUNA_DESKTOP", true);
+	render(
+		<WatchPlayerPanel
+			{...panelProps}
+			resolvingStream={false}
+			playerSrc={{ src: "", type: "video/mp4" }}
+		/>,
+	);
+	expect(screen.getByRole("region", { name: "Player de vídeo" })).toBeTruthy();
+	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
+	expect(screen.queryByTestId("mpv-start")).toBeNull();
 });

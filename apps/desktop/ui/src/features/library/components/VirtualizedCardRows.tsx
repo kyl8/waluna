@@ -132,10 +132,10 @@ export function VirtualizedCardRows<T>({
 						key={virtualRow.key}
 						ref={virtualizer.measureElement}
 						data-index={virtualRow.index}
-						className="absolute left-0 top-0 grid w-full pb-3"
+						className="absolute left-0 top-0 grid w-full pb-3 will-change-transform"
 						style={{
 							...rowStyle,
-							transform: `translateY(${virtualRow.start - layout.scrollMargin}px)`,
+							transform: `translate3d(0, ${Math.round(virtualRow.start - layout.scrollMargin)}px, 0)`,
 						}}
 					>
 						{rowItems.map((item, itemOffset) =>

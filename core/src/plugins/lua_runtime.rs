@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use base64::{engine::general_purpose, Engine as _};
 
 use crate::infra::{
+    extension_logs::global_extension_logs,
     library::types::{
         LibraryProgressRequest, LibraryStatus, PatchLibraryAnimeRequest, UpsertLibraryAnimeRequest,
     },
@@ -32,6 +33,7 @@ use super::{
     manager::{append_bounded_log_line, LoadedPlugin},
     permissions::{permission_for_api, PermissionSet},
     services::{discord::DiscordActivityInput, PluginRuntimeServices, ProfileAvatarGroup},
+    types::host_matches_domain_allowlist,
     PluginContext,
 };
 
@@ -112,7 +114,10 @@ fn load_plugin_bytecode(lua: &Lua, entry_path: &Path) -> Result<Arc<Vec<u8>>, St
 const PLUGIN_MAX_INSTRUCTION_TICKS: u64 = 5_000; // 50M Lua instructions @ 10k per tick
 const PLUGIN_MAX_WALL_SECS: u64 = 300; // Allow legitimate multi-file HTTP download hooks (e.g. cr_avatars)
 
-fn create_plugin_lua(config: &PluginConfig) -> Result<Lua, String> {
+fn create_plugin_lua_with_timeout(
+    config: &PluginConfig,
+    timeout_override: Option<Duration>,
+) -> Result<Lua, String> {
     let stdlib = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
     let lua = Lua::new_with(stdlib, LuaOptions::default())
         .map_err(|err| format!("failed to initialize Lua runtime: {}", err))?;
@@ -121,19 +126,21 @@ fn create_plugin_lua(config: &PluginConfig) -> Result<Lua, String> {
             .map_err(|err| format!("failed to apply Lua memory limit: {}", err))?;
     }
     let globals = lua.globals();
-    // Strip base-library filesystem/bytecode loaders unconditionally registered by luaopen_base.
-    globals
-        .set("dofile", LuaValue::Nil)
-        .and_then(|_| globals.set("loadfile", LuaValue::Nil))
-        .and_then(|_| globals.set("load", LuaValue::Nil))
-        .map_err(|err| format!("failed to harden Lua globals: {}", err))?;
+    // Explicitly remove dangerous stdlib/loader globals from the sandbox.
+    for blocked in ["io", "os", "package", "debug", "dofile", "loadfile", "load"] {
+        globals
+            .set(blocked, LuaValue::Nil)
+            .map_err(|err| format!("failed to harden Lua global '{blocked}': {err}"))?;
+    }
 
     let limit_exceeded = Arc::new(AtomicBool::new(false));
     let limit_exceeded_hook = Arc::clone(&limit_exceeded);
     let ticks = AtomicU64::new(0);
-    let deadline = std::time::Instant::now() + Duration::from_secs(PLUGIN_MAX_WALL_SECS);
+    let wall = timeout_override.unwrap_or_else(|| Duration::from_secs(PLUGIN_MAX_WALL_SECS));
+    let deadline = std::time::Instant::now() + wall;
+    let every_n = if timeout_override.is_some() { 1_000 } else { 10_000 };
     lua.set_hook(
-        mlua::HookTriggers::new().every_nth_instruction(10_000),
+        mlua::HookTriggers::new().every_nth_instruction(every_n),
         move |_lua, _debug| {
             let current_ticks = ticks.fetch_add(1, Ordering::Relaxed) + 1;
             if current_ticks >= PLUGIN_MAX_INSTRUCTION_TICKS
@@ -232,7 +239,19 @@ pub fn execute_hook(
     services: &PluginRuntimeServices,
     config: &PluginConfig,
 ) -> Result<Value, String> {
-    let lua = create_plugin_lua(config)?;
+    execute_hook_with_timeout(plugin, hook, ctx, payload, services, config, None)
+}
+
+pub fn execute_hook_with_timeout(
+    plugin: &LoadedPlugin,
+    hook: &str,
+    ctx: &PluginContext,
+    payload: &Value,
+    services: &PluginRuntimeServices,
+    config: &PluginConfig,
+    timeout_override: Option<Duration>,
+) -> Result<Value, String> {
+    let lua = create_plugin_lua_with_timeout(config, timeout_override)?;
     install_waluna_api(&lua, plugin, ctx, services, config)?;
 
     let bytecode = load_plugin_bytecode(&lua, &plugin.entry_path)?;
@@ -330,6 +349,7 @@ fn install_waluna_api(
             lua,
             &waluna,
             &permissions,
+            &plugin.manifest.id,
             &plugin.log_path,
             config.log_max_bytes,
         )?;
@@ -355,6 +375,7 @@ fn install_waluna_api(
         "ui:cursor",
         "ui:settings",
         "ui:slot",
+        "ui:view",
     ]) {
         install_ui_api(
             lua,
@@ -443,14 +464,34 @@ fn install_waluna_api(
         install_denied_module_proxy(lua, &waluna, "schedule")?;
     }
     if permissions.allows("http:request") {
-        install_http_api(lua, &waluna, &permissions)?;
+        install_http_api(lua, &waluna, &permissions, plugin)?;
     } else {
         install_denied_module_proxy(lua, &waluna, "http")?;
     }
     if permissions.allows("discord:rpc") {
-        install_discord_api(lua, &waluna, &permissions, services)?;
+        install_discord_api(lua, &waluna, &permissions, &plugin.manifest.id, services)?;
     } else {
         install_denied_module_proxy(lua, &waluna, "discord")?;
+    }
+    if permissions.allows_any(&["skip:read", "skip:write", "player:control"]) {
+        install_skip_api(lua, &waluna, &permissions, &plugin.manifest.id, services)?;
+    } else {
+        install_denied_module_proxy(lua, &waluna, "skip")?;
+    }
+    if permissions.allows_any(&["db:read", "db:write"]) {
+        install_db_api(lua, &waluna, &permissions, &plugin.manifest.id, &plugin.plugin_dir, services)?;
+    } else {
+        install_denied_module_proxy(lua, &waluna, "db")?;
+    }
+    if permissions.allows_any(&["fs:read", "fs:write"]) {
+        install_fs_api(lua, &waluna, &permissions, plugin)?;
+    } else {
+        install_denied_module_proxy(lua, &waluna, "fs")?;
+    }
+    if permissions.allows("ids:resolve") {
+        install_ids_api(lua, &waluna, &permissions)?;
+    } else {
+        install_denied_module_proxy(lua, &waluna, "ids")?;
     }
 
     lua.globals()
@@ -462,6 +503,7 @@ fn install_log_api(
     lua: &Lua,
     waluna: &mlua::Table,
     permissions: &PermissionSet,
+    plugin_id: &str,
     log_path: &Path,
     log_max_bytes: u64,
 ) -> Result<(), String> {
@@ -472,12 +514,18 @@ fn install_log_api(
         let level_key = level.to_string();
         let level_for_log = level_key.clone();
         let log_path = log_path.to_path_buf();
+        let pid = plugin_id.to_string();
         let function = lua
             .create_function(move |lua, message: LuaValue| {
                 require_permission(can_log, "log:write")?;
                 let payload = lua
                     .from_value::<Value>(message)
                     .unwrap_or_else(|_| json!({ "message": "<unserializable Lua value>" }));
+                let summary = match &payload {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                global_extension_logs().push("plugin", &pid, &level_for_log, summary, None);
                 append_bounded_log_line(&log_path, &level_for_log, payload, log_max_bytes)
                     .map_err(mlua::Error::RuntimeError)
             })
@@ -555,6 +603,21 @@ fn install_storage_api(
         .map_err(|err| err.to_string())
 }
 
+fn sanitize_internal_route(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 256
+        || !trimmed.starts_with('/')
+        || trimmed.starts_with("//")
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 fn install_ui_api(
     lua: &Lua,
     waluna: &mlua::Table,
@@ -569,13 +632,14 @@ fn install_ui_api(
     let events = services.events.clone();
     let can_toast = permissions.allows("ui:toast");
     let can_emit = permissions.allows("ui:event");
+    let can_navigate = permissions.allows("navigation:control");
 
-    // ----- toast -----
-    let plugin_id_for_toast = plugin_id.to_string();
-    let events_for_toast = events.clone();
-    let toast_default_duration_ms = config.toast_duration_ms;
-    let toast = lua
-        .create_function(move |lua, options: LuaValue| {
+    // ----- toast & notify -----
+    let make_notifier = |default_persist: bool| {
+        let plugin_id_for_toast = plugin_id.to_string();
+        let events_for_toast = events.clone();
+        let toast_default_duration_ms = config.toast_duration_ms;
+        lua.create_function(move |lua, options: LuaValue| {
             require_permission(can_toast, "ui:toast")?;
             let bus = events_for_toast.as_ref().ok_or_else(|| {
                 mlua::Error::RuntimeError(
@@ -612,20 +676,69 @@ fn install_ui_api(
                 cfg_defaults::TOAST_FALLBACK_KIND.to_string()
             };
 
+            let raw_priority = obj
+                .get("priority")
+                .and_then(|v| v.as_str())
+                .unwrap_or(cfg_defaults::TOAST_FALLBACK_PRIORITY);
+            let priority = if cfg_defaults::TOAST_VALID_PRIORITIES.contains(&raw_priority) {
+                raw_priority.to_string()
+            } else {
+                cfg_defaults::TOAST_FALLBACK_PRIORITY.to_string()
+            };
+
+            let default_by_priority = match priority.as_str() {
+                "low" => 3200,
+                "high" => 7500,
+                "critical" => 11000,
+                _ => toast_default_duration_ms,
+            };
             let duration_ms = obj
                 .get("durationMs")
                 .or_else(|| obj.get("duration_ms"))
                 .and_then(|v| v.as_u64())
-                .unwrap_or(toast_default_duration_ms);
+                .unwrap_or(default_by_priority);
+
+            let route = obj
+                .get("route")
+                .or_else(|| obj.get("to"))
+                .and_then(|v| v.as_str())
+                .and_then(sanitize_internal_route);
+
+            let action_label = obj
+                .get("actionLabel")
+                .or_else(|| obj.get("action_label"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            let dedupe_key = obj
+                .get("dedupeKey")
+                .or_else(|| obj.get("dedupe_key"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            let persist = obj
+                .get("persist")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(
+                    default_persist
+                        || matches!(priority.as_str(), "high" | "critical")
+                        || route.is_some(),
+                );
 
             let payload = json!({
                 "title": title,
                 "message": message,
                 "kind": kind,
+                "priority": priority,
                 "durationMs": duration_ms,
+                "route": route,
+                "actionLabel": action_label,
+                "persist": persist,
+                "dedupeKey": dedupe_key,
             });
 
-            // Limite simples de payload.
             let serialized = serde_json::to_vec(&payload).unwrap_or_default();
             if serialized.len() > bus.max_payload_bytes() {
                 return Err(mlua::Error::RuntimeError(
@@ -639,8 +752,79 @@ fn install_ui_api(
                 "createdAt": event.created_at,
             }))
         })
-        .map_err(|err| err.to_string())?;
+    };
+
+    let toast = make_notifier(false).map_err(|err| err.to_string())?;
     ui.set("toast", toast).map_err(|err| err.to_string())?;
+    let notify = make_notifier(true).map_err(|err| err.to_string())?;
+    ui.set("notify", notify).map_err(|err| err.to_string())?;
+
+    // ----- clear_notifications -----
+    let plugin_id_for_clear = plugin_id.to_string();
+    let events_for_clear = events.clone();
+    let clear_notifications = lua
+        .create_function(move |_, ()| {
+            require_permission(can_toast, "ui:toast")?;
+            let bus = events_for_clear.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError(
+                    "ui:toast unavailable: plugin event bus not configured".to_string(),
+                )
+            })?;
+            bus.publish(
+                "ui.notifications.clear",
+                plugin_id_for_clear.clone(),
+                None,
+                json!({}),
+            );
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("clear_notifications", clear_notifications)
+        .map_err(|err| err.to_string())?;
+
+    // ----- navigate -----
+    let plugin_id_for_nav = plugin_id.to_string();
+    let events_for_nav = events.clone();
+    let navigate = lua
+        .create_function(move |lua, target: LuaValue| {
+            require_permission(can_navigate, "navigation:control")?;
+            let bus = events_for_nav.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError(
+                    "navigation:control unavailable: plugin event bus not configured".to_string(),
+                )
+            })?;
+            let raw: Value = lua.from_value(target).map_err(|err| {
+                mlua::Error::RuntimeError(format!("invalid navigate target: {}", err))
+            })?;
+            let (raw_route, search) = match &raw {
+                Value::String(s) => (Some(s.as_str()), None),
+                Value::Object(map) => (
+                    map.get("route")
+                        .or_else(|| map.get("path"))
+                        .or_else(|| map.get("to"))
+                        .and_then(Value::as_str),
+                    map.get("search").cloned(),
+                ),
+                _ => (None, None),
+            };
+            let route = raw_route
+                .and_then(sanitize_internal_route)
+                .ok_or_else(|| {
+                    mlua::Error::RuntimeError(
+                        "navigate route must be a safe internal path starting with '/'".to_string(),
+                    )
+                })?;
+            let event = bus.publish(
+                "ui.navigate",
+                plugin_id_for_nav.clone(),
+                None,
+                json!({ "route": route, "search": search }),
+            );
+            lua.to_value(&json!({ "id": event.id, "route": route }))
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("navigate", navigate)
+        .map_err(|err| err.to_string())?;
 
     // ----- emit -----
     let plugin_id_for_emit = plugin_id.to_string();
@@ -754,6 +938,136 @@ fn install_ui_api(
         })
         .map_err(|err| err.to_string())?;
     ui.set("add_anime_action", add_anime_action)
+        .map_err(|err| err.to_string())?;
+
+    for (method, kind) in [
+        ("add_button", "button"),
+        ("add_anime_tab", "anime.tab"),
+        ("add_episode_tab", "episode.tab"),
+        ("add_anime_context_item", "anime.context"),
+        ("add_episode_context_item", "episode.context"),
+        ("add_command", "command"),
+    ] {
+        let reg = services.ui_registry.clone();
+        let pid = plugin_id.to_string();
+        let kind_str = kind.to_string();
+        let func = lua
+            .create_function(move |lua, options: LuaValue| {
+                require_permission(can_slot, "ui:slot")?;
+                let registry = reg.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ui slot registry unavailable".to_string())
+                })?;
+                let value: Value = lua.from_value(options).map_err(|err| {
+                    mlua::Error::RuntimeError(format!("invalid {kind_str} slot options: {err}"))
+                })?;
+                let slot = registry
+                    .register_slot_blocking(&pid, &kind_str, value)
+                    .map_err(mlua::Error::RuntimeError)?;
+                lua.to_value(&slot)
+            })
+            .map_err(|err| err.to_string())?;
+        ui.set(method, func).map_err(|err| err.to_string())?;
+    }
+
+    let reg_update = services.ui_registry.clone();
+    let pid_update = plugin_id.to_string();
+    let update_slot = lua
+        .create_function(move |lua, (id, patch): (String, LuaValue)| {
+            require_permission(can_slot, "ui:slot")?;
+            let registry = reg_update.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui slot registry unavailable".to_string())
+            })?;
+            let patch_val = lua_value_to_json(lua, patch, "ui slot patch")?;
+            let updated = registry
+                .update_slot_blocking(&pid_update, &id, patch_val)
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&updated)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("update_slot", update_slot)
+        .map_err(|err| err.to_string())?;
+
+    let reg_remove = services.ui_registry.clone();
+    let pid_remove = plugin_id.to_string();
+    let remove_slot = lua
+        .create_function(move |_, id: String| {
+            require_permission(can_slot, "ui:slot")?;
+            let registry = reg_remove.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui slot registry unavailable".to_string())
+            })?;
+            registry
+                .remove_slot_blocking(&pid_remove, &id)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("remove_slot", remove_slot)
+        .map_err(|err| err.to_string())?;
+
+    let reg_set_state = services.ui_registry.clone();
+    let pid_set_state = plugin_id.to_string();
+    let set_state = lua
+        .create_function(move |lua, (key, value): (String, LuaValue)| {
+            require_permission(can_slot, "ui:slot")?;
+            let registry = reg_set_state.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui state registry unavailable".to_string())
+            })?;
+            let val = lua_value_to_json(lua, value, "ui state value")?;
+            registry
+                .set_state_blocking(&pid_set_state, &key, val)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("set_state", set_state)
+        .map_err(|err| err.to_string())?;
+
+    let reg_get_state = services.ui_registry.clone();
+    let pid_get_state = plugin_id.to_string();
+    let get_state = lua
+        .create_function(move |lua, key: String| {
+            require_permission(can_slot, "ui:slot")?;
+            let val = reg_get_state
+                .as_ref()
+                .map(|r| r.get_state_blocking(&pid_get_state, &key))
+                .unwrap_or(Value::Null);
+            lua.to_value(&val)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("get_state", get_state)
+        .map_err(|err| err.to_string())?;
+
+    let can_view = permissions.allows("ui:view");
+    let reg_mount_view = services.ui_registry.clone();
+    let pid_mount_view = plugin_id.to_string();
+    let mount_view = lua
+        .create_function(move |lua, options: LuaValue| {
+            require_permission(can_view, "ui:view")?;
+            let registry = reg_mount_view.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui view registry unavailable".to_string())
+            })?;
+            let val = lua_value_to_json(lua, options, "ui view options")?;
+            let view = registry
+                .mount_view_blocking(&pid_mount_view, val)
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&view)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("mount_view", mount_view)
+        .map_err(|err| err.to_string())?;
+
+    let reg_unmount_view = services.ui_registry.clone();
+    let pid_unmount_view = plugin_id.to_string();
+    let unmount_view = lua
+        .create_function(move |_, id: String| {
+            require_permission(can_view, "ui:view")?;
+            let registry = reg_unmount_view.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("ui view registry unavailable".to_string())
+            })?;
+            registry
+                .unmount_view_blocking(&pid_unmount_view, &id)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    ui.set("unmount_view", unmount_view)
         .map_err(|err| err.to_string())?;
 
     let registry_for_badge = services.ui_registry.clone();
@@ -1635,6 +1949,9 @@ fn install_schedule_api(
         .set("every", every.clone())
         .map_err(|err| err.to_string())?;
     schedule
+        .set("cron", every.clone())
+        .map_err(|err| err.to_string())?;
+    schedule
         .set("register", every)
         .map_err(|err| err.to_string())?;
 
@@ -1836,14 +2153,47 @@ fn install_playback_control_api(
     Ok(())
 }
 
+fn validate_plugin_http_url(
+    raw_url: &str,
+    allowed_domains: &[String],
+    unrestricted: bool,
+) -> Result<(), String> {
+    let parsed = url::Url::parse(raw_url)
+        .map_err(|err| format!("invalid http.url '{raw_url}': {err}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("http.url must be http or https".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "http.url must include a host".to_string())?;
+    if unrestricted {
+        return Ok(());
+    }
+    if allowed_domains.is_empty() {
+        return Err(format!(
+            "http request to '{host}' blocked: allow.domains is empty (declare domains or unsafeFlags: [\"http:unrestricted\"])"
+        ));
+    }
+    if !host_matches_domain_allowlist(host, allowed_domains) {
+        return Err(format!(
+            "http request to '{host}' blocked: host is not listed in allow.domains"
+        ));
+    }
+    Ok(())
+}
+
 fn install_http_api(
     lua: &Lua,
     waluna: &mlua::Table,
     permissions: &PermissionSet,
+    plugin: &LoadedPlugin,
 ) -> Result<(), String> {
     let http = lua.create_table().map_err(|err| err.to_string())?;
     let can_request = permissions.allows("http:request");
+    let allowed_domains = plugin.manifest.allow.domains.clone();
+    let unrestricted = plugin.manifest.has_unsafe_flag("http:unrestricted");
 
+    let req_domains = allowed_domains.clone();
     let request = lua
         .create_function(move |lua, options: LuaValue| {
             require_permission(can_request, "http:request")?;
@@ -1854,11 +2204,8 @@ fn install_http_api(
                 .ok_or_else(|| mlua::Error::RuntimeError("http.url is required".to_string()))?
                 .trim()
                 .to_string();
-            if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return Err(mlua::Error::RuntimeError(
-                    "http.url must be http or https".to_string(),
-                ));
-            }
+            validate_plugin_http_url(&url, &req_domains, unrestricted)
+                .map_err(mlua::Error::RuntimeError)?;
 
             let method = raw
                 .get("method")
@@ -1931,6 +2278,7 @@ fn install_http_api(
     http.set("request", request)
         .map_err(|err| err.to_string())?;
 
+    let dl_domains = allowed_domains;
     let download = lua
         .create_function(move |lua, options: LuaValue| {
             require_permission(can_request, "http:request")?;
@@ -1941,11 +2289,8 @@ fn install_http_api(
                 .ok_or_else(|| mlua::Error::RuntimeError("http.url is required".to_string()))?
                 .trim()
                 .to_string();
-            if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return Err(mlua::Error::RuntimeError(
-                    "http.url must be http or https".to_string(),
-                ));
-            }
+            validate_plugin_http_url(&url, &dl_domains, unrestricted)
+                .map_err(mlua::Error::RuntimeError)?;
 
             let timeout_ms = raw
                 .get("timeoutMs")
@@ -2001,12 +2346,14 @@ fn install_discord_api(
     lua: &Lua,
     waluna: &mlua::Table,
     permissions: &PermissionSet,
+    plugin_id: &str,
     services: &PluginRuntimeServices,
 ) -> Result<(), String> {
     let discord = lua.create_table().map_err(|err| err.to_string())?;
     let can_use = permissions.allows("discord:rpc");
 
     let service_for_set = services.discord_rpc.clone();
+    let pid_for_presence = plugin_id.to_string();
     let set_activity = lua
         .create_function(move |lua, options: LuaValue| {
             require_permission(can_use, "discord:rpc")?;
@@ -2014,9 +2361,25 @@ fn install_discord_api(
                 mlua::Error::RuntimeError("discord rpc service unavailable".to_string())
             })?;
 
-            let raw: Value = lua.from_value(options).map_err(|err| {
+            let mut raw: Value = lua.from_value(options).map_err(|err| {
                 mlua::Error::RuntimeError(format!("invalid discord activity: {}", err))
             })?;
+            if let Some(bus) = super::hook_bus::global_hook_bus() {
+                if bus.has_interceptors("filter_presence") {
+                    let filtered = block_on_async(bus.intercept_excluding(
+                        "filter_presence",
+                        PluginContext::default_for_test(),
+                        raw.clone(),
+                        super::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+                        Some(&pid_for_presence),
+                    ))
+                    .map_err(mlua::Error::RuntimeError)?;
+                    match filtered {
+                        super::hook_bus::InterceptResult::Continue(next) => raw = next,
+                        super::hook_bus::InterceptResult::Cancelled => return Ok(()),
+                    }
+                }
+            }
             let input: DiscordActivityInput = serde_json::from_value(raw).map_err(|err| {
                 mlua::Error::RuntimeError(format!("invalid discord activity: {}", err))
             })?;
@@ -2047,6 +2410,318 @@ fn install_discord_api(
     waluna
         .set("discord", discord)
         .map_err(|err| err.to_string())
+}
+
+fn install_skip_api(
+    lua: &Lua,
+    waluna: &mlua::Table,
+    permissions: &PermissionSet,
+    plugin_id: &str,
+    services: &PluginRuntimeServices,
+) -> Result<(), String> {
+    let skip = lua.create_table().map_err(|err| err.to_string())?;
+    let can_read = permissions.allows_any(&["skip:read", "skip:write", "player:control"]);
+    let can_write = permissions.allows_any(&["skip:write", "player:control"]);
+
+    let prov_set = services.player_state.clone();
+    let pid_set = plugin_id.to_string();
+    let set_segments = lua
+        .create_function(move |lua, segments_val: LuaValue| {
+            require_permission(can_write, "skip:write")?;
+            let provider = prov_set.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("player state provider unavailable".to_string())
+            })?;
+            let raw = lua_value_to_json(lua, segments_val, "skip segments")?;
+            let segments: Vec<super::services::SkipSegment> = serde_json::from_value(raw)
+                .map_err(|e| mlua::Error::RuntimeError(format!("invalid skip segments: {e}")))?;
+            provider.set_skip_segments(&pid_set, segments);
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+    skip.set("set_segments", set_segments)
+        .map_err(|err| err.to_string())?;
+
+    let prov_clear = services.player_state.clone();
+    let pid_clear = plugin_id.to_string();
+    let clear = lua
+        .create_function(move |_, ()| {
+            require_permission(can_write, "skip:write")?;
+            if let Some(provider) = prov_clear.as_ref() {
+                provider.clear_skip_segments(&pid_clear);
+            }
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+    skip.set("clear", clear).map_err(|err| err.to_string())?;
+
+    let prov_get = services.player_state.clone();
+    let get_segments = lua
+        .create_function(move |lua, ()| {
+            require_permission(can_read, "skip:read")?;
+            let items = prov_get
+                .as_ref()
+                .map(|p| p.list_skip_segments())
+                .unwrap_or_default();
+            lua.to_value(&items)
+        })
+        .map_err(|err| err.to_string())?;
+    skip.set("get_segments", get_segments)
+        .map_err(|err| err.to_string())?;
+
+    waluna.set("skip", skip).map_err(|err| err.to_string())
+}
+
+fn install_db_api(
+    lua: &Lua,
+    waluna: &mlua::Table,
+    permissions: &PermissionSet,
+    plugin_id: &str,
+    plugin_dir: &Path,
+    services: &PluginRuntimeServices,
+) -> Result<(), String> {
+    let db = lua.create_table().map_err(|err| err.to_string())?;
+    let can_read = permissions.allows("db:read");
+    let can_write = permissions.allows("db:write");
+
+    let mgr_q = services.plugin_db.clone();
+    let pid_q = plugin_id.to_string();
+    let dir_q = plugin_dir.to_path_buf();
+    let query = lua
+        .create_function(move |lua, (sql, params): (String, Option<LuaValue>)| {
+            require_permission(can_read, "db:read")?;
+            let mgr = mgr_q.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("plugin db service unavailable".to_string())
+            })?;
+            let param_vec = parse_sql_params(lua, params)?;
+            let rows = block_on_async(mgr.query(&pid_q, &dir_q, &sql, param_vec))
+                .map_err(mlua::Error::RuntimeError)?
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&rows)
+        })
+        .map_err(|err| err.to_string())?;
+    db.set("query", query).map_err(|err| err.to_string())?;
+
+    let mgr_e = services.plugin_db.clone();
+    let pid_e = plugin_id.to_string();
+    let dir_e = plugin_dir.to_path_buf();
+    let exec = lua
+        .create_function(move |lua, (sql, params): (String, Option<LuaValue>)| {
+            require_permission(can_write, "db:write")?;
+            let mgr = mgr_e.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("plugin db service unavailable".to_string())
+            })?;
+            let param_vec = parse_sql_params(lua, params)?;
+            let res = block_on_async(mgr.exec(&pid_e, &dir_e, &sql, param_vec))
+                .map_err(mlua::Error::RuntimeError)?
+                .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&res)
+        })
+        .map_err(|err| err.to_string())?;
+    db.set("exec", exec).map_err(|err| err.to_string())?;
+
+    waluna.set("db", db).map_err(|err| err.to_string())
+}
+
+fn parse_sql_params(lua: &Lua, params: Option<LuaValue>) -> mlua::Result<Vec<Value>> {
+    match params {
+        None | Some(LuaValue::Nil) => Ok(Vec::new()),
+        Some(v) => match lua_value_to_json(lua, v, "sql params")? {
+            Value::Array(arr) => Ok(arr),
+            Value::Null => Ok(Vec::new()),
+            other => Ok(vec![other]),
+        },
+    }
+}
+
+fn install_fs_api(
+    lua: &Lua,
+    waluna: &mlua::Table,
+    permissions: &PermissionSet,
+    plugin: &LoadedPlugin,
+) -> Result<(), String> {
+    let fs_tbl = lua.create_table().map_err(|err| err.to_string())?;
+    let can_read = permissions.allows("fs:read");
+    let can_write = permissions.allows("fs:write");
+    let read_roots = plugin.manifest.allow.read_paths.clone();
+    let write_roots = plugin.manifest.allow.write_paths.clone();
+    let plugin_dir = plugin.plugin_dir.clone();
+    let storage_dir = plugin.storage_dir.clone();
+
+    let rr = read_roots.clone();
+    let pd = plugin_dir.clone();
+    let sd = storage_dir.clone();
+    let read_text = lua
+        .create_function(move |_, path: String| {
+            require_permission(can_read, "fs:read")?;
+            let resolved = super::types::validate_allowed_fs_path(&path, &rr, &pd, &sd, false)
+                .map_err(mlua::Error::RuntimeError)?;
+            fs::read_to_string(resolved).map_err(|e| mlua::Error::RuntimeError(e.to_string()))
+        })
+        .map_err(|err| err.to_string())?;
+    fs_tbl
+        .set("read_text", read_text)
+        .map_err(|err| err.to_string())?;
+
+    let wr = write_roots;
+    let pd = plugin_dir.clone();
+    let sd = storage_dir.clone();
+    let write_text = lua
+        .create_function(move |_, (path, content): (String, String)| {
+            require_permission(can_write, "fs:write")?;
+            let resolved = super::types::validate_allowed_fs_path(&path, &wr, &pd, &sd, true)
+                .map_err(mlua::Error::RuntimeError)?;
+            if let Some(parent) = resolved.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            }
+            fs::write(resolved, content).map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+    fs_tbl
+        .set("write_text", write_text)
+        .map_err(|err| err.to_string())?;
+
+    let rr = read_roots.clone();
+    let pd = plugin_dir.clone();
+    let sd = storage_dir.clone();
+    let list_dir = lua
+        .create_function(move |lua, path: String| {
+            require_permission(can_read, "fs:read")?;
+            let resolved = super::types::validate_allowed_fs_path(&path, &rr, &pd, &sd, false)
+                .map_err(mlua::Error::RuntimeError)?;
+            let mut entries = Vec::new();
+            for entry in fs::read_dir(resolved)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?
+                .flatten()
+            {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                entries.push(json!({ "name": name, "isDir": is_dir }));
+            }
+            lua.to_value(&entries)
+        })
+        .map_err(|err| err.to_string())?;
+    fs_tbl
+        .set("list_dir", list_dir)
+        .map_err(|err| err.to_string())?;
+
+    let rr = read_roots;
+    let pd = plugin_dir;
+    let sd = storage_dir;
+    let exists = lua
+        .create_function(move |_, path: String| {
+            require_permission(can_read, "fs:read")?;
+            let resolved = super::types::validate_allowed_fs_path(&path, &rr, &pd, &sd, false)
+                .map_err(mlua::Error::RuntimeError)?;
+            Ok(resolved.exists())
+        })
+        .map_err(|err| err.to_string())?;
+    fs_tbl
+        .set("exists", exists)
+        .map_err(|err| err.to_string())?;
+
+    waluna.set("fs", fs_tbl).map_err(|err| err.to_string())
+}
+
+fn install_ids_api(
+    lua: &Lua,
+    waluna: &mlua::Table,
+    permissions: &PermissionSet,
+) -> Result<(), String> {
+    let ids = lua.create_table().map_err(|err| err.to_string())?;
+    let can_resolve = permissions.allows("ids:resolve");
+    let resolve = lua
+        .create_function(move |lua, query_val: LuaValue| {
+            require_permission(can_resolve, "ids:resolve")?;
+            let raw = lua_value_to_json(lua, query_val, "ids resolve query")?;
+            let query: crate::infra::id_resolver::IdResolveQuery = serde_json::from_value(raw)
+                .map_err(|e| mlua::Error::RuntimeError(format!("invalid id query: {e}")))?;
+            let resolved = crate::infra::id_resolver::resolve_ids_blocking(
+                crate::db::get_global_pool(),
+                query,
+            )
+            .map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&resolved)
+        })
+        .map_err(|err| err.to_string())?;
+    ids.set("resolve", resolve).map_err(|err| err.to_string())?;
+    waluna.set("ids", ids).map_err(|err| err.to_string())
+}
+
+pub fn eval_ephemeral_plugin(
+    plugin_id: &str,
+    lua_code: &str,
+    hook: &str,
+    ctx: &PluginContext,
+    payload: &Value,
+    services: &PluginRuntimeServices,
+    config: &PluginConfig,
+) -> (Result<Value, String>, Vec<crate::infra::extension_logs::ExtensionLogEntry>, u64) {
+    let started = std::time::Instant::now();
+    let log_key = format!("playground:{plugin_id}");
+    global_extension_logs().clear("plugin", &log_key);
+    let tmp = std::env::temp_dir().join(format!(
+        "waluna-playground-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let _ = fs::create_dir_all(&tmp);
+    let entry_path = tmp.join("plugin.lua");
+    if let Err(e) = fs::write(&entry_path, lua_code) {
+        let _ = fs::remove_dir_all(&tmp);
+        return (
+            Err(format!("failed to write temp lua: {e}")),
+            Vec::new(),
+            started.elapsed().as_millis() as u64,
+        );
+    }
+
+    let plugin = LoadedPlugin {
+        manifest: super::PluginManifest {
+            id: log_key.clone(),
+            name: plugin_id.to_string(),
+            version: "0.0.0-playground".to_string(),
+            entry: "plugin.lua".to_string(),
+            description: None,
+            author: None,
+            enabled: true,
+            priority: 50,
+            platforms: vec!["desktop".to_string()],
+            permissions: vec![
+                "log:write".to_string(),
+                "storage:read".to_string(),
+                "storage:write".to_string(),
+                "time:read".to_string(),
+                "player:read".to_string(),
+                "ids:resolve".to_string(),
+            ],
+            allow: super::PluginAllowConfig::default(),
+            unsafe_flags: Vec::new(),
+            hooks: vec![hook.to_string()],
+        },
+        plugin_dir: tmp.clone(),
+        entry_path,
+        storage_dir: tmp.join("storage"),
+        log_path: tmp.join("plugin.log"),
+        runtime_status: super::PluginRuntimeStatus::ManifestLoaded,
+        last_error: None,
+    };
+
+    let result = execute_hook_with_timeout(
+        &plugin,
+        hook,
+        ctx,
+        payload,
+        services,
+        config,
+        Some(Duration::from_secs(5)),
+    );
+    let logs = global_extension_logs().list("plugin", &log_key);
+    global_extension_logs().clear("plugin", &log_key);
+    let _ = fs::remove_dir_all(&tmp);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    (result, logs, elapsed_ms)
 }
 
 fn parse_library_status(status: &str) -> Result<LibraryStatus, String> {
@@ -2248,7 +2923,11 @@ mod tests {
                 description: None,
                 author: None,
                 enabled: true,
+                priority: 50,
+                platforms: Vec::new(),
                 permissions: permissions.into_iter().map(String::from).collect(),
+                allow: crate::plugins::PluginAllowConfig::default(),
+                unsafe_flags: Vec::new(),
                 hooks: vec!["on_test".to_string()],
             },
             plugin_dir,
@@ -2699,6 +3378,64 @@ end
         assert_eq!(styles.len(), 1);
         assert_eq!(styles[0].id, "demo-style");
         assert!(styles[0].css.contains("/plugins/smoke/assets/cache/demo.cur"));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn lua_notify_and_navigate_support_rich_options_and_block_external_routes() {
+        let root = temp_root("notify-navigate");
+        let plugin = make_plugin(
+            &root,
+            r#"
+function on_test(ctx, payload)
+  waluna.ui.notify({
+    title = "Atualização",
+    message = "**AnimeFire** {emerald:v2.0.1} pronto!",
+    kind = "update",
+    priority = "high",
+    route = "/marketplace?tab=catalog",
+    action_label = "Abrir"
+  })
+  waluna.ui.toast({
+    message = "blocked route",
+    route = "https://evil.example.com"
+  })
+  waluna.ui.navigate("/library")
+  return { ok = true }
+end
+"#,
+            vec!["ui:toast", "navigation:control"],
+        );
+
+        let bus = crate::plugins::services::PluginEventBus::default();
+        let services = PluginRuntimeServices::new().with_events(bus.clone());
+        let res = execute_hook(
+            &plugin,
+            "on_test",
+            &PluginContext::app_start("test", true),
+            &json!({}),
+            &services,
+            &PluginConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(res["ok"], true);
+
+        let events = bus.snapshot_since(0, 10);
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].kind, "ui.toast");
+        assert_eq!(events[0].payload["kind"], "update");
+        assert_eq!(events[0].payload["priority"], "high");
+        assert_eq!(events[0].payload["route"], "/marketplace?tab=catalog");
+        assert_eq!(events[0].payload["actionLabel"], "Abrir");
+        assert_eq!(events[0].payload["persist"], true);
+        assert!(events[0].payload["durationMs"].as_u64().unwrap() >= 7000);
+
+        assert_eq!(events[1].kind, "ui.toast");
+        assert!(events[1].payload["route"].is_null());
+
+        assert_eq!(events[2].kind, "ui.navigate");
+        assert_eq!(events[2].payload["route"], "/library");
 
         let _ = fs::remove_dir_all(root);
     }

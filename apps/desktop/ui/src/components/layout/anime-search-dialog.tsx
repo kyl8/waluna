@@ -1,6 +1,7 @@
 import { Command as CommandPrimitive } from "cmdk";
-import { Disc3, Film, SearchIcon, Sparkles, Tv, XIcon } from "lucide-react";
+import { Disc3, Film, SearchIcon, Sparkles, Terminal, Tv, XIcon } from "lucide-react";
 import { type ElementType, useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
 	Dialog,
 	DialogContent,
@@ -17,9 +18,11 @@ import {
 	groupByType,
 	useAnimeSearch,
 } from "@/hooks/useAnimeSearch";
+import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
 import { formatAnimeSeason } from "@/lib/anime-season";
 import { cn } from "@/lib/utils";
 import type { Anime } from "@/server/anime";
+import { type PluginUiSlot, triggerPluginFn } from "@/server/plugins";
 
 const TYPE_ICONS: Record<string, ElementType> = {
 	TV: Tv,
@@ -217,6 +220,35 @@ export function AnimeSearchDialog({
 	onOpenChange,
 }: AnimeSearchDialogProps) {
 	const search = useAnimeSearch(open, onOpenChange);
+	const { data: pluginUiData } = usePluginUiSlots(open);
+	const pluginCommands = (pluginUiData?.data ?? []).filter(
+		(slot) => slot.kind === "command" && slot.visible !== false,
+	);
+	const term = search.query.trim().toLowerCase();
+	const filteredCommands = term
+		? pluginCommands.filter((cmd) =>
+				`${cmd.label} ${cmd.pluginId} ${cmd.tooltip ?? ""}`
+					.toLowerCase()
+					.includes(term),
+			)
+		: pluginCommands;
+	const runPluginCommand = async (cmd: PluginUiSlot) => {
+		onOpenChange(false);
+		try {
+			const res = await triggerPluginFn({
+				data: {
+					id: cmd.pluginId,
+					hook: cmd.onRun || cmd.command || cmd.event || "on_ui_action",
+					payload: cmd.payload ?? { commandId: cmd.id },
+				},
+			});
+			if (!res.ok) {
+				toast.error(res.error || `Falha ao executar ${cmd.label}`);
+			}
+		} catch (err) {
+			toast.error(`Erro: ${String(err)}`);
+		}
+	};
 	const grouped = groupByType(search.results);
 	const totalResults = search.results.length + search.externalResults.length;
 	const [resultTab, setResultTab] = useState<"anilist" | "external">("anilist");
@@ -349,7 +381,7 @@ export function AnimeSearchDialog({
 							</div>
 						)}
 
-						{!activeLoading && !search.hasSearched && (
+						{!activeLoading && !search.hasSearched && filteredCommands.length === 0 && (
 							<div className="flex flex-col items-center justify-center gap-2 py-12">
 								<div className="flex size-10 items-center justify-center rounded-lg bg-zinc-950">
 									<SearchIcon className="size-5 text-zinc-700" />
@@ -358,6 +390,44 @@ export function AnimeSearchDialog({
 									Digite para buscar animes...
 								</p>
 							</div>
+						)}
+
+						{!activeLoading && filteredCommands.length > 0 && (
+							<CommandPrimitive.Group>
+								<div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
+									<div className="flex h-6 w-6 items-center justify-center rounded-md bg-zinc-950">
+										<Terminal className="size-3.5 text-zinc-500" />
+									</div>
+									<span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+										Comandos de Plugins
+									</span>
+								</div>
+								{filteredCommands.map((cmd) => (
+									<CommandPrimitive.Item
+										key={`${cmd.pluginId}:${cmd.id}`}
+										value={`plugin-cmd-${cmd.pluginId}-${cmd.id}`}
+										disabled={cmd.disabled}
+										onSelect={() => {
+											void runPluginCommand(cmd);
+										}}
+										className="mx-1.5 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm text-zinc-200 outline-none transition-colors hover:bg-zinc-800/50 data-[disabled=true]:opacity-40 data-[selected=true]:bg-zinc-800/80"
+									>
+										<div className="min-w-0">
+											<p className="truncate font-medium text-zinc-100">
+												{cmd.label}
+											</p>
+											<p className="truncate text-[11px] text-zinc-500">
+												{cmd.tooltip || cmd.pluginId}
+											</p>
+										</div>
+										{cmd.shortcut && (
+											<kbd className="shrink-0 rounded border border-white/[0.08] bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+												{cmd.shortcut}
+											</kbd>
+										)}
+									</CommandPrimitive.Item>
+								))}
+							</CommandPrimitive.Group>
 						)}
 
 						{!activeLoading &&

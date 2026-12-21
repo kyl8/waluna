@@ -39,7 +39,7 @@ export function LunaMoreMenu({
 				<span className="flex-1 text-left font-medium text-white">
 					Video Stats
 				</span>
-				{showStats && <Check size={14} className="text-blue-400" />}
+				{showStats && <Check size={14} className="text-zinc-100" />}
 			</button>
 			{onToggleScrobble && (
 				<button
@@ -52,15 +52,15 @@ export function LunaMoreMenu({
 						Scrobbling
 					</span>
 					{showScrobble ? (
-						<Check size={14} className="text-emerald-400" />
+						<Check size={14} className="text-zinc-100" />
 					) : scrobbleState === "scrobbled" ? (
 						<span
-							className="size-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.65)]"
+							className="size-2 rounded-full bg-zinc-100"
 							title="Salvo"
 						/>
 					) : scrobbleState === "monitoring" || scrobbleState === "saving" ? (
 						<span
-							className="size-2 animate-pulse rounded-full bg-emerald-400"
+							className="size-2 animate-pulse rounded-full bg-zinc-300"
 							title="Monitorando"
 						/>
 					) : null}

@@ -26,6 +26,7 @@ export function EpisodeSourceModal({
 	open,
 	onOpenChange,
 	animeTitle,
+	animeLogo,
 	animeRomajiTitle,
 	episodeNumber,
 	animeId,
@@ -119,6 +120,8 @@ export function EpisodeSourceModal({
 					<div className="shrink-0 space-y-3 px-4 pb-4 pt-5 sm:px-6">
 						<EpisodeSourceHeader
 							animeTitle={animeTitle}
+							animeLogo={animeLogo}
+							episodeNumber={episodeNumber}
 							manualQuery={search.manualQuery}
 							isFetching={search.isFetching}
 							resultCount={search.displayResults.length}

@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { SourceMatch } from "@/server/sources";
 import { SavedSourceMatchBar } from "./SavedSourceMatchBar";
 
@@ -7,38 +8,74 @@ export function StreamingEpisodeToolbar({
 	folderCount,
 	episodeCount,
 	savedMatch,
+	seasons = [],
+	selectedSeason = 0,
+	onSelectSeason,
 	onChangeMatch,
 	onRemoveMatch,
 }: {
 	folderCount: number;
 	episodeCount: number;
 	savedMatch?: SourceMatch | null;
+	seasons?: number[];
+	selectedSeason?: number;
+	onSelectSeason?: (season: number) => void;
 	onChangeMatch: () => void;
 	onRemoveMatch: () => void;
 }) {
-	return (
-		<div className="flex flex-col gap-2 px-1 pb-2">
-			{(folderCount > 0 || episodeCount > 0) && (
-				<p className="text-xs font-medium text-zinc-400">
-					{[
-						folderCount > 0
-							? `${folderCount} ${folderCount === 1 ? "pasta" : "pastas"}`
-							: null,
-						episodeCount > 0
-							? `${episodeCount} ${episodeCount === 1 ? "episódio" : "episódios"}`
-							: null,
-					]
-						.filter(Boolean)
-						.join(" · ")}
-				</p>
-			)}
+	const summary = [
+		folderCount > 0
+			? `${folderCount} ${folderCount === 1 ? "pasta" : "pastas"}`
+			: null,
+		episodeCount > 0
+			? `${episodeCount} ${episodeCount === 1 ? "ep" : "eps"}`
+			: null,
+	]
+		.filter(Boolean)
+		.join(" · ");
 
-			{savedMatch && (
+	return (
+		<div className="flex shrink-0 flex-col gap-2 pb-2">
+			{savedMatch ? (
 				<SavedSourceMatchBar
 					match={savedMatch}
+					summary={summary || undefined}
 					onChange={onChangeMatch}
 					onRemove={onRemoveMatch}
 				/>
+			) : summary ? (
+				<div className="flex h-9 items-center px-1">
+					<p className="text-xs font-medium text-zinc-500">{summary}</p>
+				</div>
+			) : null}
+
+			{seasons.length > 1 && onSelectSeason && (
+				<div
+					role="tablist"
+					aria-label="Temporadas"
+					className="flex flex-wrap items-center gap-1"
+				>
+					{seasons.map((season) => {
+						const active = season === selectedSeason;
+						return (
+							<button
+								key={season}
+								type="button"
+								role="tab"
+								aria-selected={active}
+								onClick={() => onSelectSeason(season)}
+								className={cn(
+									"h-7 rounded-md px-2.5 text-xs font-medium transition-[color,background-color] duration-150",
+									active
+										? "bg-white/[0.1] text-white"
+										: "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200",
+								)}
+							>
+								Temporada {season}
+							</button>
+						);
+					})}
+				</div>
 			)}
 		</div>
 	);
@@ -52,18 +89,18 @@ export function DirectoryBackButton({
 	onClick: () => void;
 }) {
 	return (
-		<div className="mb-2 flex shrink-0 items-center gap-2 px-1">
+		<div className="mb-2 flex shrink-0 items-center gap-2">
 			<Button
 				type="button"
 				variant="ghost"
 				size="sm"
 				onClick={onClick}
-				className="h-8 shrink-0 gap-1.5 rounded-lg bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+				className="h-8 shrink-0 gap-1 rounded-lg bg-white/[0.05] px-2.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.09]"
 			>
 				<ChevronLeft aria-hidden="true" className="size-3.5" />
 				Pastas
 			</Button>
-			<span className="min-w-0 truncate text-sm text-zinc-300" title={title}>
+			<span className="min-w-0 truncate text-xs text-zinc-400" title={title}>
 				{title}
 			</span>
 		</div>

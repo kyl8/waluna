@@ -29,6 +29,8 @@ export interface WatchPlayerPanelProps {
 	resumePrompt?: ResumePrompt | null;
 	playerSrc: PlayerSrc;
 	poster?: string;
+	backdrop?: string;
+	logo?: string;
 	title: string;
 	season?: string;
 	episodeTitle: string;
@@ -36,6 +38,9 @@ export interface WatchPlayerPanelProps {
 	currentEpisodeIndex: number;
 	subtitles: SubtitleTrack[];
 	audioTracks: AudioTrack[];
+	sourceAudioOptions?: AudioTrack[];
+	selectedSourceAudio?: string;
+	onSourceAudioChange?: (audioId: string, currentTimeSeconds: number) => void;
 	qualities: QualityLevel[];
 	selectedQuality?: string;
 	onQualityChange?: (qualityId: string, currentTimeSeconds: number) => void;

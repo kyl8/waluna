@@ -73,18 +73,29 @@ pub fn permission_for_api(module: &str, method: &str) -> Option<&'static str> {
         ("subtitles", _) => Some("subtitles:read"),
         ("discord", _) => Some("discord:rpc"),
         ("rooms", _) => Some("rooms:sync"),
-        ("ui", "toast") => Some("ui:toast"),
+        ("ui", "toast" | "notify" | "clear_notifications") => Some("ui:toast"),
+        ("ui", "navigate") => Some("navigation:control"),
         ("ui", "emit") => Some("ui:event"),
         ("ui", "open_modal" | "close_modal") => Some("ui:modal"),
         ("ui", "register_theme") => Some("ui:theme"),
         ("ui", "set_style" | "clear_style") => Some("ui:style"),
         ("ui", "set_native_cursors" | "clear_native_cursors") => Some("ui:cursor"),
         ("ui", "register_settings" | "get_settings") => Some("ui:settings"),
+        ("ui", "mount_view" | "unmount_view") => Some("ui:view"),
         (
             "ui",
             "add_button" | "add_sidebar_item" | "add_player_button" | "add_anime_action"
-            | "set_badge",
+            | "add_anime_tab" | "add_episode_tab" | "add_anime_context_item"
+            | "add_episode_context_item" | "add_command" | "update_slot" | "remove_slot"
+            | "set_state" | "get_state" | "set_badge",
         ) => Some("ui:slot"),
+        ("skip", "get_segments" | "list") => Some("skip:read"),
+        ("skip", _) => Some("skip:write"),
+        ("db", "query") => Some("db:read"),
+        ("db", _) => Some("db:write"),
+        ("fs", "read_text" | "list_dir" | "exists") => Some("fs:read"),
+        ("fs", "write_text") => Some("fs:write"),
+        ("ids", _) => Some("ids:resolve"),
         ("http", _) => Some("http:request"),
         _ => None,
     }

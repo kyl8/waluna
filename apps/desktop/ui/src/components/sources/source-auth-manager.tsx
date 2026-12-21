@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import {
 	useCaptureSourceBrowserAuth,
 	useRemoveSourceSession,
@@ -96,7 +95,7 @@ export function SourceAuthManager() {
 				);
 				setAuthErrorBySource((prev) => ({ ...prev, [targetId]: null }));
 				toast.success(
-					`${matchingGroup?.primary.sourceName || targetId} conectado com sucesso`,
+					`${matchingGroup?.primary.sourceName || targetId} conectado`,
 				);
 				queryClient.invalidateQueries({ queryKey: ["sources"] });
 				queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
@@ -212,7 +211,7 @@ export function SourceAuthManager() {
 		setAuthErrorBySource((prev) => ({ ...prev, [status.sourceId]: null }));
 		testAuth.mutate(status.sourceId, {
 			onSuccess: () => {
-				toast.success(`${status.sourceName}: conexão ativa e validada`);
+				toast.success(`${status.sourceName}: conexão ativa`);
 			},
 			onError: (err) => {
 				const message = err instanceof Error ? err.message : String(err);
@@ -236,7 +235,7 @@ export function SourceAuthManager() {
 					...prev,
 					[status.sourceId]: null,
 				}));
-				toast.success(`${status.sourceName} desconectada deste perfil`);
+				toast.success(`${status.sourceName} desconectada`);
 			},
 			onError: (err) => {
 				toast.error(`${status.sourceName}: ${String(err)}`);
@@ -252,7 +251,7 @@ export function SourceAuthManager() {
 		const trimmed = rawSession.trim();
 		const isToken = status.authType === "jwt";
 		if (!trimmed) {
-			toast.error(isToken ? "Cole o token para continuar." : "Cole o cookie para continuar.");
+			toast.error(isToken ? "Cole o token." : "Cole o cookie.");
 			return false;
 		}
 		try {
@@ -262,7 +261,7 @@ export function SourceAuthManager() {
 			});
 			await testAuth.mutateAsync(status.sourceId);
 			setAuthErrorBySource((prev) => ({ ...prev, [status.sourceId]: null }));
-			toast.success(`${status.sourceName}: sessão salva e validada`);
+			toast.success(`${status.sourceName}: sessão salva`);
 			await refetch();
 			return true;
 		} catch (err) {
@@ -278,73 +277,56 @@ export function SourceAuthManager() {
 
 	if (isLoading) {
 		return (
-			<div className="space-y-3" aria-busy="true">
-				<div className="h-24 animate-pulse rounded-xl border border-zinc-900 bg-zinc-950" />
-				<div className="h-36 animate-pulse rounded-xl border border-zinc-900 bg-zinc-950" />
+			<div className="space-y-2" aria-busy="true">
+				<div className="h-20 animate-pulse rounded-xl bg-white/[0.025]" />
+				<div className="h-20 animate-pulse rounded-xl bg-white/[0.025]" />
 			</div>
 		);
 	}
 
 	if (groups.length === 0) {
 		return (
-			<div className="rounded-xl border border-zinc-900 bg-zinc-950 px-6 py-14 text-center text-zinc-500">
-				<KeyRound className="mx-auto mb-3 h-8 w-8 text-zinc-700" />
+			<div className="rounded-xl bg-white/[0.02] px-6 py-14 text-center text-zinc-500">
+				<KeyRound className="mx-auto mb-2.5 size-6 text-zinc-600" />
 				<p className="text-sm font-medium text-zinc-300">
-					Nenhuma source conectável encontrada
-				</p>
-				<p className="mt-1 text-xs text-zinc-600">
-					Instale ou habilite uma source que exija autenticação para gerenciar a
-					sessão aqui.
+					Nenhuma source exige autenticação
 				</p>
 			</div>
 		);
 	}
 
 	return (
-		<div className="sources-reveal space-y-4">
-			<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-900 bg-zinc-950 px-5 py-4">
-				<div className="space-y-1">
-					<div className="flex flex-wrap items-center gap-2.5">
-						<h2 className="text-sm font-semibold text-zinc-100">
-							Contas conectadas neste perfil
-						</h2>
-						<span className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-400">
-							Perfil: {profileId}
-						</span>
-						<span
-							className={cn(
-								"rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-								connectedCount > 0
-									? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-									: "border-zinc-800 bg-zinc-900 text-zinc-500",
-							)}
-						>
-							{connectedCount} de {groups.length}{" "}
-							{groups.length === 1 ? "ativa" : "ativas"}
-						</span>
-					</div>
-					<p className="text-xs text-zinc-500">
-						O login abre integrado no Waluna e renova a sessão automaticamente
-						em segundo plano.
-					</p>
+		<div className="space-y-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-400">
+						Perfil {profileId}
+					</span>
+					<span
+						className={cn(
+							"rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums",
+							connectedCount > 0
+								? "bg-emerald-500/15 text-emerald-300"
+								: "bg-zinc-900 text-zinc-500",
+						)}
+					>
+						{connectedCount}/{groups.length} conectada
+						{connectedCount === 1 ? "" : "s"}
+					</span>
 				</div>
 
-				<Button
+				<button
 					type="button"
-					variant="ghost"
-					size="sm"
 					disabled={isFetching}
 					onClick={() => void refetch()}
-					className="h-8 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/60 hover:text-zinc-100 disabled:opacity-50"
 				>
-					<RefreshCw
-						className={cn("h-3.5 w-3.5", isFetching && "animate-spin")}
-					/>
+					<RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
 					Atualizar
-				</Button>
+				</button>
 			</div>
 
-			<div className="space-y-3">
+			<div className="space-y-2">
 				{groups.map((group) => (
 					<AuthGroupCard
 						key={group.primary.sourceId}
@@ -426,13 +408,13 @@ function AuthGroupCard({
 	const isDesktop = isDesktopRuntime();
 
 	return (
-		<section className="overflow-hidden rounded-xl border border-zinc-900 bg-zinc-950 transition duration-200 hover:border-zinc-800/90">
-			<div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-				<div className="min-w-0 space-y-2">
-					<div className="flex flex-wrap items-center gap-2.5">
+		<section className="overflow-hidden rounded-xl bg-white/[0.025] transition-colors hover:bg-zinc-900/60">
+			<div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+				<div className="min-w-0 flex-1 space-y-1">
+					<div className="flex flex-wrap items-center gap-2">
 						<span
 							className={cn(
-								"h-2.5 w-2.5 shrink-0 rounded-full",
+								"size-2 shrink-0 rounded-full",
 								pending
 									? "animate-pulse bg-amber-400"
 									: primary.connected
@@ -440,27 +422,27 @@ function AuthGroupCard({
 										: "bg-zinc-600",
 							)}
 						/>
-						<h3 className="text-base font-semibold text-zinc-100">
+						<h3 className="truncate text-sm font-semibold text-zinc-100">
 							{primary.sourceName}
 						</h3>
-						<span className="rounded-md border border-zinc-800 bg-zinc-900/90 px-2 py-0.5 text-[11px] font-medium text-zinc-400">
+						<span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
 							{providerLabel}
 						</span>
 						<span
 							className={cn(
-								"inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+								"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
 								pending
-									? "border-amber-500/25 bg-amber-500/10 text-amber-300"
+									? "bg-amber-500/15 text-amber-300"
 									: primary.connected
-										? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-										: "border-zinc-800 bg-zinc-900 text-zinc-500",
+										? "bg-emerald-500/15 text-emerald-300"
+										: "bg-zinc-900 text-zinc-500",
 							)}
 						>
 							{pending ? (
-								"Aguardando login"
+								"Aguardando"
 							) : primary.connected ? (
 								<>
-									<CheckCircle2 className="h-3 w-3" />
+									<CheckCircle2 className="size-3" />
 									Conectado
 								</>
 							) : (
@@ -469,242 +451,213 @@ function AuthGroupCard({
 						</span>
 					</div>
 
-					<p className="max-w-2xl text-xs leading-relaxed text-zinc-400">
-						{primary.connected
-							? isDiscord
-								? "Conta Discord autorizada. Suas buscas e streams nesta extensão estão liberados."
-								: "Sessão ativa neste perfil."
-							: isDiscord
-								? "Conecte sua conta do Discord com 1 clique sem sair do Waluna."
-								: `Faça login para liberar o catálogo e streams de ${primary.sourceName}.`}
-					</p>
-
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+					<div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-500">
 						{sharedSources.length > 0 && (
 							<span className="text-zinc-400">
 								Inclui {sharedSources.map((s) => s.sourceName).join(", ")}
 							</span>
 						)}
 						{primary.connected && lastUsedLabel && (
-							<span>Último uso {lastUsedLabel}</span>
+							<span>Usado {lastUsedLabel}</span>
 						)}
 						{primary.connected && expiresLabel && (
 							<span className={cn(isExpired && "text-amber-300")}>
-								{isExpired
-									? "Token aguardando renovação"
-									: `Token renova ${expiresLabel}`}
+								{isExpired ? "Renovação pendente" : `Renova ${expiresLabel}`}
 							</span>
 						)}
 						{primary.renewFailures > 0 && (
 							<span className="inline-flex items-center gap-1 text-amber-300">
-								<AlertTriangle className="h-3 w-3" />
-								Falha ao renovar ({primary.renewFailures})
+								<AlertTriangle className="size-3" />
+								Falhas ({primary.renewFailures})
 							</span>
 						)}
+						<button
+							type="button"
+							onClick={() => setShowAdvanced((v) => !v)}
+							className="inline-flex items-center gap-1 text-zinc-500 transition hover:text-zinc-200"
+						>
+							Avançado
+							{showAdvanced ? (
+								<ChevronUp className="size-3" />
+							) : (
+								<ChevronDown className="size-3" />
+							)}
+						</button>
 					</div>
 				</div>
 
-				<div className="flex shrink-0 flex-wrap items-center gap-2">
+				<div className="flex shrink-0 flex-wrap items-center gap-1.5">
 					{!primary.connected ? (
 						!pending ? (
-							<Button
+							<button
 								type="button"
-								size="sm"
 								disabled={isBusy}
-								onClick={() => (canOpenLogin ? onConnect() : setShowAdvanced(true))}
-								className="h-9 rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 hover:bg-white"
+								onClick={() =>
+									canOpenLogin ? onConnect() : setShowAdvanced(true)
+								}
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
 							>
 								{starting ? (
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
+									<Loader2 className="size-3.5 animate-spin" />
 								) : isDesktop ? (
-									<AppWindow className="h-3.5 w-3.5" />
+									<AppWindow className="size-3.5" />
 								) : (
-									<ExternalLink className="h-3.5 w-3.5" />
+									<ExternalLink className="size-3.5" />
 								)}
 								{!canOpenLogin
-									? "Importar sessão"
-									: isDiscord ? "Conectar com Discord" : "Conectar conta"}
-							</Button>
+									? "Importar"
+									: isDiscord
+										? "Conectar Discord"
+										: "Conectar"}
+							</button>
 						) : (
 							<>
 								{pending.mode === "desktop-window" ? (
-									<Button
+									<button
 										type="button"
-										size="sm"
 										onClick={onFocusWindow}
-										className="h-9 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-white"
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-white"
 									>
-										<AppWindow className="h-3.5 w-3.5" />
+										<AppWindow className="size-3.5" />
 										Focar janela
-									</Button>
+									</button>
 								) : (
-									<Button
+									<button
 										type="button"
-										size="sm"
 										disabled={isBusy}
 										onClick={onVerifyExternal}
-										className="h-9 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-white"
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
 									>
 										{testing ? (
-											<Loader2 className="h-3.5 w-3.5 animate-spin" />
+											<Loader2 className="size-3.5 animate-spin" />
 										) : (
-											<ShieldCheck className="h-3.5 w-3.5" />
+											<ShieldCheck className="size-3.5" />
 										)}
-										Verificar login
-									</Button>
+										Verificar
+									</button>
 								)}
-								<Button
+								<button
 									type="button"
-									size="sm"
-									variant="ghost"
 									onClick={onCancelPending}
-									className="h-9 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+									className="inline-flex h-8 items-center gap-1 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-100"
 								>
-									<X className="h-3.5 w-3.5" />
+									<X className="size-3.5" />
 									Cancelar
-								</Button>
+								</button>
 							</>
 						)
 					) : (
 						<>
-							<Button
+							<button
 								type="button"
-								size="sm"
-								variant="ghost"
 								disabled={isBusy}
 								onClick={onTest}
-								className="h-8 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 text-xs text-zinc-200 hover:bg-zinc-900"
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800/70 hover:text-zinc-100 disabled:opacity-50"
 							>
 								<RefreshCw
-									className={cn("h-3.5 w-3.5", testing && "animate-spin")}
+									className={cn("size-3.5", testing && "animate-spin")}
 								/>
 								Testar
-							</Button>
-							<Button
+							</button>
+							<button
 								type="button"
-								size="sm"
-								variant="ghost"
 								disabled={isBusy}
-								onClick={() => (canOpenLogin ? onConnect({ switchAccount: true }) : setShowAdvanced(true))}
-								className="h-8 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 text-xs text-zinc-200 hover:bg-zinc-900"
+								onClick={() =>
+									canOpenLogin
+										? onConnect({ switchAccount: true })
+										: setShowAdvanced(true)
+								}
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800/70 hover:text-zinc-100 disabled:opacity-50"
 							>
-								<UserRoundCheck className="h-3.5 w-3.5" />
-								Trocar conta
-							</Button>
-							<Button
+								<UserRoundCheck className="size-3.5" />
+								Trocar
+							</button>
+							<button
 								type="button"
-								size="sm"
-								variant="ghost"
 								disabled={isBusy}
 								onClick={onDisconnect}
-								className="h-8 rounded-lg border border-red-950/70 bg-red-950/20 px-3 text-xs text-red-300 hover:bg-red-950/40 hover:text-red-200"
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-500/10 px-2.5 text-xs font-medium text-red-400 transition hover:bg-red-500/20 hover:text-red-300 disabled:opacity-50"
 							>
 								{removing ? (
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
+									<Loader2 className="size-3.5 animate-spin" />
 								) : (
-									<LogOut className="h-3.5 w-3.5" />
+									<LogOut className="size-3.5" />
 								)}
 								Desconectar
-							</Button>
+							</button>
 						</>
 					)}
 				</div>
 			</div>
 
 			{pending && (
-				<div className="border-t border-zinc-900 bg-zinc-900/40 px-5 py-3 text-xs text-zinc-300">
-					<div className="flex items-center gap-2">
-						<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-300" />
-						<span>{pending.message}</span>
-					</div>
+				<div className="flex items-center gap-2 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+					<Loader2 className="size-3.5 shrink-0 animate-spin" />
+					<span>{pending.message}</span>
 				</div>
 			)}
 
 			{error && (
-				<div className="border-t border-red-950/60 bg-red-950/20 px-5 py-3 text-xs text-red-300">
+				<div className="bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
 					{error}
 				</div>
 			)}
 
-			<div className="border-t border-zinc-900/80 px-5 py-2">
-				<button
-					type="button"
-					onClick={() => setShowAdvanced((v) => !v)}
-					className="inline-flex items-center gap-1.5 py-1 text-[11px] font-medium text-zinc-500 transition hover:text-zinc-300"
-				>
-					{showAdvanced ? (
-						<ChevronUp className="h-3.5 w-3.5" />
-					) : (
-						<ChevronDown className="h-3.5 w-3.5" />
-					)}
-					Opções avançadas
-				</button>
-
-				{showAdvanced && (
-					<div className="mt-2 space-y-3 pb-3 pt-1">
-						{isDesktop && (
-							<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-900 bg-zinc-900/40 px-3 py-2.5">
-								<p className="text-xs text-zinc-400">
-									Caso tenha problema na janela integrada, tente abrir pelo
-									Chrome/Edge do sistema.
-								</p>
-								<Button
-									type="button"
-									size="sm"
-									variant="ghost"
-									disabled={isBusy}
-									onClick={() => onConnect({ forceExternalBrowser: true })}
-									className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-[11px] text-zinc-300 hover:bg-zinc-900"
-								>
-									<ExternalLink className="h-3 w-3" />
-									Abrir navegador externo
-								</Button>
-							</div>
-						)}
-
-						<form
-							onSubmit={async (e) => {
-								e.preventDefault();
-								const ok = await onSaveManualSession(manualSession);
-								if (ok) {
-									setManualSession("");
-									setShowAdvanced(false);
-								}
-							}}
-							className="space-y-2"
-						>
-							<label
-								htmlFor={`manual-cookie-${primary.sourceId}`}
-								className="block text-[11px] font-medium text-zinc-500"
+			{showAdvanced && (
+				<div className="space-y-3 bg-zinc-950/60 px-4 py-3.5">
+					{isDesktop && canOpenLogin && (
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<span className="text-xs text-zinc-500">
+								Problemas na janela integrada?
+							</span>
+							<button
+								type="button"
+								disabled={isBusy}
+								onClick={() => onConnect({ forceExternalBrowser: true })}
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
 							>
-								{isToken ? "Importar token de acesso" : "Importar cookie de sessão"}
-							</label>
-							<div className="flex flex-col gap-2 sm:flex-row">
-								<input
-									id={`manual-cookie-${primary.sourceId}`}
-									type="password"
-									value={manualSession}
-									onChange={(e) => setManualSession(e.target.value)}
-									placeholder={isToken ? "Token da source" : "nome=valor"}
-									className="h-8 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
-								/>
-								<Button
-									type="submit"
-									size="sm"
-									disabled={isBusy || !manualSession.trim()}
-									className="h-8 rounded-md bg-zinc-800 px-3 text-xs text-zinc-200 hover:bg-zinc-700"
-								>
-									{savingManual ? (
-										<Loader2 className="h-3.5 w-3.5 animate-spin" />
-									) : (
-										"Salvar e testar"
-									)}
-								</Button>
-							</div>
-						</form>
-					</div>
-				)}
-			</div>
+								<ExternalLink className="size-3.5" />
+								Navegador externo
+							</button>
+						</div>
+					)}
+
+					<form
+						onSubmit={async (e) => {
+							e.preventDefault();
+							const ok = await onSaveManualSession(manualSession);
+							if (ok) {
+								setManualSession("");
+								setShowAdvanced(false);
+							}
+						}}
+						className="flex flex-col gap-2 sm:flex-row"
+					>
+						<input
+							id={`manual-cookie-${primary.sourceId}`}
+							type="password"
+							value={manualSession}
+							onChange={(e) => setManualSession(e.target.value)}
+							placeholder={
+								isToken ? "Colar token de acesso" : "Colar cookie (nome=valor)"
+							}
+							aria-label={isToken ? "Token de acesso" : "Cookie de sessão"}
+							className="h-9 flex-1 rounded-lg bg-zinc-900/80 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:bg-zinc-900 focus:outline-none"
+						/>
+						<button
+							type="submit"
+							disabled={isBusy || !manualSession.trim()}
+							className="inline-flex h-9 items-center justify-center rounded-lg bg-zinc-800 px-3.5 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+						>
+							{savingManual ? (
+								<Loader2 className="size-3.5 animate-spin" />
+							) : (
+								"Salvar e testar"
+							)}
+						</button>
+					</form>
+				</div>
+			)}
 		</section>
 	);
 }

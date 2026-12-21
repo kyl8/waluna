@@ -369,9 +369,56 @@ export function useWatchMediaData({
 	}, [torrentMediaResolved, torrentOperationId]);
 
 	const [selectedQuality, setSelectedQuality] = useState("auto");
+	const [selectedSourceAudio, setSelectedSourceAudio] = useState<string>("");
 	const [qualityResumeTime, setQualityResumeTime] = useState<number | null>(
 		null,
 	);
+
+	const sourceAudioEntries = useMemo(() => {
+		const byLabel = new Map<
+			string,
+			{ id: string; label: string; url: string; streamType?: string }
+		>();
+		for (const stream of streamData?.streams ?? []) {
+			if (!stream?.url) continue;
+			const rawHint = String(
+				(stream.raw as { audio?: string } | undefined)?.audio ||
+					stream.title ||
+					stream.quality ||
+					"",
+			);
+			const isDub = /\bdub(?:lado)?\b/i.test(rawHint);
+			const isLeg = /\bleg(?:endado)?\b/i.test(rawHint);
+			if (!isDub && !isLeg) continue;
+			const label = isDub ? "Dublado" : "Legendado";
+			const id = isDub ? "dublado" : "legendado";
+			if (!byLabel.has(id)) {
+				byLabel.set(id, {
+					id,
+					label,
+					url: stream.url.trim(),
+					streamType: stream.streamType,
+				});
+			}
+		}
+		return byLabel.size > 1 ? [...byLabel.values()] : [];
+	}, [streamData?.streams]);
+
+	const sourceAudioOptions = useMemo(
+		() =>
+			sourceAudioEntries.map((entry) => ({
+				id: entry.id,
+				label: entry.label,
+				language: "",
+			})),
+		[sourceAudioEntries],
+	);
+
+	const activeSourceAudioId =
+		selectedSourceAudio &&
+		sourceAudioEntries.some((entry) => entry.id === selectedSourceAudio)
+			? selectedSourceAudio
+			: (sourceAudioEntries[0]?.id ?? "");
 
 	const animeQualities = useMemo((): QualityLevel[] => {
 		const byUrl = new Map<string, QualityLevel>();
@@ -386,6 +433,13 @@ export function useWatchMediaData({
 			if (!cleanUrl || byUrl.has(cleanUrl)) return;
 			const height =
 				parseQualityHeight(rawLabel) || parseQualityHeight(titleHint || "");
+			if (
+				height === 0 &&
+				/\b(dublado|legendado|dub|leg)\b/i.test(rawLabel)
+			) {
+				// Audio variants (e.g. "Dublado (Alt)") belong to audio selection, not video quality.
+				return;
+			}
 			if (height === 0 && isContainerOnlyQuality(rawLabel)) {
 				// Avoid labeling a single container file (e.g. "MKV" / "MP4") as a video quality.
 				byUrl.set(cleanUrl, {
@@ -440,6 +494,7 @@ export function useWatchMediaData({
 
 	useEffect(() => {
 		setSelectedQuality("auto");
+		setSelectedSourceAudio("");
 		setQualityResumeTime(null);
 	}, [routeId, source, targetEpisodeNumber, streamData?.url]);
 
@@ -565,6 +620,17 @@ export function useWatchMediaData({
 	}, [playerEpisodes, currentEpisodeNumber]);
 
 	const activeStreamChoice = useMemo(() => {
+		if (activeSourceAudioId) {
+			const audioMatch = sourceAudioEntries.find(
+				(entry) => entry.id === activeSourceAudioId,
+			);
+			if (audioMatch?.url && selectedQuality === "auto") {
+				return {
+					url: audioMatch.url,
+					streamType: audioMatch.streamType || streamData?.streamType,
+				};
+			}
+		}
 		if (selectedQuality !== "auto") {
 			const matched = animeQualities.find(
 				(item) => item.id === selectedQuality && item.url,
@@ -581,11 +647,30 @@ export function useWatchMediaData({
 			streamType: streamData?.streamType,
 		};
 	}, [
+		activeSourceAudioId,
 		animeQualities,
 		selectedQuality,
+		sourceAudioEntries,
 		streamData?.streamType,
 		streamData?.url,
 	]);
+
+	const selectSourceAudio = useCallback(
+		(audioId: string, currentTimeSeconds: number) => {
+			const nextEntry = sourceAudioEntries.find((entry) => entry.id === audioId);
+			setSelectedSourceAudio(audioId);
+			setSelectedQuality("auto");
+			if (
+				nextEntry?.url &&
+				nextEntry.url !== activeStreamChoice.url &&
+				Number.isFinite(currentTimeSeconds) &&
+				currentTimeSeconds > 0
+			) {
+				setQualityResumeTime(currentTimeSeconds);
+			}
+		},
+		[activeStreamChoice.url, sourceAudioEntries],
+	);
 
 	const selectQuality = useCallback(
 		(qualityId: string, currentTimeSeconds: number) => {
@@ -701,6 +786,9 @@ export function useWatchMediaData({
 		playerEpisodeIndex,
 		playerSubtitles,
 		playerAudioTracks: EMPTY_AUDIO_TRACKS,
+		sourceAudioOptions,
+		selectedSourceAudio: activeSourceAudioId,
+		selectSourceAudio,
 		playerQualities: isTorrent ? EMPTY_QUALITIES : animeQualities,
 		selectedQuality,
 		selectQuality,

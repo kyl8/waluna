@@ -33,9 +33,11 @@ const TTL_CALENDAR: Duration = Duration::from_secs(30 * 60);
 const TTL_SEARCH: Duration = Duration::from_secs(15 * 60);
 const TTL_EPISODES: Duration = Duration::from_secs(60 * 60);
 const TTL_GENRES: Duration = Duration::from_secs(6 * 60 * 60);
-const ENRICHMENT_CACHE_VERSION: &str = "waluna_v16";
-const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] =
-    &["waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11", "waluna_v10", "waluna_v9", "waluna_v8"];
+const ENRICHMENT_CACHE_VERSION: &str = "waluna_v17";
+const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] = &[
+    "waluna_v16", "waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11", "waluna_v10",
+    "waluna_v9", "waluna_v8",
+];
 const OUTAGE_CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Try to get a cached response. Returns body with cached=true flag.
@@ -787,7 +789,7 @@ pub async fn get_anime_detail(
     if let Some(mut cached) = metadata_cache::get::<AnimeDetailResponse>(&key, ttls.merged).await {
         cached.cached = true;
         let json_value = serde_json::to_value(&cached).unwrap_or(json!({"ok": false}));
-        return Ok(Json(json_value));
+        return Ok(Json(apply_metadata_filter(id, json_value).await));
     }
 
     let lock = request_lock(format!("merged-anime:{key}")).await;
@@ -795,7 +797,7 @@ pub async fn get_anime_detail(
     if let Some(mut cached) = metadata_cache::get::<AnimeDetailResponse>(&key, ttls.merged).await {
         cached.cached = true;
         let json_value = serde_json::to_value(&cached).unwrap_or(json!({"ok": false}));
-        return Ok(Json(json_value));
+        return Ok(Json(apply_metadata_filter(id, json_value).await));
     }
 
     let client = AnilistClient::new().await;
@@ -853,7 +855,7 @@ pub async fn get_anime_detail(
 
     metadata_cache::set(&key, &response, ttls.merged).await;
     let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
-    Ok(Json(json_val))
+    Ok(Json(apply_metadata_filter(id, json_val).await))
 }
 
 /// GET /anime/:id/episodes
@@ -909,7 +911,7 @@ pub async fn get_episodes(
     // Normalize AniZip's TVDB arc-based season splits so long-running anime
     // (e.g. Naruto Shippuden, One Piece) use continuous episode numbers (1..N)
     // instead of resetting to 1 on every arc/season tab.
-    normalize_continuous_anime_episodes(&mut episodes);
+    normalize_continuous_anime_episodes(&mut episodes, anime_type_hint);
 
     let episodes_ttl = if episodes.iter().any(|ep| ep.source.translated) {
         TTL_EPISODES
@@ -930,10 +932,59 @@ pub async fn get_episodes(
 
     let json_val = serde_json::to_value(&response).unwrap_or(json!({"ok": false}));
     cache_set(&key, &json_val, episodes_ttl).await;
-    Ok(Json(json_val))
+    Ok(Json(apply_episodes_filter(id, json_val).await))
 }
 
-fn normalize_continuous_anime_episodes(episodes: &mut [crate::domain::models::Episode]) {
+async fn apply_metadata_filter(anime_id: i32, payload: serde_json::Value) -> serde_json::Value {
+    let Some(bus) = crate::plugins::global_hook_bus() else {
+        return payload;
+    };
+    if !bus.has_interceptors("filter_metadata") {
+        return payload;
+    }
+    let mut ctx = crate::plugins::PluginContext::default_for_test();
+    ctx.anime = Some(json!({ "anilistId": anime_id }));
+    match bus
+        .intercept(
+            "filter_metadata",
+            ctx,
+            payload.clone(),
+            crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+        )
+        .await
+    {
+        crate::plugins::InterceptResult::Continue(next) => next,
+        crate::plugins::InterceptResult::Cancelled => payload,
+    }
+}
+
+async fn apply_episodes_filter(anime_id: i32, payload: serde_json::Value) -> serde_json::Value {
+    let Some(bus) = crate::plugins::global_hook_bus() else {
+        return payload;
+    };
+    if !bus.has_interceptors("filter_episodes") {
+        return payload;
+    }
+    let mut ctx = crate::plugins::PluginContext::default_for_test();
+    ctx.anime = Some(json!({ "anilistId": anime_id }));
+    match bus
+        .intercept(
+            "filter_episodes",
+            ctx,
+            payload.clone(),
+            crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+        )
+        .await
+    {
+        crate::plugins::InterceptResult::Continue(next) => next,
+        crate::plugins::InterceptResult::Cancelled => payload,
+    }
+}
+
+fn normalize_continuous_anime_episodes(
+    episodes: &mut [crate::domain::models::Episode],
+    anime_type_hint: &str,
+) {
     let mut seasons = std::collections::HashSet::new();
     let mut seen_numbers = std::collections::HashSet::new();
     let mut has_duplicate_numbers = false;
@@ -969,6 +1020,13 @@ fn normalize_continuous_anime_episodes(episodes: &mut [crate::domain::models::Ep
             .cmp(&b.number)
             .then_with(|| a.absolute_number.cmp(&b.absolute_number))
     });
+
+    let is_standalone_short = !anime_type_hint.eq_ignore_ascii_case("TV") || episodes.len() <= 3;
+    if is_standalone_short && episodes.first().is_some_and(|first| first.number > 1) {
+        for (idx, ep) in episodes.iter_mut().enumerate() {
+            ep.number = (idx + 1) as i32;
+        }
+    }
 }
 
 fn anime_detail_from_summary(summary: &AnimeSummary) -> AnimeDetail {
@@ -1050,10 +1108,11 @@ mod tests {
     #[test]
     fn stale_cache_candidates_include_compatible_response_versions() {
         assert_eq!(
-            stale_cache_candidates("v2:trending:waluna_v16:auto:1:12"),
+            stale_cache_candidates("v2:trending:waluna_v17:auto:1:12"),
             vec![
+                "v2:trending:waluna_v17:auto:1:12",
+                "v2:trending:waluna_v17:auto:1",
                 "v2:trending:waluna_v16:auto:1:12",
-                "v2:trending:waluna_v16:auto:1",
                 "v2:trending:waluna_v15:auto:1:12",
                 "v2:trending:waluna_v14:auto:1:12",
                 "v2:trending:waluna_v13:auto:1:12",
@@ -1061,6 +1120,7 @@ mod tests {
                 "v2:trending:waluna_v10:auto:1:12",
                 "v2:trending:waluna_v9:auto:1:12",
                 "v2:trending:waluna_v8:auto:1:12",
+                "v2:trending:waluna_v16:auto:1",
                 "v2:trending:waluna_v15:auto:1",
                 "v2:trending:waluna_v14:auto:1",
                 "v2:trending:waluna_v13:auto:1",
@@ -1103,7 +1163,7 @@ mod tests {
             mk_ep(1, 2, 2, "Ep 2"),
         ];
 
-        normalize_continuous_anime_episodes(&mut eps);
+        normalize_continuous_anime_episodes(&mut eps, "TV");
 
         let numbers: Vec<i32> = eps.iter().map(|ep| ep.number).collect();
         assert_eq!(numbers, vec![1, 2, 9, 31]);

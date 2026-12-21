@@ -1,6 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Episode } from "@/components/player/player-types";
+import { resolveNextEpisode } from "@/components/player/utils/next-episode";
+import { resolveClearLogo } from "@/lib/artwork";
+import { getSettings } from "@/lib/settings";
+import { usePlayerSession } from "../context/player-session-store";
 import type { WatchSearch } from "../types/watch-types";
 import { getLibraryEpisodeTitle } from "../utils/watch-progress-utils";
 import { useWatchMediaData } from "./use-watch-media-data";
@@ -14,6 +18,7 @@ interface UseWatchScreenArgs {
 
 export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 	const navigate = useNavigate();
+	const playerSession = usePlayerSession();
 	const [episodePickerTarget, setEpisodePickerTarget] =
 		useState<Episode | null>(null);
 	const media = useWatchMediaData({
@@ -82,22 +87,36 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 				nextSourceEpisode = undefined;
 			}
 		}
+		const nextSearch: WatchSearch = {
+			...search,
+			ep: episode.number,
+			sourceEpisode: nextSourceEpisode,
+		};
+		if (playerSession && playerSession.mode !== "full") {
+			playerSession.updateSessionSearch(nextSearch);
+			return;
+		}
+		playerSession?.updateSessionSearch(nextSearch);
 		navigate({
-			search: {
-				...search,
-				ep: episode.number,
-				sourceEpisode: nextSourceEpisode,
-			} as never,
+			to: "/watch/$id",
+			params: { id: routeId },
+			search: nextSearch as never,
+			replace: true,
 		});
 	};
 	const openNextEpisode = () => {
-		const nextEp = media.playerEpisodes[media.playerEpisodeIndex + 1];
-		if (nextEp) openEpisodeSource(nextEp);
+		const resolved = resolveNextEpisode(
+			media.playerEpisodes,
+			media.playerEpisodeIndex,
+			{ skipFillers: getSettings().playback.skipFillers },
+		);
+		if (resolved) openEpisodeSource(resolved.episode);
 	};
 	const title = media.isTorrent
 		? source.sourceAnimeTitle || search.name || "Unknown Anime"
 		: media.anime?.title || search.animeTitle || search.name || "Unknown Anime";
 	const subtitle = getWatchSubtitle(search, media);
+	const logo = resolveClearLogo(media.anime?.artwork?.logo, media.anime?.logo);
 
 	return {
 		...media,
@@ -106,6 +125,7 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 		episodePickerTarget,
 		closeEpisodePicker: () => setEpisodePickerTarget(null),
 		goBack: () => {
+			playerSession?.closeSession({ navigateAway: false });
 			const infoId = search.animeId || (!media.isTorrent ? routeId : "");
 			if (infoId) {
 				navigate({
@@ -123,6 +143,7 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 		search,
 		subtitle,
 		title,
+		logo,
 	};
 }
 

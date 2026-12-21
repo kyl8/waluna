@@ -6,6 +6,7 @@ import type { PluginInfo } from "@/server/plugins";
 import { PluginCard } from "./PluginCard";
 
 vi.mock("@/hooks/usePlugins", () => ({
+	useApprovePlugin: () => ({ mutate: vi.fn(), isPending: false }),
 	useEnablePlugin: () => ({ mutate: vi.fn(), isPending: false }),
 	useDisablePlugin: () => ({ mutate: vi.fn(), isPending: false }),
 	useRunPluginSchedule: () => ({ mutate: vi.fn(), isPending: false }),
@@ -105,6 +106,12 @@ describe("PluginCard overhaul", () => {
 		];
 		renderCard(<PluginCard plugin={makePlugin()} />);
 		expect(screen.getByText("Configurar")).toBeTruthy();
+		expect(screen.queryByText("Erros/Logs")).toBeNull();
 		mockSettingsSchemas = [];
+	});
+
+	it("shows Erros/Logs only when plugin has logs or errors", () => {
+		renderCard(<PluginCard plugin={makePlugin({ hasLogs: true })} />);
+		expect(screen.getByText("Erros/Logs")).toBeTruthy();
 	});
 });

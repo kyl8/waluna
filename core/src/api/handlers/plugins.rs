@@ -30,12 +30,17 @@ pub fn plugins_router(manager: PluginManager) -> Router {
         .route("/", get(list_plugins).post(create_unsupported))
         .route("/reload", post(reload_plugins))
         .route("/ui", get(get_plugin_ui_slots))
+        .route("/skip-segments", get(get_skip_segments))
         .route("/context/update", post(context_update))
+        .route("/playback/prepare", post(playback_prepare))
         .route("/:id/avatars/*path", get(get_plugin_avatar_asset))
         .route("/:id/assets/*path", get(get_plugin_asset))
+        .route("/:id/view/*path", get(get_plugin_view_asset))
+        .route("/:id/trigger", post(trigger_plugin_action))
         .route("/:id", get(get_plugin))
         .route("/:id/enable", post(enable_plugin))
         .route("/:id/disable", post(disable_plugin))
+        .route("/:id/approve", post(approve_plugin))
         .route("/:id/logs", get(get_plugin_logs).delete(clear_plugin_logs))
         .route(
             "/:id/storage",
@@ -52,6 +57,12 @@ pub fn plugins_router(manager: PluginManager) -> Router {
 }
 
 fn plugin_to_payload(manager: &PluginManager, plugin: &crate::plugins::LoadedPlugin) -> Value {
+    let mem_logs =
+        crate::infra::extension_logs::global_extension_logs().count("plugin", &plugin.manifest.id);
+    let file_has_logs = std::fs::metadata(&plugin.log_path)
+        .map(|meta| meta.len() > 0)
+        .unwrap_or(false);
+    let has_logs = mem_logs > 0 || file_has_logs || plugin.last_error.is_some();
     json!({
         "id": plugin.manifest.id,
         "name": plugin.manifest.name,
@@ -61,7 +72,13 @@ fn plugin_to_payload(manager: &PluginManager, plugin: &crate::plugins::LoadedPlu
         "enabled": plugin.manifest.enabled,
         "runtimeStatus": plugin.runtime_status,
         "lastError": plugin.last_error,
+        "hasLogs": has_logs,
         "permissions": plugin.manifest.permissions,
+        "permissionsHash": plugin.manifest.permissions_hash(),
+        "platforms": plugin.manifest.platforms,
+        "priority": plugin.manifest.priority,
+        "allow": plugin.manifest.allow,
+        "unsafeFlags": plugin.manifest.unsafe_flags,
         "hooks": plugin.manifest.hooks,
         "entry": plugin.manifest.entry,
         "pluginDir": plugin.plugin_dir,
@@ -203,6 +220,100 @@ async fn plugin_asset_etag(file_path: &FsPath) -> Option<String> {
     Some(format!("\"{}-{}\"", metadata.len(), modified))
 }
 
+async fn get_plugin_view_asset(
+    State(manager): State<PluginManager>,
+    Path((id, path)): Path<(String, String)>,
+) -> axum::response::Response {
+    let Some(plugin) = manager.get_plugin(&id).await else {
+        return not_found(&id);
+    };
+    if !plugin.manifest.enabled {
+        return not_found(&id);
+    }
+    let requested = FsPath::new(&path);
+    if requested.as_os_str().is_empty()
+        || requested.is_absolute()
+        || requested
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return bad_request("invalid plugin view path");
+    }
+    let ext = requested
+        .extension()
+        .and_then(|v| v.to_str())
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(ext.as_str(), "lua" | "luau")
+        || path.eq_ignore_ascii_case("plugin.json")
+        || path.eq_ignore_ascii_case("plugin.db")
+    {
+        return (StatusCode::FORBIDDEN, "forbidden plugin view file").into_response();
+    }
+    let file_path = plugin.plugin_dir.join(requested);
+    let Ok(bytes) = tokio::fs::read(&file_path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let content_type = content_type_for_asset(&file_path);
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; object-src 'none'; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* tauri://localhost https://tauri.localhost",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn get_skip_segments(State(manager): State<PluginManager>) -> impl IntoResponse {
+    let segments = manager
+        .services()
+        .player_state
+        .as_ref()
+        .map(|p| p.list_skip_segments())
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "data": segments }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TriggerPluginRequest {
+    #[serde(default)]
+    hook: Option<String>,
+    #[serde(default)]
+    event: Option<String>,
+    #[serde(default)]
+    payload: Option<Value>,
+    #[serde(default)]
+    anime: Option<Value>,
+    #[serde(default)]
+    episode: Option<Value>,
+}
+
+async fn trigger_plugin_action(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Json(body): Json<TriggerPluginRequest>,
+) -> impl IntoResponse {
+    let hook = body
+        .hook
+        .or(body.event)
+        .unwrap_or_else(|| "on_ui_action".to_string());
+    let mut ctx = PluginContext::default_for_test();
+    ctx.anime = body.anime;
+    ctx.episode = body.episode;
+    let payload = body.payload.unwrap_or_else(|| json!({}));
+    match manager.execute_test_hook(&id, &hook, ctx, payload).await {
+        Ok(result) => Json(json!({ "ok": true, "pluginId": id, "hook": hook, "result": result }))
+            .into_response(),
+        Err(err) => Json(json!({ "ok": false, "pluginId": id, "hook": hook, "error": err }))
+            .into_response(),
+    }
+}
+
 async fn get_plugin_ui_slots(State(manager): State<PluginManager>) -> impl IntoResponse {
     let Some(registry) = manager.services().ui_registry.as_ref() else {
         return Json(json!({
@@ -211,13 +322,17 @@ async fn get_plugin_ui_slots(State(manager): State<PluginManager>) -> impl IntoR
             "data": Vec::<Value>::new(),
             "settings": Vec::<Value>::new(),
             "styles": Vec::<Value>::new(),
+            "views": Vec::<Value>::new(),
+            "state": {},
         }))
         .into_response();
     };
-    let (slots, settings, styles) = tokio::join!(
+    let (slots, settings, styles, views, state) = tokio::join!(
         registry.list_slots(),
         registry.list_settings_schemas(),
-        registry.list_styles()
+        registry.list_styles(),
+        registry.list_views(),
+        registry.list_state(),
     );
     Json(json!({
         "ok": true,
@@ -225,6 +340,8 @@ async fn get_plugin_ui_slots(State(manager): State<PluginManager>) -> impl IntoR
         "data": slots,
         "settings": settings,
         "styles": styles,
+        "views": views,
+        "state": state,
     }))
     .into_response()
 }
@@ -279,6 +396,17 @@ async fn disable_plugin(
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     match manager.set_plugin_enabled(&id, false).await {
+        Ok(plugin) => Json(json!({ "ok": true, "data": plugin_to_payload(&manager, &plugin) }))
+            .into_response(),
+        Err(err) => bad_request(err),
+    }
+}
+
+async fn approve_plugin(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match manager.approve_plugin(&id).await {
         Ok(plugin) => Json(json!({ "ok": true, "data": plugin_to_payload(&manager, &plugin) }))
             .into_response(),
         Err(err) => bad_request(err),
@@ -347,6 +475,7 @@ async fn clear_plugin_logs(
     State(manager): State<PluginManager>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
+    crate::infra::extension_logs::global_extension_logs().clear("plugin", &id);
     match manager.clear_plugin_logs(&id) {
         Ok(()) => Json(json!({ "ok": true, "pluginId": id })).into_response(),
         Err(err) => bad_request(err),
@@ -510,27 +639,62 @@ async fn context_update(
         provider.update_page(page.clone());
     }
 
+    let mut payload = json!({
+        "type": body.event_type,
+        "playback": body.playback,
+        "anime": body.anime,
+        "episode": body.episode,
+        "stream": body.stream,
+        "page": body.page,
+    });
+
+    if body.event_type.as_deref() == Some("playback:start")
+        && manager.hook_bus().has_interceptors("filter_playback")
+    {
+        let mut ctx = PluginContext::default_for_test();
+        ctx.player = body.playback.clone();
+        ctx.anime = body.anime.clone();
+        ctx.episode = body.episode.clone();
+        ctx.stream = body.stream.clone();
+        match manager
+            .hook_bus()
+            .intercept(
+                "filter_playback",
+                ctx,
+                payload.clone(),
+                crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+            )
+            .await
+        {
+            crate::plugins::InterceptResult::Continue(next) => {
+                if let Some(segs) = next.get("skipSegments").cloned() {
+                    if let Ok(parsed) =
+                        serde_json::from_value::<Vec<crate::plugins::services::SkipSegment>>(segs)
+                    {
+                        provider.set_skip_segments("filter_playback", parsed);
+                    }
+                }
+                payload = next;
+            }
+            crate::plugins::InterceptResult::Cancelled => {
+                return Json(json!({ "ok": false, "cancelled": true })).into_response();
+            }
+        }
+    }
+
     // Disparar hook somente se houver algum plugin habilitado inscrito (ou consumidor no bus).
     if let Some(event_type) = &body.event_type {
         let hook_name = event_type_to_hook(event_type);
         if manager.has_hook_subscriber(&hook_name).await || manager.hook_bus().receiver_count() > 0 {
             let mut ctx = PluginContext::default_for_test();
-            ctx.player = body.playback.clone();
-            ctx.anime = body.anime.clone();
-            ctx.episode = body.episode.clone();
-            ctx.stream = body.stream.clone();
-
-            let payload = json!({
-                "type": event_type,
-                "playback": body.playback,
-                "anime": body.anime,
-                "episode": body.episode,
-                "stream": body.stream,
-                "page": body.page,
-            });
+            ctx.player = payload.get("playback").cloned();
+            ctx.anime = payload.get("anime").cloned();
+            ctx.episode = payload.get("episode").cloned();
+            ctx.stream = payload.get("stream").cloned();
 
             tokio::spawn({
                 let manager = manager.clone();
+                let payload = payload.clone();
                 async move {
                     manager.emit_hook(&hook_name, ctx, payload).await;
                 }
@@ -538,7 +702,44 @@ async fn context_update(
         }
     }
 
-    Json(json!({ "ok": true })).into_response()
+    Json(json!({ "ok": true, "data": payload })).into_response()
+}
+
+async fn playback_prepare(
+    State(manager): State<PluginManager>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let mut ctx = PluginContext::default_for_test();
+    ctx.anime = body.get("anime").cloned();
+    ctx.episode = body.get("episode").cloned();
+    ctx.stream = body.get("stream").cloned();
+    match manager
+        .hook_bus()
+        .intercept(
+            "filter_playback",
+            ctx,
+            body,
+            crate::plugins::hook_bus::DEFAULT_INTERCEPT_TIMEOUT_MS,
+        )
+        .await
+    {
+        crate::plugins::InterceptResult::Continue(data) => {
+            if let (Some(provider), Some(segs)) = (
+                manager.services().player_state.as_ref(),
+                data.get("skipSegments").cloned(),
+            ) {
+                if let Ok(parsed) =
+                    serde_json::from_value::<Vec<crate::plugins::services::SkipSegment>>(segs)
+                {
+                    provider.set_skip_segments("filter_playback", parsed);
+                }
+            }
+            Json(json!({ "ok": true, "cancelled": false, "data": data })).into_response()
+        }
+        crate::plugins::InterceptResult::Cancelled => {
+            Json(json!({ "ok": false, "cancelled": true })).into_response()
+        }
+    }
 }
 
 /// Mapeia event_type do frontend para nome de hook Lua.

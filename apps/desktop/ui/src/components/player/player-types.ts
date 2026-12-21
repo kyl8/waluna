@@ -7,6 +7,8 @@ export interface Episode {
 	duration?: string;
 	airDate?: string;
 	score?: number;
+	filler?: boolean;
+	isFiller?: boolean;
 	numberDisplay?: string;
 	sourceEpisode?: import("@/server/streams").SourceEpisodeItem;
 }

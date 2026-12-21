@@ -30,33 +30,33 @@ export function EpisodeRow({
 			aria-pressed={loading || isDirectory ? undefined : Boolean(selected)}
 			title={fileName}
 			className={cn(
-				"group my-0.5 flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors",
-				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-500",
-				selected ? "bg-zinc-800/80" : "hover:bg-zinc-800/50",
+				"group my-0.5 flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-[color,background-color] duration-150",
+				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/25",
+				selected ? "bg-white/[0.09]" : "hover:bg-white/[0.045]",
 			)}
 		>
 			<span
 				className={cn(
-					"flex size-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold",
+					"flex size-7 shrink-0 items-center justify-center rounded-md text-xs font-semibold transition-colors",
 					selected
-						? "bg-zinc-700 text-white"
-						: "bg-zinc-900 text-zinc-500 group-hover:text-zinc-300",
+						? "bg-white/[0.14] text-white"
+						: "bg-white/[0.05] text-zinc-500 group-hover:text-zinc-200",
 				)}
 			>
 				{loading ? (
-					<Skeleton width={36} height={36} borderRadius={8} />
+					<Skeleton width={28} height={28} borderRadius={6} />
 				) : isDirectory ? (
-					<Folder className="size-4" />
+					<Folder className="size-3.5" />
 				) : (
-					<span className="tabular-nums">{number || "—"}</span>
+					<span className="tabular-nums">{number || "-"}</span>
 				)}
 			</span>
 			<span className="min-w-0 flex-1">
-				<span className="line-clamp-1 text-sm font-semibold leading-tight text-white">
+				<span className="line-clamp-1 text-[13px] font-medium leading-tight text-zinc-100">
 					{loading ? <Skeleton width="45%" /> : title || `Episódio ${number}`}
 				</span>
 				{(loading || detail) && (
-					<span className="mt-0.5 block truncate text-xs text-zinc-400">
+					<span className="mt-0.5 block truncate text-[11px] text-zinc-500">
 						{loading ? <Skeleton width="68%" /> : detail}
 					</span>
 				)}
@@ -64,11 +64,11 @@ export function EpisodeRow({
 			{isDirectory && !loading && (
 				<ChevronRight
 					aria-hidden="true"
-					className="size-4 shrink-0 text-zinc-400"
+					className="size-4 shrink-0 text-zinc-500"
 				/>
 			)}
 			{selected && !loading && !isDirectory && (
-				<Check aria-hidden="true" className="size-4 shrink-0 text-zinc-200" />
+				<Check aria-hidden="true" className="size-3.5 shrink-0 text-zinc-200" />
 			)}
 		</button>
 	);

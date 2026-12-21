@@ -1,14 +1,52 @@
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
-import { Copy, Cpu, MemoryStick, Minus, Server, Square, Thermometer, X } from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
-import { pickNetworkAddress, useNetworkAddresses } from "@/hooks/useNetworkAddresses";
+import {
+	Bell,
+	Copy,
+	Cpu,
+	MemoryStick,
+	Minus,
+	Server,
+	Square,
+	Thermometer,
+	X,
+} from "lucide-react";
+import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import {
+	pickNetworkAddress,
+	useNetworkAddresses,
+} from "@/hooks/useNetworkAddresses";
 import {
 	type AppearancePreferences,
 	getAppearancePreferences,
+	getTopBarItemPosition,
+	isTopBarMetricItemId,
+	placeTopBarItemAtCenter,
+	type TopBarItemId,
 	type TopBarPreferences,
 	type TopBarSlot,
+	updateAppearancePreferences,
 } from "@/lib/settings";
+import {
+	getTopBarDropGeometry,
+	getTopBarDropPinnedPositions,
+	getTopBarSlotForX,
+	layoutTopBarItems,
+	resolveTopBarDropPlacement,
+	type TopBarDropGeometry,
+	type TopBarDropLanding,
+	type TopBarDropPlacement,
+	type TopBarItemBox,
+	type TopBarLayoutItem,
+} from "@/lib/top-bar-drag";
+import { cn } from "@/lib/utils";
+import { TopBarNotifications } from "./TopBarNotifications";
 
 type WindowAction = "minimize" | "maximize" | "close";
 type WalunaDesktopWindow = Window & {
@@ -21,6 +59,31 @@ interface SystemMetricsSnapshot {
 	cpuPercent?: number | null;
 	cpuGhz?: number | null;
 	temperatureC?: number | null;
+}
+
+interface TopBarDropGuides {
+	left: number;
+	dividerLeft: number;
+	dividerRight: number;
+	right: number;
+	center: number;
+}
+
+interface TopBarDragState {
+	itemId: TopBarItemId;
+	targetSlot: TopBarSlot;
+	guides: TopBarDropGuides;
+	landing: TopBarDropLanding;
+	ghostWidth: number;
+	ghostHeight: number;
+	ghostX: number;
+	ghostY: number;
+}
+
+interface TopBarLayoutState {
+	boxes: Partial<Record<TopBarItemId, TopBarItemBox>>;
+	originLeft: number;
+	originTop: number;
 }
 
 const WEEKDAYS_PT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"] as const;
@@ -38,6 +101,9 @@ const MONTHS_PT = [
 	"nov",
 	"dez",
 ] as const;
+
+const DRAG_ACTIVATION_PX = 4;
+const LAYOUT_EPSILON = 0.25;
 
 function formatTopBarClock(now: Date): { date: string; time: string } {
 	const weekday = WEEKDAYS_PT[now.getDay()];
@@ -60,9 +126,47 @@ export function WindowControls() {
 	);
 	const [clock, setClock] = useState(() => formatTopBarClock(new Date()));
 	const [metrics, setMetrics] = useState<SystemMetricsSnapshot | null>(null);
-	const { data: networkAddresses } = useNetworkAddresses(desktop && topBar.serverEnabled);
+	const [dragState, setDragState] = useState<TopBarDragState | null>(null);
+	const [layoutState, setLayoutState] = useState<TopBarLayoutState | null>(
+		null,
+	);
+	const layoutRef = useRef<TopBarLayoutState | null>(null);
+	layoutRef.current = layoutState;
+	const barRef = useRef<HTMLDivElement>(null);
+	const controlsRef = useRef<HTMLDivElement>(null);
+	const topBarRef = useRef(topBar);
+	topBarRef.current = topBar;
+	const suppressClickRef = useRef(false);
+	const dragRef = useRef<{
+		itemId: TopBarItemId;
+		pointerId: number;
+		active: boolean;
+		geometry: TopBarDropGeometry;
+		guides: TopBarDropGuides;
+		baseTopBar: TopBarPreferences;
+		items: TopBarLayoutItem[];
+		itemWidth: number;
+		itemHeight: number;
+		offsetX: number;
+		offsetY: number;
+	} | null>(null);
+	const dragCleanupRef = useRef<(() => void) | null>(null);
 
-	const clockActive = topBar.clockEnabled && (topBar.showDate || topBar.showTime);
+	useEffect(() => {
+		return () => {
+			dragCleanupRef.current?.();
+			dragCleanupRef.current = null;
+			dragRef.current = null;
+			suppressClickRef.current = false;
+		};
+	}, []);
+
+	const { data: networkAddresses } = useNetworkAddresses(
+		desktop && topBar.serverEnabled,
+	);
+
+	const clockActive =
+		topBar.clockEnabled && (topBar.showDate || topBar.showTime);
 	const metricsActive =
 		topBar.metricsEnabled &&
 		(topBar.showRam ||
@@ -114,9 +218,8 @@ export function WindowControls() {
 	useEffect(() => {
 		if (!desktop || !metricsActive) return;
 		let cancelled = false;
-		let invokeFn:
-			| ((cmd: string) => Promise<SystemMetricsSnapshot>)
-			| null = null;
+		let invokeFn: ((cmd: string) => Promise<SystemMetricsSnapshot>) | null =
+			null;
 
 		const poll = async () => {
 			if (cancelled || document.visibilityState === "hidden") return;
@@ -168,7 +271,7 @@ export function WindowControls() {
 			})
 			.catch(() => {});
 
-		let dragThresholdPx = 5;
+		const dragThresholdPx = 5;
 		let pendingDrag: { x: number; y: number } | null = null;
 
 		const clearPendingDrag = () => {
@@ -186,8 +289,10 @@ export function WindowControls() {
 				return;
 			}
 			if (
-				Math.hypot(event.clientX - pendingDrag.x, event.clientY - pendingDrag.y) <
-				dragThresholdPx
+				Math.hypot(
+					event.clientX - pendingDrag.x,
+					event.clientY - pendingDrag.y,
+				) < dragThresholdPx
 			) {
 				return;
 			}
@@ -220,175 +325,577 @@ export function WindowControls() {
 		};
 	}, [appWindow, desktop]);
 
-	if (!desktop) return null;
-
 	const serverAddress = topBar.serverEnabled
 		? pickNetworkAddress(networkAddresses ?? [], topBar.serverIp)
 		: null;
 
-	const clockNode: ReactNode = clockActive ? (
-		<div
-			key="clock"
-			className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium tracking-tight text-zinc-100/90 tabular-nums"
-		>
-			{topBar.showDate && <span>{clock.date}</span>}
-			{topBar.showTime && <span className="text-zinc-100">{clock.time}</span>}
-		</div>
-	) : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: content updates (clock, metrics, server IP) change widget widths even when topBar itself is unchanged.
+	useLayoutEffect(() => {
+		if (!desktop) return;
+		const recomputeLayout = () => {
+			const bar = barRef.current;
+			if (!bar) return;
+			const barRect = bar.getBoundingClientRect();
+			if (barRect.width <= 0 || barRect.height <= 0) return;
+			const controlsRect = controlsRef.current?.getBoundingClientRect() ?? null;
+			const geometry = getTopBarDropGeometry(barRect, controlsRect);
+			const items = collectTopBarItems(bar, topBar.itemOrder);
+			if (items.length === 0) return;
+			const boxes: Partial<Record<TopBarItemId, TopBarItemBox>> = {};
+			for (const box of layoutTopBarItems(topBar, items, geometry)) {
+				boxes[box.id] = box;
+			}
+			const nextLayout: TopBarLayoutState = {
+				boxes,
+				originLeft: geometry.barLeft,
+				originTop: geometry.barTop,
+			};
+			const previous = layoutRef.current;
+			if (previous && topBarLayoutsEqual(previous, nextLayout)) return;
+			setLayoutState(nextLayout);
+		};
+		recomputeLayout();
+		window.addEventListener("resize", recomputeLayout);
+		let observer: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== "undefined") {
+			observer = new ResizeObserver(() => recomputeLayout());
+			if (barRef.current) observer.observe(barRef.current);
+			if (controlsRef.current) observer.observe(controlsRef.current);
+			for (const node of barRef.current?.querySelectorAll<HTMLElement>(
+				"[data-topbar-item]",
+			) ?? []) {
+				observer.observe(node);
+			}
+		}
+		return () => {
+			window.removeEventListener("resize", recomputeLayout);
+			observer?.disconnect();
+		};
+	}, [desktop, topBar, clock.date, clock.time, metrics, serverAddress?.ip]);
 
-	const visibleMetricItems: ReactNode[] = [];
+	const beginItemDrag = useCallback(
+		(event: ReactPointerEvent<HTMLElement>, itemId: TopBarItemId) => {
+			if (event.button !== 0 || dragRef.current) return;
+			// Controls inside the notifications popover are not drag handles.
+			if (
+				(event.target as Element | null)?.closest?.(
+					".waluna-notification-popover, [data-waluna-no-topbar-drag]",
+				)
+			) {
+				return;
+			}
+			const bar = barRef.current;
+			const barRect = bar?.getBoundingClientRect();
+			const itemNode = event.currentTarget;
+			const itemRect = itemNode.getBoundingClientRect();
+			if (!bar || !barRect || itemRect.width <= 0 || itemRect.height <= 0) {
+				return;
+			}
+			event.stopPropagation();
+
+			const pointerId = event.pointerId;
+			const items = collectTopBarItems(bar, topBarRef.current.itemOrder);
+			if (!items.some((item) => item.id === itemId)) {
+				items.push({
+					id: itemId,
+					width: itemRect.width,
+					height: itemRect.height,
+				});
+			}
+			const controlsRect = controlsRef.current?.getBoundingClientRect() ?? null;
+			const geometry = getTopBarDropGeometry(barRect, controlsRect);
+			const guides: TopBarDropGuides = {
+				left: geometry.usableLeft - geometry.barLeft,
+				dividerLeft: geometry.dividerLeft - geometry.barLeft,
+				dividerRight: geometry.dividerRight - geometry.barLeft,
+				right: geometry.usableRight - geometry.barLeft,
+				center: geometry.center - geometry.barLeft,
+			};
+			const op = {
+				itemId,
+				pointerId,
+				active: false,
+				geometry,
+				guides,
+				baseTopBar: topBarRef.current,
+				items,
+				itemWidth: itemRect.width,
+				itemHeight: itemRect.height,
+				offsetX: event.clientX - itemRect.left,
+				offsetY: event.clientY - itemRect.top,
+			};
+			dragRef.current = op;
+			const startX = event.clientX;
+			const startY = event.clientY;
+
+			const removeListeners = () => {
+				window.removeEventListener("pointermove", onMove, true);
+				window.removeEventListener("pointerup", onUp, true);
+				window.removeEventListener("pointercancel", onCancel, true);
+				window.removeEventListener("blur", onBlur);
+			};
+			const releaseCapture = () => {
+				try {
+					if (bar.hasPointerCapture?.(pointerId)) {
+						bar.releasePointerCapture(pointerId);
+					}
+				} catch {
+					// Ignore release failures after unmount.
+				}
+			};
+			const abort = () => {
+				removeListeners();
+				releaseCapture();
+				dragRef.current = null;
+				dragCleanupRef.current = null;
+			};
+			dragCleanupRef.current = abort;
+			const finish = (resetClickSuppression = false) => {
+				abort();
+				if (resetClickSuppression) suppressClickRef.current = false;
+				setDragState(null);
+			};
+
+			const resolvePlacement = (clientX: number): TopBarDropPlacement =>
+				resolveTopBarDropPlacement(
+					op.baseTopBar,
+					itemId,
+					op.items,
+					op.geometry,
+					clientX - op.offsetX,
+				);
+
+			const publish = (clientX: number, clientY: number) => {
+				const placement = resolvePlacement(clientX);
+				const targetSlot = getTopBarSlotForX(
+					placement.left + placement.width / 2,
+					op.geometry,
+				);
+				setDragState({
+					itemId,
+					targetSlot,
+					guides,
+					landing: placement,
+					ghostWidth: op.itemWidth,
+					ghostHeight: op.itemHeight,
+					ghostX: clientX - op.offsetX,
+					ghostY: clientY - op.offsetY,
+				});
+			};
+
+			const onMove = (moveEvent: PointerEvent) => {
+				const current = dragRef.current;
+				if (!current || current.pointerId !== pointerId) return;
+				const wasActive = current.active;
+				if (!wasActive) {
+					if (moveEvent.pointerType === "mouse" && moveEvent.buttons === 0) {
+						finish(true);
+						return;
+					}
+					const dx = moveEvent.clientX - startX;
+					const dy = moveEvent.clientY - startY;
+					if (Math.hypot(dx, dy) < DRAG_ACTIVATION_PX) return;
+					current.active = true;
+					suppressClickRef.current = true;
+					try {
+						bar.setPointerCapture?.(pointerId);
+					} catch {
+						// Pointer capture is best-effort.
+					}
+				}
+				if (moveEvent.cancelable) moveEvent.preventDefault();
+				publish(moveEvent.clientX, moveEvent.clientY);
+			};
+
+			const onUp = (upEvent: PointerEvent) => {
+				const current = dragRef.current;
+				if (!current || current.pointerId !== pointerId) return;
+				if (!current.active) {
+					finish();
+					return;
+				}
+				// Recompute from release coordinates so fast drops always
+				// commit to the exact landing spot last shown under the pointer.
+				const placement = resolvePlacement(upEvent.clientX);
+				const targetSlot = getTopBarSlotForX(
+					placement.left + placement.width / 2,
+					current.geometry,
+				);
+				const pinnedPositions = getTopBarDropPinnedPositions(
+					current.baseTopBar,
+					current.itemId,
+					current.items,
+					current.geometry,
+				);
+				finish();
+				const nextTopBar = placeTopBarItemAtCenter(
+					topBarRef.current,
+					current.itemId,
+					placement.center,
+					targetSlot,
+					pinnedPositions,
+				);
+				setTopBar(nextTopBar);
+				updateAppearancePreferences({ topBar: nextTopBar });
+				window.setTimeout(() => {
+					suppressClickRef.current = false;
+				}, 80);
+			};
+
+			const onCancel = (cancelEvent: PointerEvent) => {
+				const current = dragRef.current;
+				if (!current || current.pointerId !== cancelEvent.pointerId) return;
+				finish(true);
+			};
+			const onBlur = () => finish(true);
+
+			window.addEventListener("pointermove", onMove, true);
+			window.addEventListener("pointerup", onUp, true);
+			window.addEventListener("pointercancel", onCancel, true);
+			window.addEventListener("blur", onBlur);
+		},
+		[],
+	);
+
+	if (!desktop) return null;
+
+	const visibleMetricItems: Partial<Record<TopBarItemId, ReactNode>> = {};
 	if (metricsActive && metrics) {
 		if (topBar.showRam && metrics.ramPercent != null) {
-			visibleMetricItems.push(
+			visibleMetricItems.ram = (
 				<span
-					key="ram"
-					className="inline-flex items-center gap-1"
-					title="Uso de RAM"
+					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
+					title="Uso de RAM (arraste para mover)"
 				>
-					<MemoryStick className="size-3.5 text-zinc-300/85" />
+					<MemoryStick
+						aria-hidden="true"
+						className="size-3.5 text-zinc-300/85"
+					/>
 					{metrics.ramPercent}%
-				</span>,
+				</span>
 			);
 		}
 		if (topBar.showCpu && metrics.cpuPercent != null) {
-			visibleMetricItems.push(
+			visibleMetricItems.cpu = (
 				<span
-					key="cpu"
-					className="inline-flex items-center gap-1"
-					title="Uso de CPU"
+					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
+					title="Uso de CPU (arraste para mover)"
 				>
-					<Cpu className="size-3.5 text-zinc-300/85" />
+					<Cpu aria-hidden="true" className="size-3.5 text-zinc-300/85" />
 					{metrics.cpuPercent}%
-				</span>,
+				</span>
 			);
 		}
 		if (topBar.showCpuGhz && metrics.cpuGhz != null) {
-			visibleMetricItems.push(
+			visibleMetricItems.cpuGhz = (
 				<span
-					key="ghz"
-					className="inline-flex items-center gap-1"
-					title="Frequência da CPU"
+					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
+					title="Frequência da CPU (arraste para mover)"
 				>
-					<Cpu className="size-3.5 text-zinc-300/85" />
+					<Cpu aria-hidden="true" className="size-3.5 text-zinc-300/85" />
 					{metrics.cpuGhz.toFixed(1)} GHz
-				</span>,
+				</span>
 			);
 		}
 		if (topBar.showTemperature && metrics.temperatureC != null) {
-			visibleMetricItems.push(
+			visibleMetricItems.temperature = (
 				<span
-					key="temp"
-					className="inline-flex items-center gap-1"
-					title="Temperatura"
+					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
+					title="Temperatura (arraste para mover)"
 				>
-					<Thermometer className="size-3.5 text-zinc-300/85" />
+					<Thermometer
+						aria-hidden="true"
+						className="size-3.5 text-zinc-300/85"
+					/>
 					{metrics.temperatureC}°C
-				</span>,
+				</span>
 			);
 		}
 	}
 
-	const metricsNode: ReactNode =
-		visibleMetricItems.length > 0 ? (
-			<div
-				key="metrics"
-				className="flex items-center gap-3 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-			>
-				{visibleMetricItems}
-			</div>
-		) : null;
+	const renderItemContent = (
+		itemId: TopBarItemId,
+		slot: TopBarSlot,
+		ghost = false,
+	): ReactNode => {
+		let content: ReactNode = null;
+		if (itemId === "server" && serverAddress) {
+			content = (
+				<span
+					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
+					title={`IP na rede · ${serverAddress.name} (arraste para mover)`}
+				>
+					<Server aria-hidden="true" className="size-3.5 text-zinc-300/85" />
+					<span className="sr-only">IP na rede: </span>
+					{serverAddress.ip}
+				</span>
+			);
+		} else if (itemId === "clock" && clockActive) {
+			content = (
+				<div
+					title="Data e hora (arraste para mover)"
+					className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium tracking-tight text-zinc-100/90 tabular-nums"
+				>
+					{topBar.showDate && <span>{clock.date}</span>}
+					{topBar.showTime && (
+						<span className="text-zinc-100">{clock.time}</span>
+					)}
+				</div>
+			);
+		} else if (itemId === "notifications" && topBar.notificationsEnabled) {
+			content = ghost ? (
+				<span className="inline-flex size-7 items-center justify-center text-zinc-100">
+					<Bell className="size-3.5" />
+				</span>
+			) : (
+				<TopBarNotifications slot={slot} suppressClickRef={suppressClickRef} />
+			);
+		} else if (visibleMetricItems[itemId]) {
+			content = visibleMetricItems[itemId];
+		}
 
-	const slots: Record<TopBarSlot, ReactNode[]> = {
-		left: [],
-		center: [],
-		right: [],
+		return content;
 	};
-	if (serverAddress) {
-		slots[topBar.serverPosition].push(
-			<span
-				key="server"
-				className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-				title={`IP na rede · ${serverAddress.name}`}
+
+	const renderedItems: ReactNode[] = [];
+	for (const itemId of topBar.itemOrder) {
+		const slot = getTopBarItemPosition(topBar, itemId);
+		const content = renderItemContent(itemId, slot);
+		if (!content) continue;
+		const isBeingDragged = dragState?.itemId === itemId;
+		const box = layoutState?.boxes[itemId];
+		const positioned = Boolean(layoutState && box);
+		renderedItems.push(
+			<div
+				key={itemId}
+				data-topbar-item={itemId}
+				data-topbar-dragging={isBeingDragged ? "true" : undefined}
+				data-waluna-no-window-drag="true"
+				onPointerDown={(event) => beginItemDrag(event, itemId)}
+				style={{
+					left:
+						positioned && layoutState && box
+							? box.left - layoutState.originLeft
+							: 0,
+					top:
+						positioned && layoutState && box
+							? box.top - layoutState.originTop
+							: 0,
+					visibility: positioned ? "visible" : "hidden",
+				}}
+				className={cn(
+					"absolute z-10 flex touch-none items-center rounded-md px-1 py-0.5 transition-colors duration-150 select-none",
+					isTopBarMetricItemId(itemId) && "hidden sm:flex",
+					isBeingDragged
+						? "pointer-events-none z-20 cursor-grabbing bg-zinc-800/20 opacity-25 outline outline-1 outline-dashed outline-white/20 [&_*]:pointer-events-none"
+						: "cursor-grab hover:bg-white/[0.06]",
+				)}
 			>
-				<Server aria-hidden="true" className="size-3.5 text-zinc-300/85" />
-				<span className="sr-only">IP na rede: </span>
-				{serverAddress.ip}
-			</span>,
+				{content}
+			</div>,
 		);
 	}
-	if (clockNode) slots[topBar.clockPosition].push(clockNode);
-	if (metricsNode) slots[topBar.metricsPosition].push(metricsNode);
 
 	return (
 		<div
+			ref={barRef}
 			data-waluna-window-drag-bar="true"
-			className="waluna-desktop-chrome fixed inset-x-0 top-0 z-[210] flex h-9 items-center justify-between bg-transparent px-2 select-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]"
+			className="waluna-desktop-chrome fixed inset-x-0 top-0 z-[210] flex h-9 items-center bg-transparent px-2 select-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]"
 		>
-			{/* Left slot */}
-			<div className="flex min-w-0 items-center gap-4 pl-1.5">
-				{slots.left}
-			</div>
-
-			{/* Center slot */}
-			{slots.center.length > 0 && (
-				<div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-4">
-					{slots.center}
+			{/* Drop zones, center marker and guide only while dragging */}
+			{dragState && (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 z-0"
+				>
+					<span
+						data-topbar-center-marker="true"
+						style={{ left: dragState.guides.center }}
+						className="absolute top-0 h-2 w-[1.5px] -translate-x-1/2 bg-white/35"
+					/>
+					{(["left", "center", "right"] as const).map((zone) => {
+						const start =
+							zone === "left"
+								? dragState.guides.left
+								: zone === "center"
+									? dragState.guides.dividerLeft
+									: dragState.guides.dividerRight;
+						const end =
+							zone === "left"
+								? dragState.guides.dividerLeft
+								: zone === "center"
+									? dragState.guides.dividerRight
+									: dragState.guides.right;
+						const active = dragState.targetSlot === zone;
+						return (
+							<div
+								key={zone}
+								data-topbar-zone={zone}
+								data-active={active ? "true" : "false"}
+								className={cn(
+									"absolute inset-y-1 rounded-md border transition-colors duration-150",
+									active
+										? "border-white/25 bg-white/[0.07]"
+										: "border-white/[0.05] bg-white/[0.015]",
+								)}
+								style={{
+									left: start,
+									width: Math.max(0, end - start),
+								}}
+							/>
+						);
+					})}
+					<span
+						data-topbar-center-guide="true"
+						style={{ left: dragState.guides.center }}
+						className="absolute inset-y-1 w-0 -translate-x-1/2 border-l border-dashed border-white/30"
+					/>
+					<span
+						aria-hidden="true"
+						data-topbar-center-label="true"
+						style={{ left: dragState.guides.center }}
+						className="absolute top-0.5 -translate-x-1/2 rounded bg-zinc-950/75 px-1 text-[8px] leading-3 font-medium tracking-wide text-white/65 uppercase"
+					>
+						meio
+					</span>
 				</div>
 			)}
 
-			{/* Right slot + window controls */}
-			<div className="flex items-center gap-3">
-				{slots.right.length > 0 && (
-					<div className="hidden items-center gap-4 sm:flex">
-						{slots.right}
-					</div>
-				)}
+			{renderedItems}
 
-				<div
-					data-waluna-no-window-drag="true"
-					className="flex items-center gap-1"
+			{/* Window controls stay in normal flow and define the right boundary */}
+			<div
+				ref={controlsRef}
+				data-waluna-no-window-drag="true"
+				className="relative z-20 ml-auto flex items-center gap-1"
+			>
+				<button
+					type="button"
+					aria-label="Minimizar"
+					title="Minimizar"
+					onClick={() =>
+						void runWindowAction(appWindow, "minimize", setIsMaximized)
+					}
+					className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
 				>
-					<button
-						type="button"
-						aria-label="Minimizar"
-						title="Minimizar"
-						onClick={() =>
-							void runWindowAction(appWindow, "minimize", setIsMaximized)
-						}
-						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-					>
-						<Minus className="size-4" />
-					</button>
-					<button
-						type="button"
-						aria-label={isMaximized ? "Restaurar janela" : "Maximizar janela"}
-						title={isMaximized ? "Restaurar janela" : "Maximizar janela"}
-						onClick={() =>
-							void runWindowAction(appWindow, "maximize", setIsMaximized)
-						}
-						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-					>
-						{isMaximized ? (
-							<Copy className="size-3.5" />
-						) : (
-							<Square className="size-3.5" />
-						)}
-					</button>
-					<button
-						type="button"
-						aria-label="Fechar para a bandeja"
-						title="Fechar para a bandeja"
-						onClick={() =>
-							void runWindowAction(appWindow, "close", setIsMaximized)
-						}
-						className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-red-500/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-					>
-						<X className="size-4" />
-					</button>
-				</div>
+					<Minus className="size-4" />
+				</button>
+				<button
+					type="button"
+					aria-label={isMaximized ? "Restaurar janela" : "Maximizar janela"}
+					title={isMaximized ? "Restaurar janela" : "Maximizar janela"}
+					onClick={() =>
+						void runWindowAction(appWindow, "maximize", setIsMaximized)
+					}
+					className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+				>
+					{isMaximized ? (
+						<Copy className="size-3.5" />
+					) : (
+						<Square className="size-3.5" />
+					)}
+				</button>
+				<button
+					type="button"
+					aria-label="Fechar para a bandeja"
+					title="Fechar para a bandeja"
+					onClick={() =>
+						void runWindowAction(appWindow, "close", setIsMaximized)
+					}
+					className="flex h-8 w-10 items-center justify-center rounded-md bg-transparent text-zinc-300 transition-colors hover:bg-red-500/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+				>
+					<X className="size-4" />
+				</button>
 			</div>
+
+			{/* Exact landing placeholder shown at the resolved free spot */}
+			{dragState && (
+				<div
+					aria-hidden="true"
+					data-topbar-drop-placeholder="true"
+					data-slot={dragState.targetSlot}
+					className="pointer-events-none fixed top-0 left-0 z-[240] rounded-md border border-dashed border-white/40 bg-white/[0.06]"
+					style={{
+						width: dragState.landing.width,
+						height: dragState.landing.height,
+						transform: `translate3d(${dragState.landing.left}px, ${dragState.landing.top}px, 0)`,
+						willChange: "transform",
+					}}
+				>
+					<span
+						data-topbar-drop-caret="true"
+						className="waluna-topbar-drop-caret absolute -left-px inset-y-0 w-0.5 rounded-full bg-white"
+					/>
+				</div>
+			)}
+
+			{/* Floating preview that follows the pointer 1:1 */}
+			{dragState && (
+				<div
+					aria-hidden="true"
+					data-topbar-drag-ghost="true"
+					className="pointer-events-none fixed top-0 left-0 z-[300] flex touch-none items-center rounded-md bg-zinc-900/95 px-1 py-0.5 outline outline-1 outline-white/25 select-none [&_*]:pointer-events-none"
+					style={{
+						width: dragState.ghostWidth,
+						height: dragState.ghostHeight,
+						transform: `translate3d(${dragState.ghostX}px, ${dragState.ghostY}px, 0)`,
+						willChange: "transform",
+					}}
+				>
+					{renderItemContent(dragState.itemId, dragState.targetSlot, true)}
+				</div>
+			)}
 		</div>
 	);
+}
+
+function collectTopBarItems(
+	bar: HTMLElement,
+	order: TopBarItemId[],
+): TopBarLayoutItem[] {
+	const items: TopBarLayoutItem[] = [];
+	for (const id of order) {
+		const node = bar.querySelector<HTMLElement>(`[data-topbar-item="${id}"]`);
+		if (!node) continue;
+		const rect = node.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) continue;
+		items.push({ id, width: rect.width, height: rect.height });
+	}
+	return items;
+}
+
+function topBarLayoutsEqual(
+	first: TopBarLayoutState,
+	second: TopBarLayoutState,
+): boolean {
+	return (
+		Math.abs(first.originLeft - second.originLeft) < LAYOUT_EPSILON &&
+		Math.abs(first.originTop - second.originTop) < LAYOUT_EPSILON &&
+		topBarBoxesEqual(first.boxes, second.boxes)
+	);
+}
+
+function topBarBoxesEqual(
+	first: Partial<Record<TopBarItemId, TopBarItemBox>>,
+	second: Partial<Record<TopBarItemId, TopBarItemBox>>,
+): boolean {
+	const firstKeys = Object.keys(first) as TopBarItemId[];
+	const secondKeys = Object.keys(second) as TopBarItemId[];
+	if (firstKeys.length !== secondKeys.length) return false;
+	for (const key of firstKeys) {
+		const a = first[key];
+		const b = second[key];
+		if (!a || !b) return false;
+		if (
+			Math.abs(a.left - b.left) >= LAYOUT_EPSILON ||
+			Math.abs(a.top - b.top) >= LAYOUT_EPSILON ||
+			Math.abs(a.width - b.width) >= LAYOUT_EPSILON ||
+			Math.abs(a.height - b.height) >= LAYOUT_EPSILON
+		) {
+			return false;
+		}
+	}
+	return true;
 }
 
 function shouldStartWindowDrag(event: MouseEvent) {

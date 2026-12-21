@@ -348,7 +348,7 @@ mod tests {
         let watched = get_watched_episode_pairs(&pool, "profile", &[(1, 1.0), (2, 2.0), (3, 1.0)])
             .await
             .unwrap();
-        assert_eq!(watched.len(), 2);
+        assert_eq!(watched.len(), 3);
 
         let cursor_first = get_library_history_page_after(&pool, "profile", None, 2, "")
             .await

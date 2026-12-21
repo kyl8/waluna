@@ -36,8 +36,11 @@ import {
 	sourcePayloadFromCandidate,
 } from "../utils/source-candidate-utils";
 import {
+	detectPreferredSeason,
 	directoryAnimePayload,
 	episodeKey,
+	episodeSeasonNumber,
+	extractEpisodeSeasons,
 	isDirectoryEpisode,
 	selectStreamingEpisode,
 } from "../utils/streaming-episode-utils";
@@ -154,7 +157,35 @@ export function useStreamingEpisodeListState({
 		| undefined;
 	const { isLoading, refetch: refetchSourceEpisodes } = sourceEpisodesQuery;
 
-	const episodes: SourceEpisodeItem[] = episodesData?.episodes || [];
+	const rawEpisodes: SourceEpisodeItem[] = episodesData?.episodes || [];
+	const seasons = useMemo(
+		() => extractEpisodeSeasons(rawEpisodes),
+		[rawEpisodes],
+	);
+	const defaultSeason = useMemo(
+		() =>
+			detectPreferredSeason(seasons, [
+				animeTitle,
+				animeRomajiTitle || "",
+				...aliases,
+			]),
+		[aliases, animeRomajiTitle, animeTitle, seasons],
+	);
+	const [selectedSeason, setSelectedSeason] = useState<number>(0);
+	const activeSeason =
+		seasons.length > 0
+			? seasons.includes(selectedSeason)
+				? selectedSeason
+				: defaultSeason
+			: 0;
+	const episodes = useMemo(() => {
+		if (seasons.length === 0 || activeSeason <= 0) return rawEpisodes;
+		return rawEpisodes.filter(
+			(episode) =>
+				isDirectoryEpisode(episode) ||
+				episodeSeasonNumber(episode) === activeSeason,
+		);
+	}, [activeSeason, rawEpisodes, seasons.length]);
 	const selectedEpisode = selectStreamingEpisode(
 		episodes,
 		selectedEpisodeNumber,
@@ -494,6 +525,12 @@ export function useStreamingEpisodeListState({
 		},
 		resetDirectory,
 		savedMatch,
+		seasons,
+		selectedSeason: activeSeason,
+		setSelectedSeason: (season: number) => {
+			setSelectedSeason(season);
+			setSelectedFileKey(null);
+		},
 		selectEpisode,
 		selectedDirectory,
 		selectedEpisode,

@@ -10,28 +10,27 @@ const Toaster = ({ ...props }: ToasterProps) => {
 		<Sonner
 			theme={theme as ToasterProps["theme"]}
 			className="toaster group"
-			position="bottom-right"
+			position="top-right"
 			expand={false}
-			closeButton={true}
+			visibleToasts={4}
 			gap={8}
+			offset={{ top: "2.75rem", right: "1rem" }}
+			mobileOffset={{ top: "0.75rem", right: "0.75rem" }}
 			toastOptions={{
-				duration: 3000,
+				duration: 3400,
 				classNames: {
 					toast:
-						"group toast group-[.toaster]:bg-card/95 group-[.toaster]:backdrop-blur-xl group-[.toaster]:text-foreground group-[.toaster]:border-border/50 shadow-2xl shadow-black/20 rounded-xl group-[.toaster]:text-sm",
+						"group toast group-[.toaster]:bg-zinc-950/95 group-[.toaster]:text-zinc-100 group-[.toaster]:border-0 group-[.toaster]:shadow-[0_14px_36px_rgba(0,0,0,0.78)] group-[.toaster]:rounded-xl group-[.toaster]:px-3.5 group-[.toaster]:py-2.5 group-[.toaster]:text-xs",
 					title:
-						"group-[.toast]:font-bold group-[.toast]:text-foreground group-[.toast]:text-[13px]",
+						"group-[.toast]:font-semibold group-[.toast]:text-zinc-100 group-[.toast]:text-xs",
 					description:
-						"group-[.toast]:text-muted-foreground group-[.toast]:text-xs",
+						"group-[.toast]:text-zinc-400 group-[.toast]:text-[11.5px]",
 					actionButton:
-						"group-[.toast]:bg-foreground group-[.toast]:text-background font-bold font-sans group-[.toast]:rounded-lg group-[.toast]:text-xs group-[.toast]:px-3 group-[.toast]:py-1.5",
+						"group-[.toast]:bg-zinc-100 group-[.toast]:text-zinc-950 font-semibold font-sans group-[.toast]:rounded-lg group-[.toast]:text-xs group-[.toast]:px-2.5 group-[.toast]:py-1",
 					cancelButton:
-						"group-[.toast]:bg-muted group-[.toast]:text-muted-foreground font-sans group-[.toast]:rounded-lg",
+						"group-[.toast]:bg-zinc-900 group-[.toast]:text-zinc-400 font-sans group-[.toast]:rounded-lg",
 					closeButton:
-						"group-[.toast]:bg-muted/80 group-[.toast]:text-foreground/60 group-[.toast]:hover:text-foreground group-[.toast]:hover:bg-muted group-[.toast]:border-border/30 !top-1.5 !right-1.5 h-5 w-5 group-[.toast]:rounded-full",
-					success: "group-[.toaster]:border-foreground/10",
-					error: "group-[.toaster]:border-destructive/30",
-					info: "group-[.toaster]:border-foreground/10",
+						"group-[.toast]:bg-zinc-900 group-[.toast]:text-zinc-400 group-[.toast]:hover:text-zinc-100 group-[.toast]:border-0 !top-2 !right-2 h-5 w-5 group-[.toast]:rounded-full",
 				},
 			}}
 			{...props}

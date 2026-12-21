@@ -1,7 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Heart, Pencil, Play, Plus, Star, Trash2 } from "lucide-react";
-import { memo, useCallback } from "react";
+import { memo } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -18,7 +17,6 @@ import {
 } from "../utils/library-utils";
 import { InfoLink } from "./InfoLink";
 import { LibraryProgressBar } from "./LibraryProgressBar";
-import { prefetchAnimeLogo } from "../utils/logo-preload";
 
 interface LibraryAnimeCardProps {
 	item?: LibraryAnime;
@@ -40,18 +38,9 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	onIncrement,
 	onToggleFavorite,
 	onEdit,
-	onFocusIndex,
 	preferWatchLink = false,
 	viewMode,
 }: LibraryAnimeCardProps) {
-	const queryClient = useQueryClient();
-	const warmLogo = useCallback(() => {
-		onFocusIndex?.(index);
-		if (item?.anilistId) {
-			void prefetchAnimeLogo(queryClient, item.anilistId);
-		}
-	}, [index, item?.anilistId, onFocusIndex, queryClient]);
-
 	if (!item) {
 		if (viewMode === "grid") {
 			return (
@@ -134,13 +123,11 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	if (viewMode === "grid") {
 		return (
 			<article
-				onMouseEnter={warmLogo}
-				onFocus={warmLogo}
 				className={cn(
-					"library-stagger-item group relative overflow-hidden rounded-lg bg-zinc-950 text-zinc-100 shadow-2xl outline-none transition-[background-color,translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-zinc-800/50 focus-within:bg-zinc-900/80",
+					"library-stagger-item waluna-card-hover group relative overflow-hidden rounded-lg bg-zinc-900/40 text-zinc-100 outline-none [contain:layout_style_paint] hover:bg-zinc-800/55 focus-within:bg-zinc-900/80",
 					"w-full",
 				)}
-				style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
+				style={{ animationDelay: `${Math.min(index, 10) * 20}ms` }}
 			>
 				<div className="relative aspect-[2/3] overflow-hidden bg-zinc-900">
 					{renderPrimaryLink(
@@ -150,11 +137,13 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								alt={item.title}
 								variant="poster"
 								className="size-full"
-								imgClassName="opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+								imgClassName="waluna-media-zoom opacity-90 group-hover:scale-[1.04] group-hover:opacity-100"
 							/>
 							{canWatchDirectly && (
-								<div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-									<Play className="size-6 fill-current text-zinc-100" />
+								<div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+									<span className="inline-flex size-10 scale-90 items-center justify-center rounded-full bg-zinc-950/80 text-zinc-100 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100">
+										<Play className="ml-0.5 size-4 fill-current" />
+									</span>
 								</div>
 							)}
 						</>,
@@ -162,13 +151,13 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 					)}
 
 					{scoreLabel && (
-						<div className="pointer-events-none absolute left-2.5 top-2 inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+						<div className="pointer-events-none absolute left-2.5 top-2 inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
 							<Star className="size-3 fill-current" />
 							{scoreLabel}
 						</div>
 					)}
 
-					<div className="absolute right-2 top-2 flex flex-col gap-1.5 sm:opacity-0 sm:transition-opacity sm:duration-200 sm:ease-[cubic-bezier(0.22,1,0.36,1)] sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+					<div className="absolute right-2 top-2 flex flex-col gap-1.5 sm:translate-y-1 sm:opacity-0 sm:transition-[opacity,transform] sm:duration-150 sm:ease-[cubic-bezier(0.22,1,0.36,1)] sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100">
 						<button
 							type="button"
 							onClick={(e) => {
@@ -176,7 +165,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								onToggleFavorite?.(item);
 							}}
 							className={cn(
-								"inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/80 backdrop-blur-sm transition-colors hover:bg-zinc-800/90 hover:text-white",
+								"inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/90 transition-colors hover:bg-zinc-800 hover:text-white",
 								item.favorite ? "text-white" : "text-zinc-300",
 							)}
 							aria-label={
@@ -197,7 +186,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 									e.stopPropagation();
 									onEdit(item);
 								}}
-								className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/80 text-zinc-300 backdrop-blur-sm transition-colors hover:bg-zinc-800/90 hover:text-white"
+								className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/90 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
 								aria-label="Editar entrada"
 								title="Editar"
 							>
@@ -210,7 +199,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								e.stopPropagation();
 								onRemove?.(item);
 							}}
-							className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/80 text-zinc-300 backdrop-blur-sm transition-colors hover:bg-zinc-800/90 hover:text-white"
+							className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/90 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
 							aria-label="Remover da biblioteca"
 							title="Remover"
 						>
@@ -225,7 +214,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								e.stopPropagation();
 								onIncrement(item);
 							}}
-							className="absolute bottom-2.5 right-2 inline-flex h-6 items-center justify-center gap-0.5 rounded-md bg-zinc-100 px-2 text-[10px] font-bold text-zinc-950 shadow-lg transition hover:bg-white sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+							className="absolute bottom-2.5 right-2 inline-flex h-6 transform-gpu items-center justify-center gap-0.5 rounded-md bg-zinc-100 px-2 text-[10px] font-bold text-zinc-950 transition-[opacity,transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-95 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100"
 							aria-label="Incrementar episódio assistido"
 							title="+1 episódio"
 						>
@@ -259,10 +248,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 
 	return (
 		<article
-			onMouseEnter={warmLogo}
-			onFocus={warmLogo}
-			className="library-stagger-item group overflow-hidden rounded-lg text-zinc-100 transition-[background-color,translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-zinc-800/30"
-			style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
+			className="library-stagger-item waluna-card-hover group overflow-hidden rounded-lg text-zinc-100 [contain:layout_style_paint] hover:bg-zinc-800/35"
+			style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
 		>
 			<div className="flex items-center gap-3.5 p-2 sm:px-3">
 				{renderPrimaryLink(
@@ -272,7 +259,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 							alt={item.title}
 							variant="poster"
 							className="size-full"
-							imgClassName="opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+							imgClassName="waluna-media-zoom opacity-90 group-hover:scale-[1.03] group-hover:opacity-100"
 						/>
 						<LibraryProgressBar value={progress} />
 					</div>,

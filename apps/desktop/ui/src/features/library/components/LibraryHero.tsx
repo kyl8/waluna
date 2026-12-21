@@ -45,7 +45,10 @@ export function LibraryHero({
 	return (
 		<section className="relative h-[clamp(228px,34dvh,360px)]">
 			{bgImage ? (
-				<>
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-x-0 top-0 h-[185%] overflow-hidden [contain:layout_paint] transform-gpu"
+				>
 					<OptimizedImage
 						key={`${activeTab}-${heroItem?.anilistId ?? "empty"}`}
 						src={bgImage}
@@ -53,28 +56,20 @@ export function LibraryHero({
 						variant="backdrop"
 						priority
 						placeholder="none"
-						className="pointer-events-none absolute left-0 top-0 h-[200%] w-full"
+						className="library-hero-art absolute inset-0 size-full"
 						imgClassName="object-top opacity-30"
 					/>
-					<div
-						className="pointer-events-none absolute left-0 top-0 w-full"
-						style={{ height: "200%" }}
-					>
-						<div
-							className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950 to-transparent"
-							style={{ height: "120%" }}
-						/>
-					</div>
-				</>
+					<div className="absolute inset-x-0 bottom-0 h-[115%] bg-gradient-to-t from-zinc-950 via-zinc-950/65 to-transparent" />
+				</div>
 			) : (
 				<div className="absolute inset-0 bg-zinc-950" />
 			)}
 			<div className="waluna-page-gutter relative z-10 mx-auto flex h-full max-w-[1920px] flex-col justify-end pb-5 pt-[calc(var(--waluna-titlebar-height,2.25rem)+1rem)] sm:pb-6">
 				<div
 					key={activeTab}
-					className="flex max-w-3xl flex-col justify-end"
+					className="library-reveal flex max-w-3xl flex-col justify-end"
 				>
-					<div className="mb-2.5 inline-flex w-fit items-center gap-2 rounded-md border border-transparent bg-zinc-900/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 shadow-2xl">
+					<div className="mb-2.5 inline-flex w-fit items-center gap-2 rounded-md bg-zinc-900/85 px-2.5 py-1 text-xs font-semibold text-zinc-300">
 						<LibraryBig className="size-3.5" />
 						{activeTabCopy.badge}
 					</div>

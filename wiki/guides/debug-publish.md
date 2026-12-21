@@ -1,68 +1,58 @@
 # Debug, Testes Locais e Publicação
 
-Você não precisa recompilar o Waluna para desenvolver plugins Lua ou sources JS. O core mantém caches invalidados por `(len, mtime)` e oferece endpoints de reload imediato.
+Você não precisa recompilar o Waluna para testar um plugin Lua ou uma source JS. O core invalida o cache por `(len, mtime)` e expõe endpoints para recarregar arquivos, disparar hooks e ler logs na hora.
 
-## 1. Hot-Reload e Inspeção de Plugins
+## 1. Bancada de endpoints
 
-```powershell
-# Listar plugins carregados e seus status
-Invoke-RestMethod http://127.0.0.1:8080/plugins
+Escolha uma operação na lista, troque entre cURL, PowerShell e JavaScript e clique em Executar para ver o formato da resposta. Os dados são simulados no navegador, mas seguem os mesmos caminhos e formatos do core local em `http://127.0.0.1:8080`.
 
-# Recarregar manifestos e scripts Lua do disco
+<ApiPlayground />
+
+## 2. Recarregar tudo pelo terminal
+
+Depois de editar um plugin em `<data_dir>/data/plugins/<id>/` (ou `<cache_dir>/plugins/<id>/` no modo web) ou uma source em `core/bundled/sources/` (ou `<data_dir>/sources/` no desktop instalado), os arquivos podem ser recarregados sem fechar o app:
+
+::: code-group
+```bash [Bash]
+curl -sS -X POST http://127.0.0.1:8080/plugins/reload
+curl -sS -X POST http://127.0.0.1:8080/sources/reload
+curl -sS -X POST http://127.0.0.1:8080/sources/minha-source/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"frieren"}'
+```
+```powershell [PowerShell]
 Invoke-RestMethod -Method Post http://127.0.0.1:8080/plugins/reload
-
-# Disparar um hook manualmente com payload de teste
-Invoke-RestMethod -Method Post http://127.0.0.1:8080/plugins/meu-plugin/test-hook `
-  -ContentType "application/json" `
-  -Body '{"hook":"on_stream_started","payload":{"anime":{"id":154587,"title":"Frieren"},"episode":{"number":1}}}'
-
-# Ler logs do plugin (JSON lines, cap padrão 256 KiB)
-Invoke-RestMethod http://127.0.0.1:8080/plugins/meu-plugin/logs
-
-# Inspecionar storage salvo
-Invoke-RestMethod http://127.0.0.1:8080/plugins/meu-plugin/storage
-```
-
-Se seu plugin registra tarefas agendadas via `waluna.schedule.every`, você pode forçar uma execução imediata sem esperar o intervalo:
-
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:8080/plugins/meu-plugin/schedules/sync/run
-```
-
-## 2. Hot-Reload e Testes de Sources
-
-Para desenvolver sem alterar `core/bundled/sources/index.json`, crie `core/bundled/sources/index.local.json` (ignorado pelo git) com o manifesto da sua source.
-
-```powershell
-# Recarregar sources do disco
 Invoke-RestMethod -Method Post http://127.0.0.1:8080/sources/reload
-
-# Testar busca diretamente
-Invoke-RestMethod "http://127.0.0.1:8080/sources/minha-source/search?q=frieren"
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/sources/minha-source/search `
+  -ContentType "application/json" `
+  -Body '{"query":"frieren"}'
 ```
+:::
 
-### Códigos de Erro Padronizados de Sources
+## 3. Erros padronizados de sources
 
 | Código | Causa comum |
 | --- | --- |
 | `manifest_invalid` | Campo obrigatório ausente ou JSON malformado em `index.json` |
 | `method_missing` | Função esperada (`search`, `getEpisodes`, `getStreams`) não exportada |
-| `timeout` | Execução ultrapassou `timeoutMs` (padrão `20000ms`) |
-| `auth_required` | Script lançou erro contendo `AUTH_REQUIRED` ou `requires login` |
+| `timeout` | Execução passou do `timeoutMs`, que por padrão é `20000ms` |
+| `auth_required` | O script lançou um erro com `AUTH_REQUIRED` ou `requires login` |
 | `js_error` | Exceção não tratada dentro do QuickJS |
 
-## 3. Logs do Core
+## 4. Logs do core
 
-O log principal do aplicativo fica em `<data_dir>/logs/waluna.log.YYYY-MM-DD` (com rotação de 14 dias e limite de 256 MB). Erros de runtime Lua, falhas de QuickJS e requisições do proxy de mídia aparecem com nível `DEBUG`/`WARN`.
+O log principal fica em `<data_dir>/logs/waluna.log.YYYY-MM-DD`, com rotação de 14 dias e limite de 256 MB. No desktop, os logs individuais de plugins ficam em `<data_dir>/logs/plugins/` e podem ser lidos pela rota `GET /plugins/:id/logs`. Erros de runtime Lua, falhas do QuickJS e requisições do proxy de mídia aparecem com nível `DEBUG` ou `WARN`.
 
-## 4. Checklist de Publicação
+## 5. Checklist de publicação
 
 ### Plugin
-- `plugin.json` válido com `id` estável, `version` semântica e apenas as permissões mínimas necessárias.
-- `on_plugin_disabled` limpa estilos (`clear_style`), cursores (`clear_native_cursors`), schedules e Rich Presence.
-- Assets referenciados via caminhos relativos dentro da pasta do plugin (nunca caminhos absolutos).
+
+- `plugin.json` válido, com `id` estável, `version` semântica e só as permissões que o plugin usa de verdade.
+- `on_plugin_disabled` limpa estilos com `clear_style`, cursores com `clear_native_cursors`, schedules e Rich Presence.
+- Assets referenciados por caminhos relativos dentro da pasta do plugin em `<data_dir>/data/plugins/<id>/`, nunca por caminhos absolutos.
 
 ### Source
-- Funciona sem bibliotecas Node/DOM e respeita o limite de `timeoutMs`.
-- Streams protegidos informam `headers` (ex.: `referer`) e `streamType` correto (`hls`, `direct`, `magnet`, `embed`).
-- Erros de sessão retornam `AUTH_REQUIRED: ...` com mensagem clara em português.
+
+- Funciona sem bibliotecas Node ou DOM e respeita o limite de `timeoutMs`.
+- Streams protegidos informam `headers` (como `referer`) e o `streamType` correto: `hls`, `direct`, `magnet`, `torrent` ou `embed`.
+- Erros de sessão retornam `AUTH_REQUIRED: ...` com uma mensagem clara em português.

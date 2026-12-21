@@ -5,6 +5,9 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+use std::str::FromStr;
+
+use cron::Schedule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -20,6 +23,8 @@ pub struct PluginScheduleStatus {
     pub id: String,
     pub hook: String,
     pub interval_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cron: Option<String>,
     #[serde(default)]
     pub run_on_register: bool,
     pub registered_at: i64,
@@ -64,6 +69,8 @@ struct PluginScheduleRegisterInput {
     every_seconds: Option<u64>,
     #[serde(default)]
     seconds: Option<u64>,
+    #[serde(default)]
+    cron: Option<String>,
     #[serde(default)]
     run_on_register: bool,
 }
@@ -140,6 +147,12 @@ impl PluginScheduler {
         let keep = plugin_ids.into_iter().collect::<HashSet<_>>();
         if let Ok(mut schedules_by_plugin) = self.schedules_by_plugin.write() {
             schedules_by_plugin.retain(|plugin_id, _| keep.contains(plugin_id));
+        }
+    }
+
+    pub fn clear_plugin(&self, plugin_id: &str) {
+        if let Ok(mut schedules_by_plugin) = self.schedules_by_plugin.write() {
+            schedules_by_plugin.remove(plugin_id);
         }
     }
 
@@ -285,7 +298,11 @@ impl PluginScheduler {
             schedule.last_error = None;
             schedule.success_count = schedule.success_count.saturating_add(1);
             if reschedule {
-                schedule.next_run_at = Some(next_run_at(now, schedule.interval_seconds));
+                schedule.next_run_at = Some(next_run_for_schedule(
+                    now,
+                    schedule.interval_seconds,
+                    schedule.cron.as_deref(),
+                ));
             }
             schedule.updated_at = now;
         })
@@ -305,7 +322,11 @@ impl PluginScheduler {
             schedule.last_error = Some(trim_error(&error));
             schedule.failure_count = schedule.failure_count.saturating_add(1);
             if reschedule {
-                schedule.next_run_at = Some(next_run_at(now, schedule.interval_seconds));
+                schedule.next_run_at = Some(next_run_for_schedule(
+                    now,
+                    schedule.interval_seconds,
+                    schedule.cron.as_deref(),
+                ));
             }
             schedule.updated_at = now;
         })
@@ -319,7 +340,24 @@ impl PluginScheduler {
         validate_plugin_id(plugin_id)?;
         let id = validate_schedule_id(&input.id)?;
         let hook = validate_hook_name(&input.hook)?;
-        let interval_seconds = parse_interval_seconds(&input)?;
+        let cron_expr = match input.cron.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(expr) => {
+                let normalized = normalize_cron_expr(expr)?;
+                Schedule::from_str(&normalized)
+                    .map_err(|e| format!("invalid cron expression '{expr}': {e}"))?;
+                Some(normalized)
+            }
+            None => None,
+        };
+        let interval_seconds = if cron_expr.is_some() {
+            input
+                .interval_seconds
+                .or(input.every_seconds)
+                .or(input.seconds)
+                .unwrap_or(0)
+        } else {
+            parse_interval_seconds(&input)?
+        };
         let now = now_ts();
 
         let (status, schedules) = {
@@ -334,10 +372,15 @@ impl PluginScheduler {
                 Some(existing) => {
                     existing.hook = hook;
                     existing.interval_seconds = interval_seconds;
+                    existing.cron = cron_expr;
                     existing.run_on_register = input.run_on_register;
                     existing.updated_at = now;
                     if existing.next_run_at.is_none() {
-                        existing.next_run_at = Some(next_run_at(now, interval_seconds));
+                        existing.next_run_at = Some(next_run_for_schedule(
+                            now,
+                            interval_seconds,
+                            existing.cron.as_deref(),
+                        ));
                     }
                     existing.clone()
                 }
@@ -345,12 +388,13 @@ impl PluginScheduler {
                     let next = if input.run_on_register {
                         now
                     } else {
-                        next_run_at(now, interval_seconds)
+                        next_run_for_schedule(now, interval_seconds, cron_expr.as_deref())
                     };
                     let status = PluginScheduleStatus {
                         id: id.clone(),
                         hook,
                         interval_seconds,
+                        cron: cron_expr,
                         run_on_register: input.run_on_register,
                         registered_at: now,
                         updated_at: now,
@@ -432,6 +476,31 @@ fn now_ts() -> i64 {
 
 fn next_run_at(now: i64, interval_seconds: u64) -> i64 {
     now.saturating_add(interval_seconds.min(i64::MAX as u64) as i64)
+}
+
+fn normalize_cron_expr(expr: &str) -> Result<String, String> {
+    let parts: Vec<&str> = expr.split_whitespace().collect();
+    match parts.len() {
+        5 => Ok(format!("0 {}", parts.join(" "))),
+        6 | 7 => Ok(parts.join(" ")),
+        _ => Err(format!(
+            "cron expression must have 5, 6, or 7 fields (got {})",
+            parts.len()
+        )),
+    }
+}
+
+fn next_run_for_schedule(now: i64, interval_seconds: u64, cron_expr: Option<&str>) -> i64 {
+    if let Some(expr) = cron_expr {
+        if let Ok(schedule) = Schedule::from_str(expr) {
+            if let Some(dt) = chrono::DateTime::<chrono::Utc>::from_timestamp(now, 0) {
+                if let Some(next) = schedule.after(&dt).next() {
+                    return next.timestamp();
+                }
+            }
+        }
+    }
+    next_run_at(now, interval_seconds.max(MIN_INTERVAL_SECONDS))
 }
 
 fn validate_schedule_id(id: &str) -> Result<String, String> {
@@ -640,6 +709,28 @@ mod tests {
         assert_eq!(status.next_run_at, Some(next_run_at));
         assert_eq!(status.last_success_at, Some(finished_at));
         assert!(!status.running);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn registers_cron_schedule_with_five_fields() {
+        let root = temp_root("cron");
+        let scheduler = PluginScheduler::new(&root);
+        scheduler.load_plugin("cron_plugin").unwrap();
+        let status = scheduler
+            .register_from_value(
+                "cron_plugin",
+                serde_json::json!({
+                    "id": "hourly",
+                    "hook": "on_hourly",
+                    "cron": "0 * * * *"
+                }),
+            )
+            .unwrap();
+        assert_eq!(status.cron.as_deref(), Some("0 0 * * * *"));
+        assert!(status.next_run_at.unwrap() > now_ts());
+        scheduler.clear_plugin("cron_plugin");
+        assert!(scheduler.status("cron_plugin", None).unwrap().is_empty());
         let _ = fs::remove_dir_all(root);
     }
 }

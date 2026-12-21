@@ -13,10 +13,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use futures::FutureExt;
@@ -605,6 +605,323 @@ fn setup_run_diagnostics<R: Runtime>(app: AppHandle<R>) -> Result<SetupDiagnosti
 
 // ─── Main ───────────────────────────────────────────────────────────────────────
 
+#[derive(Debug, Clone)]
+struct SavedPipWindowState {
+    was_maximized: bool,
+    was_fullscreen: bool,
+    position: Option<tauri::PhysicalPosition<i32>>,
+    size: Option<tauri::PhysicalSize<u32>>,
+}
+
+static PIP_WINDOW_STATE: Mutex<Option<SavedPipWindowState>> = Mutex::new(None);
+static PIP_LAST_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+static PIP_TRANSITION_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+static PIP_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn mark_pip_transition(duration_ms: u64) {
+    PIP_TRANSITION_UNTIL_MS.store(now_epoch_ms().saturating_add(duration_ms), Ordering::Release);
+}
+
+#[tauri::command]
+fn waluna_window_start_resize_se<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Janela inválida para redimensionar".into());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            Foundation::{HWND, LPARAM, POINT, WPARAM},
+            UI::{
+                Input::KeyboardAndMouse::ReleaseCapture,
+                WindowsAndMessaging::{GetCursorPos, PostMessageW, HTBOTTOMRIGHT, WM_NCLBUTTONDOWN},
+            },
+        };
+        let win_clone = window.clone();
+        window
+            .run_on_main_thread(move || {
+                if let Ok(raw) = win_clone.hwnd() {
+                    let hwnd = raw.0 as HWND;
+                    let mut pt = POINT { x: 0, y: 0 };
+                    // SAFETY: runs on the UI thread owning `main`; starts native OS SE resize drag.
+                    unsafe {
+                        let _ = GetCursorPos(&mut pt);
+                        ReleaseCapture();
+                        let lparam = (((pt.y as i16 as u16) as u32) << 16
+                            | ((pt.x as i16 as u16) as u32)) as isize as LPARAM;
+                        PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTBOTTOMRIGHT as WPARAM, lparam);
+                    }
+                }
+            })
+            .map_err(|err| err.to_string())?;
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        window
+            .start_resize_dragging(tauri::window::ResizeDirection::SouthEast)
+            .map_err(|err| err.to_string())
+    }
+}
+
+#[tauri::command]
+fn waluna_window_set_pip<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    enabled: bool,
+    width: Option<u32>,
+    height: Option<u32>,
+    no_activate: Option<bool>,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Janela inválida para Picture-in-Picture".into());
+    }
+    let no_activate = no_activate.unwrap_or(false);
+    let gen = PIP_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    if enabled {
+        mark_pip_transition(500);
+        let mut slot = PIP_WINDOW_STATE
+            .lock()
+            .map_err(|_| "Estado PiP indisponível".to_string())?;
+        let mut was_fullscreen = false;
+        let mut was_maximized = false;
+        if slot.is_none() {
+            was_fullscreen = window.is_fullscreen().unwrap_or(false);
+            was_maximized = window.is_maximized().unwrap_or(false);
+            let position = window.outer_position().ok();
+            let size = window.inner_size().ok();
+            *slot = Some(SavedPipWindowState {
+                was_maximized,
+                was_fullscreen,
+                position,
+                size,
+            });
+            if was_fullscreen {
+                let _ = window.set_fullscreen(false);
+            }
+            // Only unmaximize via Tauri when activating manually; on Windows with no_activate,
+            // calling window.unmaximize() triggers SW_RESTORE and steals focus from the user's app.
+            #[cfg(not(windows))]
+            if was_maximized {
+                let _ = window.unmaximize();
+            }
+            #[cfg(windows)]
+            if was_maximized && !no_activate {
+                let _ = window.unmaximize();
+            }
+        }
+        drop(slot);
+        let remembered = PIP_LAST_SIZE.lock().ok().and_then(|g| *g);
+        let pip_w = width
+            .or_else(|| remembered.map(|(w, _)| w))
+            .unwrap_or(480)
+            .clamp(280, 960);
+        let pip_h = height
+            .or_else(|| remembered.map(|(_, h)| h))
+            .unwrap_or(270)
+            .clamp(158, 540);
+        let _ = window.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize {
+            width: 280.0,
+            height: 158.0,
+        })));
+        let target_rect = window.current_monitor().ok().flatten().map(|monitor| {
+            let scale = monitor.scale_factor();
+            let work = monitor.work_area();
+            let margin = (20.0 * scale).round() as i32;
+            let pw = (pip_w as f64 * scale).round() as i32;
+            let ph = (pip_h as f64 * scale).round() as i32;
+            let x = work.position.x + (work.size.width as i32 - pw - margin).max(0);
+            let y = work.position.y + (work.size.height as i32 - ph - margin).max(0);
+            (x, y, pw, ph)
+        });
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::{
+                Foundation::HWND,
+                UI::WindowsAndMessaging::{
+                    GetForegroundWindow, SetForegroundWindow, SetWindowPos, ShowWindow,
+                    HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_RESTORE,
+                    SW_SHOWNOACTIVATE,
+                },
+            };
+            let win_clone = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                if PIP_GEN.load(Ordering::Acquire) != gen {
+                    return;
+                }
+                mark_pip_transition(450);
+                if let Ok(raw) = win_clone.hwnd() {
+                    let hwnd = raw.0 as HWND;
+                    // SAFETY: runs on the UI thread owning `main`. When `no_activate` is set
+                    // (Alt+Tab auto-PiP), SW_SHOWNOACTIVATE + SWP_NOACTIVATE transition to PiP
+                    // without ever stealing foreground focus from the newly focused application.
+                    unsafe {
+                        let prev_fg = GetForegroundWindow();
+                        if no_activate {
+                            if was_maximized || was_fullscreen {
+                                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                            }
+                            if let Some((x, y, pw, ph)) = target_rect {
+                                SetWindowPos(
+                                    hwnd,
+                                    HWND_TOPMOST,
+                                    x,
+                                    y,
+                                    pw,
+                                    ph,
+                                    SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                                );
+                            }
+                            if !prev_fg.is_null()
+                                && prev_fg != hwnd
+                                && GetForegroundWindow() == hwnd
+                            {
+                                SetForegroundWindow(prev_fg);
+                            }
+                        } else {
+                            ShowWindow(hwnd, SW_RESTORE);
+                            if let Some((x, y, pw, ph)) = target_rect {
+                                SetWindowPos(
+                                    hwnd,
+                                    HWND_TOPMOST,
+                                    x,
+                                    y,
+                                    pw,
+                                    ph,
+                                    SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                                );
+                            }
+                        }
+                    }
+                }
+                mpv::sync_surface(win_clone.app_handle());
+            });
+            return Ok(true);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (was_maximized, was_fullscreen, no_activate, gen);
+            let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
+                width: pip_w as f64,
+                height: pip_h as f64,
+            }));
+            if let Some((x, y, _, _)) = target_rect {
+                let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                    x,
+                    y,
+                }));
+            }
+            let _ = window.set_always_on_top(true);
+            mpv::sync_surface(window.app_handle());
+            return Ok(true);
+        }
+    }
+
+    mark_pip_transition(500);
+    // Remember the user's last resized PiP dimensions before restoring the main window.
+    if let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+        if scale.is_finite() && scale > 0.0 {
+            let lw = (inner.width as f64 / scale).round() as u32;
+            let lh = (inner.height as f64 / scale).round() as u32;
+            if (280..=960).contains(&lw) && (158..=540).contains(&lh) {
+                if let Ok(mut guard) = PIP_LAST_SIZE.lock() {
+                    *guard = Some((lw, lh));
+                }
+            }
+        }
+    }
+    let saved = PIP_WINDOW_STATE
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_NOTOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOSIZE,
+            },
+        };
+        let win_clone = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if PIP_GEN.load(Ordering::Acquire) != gen {
+                return;
+            }
+            mark_pip_transition(450);
+            if let Ok(raw) = win_clone.hwnd() {
+                let hwnd = raw.0 as HWND;
+                // SAFETY: runs on the UI thread owning `main`; explicitly clears WS_EX_TOPMOST
+                // regardless of tao's cached always_on_top flag so Alt+Tab behaves normally again.
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+                    );
+                }
+            }
+            let _ = win_clone.set_always_on_top(false);
+            let _ = win_clone.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize {
+                width: 960.0,
+                height: 600.0,
+            })));
+            if let Some(prev) = saved {
+                if let Some(size) = prev.size {
+                    let _ = win_clone.set_size(tauri::Size::Physical(size));
+                }
+                if let Some(pos) = prev.position {
+                    let _ = win_clone.set_position(tauri::Position::Physical(pos));
+                }
+                if prev.was_maximized {
+                    let _ = win_clone.maximize();
+                }
+                if prev.was_fullscreen {
+                    let _ = win_clone.set_fullscreen(true);
+                }
+            }
+            mpv::sync_surface(win_clone.app_handle());
+        });
+        return Ok(false);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = gen;
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize {
+            width: 960.0,
+            height: 600.0,
+        })));
+        if let Some(prev) = saved {
+            if let Some(size) = prev.size {
+                let _ = window.set_size(tauri::Size::Physical(size));
+            }
+            if let Some(pos) = prev.position {
+                let _ = window.set_position(tauri::Position::Physical(pos));
+            }
+            if prev.was_maximized {
+                let _ = window.maximize();
+            }
+            if prev.was_fullscreen {
+                let _ = window.set_fullscreen(true);
+            }
+        }
+        mpv::sync_surface(window.app_handle());
+        Ok(false)
+    }
+}
+
 static MAIN_WINDOW_REVEALED: AtomicBool = AtomicBool::new(false);
 static MAIN_PAGE_LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -627,6 +944,22 @@ fn main() {
                         native_cursors::wake_watcher();
                         if *focused {
                             mpv::sync_surface(window.app_handle());
+                        }
+                        if now_epoch_ms() < PIP_TRANSITION_UNTIL_MS.load(Ordering::Acquire) {
+                            return;
+                        }
+                        if let Some(webview) = window.app_handle().get_webview_window("main") {
+                            if *focused {
+                                let via_click = mpv::last_activation_was_click();
+                                let _ = webview.eval(&format!(
+                                    "window.dispatchEvent(new CustomEvent('waluna:window-focus', {{ detail: {{ viaClick: {via_click} }} }}));"
+                                ));
+                            } else {
+                                let minimized = window.is_minimized().unwrap_or(false);
+                                let _ = webview.eval(&format!(
+                                    "window.dispatchEvent(new CustomEvent('waluna:window-blur', {{ detail: {{ minimized: {minimized} }} }}));"
+                                ));
+                            }
                         }
                     }
                     WindowEvent::Moved(_) => {
@@ -734,9 +1067,12 @@ fn main() {
             mpv::waluna_mpv_frame,
             mpv::waluna_mpv_state,
             mpv::waluna_mpv_control,
+            mpv::waluna_mpv_set_viewport,
             mpv::waluna_mpv_screenshot,
             mpv::waluna_mpv_thumb,
             mpv::waluna_mpv_close,
+            waluna_window_set_pip,
+            waluna_window_start_resize_se,
             system_metrics::waluna_system_metrics,
             network_addresses::waluna_network_addresses,
             waluna_native_api,

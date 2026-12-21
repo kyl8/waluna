@@ -116,18 +116,23 @@ export function LibraryTabs({
 						type="button"
 						onClick={() => onTabChange(tab.id)}
 						className={cn(
-							"inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-semibold transition-[background-color,color,translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none active:translate-y-0",
+							"group/tab inline-flex h-10 min-w-0 transform-gpu items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-semibold transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none active:scale-[0.98]",
 							active
-								? "translate-y-0 bg-zinc-800/80 text-zinc-100"
+								? "translate-y-0 bg-zinc-800/85 text-zinc-100"
 								: "bg-zinc-950 text-zinc-500 hover:-translate-y-0.5 hover:bg-zinc-800/50 hover:text-zinc-100",
 						)}
 						aria-pressed={active}
 					>
-						<Icon className="size-4 shrink-0" />
+						<Icon
+							className={cn(
+								"size-4 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+								active ? "scale-105" : "group-hover/tab:scale-105",
+							)}
+						/>
 						<span>{tab.label}</span>
 						<span
 							className={cn(
-								"rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+								"rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors duration-150",
 								active
 									? "bg-zinc-100 text-zinc-950"
 									: "bg-zinc-900 text-zinc-400",
@@ -147,7 +152,7 @@ export function LibraryTabs({
 					aria-haspopup="menu"
 					aria-label="Mais seções da biblioteca"
 					className={cn(
-						"inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-[background-color,color,translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none",
+						"inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none",
 						activeOverflow || menuOpen
 							? "bg-zinc-800/80 text-zinc-100"
 							: "bg-zinc-950 text-zinc-500 hover:-translate-y-0.5 hover:bg-zinc-800/50 hover:text-zinc-100",
@@ -166,7 +171,7 @@ export function LibraryTabs({
 					)}
 					<ChevronDown
 						className={cn(
-							"size-4 transition-[rotate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+							"size-4 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
 							menuOpen && "rotate-180",
 						)}
 					/>
@@ -264,7 +269,7 @@ export function LibraryTabs({
 						<SelectContent
 							position="popper"
 							align="end"
-							className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
+							className="waluna-library-popover border-0 bg-zinc-950 text-zinc-100 shadow-2xl data-[state=open]:animate-none data-[state=closed]:animate-none"
 						>
 							{sortOptions.map((option) => (
 								<SelectItem

@@ -3,6 +3,7 @@ import type { Episode } from "@/components/player/player-types";
 
 interface WatchEpisodeSourceModalProps {
 	animeId: string;
+	animeLogo?: string;
 	animeRomajiTitle?: string;
 	animeTitle?: string;
 	canOpen: boolean;
@@ -13,6 +14,7 @@ interface WatchEpisodeSourceModalProps {
 
 export function WatchEpisodeSourceModal({
 	animeId,
+	animeLogo,
 	animeRomajiTitle,
 	animeTitle,
 	canOpen,
@@ -29,6 +31,7 @@ export function WatchEpisodeSourceModal({
 				if (!open) onClose();
 			}}
 			animeTitle={animeTitle ?? animeRomajiTitle ?? animeId}
+			animeLogo={animeLogo}
 			animeRomajiTitle={animeRomajiTitle}
 			episodeNumber={target.number}
 			animeId={animeId}

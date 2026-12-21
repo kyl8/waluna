@@ -1,6 +1,9 @@
+pub mod browser_client;
+pub mod demo_offline;
 pub mod manager;
 pub mod quickjs_runtime;
 pub mod runtime;
+pub mod sdk;
 pub mod types;
 
 pub use manager::{SourceManager, SourceMatchRecord};

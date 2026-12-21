@@ -1,21 +1,70 @@
+const tray = document.querySelector(".tray");
+const hoverPill = document.querySelector(".tray-hover-pill");
 const buttons = [...document.querySelectorAll("button[data-action]")];
 const errorNotice = document.querySelector(".tray-error");
+
 let pending = false;
+let revealed = false;
+
+function reveal() {
+  if (revealed || !tray) return;
+  revealed = true;
+  requestAnimationFrame(() => {
+    tray.classList.add("is-open");
+  });
+}
+
+// Start the GPU entrance cleanly when WebView2 reveals and focuses the popup,
+// with a short fallback so the panel never stays hidden even without focus.
+window.addEventListener("focus", reveal, { once: true });
+requestAnimationFrame(() => {
+  window.setTimeout(reveal, 45);
+});
+
+function movePillTo(button) {
+  if (!tray || !hoverPill || !button) return;
+  if (button.classList.contains("tray-open")) {
+    hidePill();
+    return;
+  }
+  const y = button.offsetTop;
+  hoverPill.style.transform = `translate3d(0, ${y}px, 0)`;
+  hoverPill.classList.toggle("is-danger", button.dataset.danger === "true");
+  hoverPill.classList.add("is-visible");
+}
+
+function hidePill() {
+  if (!hoverPill) return;
+  hoverPill.classList.remove("is-visible", "is-danger");
+}
 
 async function run(action) {
   if (pending) return;
   pending = true;
-  errorNotice.hidden = true;
+  if (errorNotice) errorNotice.hidden = true;
   try {
     await window.__TAURI__.core.invoke("waluna_tray_action", { action });
   } catch {
     pending = false;
-    errorNotice.hidden = false;
+    if (errorNotice) errorNotice.hidden = false;
   }
 }
 
 for (const button of buttons) {
   button.addEventListener("click", () => void run(button.dataset.action));
+  button.addEventListener("pointerenter", () => movePillTo(button));
+  button.addEventListener("focus", () => movePillTo(button));
+}
+
+if (tray) {
+  tray.addEventListener("pointerleave", () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && buttons.includes(active)) {
+      movePillTo(active);
+    } else {
+      hidePill();
+    }
+  });
 }
 
 document.addEventListener("keydown", (event) => {

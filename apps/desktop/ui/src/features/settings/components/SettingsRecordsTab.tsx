@@ -41,9 +41,9 @@ export function SettingsRecordsTab() {
 	const isWorking = snapshot.state === "working" && activeCount > 0;
 
 	return (
-		<div className="sources-reveal mx-auto flex w-full max-w-3xl flex-col gap-5">
-			<div className="flex flex-wrap items-center justify-center gap-2.5">
-				<div className="inline-flex gap-1 rounded-xl bg-zinc-900/70 p-1">
+		<div className="waluna-panel-enter flex w-full min-w-0 flex-col gap-5">
+			<div className="flex flex-wrap items-center justify-between gap-2.5">
+				<div className="inline-flex flex-wrap gap-1 rounded-xl bg-zinc-900/70 p-1">
 					{SUB_TABS.map(({ id, label, icon: Icon }) => {
 						const active = subTab === id;
 						return (
@@ -84,9 +84,11 @@ export function SettingsRecordsTab() {
 				</div>
 			</div>
 
-			{subTab === "tasks" && <TasksView snapshot={snapshot} />}
-			{subTab === "storage" && <CacheDbView snapshot={snapshot} />}
-			{subTab === "system" && <SystemView snapshot={snapshot} />}
+			<div key={subTab} className="waluna-panel-enter min-w-0">
+				{subTab === "tasks" && <TasksView snapshot={snapshot} />}
+				{subTab === "storage" && <CacheDbView snapshot={snapshot} />}
+				{subTab === "system" && <SystemView snapshot={snapshot} />}
+			</div>
 		</div>
 	);
 }
@@ -125,14 +127,14 @@ function TasksView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 	).length;
 
 	return (
-		<div className="grid gap-4">
-			<div className="grid grid-cols-3 gap-3">
+		<div className="grid min-w-0 grid-cols-1 gap-4">
+			<div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
 				<StatTile label="Ativas" value={String(activeCount)} />
 				<StatTile label="Concluídas" value={String(completedCount)} />
 				<StatTile label="Falhas" value={String(failedCount)} />
 			</div>
 
-			<div className="rounded-xl bg-zinc-900/45 p-4">
+			<div className="min-w-0 overflow-hidden rounded-xl bg-zinc-900/45 p-4">
 				{roots.length === 0 ? (
 					<p className="py-10 text-center text-xs text-zinc-500">
 						Nenhuma tarefa registrada nesta sessão.
@@ -211,9 +213,9 @@ function TasksView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 										<div className="mt-2 flex items-center gap-2.5 pl-4">
 											<div className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-800">
 												<div
-													className="h-full rounded-full bg-zinc-100 transition-[width] duration-200"
+													className="h-full w-full origin-left rounded-full bg-zinc-100 transition-transform duration-200 ease-out"
 													style={{
-														width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`,
+														transform: `scaleX(${Math.max(0, Math.min(1, progress))})`,
 													}}
 												/>
 											</div>
@@ -258,7 +260,7 @@ function TasksView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 			</div>
 
 			{snapshot.errors.length > 0 && (
-				<div className="rounded-xl bg-zinc-900/45 p-4">
+				<div className="min-w-0 overflow-hidden rounded-xl bg-zinc-900/45 p-4">
 					<h3 className="mb-3 text-center text-xs font-semibold text-zinc-300">
 						Erros recentes ({snapshot.errors.length})
 					</h3>
@@ -298,8 +300,8 @@ function CacheDbView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 		cacheTotal > 0 ? (snapshot.cache.hits / cacheTotal) * 100 : null;
 
 	return (
-		<div className="grid gap-4 md:grid-cols-2">
-			<div className="rounded-xl bg-zinc-900/45 p-5 text-center">
+		<div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+			<div className="min-w-0 rounded-xl bg-zinc-900/45 p-5 text-center">
 				<h3 className="text-sm font-semibold text-zinc-100">Cache</h3>
 				<p className="mt-0.5 text-xs font-medium tabular-nums text-zinc-400">
 					{hitRatio == null ? "Sem leituras" : `${hitRatio.toFixed(1)}% de acerto`}
@@ -307,8 +309,8 @@ function CacheDbView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 
 				<div className="mx-auto my-4 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
 					<div
-						className="h-full rounded-full bg-emerald-400 transition-[width] duration-300"
-						style={{ width: `${hitRatio ?? 0}%` }}
+						className="h-full w-full origin-left rounded-full bg-emerald-400 transition-transform duration-300 ease-out"
+						style={{ transform: `scaleX(${(hitRatio ?? 0) / 100})` }}
 					/>
 				</div>
 
@@ -384,8 +386,8 @@ function SystemView({ snapshot }: { snapshot: ObservabilitySnapshot }) {
 	];
 
 	return (
-		<div className="grid gap-4">
-			<div className="grid gap-3 sm:grid-cols-3">
+		<div className="grid min-w-0 grid-cols-1 gap-4">
+			<div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
 				<StatTile
 					icon={Cpu}
 					label="CPU"

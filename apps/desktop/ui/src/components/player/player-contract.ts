@@ -15,6 +15,7 @@ export interface PlayerProps {
 	src: PlayerSrc;
 	poster?: string;
 	loadingImageSrc?: string;
+	logo?: string;
 	title?: string;
 	season?: string;
 	episodeTitle?: string;
@@ -35,6 +36,9 @@ export interface PlayerProps {
 	autoPlay?: boolean;
 	subtitles?: SubtitleTrack[];
 	audioTracks?: AudioTrack[];
+	sourceAudioOptions?: AudioTrack[];
+	selectedSourceAudio?: string;
+	onSourceAudioChange?: (audioId: string, currentTimeSeconds: number) => void;
 	qualities?: QualityLevel[];
 	selectedQuality?: string;
 	onQualityChange?: (qualityId: string, currentTimeSeconds: number) => void;
@@ -45,6 +49,8 @@ export interface PlayerProps {
 	scrobbleTelemetry?: PlayerScrobbleTelemetry | null;
 	scrobbleNotice?: PlayerScrobbleNotice | null;
 	onForceScrobble?: () => void;
+	suppressInitialLoading?: boolean;
+	onReadyToDisplay?: () => void;
 }
 
 export interface PlayerScrobbleNotice {

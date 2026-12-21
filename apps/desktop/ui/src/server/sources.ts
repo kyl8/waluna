@@ -1,10 +1,17 @@
 import { createServerFn } from "./client-fn";
 import type { JsonObject } from "./json";
+import type { SourceSettingSchema } from "./marketplace";
 import { rustFetch as fetch, getApiUrl } from "./utils";
 
 export type SerializableRecord = JsonObject;
 
-type SourceType = "anime" | "torrent" | "streaming";
+type SourceType =
+	| "anime"
+	| "torrent"
+	| "streaming"
+	| "catalog"
+	| "subtitles"
+	| "debrid";
 type SourceStatus = "active" | "inactive" | "error" | "maintenance";
 
 export interface SourceInfo {
@@ -30,6 +37,8 @@ export interface SourceInfo {
 	has_auth?: boolean;
 	auth?: SourceAuthConfig | null;
 	matching?: SourceMatchingConfig;
+	settings?: SourceSettingSchema[];
+	log_count?: number;
 }
 
 interface SourceAuthConfig {
@@ -181,6 +190,17 @@ export const listSourcesFn = createServerFn({ method: "GET" }).handler(
 		} catch (err) {
 			console.error("Error listSourcesFn:", err);
 			return { ok: false, count: 0, statistics: {}, data: [] };
+		}
+	},
+);
+
+export const reloadSourcesFn = createServerFn({ method: "POST" }).handler(
+	async (): Promise<{ ok: boolean; count: number; data: SourceInfo[] }> => {
+		try {
+			return await sourceRequest("/reload", "POST");
+		} catch (err) {
+			console.error("Error reloadSourcesFn:", err);
+			return { ok: false, count: 0, data: [] };
 		}
 	},
 );

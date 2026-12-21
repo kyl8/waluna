@@ -11,6 +11,7 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 import { SkeletonTheme } from "react-loading-skeleton";
 import { ErrorView } from "@/components/layout/error";
 import { NotFound } from "@/components/layout/notfound";
+import { PageBackButton } from "@/components/layout/PageBackButton";
 import { RouteLoadingFallback } from "@/components/layout/RouteLoadingFallback";
 import { WalunaBootSplash } from "@/components/layout/WalunaBootSplash";
 import { WindowControls } from "@/components/layout/window-controls";
@@ -20,6 +21,11 @@ import {
 	hasCompletedApiSetup,
 } from "@/config/apiKeys";
 import { PROFILE_SELECTION_SESSION_KEY } from "@/features/profiles/constants/profile-session";
+import {
+	PersistentWatchHost,
+	PlayerSessionProvider,
+	usePlayerSession,
+} from "@/features/watch/context/player-session-context";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
 import { loadSettings } from "@/lib/settings";
@@ -361,60 +367,22 @@ function RootComponent() {
 							highlightColor="#18181b"
 							duration={1.4}
 						>
-							{!immersivePlayer && <WindowControls />}
-							{mounted && !startupRevealed && !isDesktopTauri && (
-								<WalunaBootSplash overlay exiting={startupExiting} />
-							)}
-
-							{!mounted ? (
-								<ProfileHydrationScreen />
-							) : !apiSetupComplete ? (
-								<Suspense fallback={<ProfileHydrationScreen />}>
-									<StartupSetup onComplete={() => setApiSetupComplete(true)} />
-								</Suspense>
-							) : !profileGateChecked ? (
-								<ProfileHydrationScreen />
-							) : showProfileGate ? (
-								<Suspense fallback={<ProfileHydrationScreen />}>
-									<ProfileExperience
-										mode="startup"
-										onEnter={handleProfileEnter}
-									/>
-								</Suspense>
-							) : (
-								<div
-									className={`waluna-desktop-shell bg-background text-foreground font-sans antialiased ${immersivePlayer ? "" : "waluna-desktop-shell-with-nav"}`}
-								>
-									{!immersivePlayer && (
-										<Suspense fallback={null}>
-											<BottomBar />
-										</Suspense>
-									)}
-									<div className="relative flex min-w-0 flex-col">
-										<main className="flex h-full min-w-0 flex-1 flex-col">
-											<div className="desktop-route-enter flex min-h-0 min-w-0 flex-1 flex-col">
-												<Outlet />
-											</div>
-										</main>
-									</div>
-								</div>
-							)}
-
-							{devtoolsEnabled && WalunaDevtools && (
-								<Suspense fallback={null}>
-									<WalunaDevtools />
-								</Suspense>
-							)}
-
-							<Toaster
-								position="bottom-right"
-								offset={immersivePlayer ? undefined : "5rem"}
-							/>
-							{runtimeReady && (
-								<Suspense fallback={null}>
-									<AppRuntimeBridges />
-								</Suspense>
-							)}
+							<PlayerSessionProvider>
+								<RootShellChrome
+									immersivePlayer={immersivePlayer}
+									mounted={mounted}
+									startupRevealed={startupRevealed}
+									isDesktopTauri={isDesktopTauri}
+									startupExiting={startupExiting}
+									apiSetupComplete={apiSetupComplete}
+									setApiSetupComplete={setApiSetupComplete}
+									profileGateChecked={profileGateChecked}
+									showProfileGate={showProfileGate}
+									handleProfileEnter={handleProfileEnter}
+									devtoolsEnabled={devtoolsEnabled}
+									runtimeReady={runtimeReady}
+								/>
+							</PlayerSessionProvider>
 						</SkeletonTheme>
 					</ThemeProvider>
 				</QueryClientProvider>
@@ -422,6 +390,98 @@ function RootComponent() {
 				<Scripts />
 			</body>
 		</html>
+	);
+}
+
+function RootShellChrome({
+	immersivePlayer,
+	mounted,
+	startupRevealed,
+	isDesktopTauri,
+	startupExiting,
+	apiSetupComplete,
+	setApiSetupComplete,
+	profileGateChecked,
+	showProfileGate,
+	handleProfileEnter,
+	devtoolsEnabled,
+	runtimeReady,
+}: {
+	immersivePlayer: boolean;
+	mounted: boolean;
+	startupRevealed: boolean;
+	isDesktopTauri: boolean;
+	startupExiting: boolean;
+	apiSetupComplete: boolean;
+	setApiSetupComplete: (value: boolean) => void;
+	profileGateChecked: boolean;
+	showProfileGate: boolean;
+	handleProfileEnter: () => void;
+	devtoolsEnabled: boolean;
+	runtimeReady: boolean;
+}) {
+	const playerSession = usePlayerSession();
+	const hideChrome = immersivePlayer || playerSession?.mode === "pip";
+
+	return (
+		<>
+			{!hideChrome && <WindowControls />}
+			{mounted && !startupRevealed && !isDesktopTauri && (
+				<WalunaBootSplash overlay exiting={startupExiting} />
+			)}
+
+			{!mounted ? (
+				<ProfileHydrationScreen />
+			) : !apiSetupComplete ? (
+				<Suspense fallback={<ProfileHydrationScreen />}>
+					<StartupSetup onComplete={() => setApiSetupComplete(true)} />
+				</Suspense>
+			) : !profileGateChecked ? (
+				<ProfileHydrationScreen />
+			) : showProfileGate ? (
+				<Suspense fallback={<ProfileHydrationScreen />}>
+					<ProfileExperience mode="startup" onEnter={handleProfileEnter} />
+				</Suspense>
+			) : (
+				<div
+					className={`waluna-desktop-shell bg-background text-foreground font-sans antialiased ${hideChrome ? "" : "waluna-desktop-shell-with-nav"}`}
+				>
+					{!hideChrome && (
+						<Suspense fallback={null}>
+							<BottomBar />
+						</Suspense>
+					)}
+					<div className="relative flex min-w-0 flex-col">
+						{!hideChrome && <PageBackButton />}
+						<main className="flex h-full min-w-0 flex-1 flex-col">
+							<div className="desktop-route-enter flex min-h-0 min-w-0 flex-1 flex-col">
+								<Outlet />
+							</div>
+						</main>
+					</div>
+					<PersistentWatchHost />
+				</div>
+			)}
+
+			{devtoolsEnabled && WalunaDevtools && (
+				<Suspense fallback={null}>
+					<WalunaDevtools />
+				</Suspense>
+			)}
+
+			<Toaster
+				position="top-right"
+				offset={{
+					top: hideChrome ? "1rem" : "2.75rem",
+					right: "1rem",
+				}}
+			/>
+			{runtimeReady && (
+				<Suspense fallback={null}>
+					<AppRuntimeBridges />
+				</Suspense>
+			)}
+		</>
 	);
 }
 

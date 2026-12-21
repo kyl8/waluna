@@ -1,9 +1,12 @@
 pub mod anime;
 pub mod config;
+pub mod extensions;
 pub mod images;
 pub mod library;
+pub mod marketplace;
 pub mod native;
 pub mod observability;
+pub mod playground;
 pub mod plugins;
 pub mod profiles;
 pub mod recommendations;

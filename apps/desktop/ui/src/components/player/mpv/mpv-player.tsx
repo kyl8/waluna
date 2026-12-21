@@ -1,7 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { BookmarkCheck, Check } from "lucide-react";
 import {
+	BookmarkCheck,
+	Check,
+	Maximize2,
+	Pause,
+	Play,
+	SkipForward,
+	X,
+} from "lucide-react";
+import {
+	type PointerEvent as ReactPointerEvent,
 	type SetStateAction,
+	type WheelEvent as ReactWheelEvent,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -9,10 +19,13 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { OptimizedImage } from "@/components/ui/optimized-image";
+import { usePlayerSession } from "@/features/watch/context/player-session-store";
 import {
 	formatQualityLabel,
 	parseQualityHeight,
 } from "@/features/watch/utils/watch-utils";
+import { usePlaybackSettings } from "@/hooks/usePlaybackSettings";
 import { cn } from "@/lib/utils";
 import { ASS_SIZE_SCALE } from "../constants/captions";
 import {
@@ -35,14 +48,34 @@ import { LunaTopControls } from "../luna/luna-top-controls";
 import { LunaTransportControls } from "../luna/luna-transport-controls";
 import type { PlayerProps } from "../player-contract";
 import {
+	PlayerHudNotice,
+	PlayerNextEpisodeOverlay,
 	PlayerPausedTitle,
 	PlayerSeekFeedback,
 	PlayerSkipIntroButton,
 } from "../ui/player-overlays";
+import {
+	resolveNextEpisode,
+	shouldShowUpNextCard,
+} from "../utils/next-episode";
 import { captureCanvasScreenshot } from "../utils/player-dom";
 import { getPrimarySrc } from "../utils/source-utils";
+import { matchPreferredTrack, normalizeTrackLang } from "../utils/track-language";
+import {
+	audioVolumeToSlider,
+	sliderToAudioVolume,
+} from "../utils/volume-curve";
+import {
+	INITIAL_WINDOW_FOCUS_STATE,
+	reduceWindowFocus,
+} from "../utils/window-focus-machine";
 import { chapterSkipIntervals, loadEpisodeSkips } from "./episode-skips";
-import { MpvLoadingIndicator } from "./mpv-loading-stage";
+import { MpvLoadingIndicator, PlayerEndedScreen } from "./mpv-loading-stage";
+import {
+	CompactSeekBar,
+	CompactVolumeControl,
+	MpvMiniplayerShell,
+} from "./mpv-miniplayer-shell";
 import { MpvScrobbleOverlay, MpvVideoStats } from "./mpv-video-stats";
 import { FRAME_HEIGHT, FRAME_WIDTH, useMpvPlayback } from "./use-mpv-playback";
 
@@ -75,20 +108,70 @@ export function MpvPlayer(props: PlayerProps) {
 	const [seekDirection, setSeekDirection] = useState<"fwd" | "bwd" | null>(
 		null,
 	);
+	const [hudMessage, setHudMessage] = useState<string | null>(null);
+	const [subDelay, setSubDelay] = useState(0);
+	const [autoplayCancelled, setAutoplayCancelled] = useState(false);
+	const [autoplaySecondsLeft, setAutoplaySecondsLeft] = useState<number | null>(
+		null,
+	);
 	const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const windowFocusRef = useRef(INITIAL_WINDOW_FOCUS_STATE);
+	const appliedLangSrcRef = useRef<string>("");
 	const popupRef = useRef(popup);
 	popupRef.current = popup;
-	const { state, control, takeScreenshot, requestThumbnail, getCachedThumbnail } =
-		useMpvPlayback(canvas, getPrimarySrc(props.src), props, showStats);
+	const playerSession = usePlayerSession();
+	const playerMode = playerSession?.mode ?? "full";
+	const isMiniMode = playerMode === "mini";
+	const isPipMode = playerMode === "pip";
+	const { playback, patchPlayback } = usePlaybackSettings();
+	const primarySrc = getPrimarySrc(props.src);
+	const {
+		state,
+		control,
+		takeScreenshot,
+		requestThumbnail,
+		getCachedThumbnail,
+	} = useMpvPlayback(canvas, primarySrc, props, showStats);
+	const stateRef = useRef(state);
+	stateRef.current = state;
 	const isWidMode = state.renderMode === "wid";
 	const isTauriDesktop =
 		typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+	const showHud = useCallback((message: string) => {
+		if (hudTimer.current) clearTimeout(hudTimer.current);
+		setHudMessage(message);
+		hudTimer.current = setTimeout(() => setHudMessage(null), 1300);
+	}, []);
 
 	const duration = state.duration || props.durationSecondsOverride || 0;
 	const displayTime = dragTime ?? state.time;
 	const episodes = props.episodes ?? [];
 	const episodeIndex = props.currentEpisodeIndex ?? 0;
+	const nextEpisodeInfo = useMemo(
+		() =>
+			resolveNextEpisode(episodes, episodeIndex, {
+				skipFillers: playback.skipFillers,
+			}),
+		[episodes, episodeIndex, playback.skipFillers],
+	);
+	const triggerNextEpisode = useCallback(() => {
+		if (nextEpisodeInfo && props.onEpisodeSelect) {
+			props.onEpisodeSelect(nextEpisodeInfo.episode, nextEpisodeInfo.index);
+			return;
+		}
+		props.onNextEpisode?.();
+	}, [nextEpisodeInfo, props.onEpisodeSelect, props.onNextEpisode]);
+	const hasNextEpisode = Boolean(
+		nextEpisodeInfo ||
+			(props.onNextEpisode && episodeIndex < episodes.length - 1),
+	);
+	const volumeSlider = audioVolumeToSlider(
+		state.volume,
+		playback.exponentialVolume,
+	);
 	const subtitles = useMemo(
 		() =>
 			state.tracks
@@ -104,7 +187,7 @@ export function MpvPlayer(props: PlayerProps) {
 				})),
 		[state.tracks],
 	);
-	const audioTracks = useMemo(
+	const internalAudioTracks = useMemo(
 		() =>
 			state.tracks
 				.filter((track) => track.kind === "audio")
@@ -118,12 +201,18 @@ export function MpvPlayer(props: PlayerProps) {
 				}),
 		[state.tracks],
 	);
+	const sourceAudioOptions = props.sourceAudioOptions ?? [];
+	const usingSourceAudio = sourceAudioOptions.length > 1;
+	const audioTracks = usingSourceAudio
+		? sourceAudioOptions
+		: internalAudioTracks;
 	const selectedSubtitle =
 		state.tracks.find((track) => track.kind === "sub" && track.selected)?.id ??
 		"off";
-	const selectedAudio =
-		state.tracks.find((track) => track.kind === "audio" && track.selected)
-			?.id ?? "";
+	const selectedAudio = usingSourceAudio
+		? props.selectedSourceAudio || sourceAudioOptions[0]?.id || ""
+		: (state.tracks.find((track) => track.kind === "audio" && track.selected)
+				?.id ?? "");
 	const sourceQualities = props.qualities ?? [];
 	const videoTrackQualities = useMemo(() => {
 		const rawTracks = state.tracks.filter((track) => track.kind === "video");
@@ -143,7 +232,9 @@ export function MpvPlayer(props: PlayerProps) {
 			.sort((a, b) => b.height - a.height);
 	}, [state.tracks]);
 	const usingSourceQualities = sourceQualities.length > 1;
-	const qualities = usingSourceQualities ? sourceQualities : videoTrackQualities;
+	const qualities = usingSourceQualities
+		? sourceQualities
+		: videoTrackQualities;
 	const selectedQuality = usingSourceQualities
 		? (props.selectedQuality ?? "auto")
 		: (state.tracks.find((track) => track.kind === "video" && track.selected)
@@ -207,27 +298,128 @@ export function MpvPlayer(props: PlayerProps) {
 		state.time < props.skipIntro.end
 			? { ...props.skipIntro, kind: "op" as const }
 			: null);
-	const seek = (time: number) =>
-		control({
-			type: "seek",
-			value: clamp(time, 0, duration || Number.MAX_SAFE_INTEGER),
-		});
-	const seekBy = (offset: number) => seek(state.time + offset);
-	const togglePlay = () => {
-		if (!state.loaded) return;
-		if (state.ended) seek(0);
-		control({ type: "pause", value: state.ended ? false : !state.paused });
-	};
-	const setMuted = (action: SetStateAction<boolean>) =>
-		control({
-			type: "mute",
-			value: typeof action === "function" ? action(state.muted) : action,
-		});
-	const setVolume = (action: SetStateAction<number>) =>
-		control({
-			type: "volume",
-			value: typeof action === "function" ? action(state.volume) : action,
-		});
+	const seek = useCallback(
+		(time: number) =>
+			control({
+				type: "seek",
+				value: clamp(time, 0, duration || Number.MAX_SAFE_INTEGER),
+			}),
+		[control, duration],
+	);
+	const seekBy = useCallback(
+		(offset: number) => seek(stateRef.current.time + offset),
+		[seek],
+	);
+	const togglePlay = useCallback(() => {
+		const current = stateRef.current;
+		if (!current.loaded) return;
+		if (current.ended) seek(0);
+		const nextPaused = current.ended ? false : !current.paused;
+		windowFocusRef.current = reduceWindowFocus(
+			windowFocusRef.current,
+			{ type: nextPaused ? "manual-pause" : "manual-play" },
+			{
+				onWindowBlurAction: playback.onWindowBlurAction,
+				autoResumeOnFocus: playback.autoResumeOnFocus,
+			},
+		).state;
+		control({ type: "pause", value: nextPaused });
+	}, [control, playback.autoResumeOnFocus, playback.onWindowBlurAction, seek]);
+	const setMuted = useCallback(
+		(action: SetStateAction<boolean>) =>
+			control({
+				type: "mute",
+				value:
+					typeof action === "function" ? action(stateRef.current.muted) : action,
+			}),
+		[control],
+	);
+	const setVolume = useCallback(
+		(action: SetStateAction<number>) => {
+			const currentSlider = audioVolumeToSlider(
+				stateRef.current.volume,
+				playback.exponentialVolume,
+			);
+			const nextSlider = clamp(
+				typeof action === "function" ? action(currentSlider) : action,
+				0,
+				1,
+			);
+			const nextAudio = sliderToAudioVolume(
+				nextSlider,
+				playback.exponentialVolume,
+			);
+			control({ type: "volume", value: nextAudio });
+		},
+		[control, playback.exponentialVolume],
+	);
+	const applySubtitleDelay = useCallback(
+		(nextSeconds: number) => {
+			const clamped = Math.round(clamp(nextSeconds, -60, 60) * 10) / 10;
+			setSubDelay(clamped);
+			control({ type: "subtitleDelay", value: clamped });
+			const sign = clamped > 0 ? "+" : "";
+			showHud(`Legenda ${sign}${clamped.toFixed(1)}s`);
+		},
+		[control, showHud],
+	);
+	const adjustSubtitleDelay = useCallback(
+		(delta: number) => {
+			setSubDelay((prev) => {
+				const clamped = Math.round(clamp(prev + delta, -60, 60) * 10) / 10;
+				control({ type: "subtitleDelay", value: clamped });
+				const sign = clamped > 0 ? "+" : "";
+				showHud(`Legenda ${sign}${clamped.toFixed(1)}s`);
+				return clamped;
+			});
+		},
+		[control, showHud],
+	);
+	const handleQuickSkip85s = useCallback(() => {
+		if (!stateRef.current.loaded) return;
+		seekBy(85);
+		showHud("+85s");
+	}, [seekBy, showHud]);
+	const handleTopBack = useCallback(() => {
+		if (
+			!stateRef.current.ended &&
+			playback.backToMiniplayer &&
+			playback.miniplayerEnabled &&
+			playerSession &&
+			stateRef.current.loaded
+		) {
+			setPopup(null);
+			playerSession.enterMiniplayer();
+			return;
+		}
+		props.onBack?.();
+	}, [
+		playback.backToMiniplayer,
+		playback.miniplayerEnabled,
+		playerSession,
+		props.onBack,
+	]);
+	const handlePlayerWheel = useCallback(
+		(event: ReactWheelEvent<HTMLElement>) => {
+			if (
+				!playback.wheelVolumeEnabled ||
+				popup ||
+				showEpisodes ||
+				isMiniMode
+			) {
+				return;
+			}
+			const delta = event.deltaY < 0 ? 0.05 : -0.05;
+			setVolume((value) => clamp(value + delta, 0, 1));
+		},
+		[
+			isMiniMode,
+			playback.wheelVolumeEnabled,
+			popup,
+			setVolume,
+			showEpisodes,
+		],
+	);
 	const setNativeFullscreenFlag = useCallback((value: boolean) => {
 		if (value) {
 			document.documentElement.dataset.walunaNativeFullscreen = "true";
@@ -314,10 +506,103 @@ export function MpvPlayer(props: PlayerProps) {
 		} else {
 			root.removeAttribute("data-waluna-mpv-wid");
 		}
+		if (isMiniMode) {
+			root.setAttribute("data-waluna-mpv-mini", "true");
+		} else {
+			root.removeAttribute("data-waluna-mpv-mini");
+		}
 		return () => {
 			root.removeAttribute("data-waluna-mpv-wid");
+			root.removeAttribute("data-waluna-mpv-mini");
 		};
-	}, [isWidMode]);
+	}, [isMiniMode, isWidMode]);
+	useEffect(() => {
+		if (typeof state.subDelay === "number" && Number.isFinite(state.subDelay)) {
+			const rounded = Math.round(state.subDelay * 10) / 10;
+			setSubDelay((prev) => (Math.abs(prev - rounded) >= 0.05 ? rounded : prev));
+		}
+	}, [state.subDelay]);
+	useEffect(() => {
+		setAutoplayCancelled(false);
+		setAutoplaySecondsLeft(null);
+		setSubDelay(0);
+	}, [primarySrc]);
+	// Auto-apply remembered audio and subtitle languages once per loaded stream.
+	useEffect(() => {
+		if (
+			!playback.rememberTrackLanguages ||
+			!state.loaded ||
+			state.tracks.length === 0 ||
+			appliedLangSrcRef.current === primarySrc
+		) {
+			return;
+		}
+		appliedLangSrcRef.current = primarySrc;
+		if (!usingSourceAudio && playback.preferredAudioLang) {
+			const matchedAudio = matchPreferredTrack(
+				state.tracks.filter((track) => track.kind === "audio"),
+				playback.preferredAudioLang,
+			);
+			if (matchedAudio && !matchedAudio.selected) {
+				control({ type: "audio", value: Number(matchedAudio.id) });
+			}
+		}
+		if (playback.preferredSubtitleLang) {
+			const matchedSub = matchPreferredTrack(
+				state.tracks.filter((track) => track.kind === "sub"),
+				playback.preferredSubtitleLang,
+			);
+			if (matchedSub && !matchedSub.selected) {
+				control({ type: "subtitle", value: Number(matchedSub.id) });
+			}
+		}
+	}, [
+		control,
+		playback.preferredAudioLang,
+		playback.preferredSubtitleLang,
+		playback.rememberTrackLanguages,
+		primarySrc,
+		state.loaded,
+		state.tracks,
+		usingSourceAudio,
+	]);
+	// Autoplay countdown at episode end.
+	useEffect(() => {
+		if (
+			!state.ended ||
+			!playback.autoplayNext ||
+			!nextEpisodeInfo ||
+			autoplayCancelled
+		) {
+			setAutoplaySecondsLeft(null);
+			return;
+		}
+		const totalSeconds = Math.max(0, Math.round(playback.autoplayCountdownSec));
+		if (totalSeconds === 0) {
+			triggerNextEpisode();
+			return;
+		}
+		setAutoplaySecondsLeft(totalSeconds);
+		const timer = window.setInterval(() => {
+			setAutoplaySecondsLeft((current) => {
+				if (current === null) return null;
+				if (current <= 1) {
+					window.clearInterval(timer);
+					triggerNextEpisode();
+					return 0;
+				}
+				return current - 1;
+			});
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [
+		autoplayCancelled,
+		nextEpisodeInfo,
+		playback.autoplayCountdownSec,
+		playback.autoplayNext,
+		state.ended,
+		triggerNextEpisode,
+	]);
 	useLunaPopupDismiss(popupRef, setPopup, setSettingsPage);
 	useLunaKeepControlsVisible(popup, showEpisodes, setVisible, idle);
 	useLunaKeyboardShortcuts({
@@ -332,6 +617,23 @@ export function MpvPlayer(props: PlayerProps) {
 		setBottomPopup: setPopup,
 		setSettingsPage,
 		setShowEpisodes,
+		onQuickSkip85s: playback.quickSkip85sEnabled
+			? handleQuickSkip85s
+			: undefined,
+		onToggleMiniplayer:
+			playback.miniplayerEnabled && playerSession
+				? () => {
+						if (isMiniMode) playerSession.expandToFull();
+						else playerSession.enterMiniplayer();
+					}
+				: undefined,
+		onAdjustSubtitleDelay: playback.subtitleDelayEnabled
+			? adjustSubtitleDelay
+			: undefined,
+		onResetSubtitleDelay: playback.subtitleDelayEnabled
+			? () => applySubtitleDelay(0)
+			: undefined,
+		disabled: isMiniMode,
 	});
 	useEffect(() => {
 		if (!state.paused) resetIdle();
@@ -342,6 +644,7 @@ export function MpvPlayer(props: PlayerProps) {
 	useEffect(
 		() => () => {
 			if (flashTimer.current) clearTimeout(flashTimer.current);
+			if (hudTimer.current) clearTimeout(hudTimer.current);
 		},
 		[],
 	);
@@ -382,6 +685,385 @@ export function MpvPlayer(props: PlayerProps) {
 		return () => resize.disconnect();
 	}, [control, controlsVisible, state.loaded, state.videoAspect]);
 
+	// Alt+Tab / window focus automation: on Tauri desktop listens exclusively to native
+	// Win32 WM_ACTIVATE-backed events (with transition guard & click-vs-Alt+Tab detection)
+	// so PiP never steals focus or pops back to fullscreen while interacting with PiP controls.
+	useEffect(() => {
+		if (playback.onWindowBlurAction === "none") {
+			if (isPipMode && windowFocusRef.current.pipByBlur) {
+				playerSession?.exitPip();
+			}
+			windowFocusRef.current = {
+				...windowFocusRef.current,
+				pausedByBlur: false,
+				pipByBlur: false,
+			};
+			return;
+		}
+		const prefs = {
+			onWindowBlurAction: playback.onWindowBlurAction,
+			autoResumeOnFocus: playback.autoResumeOnFocus,
+		};
+		let blurTimer: number | null = null;
+		const clearBlurTimer = () => {
+			if (blurTimer !== null) {
+				window.clearTimeout(blurTimer);
+				blurTimer = null;
+			}
+		};
+
+		const applyBlur = () => {
+			clearBlurTimer();
+			if (document.documentElement.hasAttribute("data-waluna-window-hidden")) {
+				return;
+			}
+			const current = stateRef.current;
+			const isPlaying = current.loaded && !current.paused && !current.ended;
+			if (!isPlaying || isMiniMode) return;
+			const transition = reduceWindowFocus(
+				windowFocusRef.current,
+				{ type: "blur", isPlaying, isPipActive: isPipMode },
+				prefs,
+			);
+			windowFocusRef.current = transition.state;
+			if (transition.effect === "pause") {
+				control({ type: "pause", value: true });
+			} else if (transition.effect === "enter-pip") {
+				setPopup(null);
+				playerSession?.enterPip({ noActivate: true });
+			}
+		};
+
+		const onNativeBlur = (event: Event) => {
+			const detail = (event as CustomEvent<{ minimized?: boolean }>).detail;
+			if (detail?.minimized) {
+				clearBlurTimer();
+				return;
+			}
+			clearBlurTimer();
+			blurTimer = window.setTimeout(applyBlur, 120);
+		};
+
+		const onNativeFocus = (event: Event) => {
+			clearBlurTimer();
+			const detail = (event as CustomEvent<{ viaClick?: boolean }>).detail;
+			const current = stateRef.current;
+			const transition = reduceWindowFocus(
+				windowFocusRef.current,
+				{
+					type: "focus",
+					isPaused: current.paused,
+					isPipActive: isPipMode,
+					viaClick: Boolean(detail?.viaClick),
+				},
+				prefs,
+			);
+			windowFocusRef.current = transition.state;
+			if (transition.effect === "exit-pip") {
+				playerSession?.exitPip();
+			} else if (transition.effect === "resume") {
+				control({ type: "pause", value: false });
+			}
+		};
+
+		if (isTauriDesktop) {
+			window.addEventListener("waluna:window-blur", onNativeBlur);
+			window.addEventListener("waluna:window-focus", onNativeFocus);
+			return () => {
+				clearBlurTimer();
+				window.removeEventListener("waluna:window-blur", onNativeBlur);
+				window.removeEventListener("waluna:window-focus", onNativeFocus);
+			};
+		}
+
+		const onBrowserBlur = () => {
+			clearBlurTimer();
+			blurTimer = window.setTimeout(applyBlur, 120);
+		};
+		const onBrowserFocus = () => onNativeFocus(new CustomEvent("focus"));
+		window.addEventListener("blur", onBrowserBlur);
+		window.addEventListener("focus", onBrowserFocus);
+		return () => {
+			clearBlurTimer();
+			window.removeEventListener("blur", onBrowserBlur);
+			window.removeEventListener("focus", onBrowserFocus);
+		};
+	}, [
+		control,
+		isMiniMode,
+		isPipMode,
+		isTauriDesktop,
+		playback.autoResumeOnFocus,
+		playback.onWindowBlurAction,
+		playerSession,
+	]);
+
+	const isInitialLoading =
+		!state.error &&
+		(!state.loaded ||
+			state.firstFrame === false ||
+			(Boolean(state.loadedUrl) && state.loadedUrl !== primarySrc));
+	const onReadyToDisplay = props.onReadyToDisplay;
+	useEffect(() => {
+		if (!isInitialLoading) {
+			onReadyToDisplay?.();
+		}
+	}, [isInitialLoading, onReadyToDisplay]);
+
+	const edSkipStart =
+		skipTimes?.find((item) => item.kind === "ed")?.start ??
+		fileSkips.find((item) => item.kind === "ed")?.start ??
+		null;
+	const showUpNextOverlay =
+		state.loaded &&
+		playback.autoplayNext &&
+		Boolean(nextEpisodeInfo) &&
+		!autoplayCancelled &&
+		shouldShowUpNextCard({
+			time: state.time,
+			duration,
+			ended: state.ended,
+			endingStart: edSkipStart,
+		});
+	const showEndedScreen =
+		state.loaded &&
+		state.ended &&
+		!isMiniMode &&
+		!isPipMode &&
+		(!playback.autoplayNext || autoplayCancelled || !nextEpisodeInfo);
+	const upNextSecondsLeft = state.ended
+		? (autoplaySecondsLeft ?? 0)
+		: Math.max(0, duration - state.time);
+
+	// Keep the paused title card visible while paused — including when settings/popups
+	// are open — hiding it during host-managed initial loading or diagnostic/ended/PiP overlays.
+	const pausedOverlayVisible =
+		state.paused &&
+		!(isInitialLoading && props.suppressInitialLoading) &&
+		!showEndedScreen &&
+		!showStats &&
+		!showScrobble &&
+		!isPipMode;
+
+	if (isMiniMode && playerSession) {
+		return createPortal(
+			<MpvMiniplayerShell
+				title={props.title}
+				episodeTitle={props.episodeTitle}
+				paused={state.paused}
+				currentTime={state.time}
+				duration={duration}
+				muted={state.muted}
+				volume={volumeSlider}
+				hasNext={hasNextEpisode}
+				isWidMode={isWidMode}
+				isTauriDesktop={isTauriDesktop}
+				videoContent={
+					!isWidMode ? (
+						<canvas
+							ref={canvas}
+							width={FRAME_WIDTH}
+							height={FRAME_HEIGHT}
+							className="size-full object-contain"
+						/>
+					) : null
+				}
+				onTogglePlay={togglePlay}
+				onSeek={(time) => {
+					if (state.loaded) seek(time);
+				}}
+				onMutedChange={setMuted}
+				onVolumeChange={setVolume}
+				onNextEpisode={hasNextEpisode ? triggerNextEpisode : undefined}
+				onWheelVolume={
+					playback.wheelVolumeEnabled
+						? (deltaY) => {
+								const delta = deltaY < 0 ? 0.05 : -0.05;
+								setVolume((value) => clamp(value + delta, 0, 1));
+							}
+						: undefined
+				}
+				onExpand={playerSession.expandToFull}
+				onClose={playerSession.closeSession}
+			/>,
+			document.body,
+		);
+	}
+
+	if (isPipMode && playerSession) {
+		const handleExitPip = () => {
+			windowFocusRef.current = reduceWindowFocus(
+				windowFocusRef.current,
+				{ type: "pip-exit" },
+				{
+					onWindowBlurAction: playback.onWindowBlurAction,
+					autoResumeOnFocus: playback.autoResumeOnFocus,
+				},
+			).state;
+			playerSession.exitPip();
+		};
+		const startPipResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
+			if (event.button !== 0 || !isTauriDesktop) return;
+			event.stopPropagation();
+			event.preventDefault();
+			void import("@tauri-apps/api/core")
+				.then(({ invoke }) => invoke("waluna_window_start_resize_se"))
+				.catch(() => {});
+		};
+		return createPortal(
+			<section
+				ref={container}
+				data-desktop-mpv-player
+				data-waluna-pip-player
+				aria-label="Picture-in-Picture"
+				onWheel={handlePlayerWheel}
+				className={cn(
+					"group/pip fixed inset-0 z-[200] isolate overflow-hidden font-sans text-white select-none",
+					isWidMode ? "bg-transparent" : "bg-black",
+				)}
+			>
+				{!isWidMode && (
+					<canvas
+						ref={canvas}
+						width={FRAME_WIDTH}
+						height={FRAME_HEIGHT}
+						className="absolute inset-0 size-full object-contain"
+					/>
+				)}
+				<div
+					data-tauri-drag-region
+					className="absolute inset-x-0 top-0 z-20 flex h-10 items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent px-2.5 opacity-0 transition-opacity duration-150 group-hover/pip:opacity-100"
+				>
+					<div
+						data-tauri-drag-region
+						className="flex min-w-0 flex-1 items-center"
+					>
+						{props.logo ? (
+							<OptimizedImage
+								src={props.logo}
+								alt={props.title || "Waluna"}
+								variant="logo"
+								priority
+								placeholder="none"
+								className="pointer-events-none h-5 w-[min(140px,55vw)] bg-transparent"
+								imgClassName="object-contain object-left"
+								fallback={
+									<span className="truncate text-[11px] font-medium text-white/90">
+										{props.title || "Waluna"}
+									</span>
+								}
+							/>
+						) : (
+							<span
+								data-tauri-drag-region
+								className="truncate text-[11px] font-medium text-white/90"
+							>
+								{props.title || "Waluna"}
+							</span>
+						)}
+					</div>
+					<div className="flex shrink-0 items-center gap-0.5">
+						<button
+							type="button"
+							data-waluna-no-window-drag
+							aria-label="Restaurar janela"
+							title="Restaurar"
+							onClick={handleExitPip}
+							className="inline-flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+						>
+							<Maximize2 size={14} />
+						</button>
+						<button
+							type="button"
+							data-waluna-no-window-drag
+							aria-label="Fechar player"
+							title="Fechar"
+							onClick={() => playerSession.closeSession()}
+							className="inline-flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+						>
+							<X size={14} />
+						</button>
+					</div>
+				</div>
+				<button
+					type="button"
+					aria-label={state.paused ? "Reproduzir" : "Pausar"}
+					onClick={togglePlay}
+					onDoubleClick={handleExitPip}
+					className="absolute inset-0 z-10 size-full"
+				/>
+				<div
+					data-waluna-no-window-drag
+					className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 bg-gradient-to-t from-black/88 via-black/45 to-transparent px-3 pb-2 pt-5 opacity-0 transition-opacity duration-150 group-hover/pip:pointer-events-auto group-hover/pip:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+				>
+					<CompactSeekBar
+						currentTime={state.time}
+						duration={duration}
+						onSeek={(time) => {
+							if (state.loaded) seek(time);
+						}}
+					/>
+					<div className="flex items-center justify-between gap-2 pr-3">
+						<div className="flex items-center gap-1">
+							<button
+								type="button"
+								data-waluna-no-window-drag
+								aria-label={state.paused ? "Reproduzir" : "Pausar"}
+								onClick={togglePlay}
+								className="inline-flex size-7 items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+							>
+								{state.paused ? (
+									<Play size={14} className="fill-current" />
+								) : (
+									<Pause size={14} className="fill-current" />
+								)}
+							</button>
+							<CompactVolumeControl
+								muted={state.muted}
+								volume={volumeSlider}
+								onMutedChange={setMuted}
+								onVolumeChange={setVolume}
+							/>
+							{hasNextEpisode && (
+								<button
+									type="button"
+									data-waluna-no-window-drag
+									aria-label="Próximo episódio"
+									onClick={triggerNextEpisode}
+									className="inline-flex size-7 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+								>
+									<SkipForward size={14} />
+								</button>
+							)}
+						</div>
+						{duration > 0 && (
+							<span className="text-[10.5px] font-medium tabular-nums text-white/70">
+								{formatTime(state.time)} / {formatTime(duration)}
+							</span>
+						)}
+					</div>
+				</div>
+				{isTauriDesktop && (
+					<button
+						type="button"
+						data-waluna-no-window-drag
+						aria-label="Redimensionar Picture-in-Picture"
+						title="Redimensionar"
+						onPointerDown={startPipResize}
+						className="absolute bottom-0 right-0 z-30 size-5 cursor-se-resize touch-none opacity-0 transition-opacity duration-150 group-hover/pip:opacity-75 hover:!opacity-100"
+					>
+						<span
+							aria-hidden="true"
+							className="absolute bottom-1 right-1 size-2.5 border-b border-r border-white/50"
+						/>
+					</button>
+				)}
+				<PlayerHudNotice message={hudMessage} />
+			</section>,
+			document.body,
+		);
+	}
+
 	return createPortal(
 		<section
 			ref={container}
@@ -395,6 +1077,7 @@ export function MpvPlayer(props: PlayerProps) {
 			onPointerMove={resetIdle}
 			onFocus={resetIdle}
 			onKeyDownCapture={resetIdle}
+			onWheel={handlePlayerWheel}
 		>
 			{!isWidMode && (
 				<canvas
@@ -413,6 +1096,11 @@ export function MpvPlayer(props: PlayerProps) {
 					togglePlay();
 					resetIdle();
 				}}
+				onDoubleClick={() => {
+					if (playback.doubleClickFullscreenEnabled) {
+						toggleFullscreen();
+					}
+				}}
 			/>
 			{!state.firstFrame && props.poster && (
 				<img
@@ -429,7 +1117,8 @@ export function MpvPlayer(props: PlayerProps) {
 					{state.error}
 				</p>
 			) : (
-				(!state.loaded || state.firstFrame === false || state.buffering) && (
+				((!props.suppressInitialLoading && isInitialLoading) ||
+					(state.loaded && state.firstFrame !== false && state.buffering)) && (
 					<MpvLoadingIndicator
 						imageSrc={props.loadingImageSrc}
 						className="pointer-events-none absolute inset-0 z-30 justify-center"
@@ -437,21 +1126,58 @@ export function MpvPlayer(props: PlayerProps) {
 				)
 			)}
 			<PlayerSeekFeedback direction={seekDirection} />
-			<PlayerPausedTitle
-				title={props.title}
-				episodeTitle={props.episodeTitle}
-				className={state.loaded && state.paused ? "opacity-100" : "opacity-0"}
-			/>
+			<PlayerHudNotice message={hudMessage} />
+			{showUpNextOverlay && nextEpisodeInfo && (
+				<PlayerNextEpisodeOverlay
+					episodeTitle={nextEpisodeInfo.episode.title}
+					episodeNumber={nextEpisodeInfo.episode.number}
+					thumbnail={nextEpisodeInfo.episode.image}
+					secondsLeft={upNextSecondsLeft}
+					skippedFillers={nextEpisodeInfo.skippedFillers}
+					controlsVisible={controlsVisible}
+					onWatchNow={triggerNextEpisode}
+					onCancel={() => {
+						setAutoplayCancelled(true);
+						setAutoplaySecondsLeft(null);
+					}}
+				/>
+			)}
+			{showEndedScreen && (
+				<PlayerEndedScreen
+					title={props.title}
+					logo={props.logo}
+					episodeTitle={props.episodeTitle}
+					poster={props.poster}
+					nextEpisode={nextEpisodeInfo?.episode ?? null}
+					skippedFillers={nextEpisodeInfo?.skippedFillers ?? 0}
+					onNextEpisode={nextEpisodeInfo ? triggerNextEpisode : undefined}
+					onReplay={() => {
+						setAutoplayCancelled(false);
+						seek(0);
+						control({ type: "pause", value: false });
+					}}
+					onBack={props.onBack}
+				/>
+			)}
+			{pausedOverlayVisible && (
+				<PlayerPausedTitle
+					title={props.title}
+					logo={props.logo}
+					episodeTitle={props.episodeTitle}
+				/>
+			)}
 			<LunaTopControls
 				visible={controlsVisible}
 				hasEpisodes={episodes.length > 0}
 				showEpisodes={showEpisodes}
-				onBack={props.onBack}
+				onBack={props.onBack || playerSession ? handleTopBack : undefined}
 				onToggleEpisodes={() => setShowEpisodes(!showEpisodes)}
 			/>
 			<PlayerSkipIntroButton
-				visible={Boolean(skip)}
-				label={skip?.kind === "ed" ? "Pular encerramento" : "Pular abertura"}
+				visible={!showUpNextOverlay && !showEndedScreen && Boolean(skip)}
+				label={
+					skip?.kind === "ed" ? "Pular encerramento" : "Pular abertura"
+				}
 				controlsVisible={controlsVisible}
 				className="bottom-[calc(var(--mpv-chrome-height,5rem)+0.75rem)] z-[41] cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
 				onSkip={() => {
@@ -515,10 +1241,10 @@ export function MpvPlayer(props: PlayerProps) {
 			<div
 				ref={controlsBar}
 				data-controls
-				data-visible={controlsVisible}
+				data-visible={!isInitialLoading && controlsVisible}
 				className={cn(
 					"absolute inset-x-0 bottom-0 z-40 isolate flex flex-col gap-2 px-5 pb-4 transition-[transform,opacity] duration-[240ms] motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-[calc(100%+5rem)] before:bg-gradient-to-t before:from-black/80 before:via-black/20 before:to-transparent",
-					controlsVisible
+					!isInitialLoading && controlsVisible
 						? "translate-y-0 opacity-100"
 						: "pointer-events-none translate-y-4 opacity-0",
 				)}
@@ -560,8 +1286,8 @@ export function MpvPlayer(props: PlayerProps) {
 					<LunaTransportControls
 						paused={state.paused}
 						muted={state.muted}
-						volume={state.volume}
-						volumeProgress={state.muted ? 0 : state.volume * 100}
+						volume={volumeSlider}
+						volumeProgress={state.muted ? 0 : volumeSlider * 100}
 						onTogglePlay={togglePlay}
 						onSeekBy={seekBy}
 						onFlashSeek={flashSeek}
@@ -570,9 +1296,7 @@ export function MpvPlayer(props: PlayerProps) {
 					/>
 					<LunaActionControls
 						speed={state.speed}
-						hasNext={Boolean(
-							props.onNextEpisode && episodeIndex < episodes.length - 1,
-						)}
+						hasNext={hasNextEpisode}
 						selectedSubtitle={selectedSubtitle}
 						bottomPopup={popup}
 						settingsPage={settingsPage}
@@ -595,11 +1319,33 @@ export function MpvPlayer(props: PlayerProps) {
 							"Auto"
 						}
 						currentQualityLabel={currentQualityLabel}
+						subtitleDelay={subDelay}
+						onSubtitleDelayChange={
+							playback.subtitleDelayEnabled ? applySubtitleDelay : undefined
+						}
+						playbackSettings={playback}
+						onPatchPlayback={patchPlayback}
 						setSettingsPage={setSettingsPage}
 						setCaptionAppearance={setCaptions}
 						onSubtitleSettings={() => togglePopup("subtitles")}
 						onTogglePopup={(next) => togglePopup(next)}
-						onNextEpisode={props.onNextEpisode}
+						onNextEpisode={hasNextEpisode ? triggerNextEpisode : undefined}
+						onMiniplayer={
+							playback.miniplayerEnabled && playerSession
+								? () => {
+										setPopup(null);
+										playerSession.enterMiniplayer();
+									}
+								: undefined
+						}
+						onPictureInPicture={
+							playerSession
+								? () => {
+										setPopup(null);
+										playerSession.togglePip();
+									}
+								: undefined
+						}
 						onSpeed={(value) => control({ type: "speed", value })}
 						onQuality={(id) => {
 							if (usingSourceQualities) {
@@ -612,13 +1358,40 @@ export function MpvPlayer(props: PlayerProps) {
 							}
 							setPopup(null);
 						}}
-						onSubtitle={(id) =>
+						onSubtitle={(id) => {
 							control({
 								type: "subtitle",
 								value: id === "off" ? null : Number(id),
-							})
-						}
-						onAudio={(id) => control({ type: "audio", value: Number(id) })}
+							});
+							if (playback.rememberTrackLanguages) {
+								const picked = state.tracks.find(
+									(track) => track.kind === "sub" && track.id === id,
+								);
+								patchPlayback({
+									preferredSubtitleLang:
+										id === "off"
+											? ""
+											: normalizeTrackLang(picked?.language || picked?.label),
+								});
+							}
+						}}
+						onAudio={(id) => {
+							if (usingSourceAudio) {
+								props.onSourceAudioChange?.(id, state.time);
+								setPopup(null);
+							} else {
+								control({ type: "audio", value: Number(id) });
+								if (playback.rememberTrackLanguages) {
+									const picked = state.tracks.find(
+										(track) => track.kind === "audio" && track.id === id,
+									);
+									const lang = normalizeTrackLang(
+										picked?.language || picked?.label,
+									);
+									if (lang) patchPlayback({ preferredAudioLang: lang });
+								}
+							}
+						}}
 						onToggleStats={() => {
 							setShowStats(!showStats);
 							setPopup(null);

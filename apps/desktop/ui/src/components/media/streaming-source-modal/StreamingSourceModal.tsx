@@ -18,6 +18,7 @@ export function StreamingSourceModal({
 	open,
 	onOpenChange,
 	animeTitle,
+	animeLogo,
 	animeRomajiTitle,
 	aliases,
 	sourceAnime,
@@ -58,7 +59,7 @@ export function StreamingSourceModal({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
 				showCloseButton={false}
-				className="flex h-[min(44rem,calc(100dvh-2rem))] overflow-hidden rounded-xl border border-transparent bg-zinc-950 p-0 text-zinc-100 shadow-2xl sm:max-w-[780px]"
+				className="flex h-[min(42rem,calc(100dvh-2rem))] overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl sm:max-w-[780px]"
 			>
 				<DialogHeader className="sr-only">
 					<DialogTitle>Selecionar source de streaming</DialogTitle>
@@ -71,6 +72,7 @@ export function StreamingSourceModal({
 					<div className="shrink-0 px-5 pt-5 pb-3">
 						<StreamingSourceHeader
 							animeTitle={animeTitle}
+							animeLogo={animeLogo}
 							episodeNumber={episodeNumber}
 							onClose={() => onOpenChange(false)}
 							onRefresh={sources.refreshSources}
@@ -79,7 +81,7 @@ export function StreamingSourceModal({
 						/>
 					</div>
 
-					<div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+					<div className="flex min-h-0 flex-1 flex-col gap-4 px-5 pt-1 pb-4 sm:flex-row">
 						<SourceTabs
 							loading={sources.sourcesLoading}
 							sources={sources.streamingSources}
@@ -87,7 +89,7 @@ export function StreamingSourceModal({
 							onSelect={sources.setSelectedSourceId}
 						/>
 
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950 px-5 py-3">
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 							{!sources.selectedSource ? (
 								<EmptySourceState loading={sources.sourcesLoading} />
 							) : (

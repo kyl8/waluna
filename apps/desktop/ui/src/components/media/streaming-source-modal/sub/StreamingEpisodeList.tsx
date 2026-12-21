@@ -148,6 +148,9 @@ export function StreamingEpisodeList({
 				folderCount={folderCount}
 				episodeCount={episodeCount}
 				savedMatch={state.canUseSourceMatch ? state.savedMatch : null}
+				seasons={state.seasons}
+				selectedSeason={state.selectedSeason}
+				onSelectSeason={state.setSelectedSeason}
 				onChangeMatch={state.requestMatchPicker}
 				onRemoveMatch={state.removeSavedMatch}
 			/>
@@ -156,7 +159,7 @@ export function StreamingEpisodeList({
 
 			{state.episodes.length > 0 ? (
 				<StreamingEpisodeRows
-					key={String(state.selectedDirectory?.id ?? "root")}
+					key={`${String(state.selectedDirectory?.id ?? "root")}:s${state.selectedSeason}`}
 					episodes={state.episodes}
 					activeEpisodeKey={state.activeEpisodeKey}
 					onSelect={state.selectEpisode}
@@ -165,19 +168,19 @@ export function StreamingEpisodeList({
 				<EpisodeErrorState type="empty" />
 			)}
 			{episodeCount > 0 && (
-				<div className="shrink-0 border-t border-white/10 py-3">
+				<div className="shrink-0 pt-3">
 					{selected ? (
 						<Button
 							type="button"
 							onClick={() => onPlayEpisode(selected.number, selected)}
-							className="h-11 w-full gap-2 rounded-lg bg-zinc-100 text-sm font-semibold text-zinc-950 hover:bg-zinc-200"
+							className="h-10 w-full gap-2 rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.99]"
 						>
-							<Play aria-hidden="true" className="size-4 fill-current" />
+							<Play aria-hidden="true" className="size-3.5 fill-current" />
 							Assistir episódio {selected.number}
 						</Button>
 					) : (
-						<p className="px-2 py-2 text-sm text-zinc-400">
-							Escolha um episódio para assistir.
+						<p className="px-1 py-1.5 text-xs text-zinc-500">
+							Selecione um episódio.
 						</p>
 					)}
 				</div>
@@ -202,7 +205,7 @@ function StreamingEpisodeRows({
 	const virtualizer = useVirtualizer({
 		count: episodes.length,
 		getScrollElement: () => scrollRef.current,
-		estimateSize: () => 60,
+		estimateSize: () => 48,
 		overscan: 6,
 		enabled: shouldVirtualize,
 	});
@@ -223,7 +226,7 @@ function StreamingEpisodeRows({
 	return (
 		<div
 			ref={scrollRef}
-			className="episode-source-scrollbar min-h-0 flex-1 overflow-y-auto"
+			className="player-settings-scrollbar min-h-0 flex-1 overflow-y-auto pr-1"
 			data-virtualized-episodes={shouldVirtualize ? "true" : "false"}
 		>
 			{shouldVirtualize ? (

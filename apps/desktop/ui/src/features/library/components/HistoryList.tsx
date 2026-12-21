@@ -33,8 +33,12 @@ export function HistoryList({
 
 	return (
 		<div className="space-y-6">
-			{groups.map((group) => (
-				<section key={group.key} className="space-y-2">
+			{groups.map((group, groupIndex) => (
+				<section
+					key={group.key}
+					className="library-reveal space-y-2"
+					style={{ animationDelay: `${Math.min(groupIndex, 4) * 35}ms` }}
+				>
 					<header className="flex items-center gap-3">
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
 							{group.label}

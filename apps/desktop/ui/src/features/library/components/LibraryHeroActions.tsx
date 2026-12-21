@@ -37,7 +37,7 @@ export function LibraryHeroActions({
 			) : (
 				<Link
 					to="/catalog"
-					className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+					className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
 				>
 					Explorar catálogo
 				</Link>
@@ -46,12 +46,12 @@ export function LibraryHeroActions({
 				<Link
 					to="/info/$id"
 					params={{ id: String(heroItem.anilistId) }}
-					className="inline-flex h-10 items-center justify-center rounded-md border border-transparent bg-zinc-950 px-4 text-sm font-semibold text-zinc-500 transition hover:bg-zinc-800/50 hover:text-zinc-100"
+					className="inline-flex h-10 transform-gpu items-center justify-center rounded-md bg-zinc-900/85 px-4 text-sm font-semibold text-zinc-300 transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-800 hover:text-zinc-100 active:scale-[0.98]"
 				>
 					Ver detalhes
 				</Link>
 			)}
-			<span className="inline-flex h-8 items-center rounded-full bg-zinc-900/90 px-3 text-xs font-semibold text-zinc-300 shadow-2xl">
+			<span className="inline-flex h-8 items-center rounded-full bg-zinc-900/85 px-3 text-xs font-semibold tabular-nums text-zinc-300">
 				{activeCount} {activeCount === 1 ? "item" : "itens"}
 			</span>
 		</div>
@@ -72,7 +72,7 @@ function HeroPrimaryLink({
 			<Link
 				to="/info/$id"
 				params={{ id: String(heroItem.anilistId) }}
-				className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+				className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
 			>
 				{heroPrimaryLabel}
 			</Link>
@@ -84,7 +84,7 @@ function HeroPrimaryLink({
 			to="/watch/$id"
 			params={{ id: String(heroItem.anilistId) }}
 			search={heroWatchSearch}
-			className="inline-flex h-10 max-w-full items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
+			className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
 		>
 			<Play className="mr-2 size-4 fill-current" />
 			{heroPrimaryLabel}

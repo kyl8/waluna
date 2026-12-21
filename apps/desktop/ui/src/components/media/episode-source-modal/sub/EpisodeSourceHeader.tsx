@@ -1,8 +1,11 @@
 import { Search, X } from "lucide-react";
+import { OptimizedImage } from "@/components/ui/optimized-image";
 import { t } from "@/lib/i18n";
 
 export function EpisodeSourceHeader({
 	animeTitle,
+	animeLogo,
+	episodeNumber,
 	manualQuery,
 	isFetching: _isFetching,
 	resultCount,
@@ -10,6 +13,8 @@ export function EpisodeSourceHeader({
 	onQueryChange,
 }: {
 	animeTitle: string;
+	animeLogo?: string;
+	episodeNumber: number;
 	manualQuery: string;
 	isFetching: boolean;
 	resultCount?: number;
@@ -18,21 +23,42 @@ export function EpisodeSourceHeader({
 }) {
 	return (
 		<div className="space-y-3">
-			<div className="flex min-h-9 items-center justify-between gap-3">
-				<div className="flex min-w-0 items-baseline gap-2.5">
-					<h2 className="truncate text-lg font-semibold leading-tight tracking-tight text-zinc-100 sm:text-xl">
-						{animeTitle}
-					</h2>
-					{typeof resultCount === "number" && resultCount > 0 && (
-						<span className="shrink-0 text-xs tabular-nums text-zinc-500">
-							{resultCount} {resultCount === 1 ? "torrent" : "torrents"}
-						</span>
+			<div className="relative flex justify-center">
+				<div className="flex min-w-0 flex-col items-center px-12 text-center">
+					{animeLogo ? (
+						<OptimizedImage
+							src={animeLogo}
+							alt={animeTitle}
+							variant="logo"
+							priority
+							placeholder="none"
+							className="h-11 w-[min(260px,54vw)] bg-transparent sm:h-14"
+							imgClassName="object-contain object-center drop-shadow"
+							fallback={
+								<h2 className="truncate text-lg font-semibold leading-tight tracking-tight text-zinc-100 sm:text-xl">
+									{animeTitle}
+								</h2>
+							}
+						/>
+					) : (
+						<h2 className="truncate text-lg font-semibold leading-tight tracking-tight text-zinc-100 sm:text-xl">
+							{animeTitle}
+						</h2>
 					)}
+					<p className="mt-1 text-[11px] font-medium text-zinc-500">
+						<span>Episódio {episodeNumber}</span>
+						{typeof resultCount === "number" && resultCount > 0 && (
+							<span>
+								{" · "}
+								{resultCount} {resultCount === 1 ? "torrent" : "torrents"}
+							</span>
+						)}
+					</p>
 				</div>
 				<button
 					type="button"
 					onClick={onClose}
-					className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+					className="absolute right-0 top-0 flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
 					aria-label={t("common.close")}
 				>
 					<X className="size-4" />

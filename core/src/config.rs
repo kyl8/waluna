@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 static ACTIVE_APP_CONFIG: OnceLock<AppConfig> = OnceLock::new();
+static BROWSER_CONFIG_OVERRIDE: OnceLock<RwLock<Option<BrowserConfig>>> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
@@ -9,6 +10,47 @@ pub struct AppConfig {
     pub cache: CacheConfig,
     #[serde(default)]
     pub discord: DiscordConfig,
+    #[serde(default)]
+    pub browser: BrowserConfig,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub struct BrowserConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub executable_path: String,
+    #[serde(default)]
+    pub cdp_url: String,
+    #[serde(default)]
+    pub flaresolverr_url: String,
+}
+
+impl BrowserConfig {
+    pub fn has_backend(&self) -> bool {
+        !self.flaresolverr_url.trim().is_empty()
+            || !self.cdp_url.trim().is_empty()
+            || !self.executable_path.trim().is_empty()
+    }
+}
+
+pub fn set_browser_config_override(cfg: BrowserConfig) {
+    let lock = BROWSER_CONFIG_OVERRIDE.get_or_init(|| RwLock::new(None));
+    if let Ok(mut guard) = lock.write() {
+        *guard = Some(cfg);
+    }
+}
+
+pub fn active_browser_config() -> BrowserConfig {
+    if let Some(lock) = BROWSER_CONFIG_OVERRIDE.get() {
+        if let Ok(guard) = lock.read() {
+            if let Some(cfg) = guard.as_ref() {
+                return cfg.clone();
+            }
+        }
+    }
+    AppConfig::active().browser
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,6 +229,7 @@ impl AppConfig {
     }
 
     pub fn full_config_json(&self) -> serde_json::Value {
+        let browser = active_browser_config();
         serde_json::json!({
             "ok": true,
             "server": {
@@ -194,6 +237,12 @@ impl AppConfig {
                 "port": self.server.port,
             },
             "cache": self.cache_config_json(),
+            "browser": {
+                "enabled": browser.enabled,
+                "executablePath": browser.executable_path,
+                "cdpUrl": browser.cdp_url,
+                "flaresolverrUrl": browser.flaresolverr_url,
+            },
         })
     }
 }

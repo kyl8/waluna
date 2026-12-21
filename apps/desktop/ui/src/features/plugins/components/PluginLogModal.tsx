@@ -1,17 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-	PLUGIN_INSPECT_REFETCH_MS,
-	PLUGIN_LOG_LINES_DEFAULT,
-} from "@/features/plugins/constants";
+import { MonokaiJson, tryPrettyJson } from "@/components/ui/monokai-json";
+import { PLUGIN_LOG_LINES_DEFAULT } from "@/features/plugins/constants";
 import { useClearPluginLogs, usePluginLogs } from "@/hooks/usePlugins";
 
 interface PluginLogModalProps {
@@ -20,58 +16,95 @@ interface PluginLogModalProps {
 	onOpenChange: (open: boolean) => void;
 }
 
-function formatDateTime(ts: string): { date: string; time: string } {
+function formatDateTime(ts: string): string {
 	try {
 		const d = new Date(ts);
-		return {
-			date: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
-			time: d.toLocaleTimeString("pt-BR", {
-				hour: "2-digit",
-				minute: "2-digit",
-				second: "2-digit",
-			}),
-		};
+		const date = d.toLocaleDateString("pt-BR", {
+			day: "2-digit",
+			month: "2-digit",
+		});
+		const time = d.toLocaleTimeString("pt-BR", {
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		});
+		return `${date} ${time}`;
 	} catch {
-		return { date: "", time: ts };
+		return ts;
 	}
 }
 
-function formatPayload(payload: unknown): string {
-	if (payload === null || payload === undefined) return "";
-	if (typeof payload === "string") return payload;
-	if (typeof payload === "object") {
-		const obj = payload as Record<string, unknown>;
-		if ("message" in obj && typeof obj.message === "string") {
-			const rest = { ...obj };
-			delete rest.message;
-			const extra = Object.keys(rest).length
-				? `  ${Object.entries(rest)
-						.map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-						.join("  ")}`
-				: "";
-			return `${obj.message}${extra}`;
-		}
-		const entries = Object.entries(obj);
-		if (entries.length <= 4) {
-			return entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join("  ");
-		}
-	}
-	return JSON.stringify(payload, null, 2);
-}
-
-const LEVEL_COLOR: Record<string, string> = {
-	error: "text-red-300",
-	warn: "text-amber-300",
-	debug: "text-zinc-500",
-	info: "text-emerald-300",
-	hook: "text-sky-300",
+const LEVEL_BADGE: Record<string, string> = {
+	error: "bg-red-500/15 text-red-400",
+	warn: "bg-amber-500/15 text-amber-300",
+	debug: "bg-zinc-800/80 text-zinc-400",
+	info: "bg-emerald-500/15 text-emerald-300",
+	hook: "bg-sky-500/15 text-sky-300",
 };
+
+interface ParsedLogPayload {
+	hook?: string;
+	elapsedMs?: number;
+	message?: string;
+	error?: string;
+	jsonBody?: string;
+}
+
+function parseLogPayload(payload: unknown): ParsedLogPayload {
+	if (payload === null || payload === undefined) return {};
+	if (typeof payload === "string") {
+		const pretty = tryPrettyJson(payload);
+		return pretty ? { jsonBody: pretty } : { message: payload };
+	}
+	if (typeof payload === "object" && !Array.isArray(payload)) {
+		const obj = payload as Record<string, unknown>;
+		const hook = typeof obj.hook === "string" ? obj.hook : undefined;
+		const elapsedMs =
+			typeof obj.elapsedMs === "number" ? obj.elapsedMs : undefined;
+		const error = typeof obj.error === "string" ? obj.error : undefined;
+		const message = typeof obj.message === "string" ? obj.message : undefined;
+
+		if ("result" in obj && obj.result !== undefined) {
+			return {
+				hook,
+				elapsedMs,
+				error,
+				message,
+				jsonBody: JSON.stringify(obj.result, null, 2),
+			};
+		}
+
+		const rest: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(obj)) {
+			if (
+				k === "hook" ||
+				k === "elapsedMs" ||
+				k === "status" ||
+				k === "error" ||
+				k === "message"
+			) {
+				continue;
+			}
+			rest[k] = v;
+		}
+		return {
+			hook,
+			elapsedMs,
+			error,
+			message,
+			jsonBody:
+				Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2) : undefined,
+		};
+	}
+	return { jsonBody: JSON.stringify(payload, null, 2) };
+}
 
 export function PluginLogModal({
 	pluginId,
 	open,
 	onOpenChange,
 }: PluginLogModalProps) {
+	const queryClient = useQueryClient();
 	const { data, isLoading, error } = usePluginLogs(
 		pluginId,
 		PLUGIN_LOG_LINES_DEFAULT,
@@ -79,98 +112,135 @@ export function PluginLogModal({
 	);
 	const clearLogs = useClearPluginLogs();
 	const hasLogs = (data?.data?.length ?? 0) > 0;
-	const refreshSeconds = Math.max(
-		1,
-		Math.round(PLUGIN_INSPECT_REFETCH_MS / 1000),
-	);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="w-[95vw] max-w-2xl">
+			<DialogContent className="w-[95vw] max-w-2xl border-0 bg-zinc-950 text-zinc-100 shadow-2xl">
 				<DialogHeader>
-					<div className="flex items-center justify-between gap-3 pr-6">
-						<div>
-							<DialogTitle>Logs - {pluginId}</DialogTitle>
-							<DialogDescription>
-								Últimas {PLUGIN_LOG_LINES_DEFAULT} linhas. Atualiza a cada{" "}
-								{refreshSeconds}s.
-							</DialogDescription>
+					<div className="flex items-center justify-between gap-3 pr-7">
+						<div className="flex min-w-0 items-center gap-2">
+							<DialogTitle className="truncate text-base font-semibold text-zinc-100">
+								{pluginId}
+							</DialogTitle>
+							<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-400">
+								Logs
+							</span>
 						</div>
 						{hasLogs && (
-							<Button
-								variant="outline"
-								size="xs"
-								onClick={() => clearLogs.mutate(pluginId)}
+							<button
+								type="button"
+								onClick={() =>
+									clearLogs.mutate(pluginId, {
+										onSuccess: () => {
+											void queryClient.invalidateQueries({
+												queryKey: ["plugins"],
+											});
+										},
+									})
+								}
 								disabled={clearLogs.isPending}
-								className="gap-1.5 border-zinc-800 text-zinc-300 hover:text-red-300"
+								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-50"
 							>
 								<Trash2 className="size-3" />
 								Limpar
-							</Button>
+							</button>
 						)}
 					</div>
 				</DialogHeader>
-				<ScrollArea className="h-[60vh] max-h-[500px] rounded-lg border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px]">
+
+				<div className="player-settings-scrollbar h-[60vh] max-h-[500px] overflow-y-auto rounded-xl bg-white/[0.02] p-2.5 font-mono text-[11.5px]">
 					{isLoading && (
-						<div className="flex items-center gap-2 text-zinc-500 p-2">
-							<Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando...
+						<div className="flex items-center gap-2 p-2 text-zinc-500">
+							<Loader2 className="size-3.5 animate-spin" />
+							Carregando...
 						</div>
 					)}
 					{error && (
-						<div className="text-red-300 p-2">
+						<div className="p-2 text-red-400">
 							Falha ao carregar logs: {String(error)}
 						</div>
 					)}
-					{!isLoading && !error && (data?.data?.length ?? 0) === 0 && (
-						<div className="text-zinc-500 p-2">Sem logs ainda.</div>
+					{!isLoading && !error && !hasLogs && (
+						<div className="p-2 text-zinc-500">Sem logs.</div>
 					)}
-					<div className="space-y-0.5">
+					<div className="space-y-1.5">
 						{data?.data.map((entry, idx) => {
 							const stableKey =
 								typeof entry.ts === "string"
 									? `${entry.ts}-${entry.level || "log"}-${idx}`
 									: entry.raw || `log-${idx}`;
 							if (entry.raw) {
+								const pretty = tryPrettyJson(entry.raw);
 								return (
 									<div
 										key={stableKey}
-										className="text-zinc-400 break-all px-2 py-1"
+										className="rounded-lg bg-white/[0.025] px-3 py-2"
 									>
-										{entry.raw}
+										{pretty ? (
+											<pre className="overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
+												<MonokaiJson value={pretty} />
+											</pre>
+										) : (
+											<p className="whitespace-pre-wrap break-words text-zinc-400">
+												{entry.raw}
+											</p>
+										)}
 									</div>
 								);
 							}
-							const { date, time } =
-								typeof entry.ts === "string"
-									? formatDateTime(entry.ts)
-									: { date: "", time: "" };
-							const level = entry.level || "info";
-							const color = LEVEL_COLOR[level] || LEVEL_COLOR.info;
+							const level = (entry.level || "info").toLowerCase();
+							const parsed = parseLogPayload(entry.payload);
+							const stamp =
+								typeof entry.ts === "string" ? formatDateTime(entry.ts) : "";
 							return (
 								<div
 									key={stableKey}
-									className="flex items-start justify-between gap-3 px-2 py-1 border-b border-zinc-800/50"
+									className="rounded-lg bg-white/[0.025] px-3 py-2"
 								>
-									<div className="flex items-start gap-2 min-w-0">
-										<span
-											className={`uppercase font-bold shrink-0 w-12 text-center ${color}`}
-										>
-											{level}
-										</span>
-										<span className="text-zinc-300 break-all whitespace-pre-wrap">
-											{formatPayload(entry.payload)}
-										</span>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<div className="flex min-w-0 items-center gap-2">
+											<span
+												className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${LEVEL_BADGE[level] ?? LEVEL_BADGE.info}`}
+											>
+												{level}
+											</span>
+											{parsed.hook && (
+												<span className="truncate font-medium text-[#66d9ef]">
+													{parsed.hook}
+												</span>
+											)}
+											{typeof parsed.elapsedMs === "number" && (
+												<span className="text-[10.5px] tabular-nums text-zinc-500">
+													{parsed.elapsedMs}ms
+												</span>
+											)}
+										</div>
+										{stamp && (
+											<span className="text-[10px] tabular-nums text-zinc-600">
+												{stamp}
+											</span>
+										)}
 									</div>
-									<span className="text-zinc-600 text-[9px] shrink-0 text-right leading-tight pt-0.5">
-										{date}
-										<br />
-										{time}
-									</span>
+									{parsed.message && (
+										<p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed text-zinc-200">
+											{parsed.message}
+										</p>
+									)}
+									{parsed.error && (
+										<pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-red-500/[0.06] p-2 text-[11px] leading-relaxed text-red-300/90">
+											{parsed.error.replace(/\\n/g, "\n").replace(/\\t/g, "  ")}
+										</pre>
+									)}
+									{parsed.jsonBody && (
+										<pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
+											<MonokaiJson value={parsed.jsonBody} />
+										</pre>
+									)}
 								</div>
 							);
 						})}
 					</div>
-				</ScrollArea>
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

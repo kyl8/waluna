@@ -27,7 +27,7 @@ pub async fn init_pool(path: &std::path::Path) -> Result<DbPool> {
     Ok(pool)
 }
 
-async fn run_migrations(pool: &SqlitePool) -> Result<()> {
+pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     let schema = include_str!("../../migrations/001_initial_schema.sql")
         .lines()
         .filter(|line| !line.trim_start().starts_with("--"))
@@ -53,6 +53,11 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     sqlx::raw_sql(include_str!("../../migrations/006_library_v2.sql"))
         .execute(pool)
         .await?;
+    sqlx::raw_sql(include_str!("../../migrations/007_sdk_v2_marketplace.sql"))
+        .execute(pool)
+        .await?;
+    let m008 = "ALTER TABLE marketplace_repos ADD COLUMN auto_update INTEGER NOT NULL DEFAULT 0";
+    let _ = sqlx::query(m008).execute(pool).await; // ignore if column already exists
     migrate_legacy_library_to_v2(pool).await?;
     Ok(())
 }
@@ -700,7 +705,7 @@ pub fn set_global_pool(pool: SqlitePool) {
     let _ = GLOBAL_POOL.set(pool);
 }
 
-fn get_global_pool() -> Option<&'static SqlitePool> {
+pub(crate) fn get_global_pool() -> Option<&'static SqlitePool> {
     GLOBAL_POOL.get()
 }
 

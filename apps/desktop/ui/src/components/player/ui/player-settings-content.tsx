@@ -4,10 +4,15 @@ import {
 	ChevronLeft,
 	Gauge,
 	Layers,
+	Minus,
+	Plus,
+	RotateCcw,
+	SlidersHorizontal,
 	Subtitles,
 	Type,
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { PlaybackSettings } from "@/hooks/usePlaybackSettings";
 import { cn } from "@/lib/utils";
 import { CAPTION_SIZES, type CaptionAppearance } from "../constants/captions";
 import type { SettingsPage } from "../luna/luna-player.types";
@@ -34,6 +39,10 @@ interface PlayerSettingsContentProps {
 	currentSubLabel: string;
 	currentAudioLabel: string;
 	currentQualityLabel: string;
+	subtitleDelay?: number;
+	onSubtitleDelayChange?: (nextSeconds: number) => void;
+	playbackSettings?: PlaybackSettings;
+	onPatchPlayback?: (partial: Partial<PlaybackSettings>) => void;
 }
 
 const optionClass =
@@ -163,32 +172,127 @@ function SubtitleOptionButton({
 	);
 }
 
+function formatDelayLabel(seconds: number): string {
+	const rounded = Math.round(seconds * 10) / 10;
+	if (Math.abs(rounded) < 0.05) return "0.0s";
+	return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}s`;
+}
+
 export function SubtitleListContent({
 	selectedSubtitle,
 	subtitles,
 	onSelect,
+	subtitleDelay = 0,
+	subtitleDelayEnabled = false,
+	onSubtitleDelayChange,
 }: {
 	selectedSubtitle: string;
 	subtitles: SubtitleTrack[];
 	onSelect: (id: string) => void;
+	subtitleDelay?: number;
+	subtitleDelayEnabled?: boolean;
+	onSubtitleDelayChange?: (nextSeconds: number) => void;
 }) {
 	return (
-		<div className="player-settings-scrollbar max-h-[19rem] space-y-1 overflow-y-auto p-2">
-			<OptionButton
-				selected={selectedSubtitle === "off"}
-				onClick={() => onSelect("off")}
-			>
-				<span className="font-medium">Desligado</span>
-			</OptionButton>
-			{subtitles.map((item) => (
-				<SubtitleOptionButton
-					key={item.id}
-					item={item}
-					selected={selectedSubtitle === item.id}
-					onClick={() => onSelect(item.id)}
-				/>
-			))}
+		<div>
+			{subtitleDelayEnabled && onSubtitleDelayChange && (
+				<div className="flex items-center justify-between gap-2 px-3 py-2">
+					<span className="text-[11px] font-medium text-zinc-400">Atraso</span>
+					<div className="flex items-center gap-1">
+						<button
+							type="button"
+							aria-label="Diminuir atraso da legenda"
+							onClick={() =>
+								onSubtitleDelayChange(
+									Math.round((subtitleDelay - 0.1) * 10) / 10,
+								)
+							}
+							className="inline-flex size-6 items-center justify-center rounded-md bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.12] hover:text-white"
+						>
+							<Minus size={12} />
+						</button>
+						<button
+							type="button"
+							aria-label="Zerar atraso da legenda"
+							title="Resetar (0.0s)"
+							onClick={() => onSubtitleDelayChange(0)}
+							className="inline-flex h-6 min-w-12 items-center justify-center gap-1 rounded-md bg-white/[0.04] px-1.5 text-[11px] font-medium tabular-nums text-zinc-100 transition-colors hover:bg-white/[0.1]"
+						>
+							{formatDelayLabel(subtitleDelay)}
+							{Math.abs(subtitleDelay) >= 0.05 && (
+								<RotateCcw size={10} className="text-zinc-400" />
+							)}
+						</button>
+						<button
+							type="button"
+							aria-label="Aumentar atraso da legenda"
+							onClick={() =>
+								onSubtitleDelayChange(
+									Math.round((subtitleDelay + 0.1) * 10) / 10,
+								)
+							}
+							className="inline-flex size-6 items-center justify-center rounded-md bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.12] hover:text-white"
+						>
+							<Plus size={12} />
+						</button>
+					</div>
+				</div>
+			)}
+			<div className="player-settings-scrollbar max-h-[19rem] space-y-1 overflow-y-auto p-2">
+				<OptionButton
+					selected={selectedSubtitle === "off"}
+					onClick={() => onSelect("off")}
+				>
+					<span className="font-medium">Desligado</span>
+				</OptionButton>
+				{subtitles.map((item) => (
+					<SubtitleOptionButton
+						key={item.id}
+						item={item}
+						selected={selectedSubtitle === item.id}
+						onClick={() => onSelect(item.id)}
+					/>
+				))}
+			</div>
 		</div>
+	);
+}
+
+function PlayerToggleRow({
+	label,
+	checked,
+	onToggle,
+}: {
+	label: string;
+	checked: boolean;
+	onToggle: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			role="switch"
+			aria-checked={checked}
+			onClick={onToggle}
+			className="waluna-popup-item flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[12px] text-zinc-300 transition-colors hover:bg-zinc-800/50 hover:text-white"
+		>
+			<span className="truncate font-medium">{label}</span>
+			<span
+				aria-hidden="true"
+				className={cn(
+					"relative ml-3 inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors",
+					checked ? "bg-zinc-100" : "bg-zinc-700",
+				)}
+			>
+				<span
+					className={cn(
+						"size-3 rounded-full transition-transform",
+						checked
+							? "translate-x-3.5 bg-zinc-950"
+							: "translate-x-0.5 bg-zinc-300",
+					)}
+				/>
+			</span>
+		</button>
 	);
 }
 
@@ -212,6 +316,10 @@ export function PlayerSettingsContent({
 	currentSubLabel,
 	currentAudioLabel,
 	currentQualityLabel,
+	subtitleDelay = 0,
+	onSubtitleDelayChange,
+	playbackSettings,
+	onPatchPlayback,
 }: PlayerSettingsContentProps) {
 	const content = (() => {
 		switch (settingsPage) {
@@ -276,6 +384,9 @@ export function PlayerSettingsContent({
 						selectedSubtitle={selectedSubtitle}
 						subtitles={subtitles}
 						onSelect={handleSubtitle}
+						subtitleDelay={subtitleDelay}
+						subtitleDelayEnabled={Boolean(playbackSettings?.subtitleDelayEnabled)}
+						onSubtitleDelayChange={onSubtitleDelayChange}
 					/>
 				</>
 			);
@@ -299,7 +410,9 @@ export function PlayerSettingsContent({
 									>
 										{item.label}
 									</span>
-									{item.language && item.language !== item.label && (
+									{item.language &&
+										item.language.toLowerCase() !==
+											item.label.toLowerCase() && (
 										<span className="block truncate text-[11px] text-zinc-400">
 											{item.language}
 										</span>
@@ -371,6 +484,127 @@ export function PlayerSettingsContent({
 			);
 		}
 
+		case "playback": {
+			if (!playbackSettings || !onPatchPlayback) return null;
+			return (
+				<>
+					<PageHeader
+						title="Reprodução"
+						onBack={() => setSettingsPage("main")}
+					/>
+					<Divider />
+					<div className="space-y-0.5 px-1.5 py-1.5">
+						<PlayerToggleRow
+							label="Volume exponencial"
+							checked={playbackSettings.exponentialVolume}
+							onToggle={() =>
+								onPatchPlayback({
+									exponentialVolume: !playbackSettings.exponentialVolume,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Autoplay próximo"
+							checked={playbackSettings.autoplayNext}
+							onToggle={() =>
+								onPatchPlayback({
+									autoplayNext: !playbackSettings.autoplayNext,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Pular fillers"
+							checked={playbackSettings.skipFillers}
+							onToggle={() =>
+								onPatchPlayback({
+									skipFillers: !playbackSettings.skipFillers,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Miniplayer (I)"
+							checked={playbackSettings.miniplayerEnabled}
+							onToggle={() =>
+								onPatchPlayback({
+									miniplayerEnabled: !playbackSettings.miniplayerEnabled,
+								})
+							}
+						/>
+						{playbackSettings.miniplayerEnabled && (
+							<PlayerToggleRow
+								label="Voltar p/ miniplayer"
+								checked={playbackSettings.backToMiniplayer}
+								onToggle={() =>
+									onPatchPlayback({
+										backToMiniplayer: !playbackSettings.backToMiniplayer,
+									})
+								}
+							/>
+						)}
+						<PlayerToggleRow
+							label="PiP ao dar Alt+Tab"
+							checked={playbackSettings.onWindowBlurAction === "pip"}
+							onToggle={() =>
+								onPatchPlayback({
+									onWindowBlurAction:
+										playbackSettings.onWindowBlurAction === "pip"
+											? "none"
+											: "pip",
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Atalho +85s (S)"
+							checked={playbackSettings.quickSkip85sEnabled}
+							onToggle={() =>
+								onPatchPlayback({
+									quickSkip85sEnabled: !playbackSettings.quickSkip85sEnabled,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Scroll p/ volume"
+							checked={playbackSettings.wheelVolumeEnabled}
+							onToggle={() =>
+								onPatchPlayback({
+									wheelVolumeEnabled: !playbackSettings.wheelVolumeEnabled,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Duplo clique tela cheia"
+							checked={playbackSettings.doubleClickFullscreenEnabled}
+							onToggle={() =>
+								onPatchPlayback({
+									doubleClickFullscreenEnabled:
+										!playbackSettings.doubleClickFullscreenEnabled,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Lembrar idiomas"
+							checked={playbackSettings.rememberTrackLanguages}
+							onToggle={() =>
+								onPatchPlayback({
+									rememberTrackLanguages:
+										!playbackSettings.rememberTrackLanguages,
+								})
+							}
+						/>
+						<PlayerToggleRow
+							label="Atraso de legenda"
+							checked={playbackSettings.subtitleDelayEnabled}
+							onToggle={() =>
+								onPatchPlayback({
+									subtitleDelayEnabled: !playbackSettings.subtitleDelayEnabled,
+								})
+							}
+						/>
+					</div>
+				</>
+			);
+		}
+
 		default:
 			return (
 				<div className="space-y-1 p-1.5">
@@ -408,6 +642,14 @@ export function PlayerSettingsContent({
 						value=""
 						onClick={() => setSettingsPage("captions-appearance")}
 					/>
+					{playbackSettings && onPatchPlayback && (
+						<SettingsItem
+							icon={SlidersHorizontal}
+							label="Reprodução"
+							value=""
+							onClick={() => setSettingsPage("playback")}
+						/>
+					)}
 				</div>
 			);
 		}

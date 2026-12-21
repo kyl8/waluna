@@ -173,6 +173,7 @@ pub struct CoreState {
     pub plugin_ui_registry: crate::plugins::services::PluginUiRegistry,
     pub profile_avatar_registry: crate::plugins::services::ProfileAvatarRegistry,
     pub observability: std::sync::Arc<crate::observability::ObservabilityManager>,
+    pub marketplace: crate::infra::marketplace::MarketplaceService,
 }
 
 impl CoreRuntimePaths {
@@ -333,6 +334,7 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         || path.contains("/proxy/")
         || path.contains("/assets/")
         || path.contains("/avatars/")
+        || path.contains("/view/")
     {
         return false;
     }
@@ -351,6 +353,9 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         "/profiles",
         "/library",
         "/plugins",
+        "/marketplace",
+        "/extensions",
+        "/playground",
         "/app/",
         "/config",
         "/system/",
@@ -430,6 +435,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         db::init_pool(&options.paths.database_path).await?
     };
     db::set_global_pool(db_pool.clone());
+    handlers::settings::load_browser_settings_on_startup(&db_pool).await;
     match db::load_observability_history(&db_pool).await {
         Ok((durations, sessions)) => {
             crate::observability::manager().restore_history(durations, sessions);
@@ -450,30 +456,32 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
             .map_err(|e| anyhow::anyhow!("Failed to initialize profiles: {}", e))?;
     }
 
-    let source_manager = match &options.paths.sources_dir {
-        Some(sources_dir) => SourceManager::with_profiles_pool_paths_and_browser(
-            profile_manager.clone(),
-            Some(db_pool.clone()),
-            sources_dir.clone(),
-            options.browser_inspector.clone(),
-        ),
-        None => {
-            let mut mgr = SourceManager::with_profiles_and_pool(
-                profile_manager.clone(),
-                Some(db_pool.clone()),
-            );
-            if let Some(inspector) = options.browser_inspector.clone() {
-                let root_dir = SourceManager::default_sources_dir();
-                mgr = SourceManager::with_profiles_pool_paths_and_browser(
-                    profile_manager.clone(),
-                    Some(db_pool.clone()),
-                    root_dir,
-                    Some(inspector),
-                );
-            }
-            mgr
-        }
-    };
+    let local_sources_dir = options.paths.data_dir.join("extensions").join("local").join("sources");
+    let installed_sources_dir = options.paths.data_dir.join("extensions").join("installed").join("sources");
+    let local_plugins_dir = options.paths.data_dir.join("extensions").join("local").join("plugins");
+    let installed_plugins_dir = options.paths.data_dir.join("extensions").join("installed").join("plugins");
+    for ext_dir in [
+        &local_sources_dir,
+        &installed_sources_dir,
+        &local_plugins_dir,
+        &installed_plugins_dir,
+    ] {
+        let _ = std::fs::create_dir_all(ext_dir);
+    }
+
+    let sources_root = options
+        .paths
+        .sources_dir
+        .clone()
+        .unwrap_or_else(SourceManager::default_sources_dir);
+    let source_manager = SourceManager::with_all_options(
+        profile_manager.clone(),
+        Some(db_pool.clone()),
+        sources_root.clone(),
+        Some(local_sources_dir.clone()),
+        Some(installed_sources_dir.clone()),
+        options.browser_inspector.clone(),
+    );
     let library_manager = LibraryManager::new_with_pool_and_data_dir(
         db_pool.clone(),
         profile_manager.clone(),
@@ -531,6 +539,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     });
 
     let hook_bus = HookBus::default();
+    crate::plugins::set_global_hook_bus(hook_bus.clone());
     let plugin_config = PluginConfig::from_env();
     let plugin_event_bus = PluginEventBus::from_config(&plugin_config);
     let player_state_provider = PlayerStateProvider::new();
@@ -538,6 +547,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     let plugin_ui_registry = crate::plugins::services::PluginUiRegistry::new();
     let plugin_scheduler =
         crate::plugins::services::PluginScheduler::new(options.paths.plugin_storage_dir.clone());
+    let plugin_db = crate::plugins::services::PluginDbManager::new();
     let plugin_settings = crate::plugins::services::PluginSettingsService::new(
         db_pool.clone(),
         plugin_settings_defaults(&options),
@@ -561,7 +571,8 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         .with_sources(source_manager.clone())
         .with_settings(plugin_settings)
         .with_ui_registry(plugin_ui_registry.clone())
-        .with_scheduler(plugin_scheduler);
+        .with_scheduler(plugin_scheduler)
+        .with_plugin_db(plugin_db);
 
     let plugin_manager = PluginManager::new(
         options.paths.plugins_dir.clone(),
@@ -569,15 +580,50 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         options.paths.plugin_log_dir.clone(),
         hook_bus,
     )
+    .with_db(db_pool.clone())
     .with_desktop(options.desktop)
     .with_services(services)
     .with_config(plugin_config)
-    .with_bundled_dir(options.paths.bundled_plugins_dir.clone());
+    .with_bundled_dir(options.paths.bundled_plugins_dir.clone())
+    .with_installed_dir(Some(installed_plugins_dir.clone()))
+    .with_local_dir(Some(local_plugins_dir.clone()));
     if options.desktop {
         spawn_plugin_startup(plugin_manager.clone(), options.desktop);
     } else {
         start_plugin_runtime(plugin_manager.clone(), options.desktop).await;
     }
+
+    spawn_extension_hot_reload_watcher(
+        source_manager.clone(),
+        plugin_manager.clone(),
+        vec![sources_root, local_sources_dir, installed_sources_dir],
+        {
+            let mut dirs = vec![
+                options.paths.plugins_dir.clone(),
+                local_plugins_dir,
+                installed_plugins_dir,
+            ];
+            if let Some(bundled) = options.paths.bundled_plugins_dir.clone() {
+                dirs.push(bundled);
+            }
+            dirs
+        },
+    );
+
+    let marketplace = crate::infra::marketplace::MarketplaceService::new(
+        db_pool.clone(),
+        &options.paths.data_dir,
+        source_manager.clone(),
+        plugin_manager.clone(),
+    );
+    if let Err(err) = marketplace.ensure_default_repo().await {
+        warn!(error = %err, "Failed to seed default waluna-extensions marketplace repository");
+    }
+    let mkt_startup = marketplace.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let _ = mkt_startup.check_updates_on_startup().await;
+    });
 
     Ok(CoreState {
         config: options.config,
@@ -590,7 +636,101 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         plugin_ui_registry,
         profile_avatar_registry,
         observability: std::sync::Arc::clone(crate::observability::manager()),
+        marketplace,
     })
+}
+
+fn spawn_extension_hot_reload_watcher(
+    source_manager: SourceManager,
+    plugin_manager: PluginManager,
+    source_dirs: Vec<PathBuf>,
+    plugin_dirs: Vec<PathBuf>,
+) {
+    tokio::spawn(async move {
+        let mut last_sources_fp = snapshot_extension_dirs(&source_dirs, &["js", "json"]);
+        let mut last_plugins_fp = snapshot_extension_dirs(&plugin_dirs, &["lua", "json"]);
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Skip immediate first tick.
+        ticker.tick().await;
+
+        loop {
+            ticker.tick().await;
+            let s_dirs = source_dirs.clone();
+            let p_dirs = plugin_dirs.clone();
+            let Ok((next_sources_fp, next_plugins_fp)) = tokio::task::spawn_blocking(move || {
+                (
+                    snapshot_extension_dirs(&s_dirs, &["js", "json"]),
+                    snapshot_extension_dirs(&p_dirs, &["lua", "json"]),
+                )
+            })
+            .await
+            else {
+                continue;
+            };
+
+            if next_sources_fp != last_sources_fp {
+                last_sources_fp = next_sources_fp;
+                if let Err(err) = source_manager.reload_sources().await {
+                    warn!(error = %err.message, "Hot-reload of JS sources failed");
+                }
+            }
+            if next_plugins_fp != last_plugins_fp {
+                last_plugins_fp = next_plugins_fp;
+                let report = plugin_manager.load_installed().await;
+                if !report.errors.is_empty() {
+                    warn!(errors = ?report.errors, "Hot-reload of Lua plugins reported errors");
+                }
+            }
+        }
+    });
+}
+
+fn snapshot_extension_dirs(dirs: &[PathBuf], exts: &[&str]) -> Vec<(PathBuf, u64, u128)> {
+    let mut entries = Vec::new();
+    for dir in dirs {
+        collect_extension_entries(dir, exts, 0, &mut entries);
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+fn collect_extension_entries(
+    dir: &std::path::Path,
+    exts: &[&str],
+    depth: u8,
+    out: &mut Vec<(PathBuf, u64, u128)>,
+) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            collect_extension_entries(&path, exts, depth + 1, out);
+        } else if meta.is_file() {
+            let ext_ok = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| exts.iter().any(|allowed| e.eq_ignore_ascii_case(allowed)));
+            if !ext_ok {
+                continue;
+            }
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            out.push((path, meta.len(), mtime));
+        }
+    }
 }
 
 fn spawn_plugin_startup(plugin_manager: PluginManager, desktop: bool) {
@@ -760,6 +900,15 @@ async fn build_router(state: CoreState) -> Router {
             "/plugins",
             handlers::plugins::plugins_router(plugin_manager.clone()),
         )
+        .nest(
+            "/marketplace",
+            handlers::marketplace::marketplace_router(state.marketplace.clone()),
+        )
+        .nest(
+            "/extensions",
+            handlers::extensions::extensions_router(state.marketplace.clone()),
+        )
+        .nest("/playground", handlers::playground::playground_router(state.clone()))
         .nest_service("/cache", ServeDir::new(cache_static_dir))
         .layer(middleware::from_fn(log_http_requests))
         .layer(cors)

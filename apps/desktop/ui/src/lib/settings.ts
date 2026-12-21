@@ -7,7 +7,32 @@ const BACKDROP_EFFECTS_STORAGE_KEY = "waluna-backdrop-effects";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type TopBarSlot = "left" | "center" | "right";
+export const TOP_BAR_METRIC_ITEM_IDS = [
+	"ram",
+	"cpu",
+	"cpuGhz",
+	"temperature",
+] as const;
+export type TopBarMetricItemId = (typeof TOP_BAR_METRIC_ITEM_IDS)[number];
+export type TopBarItemId =
+	| "server"
+	| "clock"
+	| "notifications"
+	| TopBarMetricItemId;
 type PreferredAudio = "sub" | "dub" | "auto";
+
+export function isTopBarMetricItemId(
+	id: TopBarItemId,
+): id is TopBarMetricItemId {
+	return (TOP_BAR_METRIC_ITEM_IDS as readonly TopBarItemId[]).includes(id);
+}
+
+export const DEFAULT_TOP_BAR_ORDER: TopBarItemId[] = [
+	"server",
+	"clock",
+	"notifications",
+	...TOP_BAR_METRIC_ITEM_IDS,
+];
 
 export interface TopBarPreferences {
 	serverEnabled: boolean;
@@ -17,12 +42,20 @@ export interface TopBarPreferences {
 	clockPosition: TopBarSlot;
 	showDate: boolean;
 	showTime: boolean;
+	notificationsEnabled: boolean;
+	notificationsPosition: TopBarSlot;
 	metricsEnabled: boolean;
 	metricsPosition: TopBarSlot;
 	showRam: boolean;
 	showCpu: boolean;
 	showCpuGhz: boolean;
 	showTemperature: boolean;
+	itemOrder: TopBarItemId[];
+	/**
+	 * Free horizontal placement per item: normalized center (0..1) across the
+	 * usable top-bar width. Missing items stay anchored to their slot.
+	 */
+	itemPositions: Partial<Record<TopBarItemId, number>>;
 }
 
 /** Pure presentation preferences. These intentionally stay in the WebView. */
@@ -41,6 +74,8 @@ export type AppearancePreferencesPatch = Omit<
 	topBar?: Partial<TopBarPreferences>;
 };
 
+export type WindowBlurAction = "none" | "pause" | "pip";
+
 /** Behaviour settings persisted by the Rust backend in SQLite. */
 export interface WalunaSettings {
 	content: {
@@ -51,6 +86,21 @@ export interface WalunaSettings {
 	playback: {
 		autoplay: boolean;
 		trailerPreviews: boolean;
+		exponentialVolume: boolean;
+		autoplayNext: boolean;
+		autoplayCountdownSec: number;
+		skipFillers: boolean;
+		onWindowBlurAction: WindowBlurAction;
+		autoResumeOnFocus: boolean;
+		miniplayerEnabled: boolean;
+		backToMiniplayer: boolean;
+		quickSkip85sEnabled: boolean;
+		wheelVolumeEnabled: boolean;
+		doubleClickFullscreenEnabled: boolean;
+		rememberTrackLanguages: boolean;
+		preferredAudioLang: string;
+		preferredSubtitleLang: string;
+		subtitleDelayEnabled: boolean;
 	};
 }
 
@@ -71,6 +121,21 @@ const SETTINGS_DEFAULTS: WalunaSettings = {
 	playback: {
 		autoplay: true,
 		trailerPreviews: true,
+		exponentialVolume: false,
+		autoplayNext: true,
+		autoplayCountdownSec: 5,
+		skipFillers: false,
+		onWindowBlurAction: "pip",
+		autoResumeOnFocus: false,
+		miniplayerEnabled: true,
+		backToMiniplayer: true,
+		quickSkip85sEnabled: true,
+		wheelVolumeEnabled: true,
+		doubleClickFullscreenEnabled: true,
+		rememberTrackLanguages: true,
+		preferredAudioLang: "",
+		preferredSubtitleLang: "",
+		subtitleDelayEnabled: true,
 	},
 };
 
@@ -82,12 +147,16 @@ const TOP_BAR_DEFAULTS: TopBarPreferences = {
 	clockPosition: "center",
 	showDate: true,
 	showTime: true,
+	notificationsEnabled: true,
+	notificationsPosition: "right",
 	metricsEnabled: true,
 	metricsPosition: "right",
 	showRam: true,
 	showCpu: true,
 	showCpuGhz: true,
 	showTemperature: true,
+	itemOrder: [...DEFAULT_TOP_BAR_ORDER],
+	itemPositions: {},
 };
 
 const APPEARANCE_DEFAULTS: AppearancePreferences = {
@@ -138,13 +207,46 @@ export function updateAppearancePreferences(
 	partial: AppearancePreferencesPatch,
 ): AppearancePreferences {
 	const current = getAppearancePreferences();
+	const partialTopBar = partial.topBar ?? {};
+	const nextTopBar: TopBarPreferences = {
+		...current.topBar,
+		...partialTopBar,
+		itemPositions: {
+			...(partialTopBar.itemPositions ?? current.topBar.itemPositions),
+		},
+	};
+	// Manual slot pickers re-anchor the widget unless the same patch supplies
+	// an explicit free position for it.
+	const explicitPositions = partialTopBar.itemPositions ?? {};
+	if (
+		partialTopBar.serverPosition !== undefined &&
+		!("server" in explicitPositions)
+	) {
+		delete nextTopBar.itemPositions.server;
+	}
+	if (
+		partialTopBar.clockPosition !== undefined &&
+		!("clock" in explicitPositions)
+	) {
+		delete nextTopBar.itemPositions.clock;
+	}
+	if (
+		partialTopBar.notificationsPosition !== undefined &&
+		!("notifications" in explicitPositions)
+	) {
+		delete nextTopBar.itemPositions.notifications;
+	}
+	if (partialTopBar.metricsPosition !== undefined) {
+		for (const metricId of TOP_BAR_METRIC_ITEM_IDS) {
+			if (!(metricId in explicitPositions)) {
+				delete nextTopBar.itemPositions[metricId];
+			}
+		}
+	}
 	const next = normalizeAppearancePreferences({
 		...current,
 		...partial,
-		topBar: {
-			...current.topBar,
-			...(partial.topBar ?? {}),
-		},
+		topBar: nextTopBar,
 	});
 	writeAppearancePreferences(next);
 	applyAppearancePreferencesToDocument(next);
@@ -156,6 +258,10 @@ export function updateAppearancePreferences(
 
 export function resetAppearancePreferences(): AppearancePreferences {
 	return updateAppearancePreferences(getDefaultAppearancePreferences());
+}
+
+export function resetTopBarPreferences(): TopBarPreferences {
+	return structuredCloneSafe(TOP_BAR_DEFAULTS);
 }
 
 export async function loadSettings(): Promise<WalunaSettings> {
@@ -206,6 +312,29 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 		playback: {
 			autoplay: booleanValue(playback.autoplay ?? source.autoplay, true),
 			trailerPreviews: booleanValue(playback.trailerPreviews, true),
+			exponentialVolume: booleanValue(playback.exponentialVolume, false),
+			autoplayNext: booleanValue(playback.autoplayNext, true),
+			autoplayCountdownSec: Math.round(
+				clamp(numberValue(playback.autoplayCountdownSec, 5), 0, 30),
+			),
+			skipFillers: booleanValue(playback.skipFillers, false),
+			onWindowBlurAction: windowBlurActionValue(playback.onWindowBlurAction),
+			autoResumeOnFocus: booleanValue(playback.autoResumeOnFocus, false),
+			miniplayerEnabled: booleanValue(playback.miniplayerEnabled, true),
+			backToMiniplayer: booleanValue(playback.backToMiniplayer, true),
+			quickSkip85sEnabled: booleanValue(playback.quickSkip85sEnabled, true),
+			wheelVolumeEnabled: booleanValue(playback.wheelVolumeEnabled, true),
+			doubleClickFullscreenEnabled: booleanValue(
+				playback.doubleClickFullscreenEnabled,
+				true,
+			),
+			rememberTrackLanguages: booleanValue(
+				playback.rememberTrackLanguages,
+				true,
+			),
+			preferredAudioLang: stringValue(playback.preferredAudioLang, 32),
+			preferredSubtitleLang: stringValue(playback.preferredSubtitleLang, 32),
+			subtitleDelayEnabled: booleanValue(playback.subtitleDelayEnabled, true),
 		},
 	};
 }
@@ -224,16 +353,36 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 function normalizeTopBarPreferences(input: unknown): TopBarPreferences {
 	const source = objectRecord(input);
 	return {
-		serverEnabled: booleanValue(source.serverEnabled, TOP_BAR_DEFAULTS.serverEnabled),
-		serverPosition: topBarSlotValue(source.serverPosition, TOP_BAR_DEFAULTS.serverPosition),
-		serverIp: typeof source.serverIp === "string" && source.serverIp ? source.serverIp : null,
-		clockEnabled: booleanValue(source.clockEnabled, TOP_BAR_DEFAULTS.clockEnabled),
+		serverEnabled: booleanValue(
+			source.serverEnabled,
+			TOP_BAR_DEFAULTS.serverEnabled,
+		),
+		serverPosition: topBarSlotValue(
+			source.serverPosition,
+			TOP_BAR_DEFAULTS.serverPosition,
+		),
+		serverIp:
+			typeof source.serverIp === "string" && source.serverIp
+				? source.serverIp
+				: null,
+		clockEnabled: booleanValue(
+			source.clockEnabled,
+			TOP_BAR_DEFAULTS.clockEnabled,
+		),
 		clockPosition: topBarSlotValue(
 			source.clockPosition,
 			TOP_BAR_DEFAULTS.clockPosition,
 		),
 		showDate: booleanValue(source.showDate, TOP_BAR_DEFAULTS.showDate),
 		showTime: booleanValue(source.showTime, TOP_BAR_DEFAULTS.showTime),
+		notificationsEnabled: booleanValue(
+			source.notificationsEnabled,
+			TOP_BAR_DEFAULTS.notificationsEnabled,
+		),
+		notificationsPosition: topBarSlotValue(
+			source.notificationsPosition,
+			TOP_BAR_DEFAULTS.notificationsPosition,
+		),
 		metricsEnabled: booleanValue(
 			source.metricsEnabled,
 			TOP_BAR_DEFAULTS.metricsEnabled,
@@ -249,7 +398,186 @@ function normalizeTopBarPreferences(input: unknown): TopBarPreferences {
 			source.showTemperature,
 			TOP_BAR_DEFAULTS.showTemperature,
 		),
+		itemOrder: normalizeTopBarOrder(source.itemOrder),
+		itemPositions: normalizeTopBarItemPositions(source.itemPositions),
 	};
+}
+
+function normalizeTopBarItemPositions(
+	input: unknown,
+): Partial<Record<TopBarItemId, number>> {
+	const source = objectRecord(input);
+	const legacyMetrics =
+		typeof source.metrics === "number" && Number.isFinite(source.metrics)
+			? Math.min(1, Math.max(0, source.metrics))
+			: undefined;
+	const positions: Partial<Record<TopBarItemId, number>> = {};
+	for (const id of DEFAULT_TOP_BAR_ORDER) {
+		const raw =
+			typeof source[id] === "number" && Number.isFinite(source[id])
+				? source[id]
+				: isTopBarMetricItemId(id)
+					? legacyMetrics
+					: undefined;
+		if (typeof raw === "number" && Number.isFinite(raw)) {
+			positions[id] = Math.min(1, Math.max(0, raw));
+		}
+	}
+	return positions;
+}
+
+export function getTopBarItemPosition(
+	topBar: TopBarPreferences,
+	id: TopBarItemId,
+): TopBarSlot {
+	switch (id) {
+		case "server":
+			return topBar.serverPosition;
+		case "clock":
+			return topBar.clockPosition;
+		case "notifications":
+			return topBar.notificationsPosition;
+		default:
+			return topBar.metricsPosition;
+	}
+}
+
+function topBarPositionPatch(
+	itemId: TopBarItemId,
+	targetSlot: TopBarSlot,
+): Partial<TopBarPreferences> {
+	switch (itemId) {
+		case "server":
+			return { serverPosition: targetSlot };
+		case "clock":
+			return { clockPosition: targetSlot };
+		case "notifications":
+			return { notificationsPosition: targetSlot };
+		default:
+			// Individual metrics move freely via `itemPositions`; changing one
+			// metric must not re-anchor the other monitoring widgets.
+			return {};
+	}
+}
+
+export function moveTopBarItem(
+	topBar: TopBarPreferences,
+	itemId: TopBarItemId,
+	targetSlot: TopBarSlot,
+	targetItemId?: TopBarItemId | null,
+	placeAfter = false,
+): TopBarPreferences {
+	const nextOrder = normalizeTopBarOrder(topBar.itemOrder).filter(
+		(id) => id !== itemId,
+	);
+	if (targetItemId && targetItemId !== itemId) {
+		const idx = nextOrder.indexOf(targetItemId);
+		if (idx >= 0) {
+			nextOrder.splice(placeAfter ? idx + 1 : idx, 0, itemId);
+		} else {
+			nextOrder.push(itemId);
+		}
+	} else {
+		nextOrder.push(itemId);
+	}
+
+	const nextItemPositions = { ...topBar.itemPositions };
+	delete nextItemPositions[itemId];
+	return {
+		...topBar,
+		...topBarPositionPatch(itemId, targetSlot),
+		itemOrder: nextOrder,
+		itemPositions: nextItemPositions,
+	};
+}
+
+/**
+ * Places a top-bar item at an exact visual index inside the target slot.
+ * Used by drag-and-drop so the item lands where the pointer was released,
+ * including dropping before the first item or into an empty slot.
+ */
+export function placeTopBarItemAt(
+	topBar: TopBarPreferences,
+	itemId: TopBarItemId,
+	targetSlot: TopBarSlot,
+	targetIndex: number,
+): TopBarPreferences {
+	const bySlot: Record<TopBarSlot, TopBarItemId[]> = {
+		left: [],
+		center: [],
+		right: [],
+	};
+	for (const id of normalizeTopBarOrder(topBar.itemOrder)) {
+		if (id === itemId) continue;
+		bySlot[getTopBarItemPosition(topBar, id)].push(id);
+	}
+	const slotItems = bySlot[targetSlot];
+	const safeIndex = Number.isFinite(targetIndex)
+		? Math.trunc(targetIndex)
+		: slotItems.length;
+	slotItems.splice(
+		Math.max(0, Math.min(safeIndex, slotItems.length)),
+		0,
+		itemId,
+	);
+
+	const nextItemPositions = { ...topBar.itemPositions };
+	delete nextItemPositions[itemId];
+	return {
+		...topBar,
+		...topBarPositionPatch(itemId, targetSlot),
+		itemOrder: [...bySlot.left, ...bySlot.center, ...bySlot.right],
+		itemPositions: nextItemPositions,
+	};
+}
+
+/**
+ * Places an item freely at a normalized horizontal center (0..1).
+ * `pinnedPositions` lets the drag commit pin every other visible widget where
+ * it already sits, so they never jump into the dropped item's placeholder.
+ */
+export function placeTopBarItemAtCenter(
+	topBar: TopBarPreferences,
+	itemId: TopBarItemId,
+	center: number,
+	targetSlot: TopBarSlot = getTopBarItemPosition(topBar, itemId),
+	pinnedPositions: Partial<Record<TopBarItemId, number>> = {},
+): TopBarPreferences {
+	const clamped = Number.isFinite(center)
+		? Math.min(1, Math.max(0, center))
+		: 0.5;
+	return {
+		...topBar,
+		...topBarPositionPatch(itemId, targetSlot),
+		itemPositions: {
+			...topBar.itemPositions,
+			...normalizeTopBarItemPositions(pinnedPositions),
+			[itemId]: clamped,
+		},
+	};
+}
+
+function normalizeTopBarOrder(input: unknown): TopBarItemId[] {
+	const valid = new Set<TopBarItemId>(DEFAULT_TOP_BAR_ORDER);
+	const out: TopBarItemId[] = [];
+	const pushUnique = (id: TopBarItemId) => {
+		if (!out.includes(id)) out.push(id);
+	};
+	if (Array.isArray(input)) {
+		for (const raw of input) {
+			if (raw === "metrics") {
+				for (const metricId of TOP_BAR_METRIC_ITEM_IDS) pushUnique(metricId);
+				continue;
+			}
+			if (typeof raw === "string" && valid.has(raw as TopBarItemId)) {
+				pushUnique(raw as TopBarItemId);
+			}
+		}
+	}
+	for (const id of DEFAULT_TOP_BAR_ORDER) {
+		pushUnique(id);
+	}
+	return out;
 }
 
 export function applyAppearancePreferencesToDocument(
@@ -325,4 +653,14 @@ function topBarSlotValue(value: unknown, fallback: TopBarSlot): TopBarSlot {
 
 function preferredAudioValue(value: unknown): PreferredAudio {
 	return value === "dub" || value === "auto" ? value : "sub";
+}
+
+function windowBlurActionValue(value: unknown): WindowBlurAction {
+	return value === "none" || value === "pause" || value === "pip"
+		? value
+		: "pip";
+}
+
+function stringValue(value: unknown, maxLen: number): string {
+	return typeof value === "string" ? value.trim().slice(0, maxLen) : "";
 }

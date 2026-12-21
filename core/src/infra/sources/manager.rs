@@ -20,7 +20,7 @@ use super::types::{
     SourceType, StreamResult,
 };
 
-mod browser_auth;
+pub(super) mod browser_auth;
 use browser_auth::BrowserAuthSession;
 
 const SOURCE_RUNTIME_TIMEOUT_CAP_MS: u64 = 90_000;
@@ -59,13 +59,24 @@ pub struct SourceManager {
 struct SourceManagerInner {
     sources_dir: PathBuf,
     manifest_path: PathBuf,
-    runtime: Arc<dyn SourceRuntime>,
+    local_dir: Option<PathBuf>,
+    installed_dir: Option<PathBuf>,
+    runtime: Arc<QuickJsSourceRuntime>,
     profiles: ProfileManager,
     db: Option<sqlx::SqlitePool>,
     sources: RwLock<HashMap<String, LoadedSource>>,
     cache: RwLock<HashMap<String, CacheEntry>>,
+    cooldowns: RwLock<HashMap<String, SourceCooldown>>,
     auth_browsers: RwLock<HashMap<String, BrowserAuthSession>>,
     cache_ttl: Duration,
+}
+
+#[derive(Clone, Debug, Default)]
+struct SourceCooldown {
+    consecutive_failures: u32,
+    cooldown_until: Option<Instant>,
+    cooldown_until_ms: Option<i64>,
+    last_error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -134,63 +145,108 @@ impl SourceManager {
         sources_dir: PathBuf,
         browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
     ) -> Self {
+        Self::with_all_options(profiles, pool, sources_dir, None, None, browser_inspector)
+    }
+
+    pub fn with_all_options(
+        profiles: ProfileManager,
+        pool: Option<sqlx::SqlitePool>,
+        sources_dir: PathBuf,
+        local_dir: Option<PathBuf>,
+        installed_dir: Option<PathBuf>,
+        browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
+    ) -> Self {
         let manifest_path = sources_dir.join("index.json");
+        let mut allowed_dirs = Vec::new();
+        if let Some(ref d) = local_dir {
+            allowed_dirs.push(d.clone());
+        }
+        if let Some(ref d) = installed_dir {
+            allowed_dirs.push(d.clone());
+        }
+        let runtime = QuickJsSourceRuntime::new(sources_dir.clone(), profiles.clone())
+            .with_db(pool.clone())
+            .with_allowed_dirs(allowed_dirs)
+            .with_browser_inspector(browser_inspector);
 
         Self {
             inner: Arc::new(SourceManagerInner {
-                sources_dir: sources_dir.clone(),
+                sources_dir,
                 manifest_path,
-                runtime: Arc::new(
-                    QuickJsSourceRuntime::new(sources_dir, profiles.clone())
-                        .with_browser_inspector(browser_inspector),
-                ),
+                local_dir,
+                installed_dir,
+                runtime: Arc::new(runtime),
                 profiles,
                 db: pool,
                 sources: RwLock::new(HashMap::new()),
                 cache: RwLock::new(HashMap::new()),
+                cooldowns: RwLock::new(HashMap::new()),
                 auth_browsers: RwLock::new(HashMap::new()),
                 cache_ttl: Duration::from_secs(15 * 60),
             }),
         }
     }
 
+    pub fn runtime(&self) -> Arc<QuickJsSourceRuntime> {
+        Arc::clone(&self.inner.runtime)
+    }
+
     pub async fn reload_sources(&self) -> Result<Vec<SourceInfo>, SourceError> {
+        let mut entries: Vec<(SourceManifest, PathBuf)> = Vec::new();
+
+        // 1. Bundled index.json (lowest precedence)
         let manifest_path = &self.inner.manifest_path;
-        let raw = tokio::fs::read_to_string(manifest_path)
-            .await
-            .map_err(|err| {
+        if let Ok(raw) = tokio::fs::read_to_string(manifest_path).await {
+            let manifests: Vec<SourceManifest> = serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|err| {
                 SourceError::new(
                     SourceErrorCode::ManifestInvalid,
                     format!(
-                        "Failed to read source manifest '{}': {}",
+                        "Failed to parse source manifest '{}': {}",
                         manifest_path.display(),
                         err
                     ),
                 )
             })?;
-
-        let mut manifests: Vec<SourceManifest> = serde_json::from_str(&raw).map_err(|err| {
-            SourceError::new(
+            for m in manifests {
+                let file = normalize_source_file(&self.inner.sources_dir, &m.file);
+                if tokio::fs::metadata(&file).await.is_ok() {
+                    upsert_manifest_entry(&mut entries, m, file);
+                } else {
+                    debug!(source = %m.id, file = %file.display(), "Skipping bundled source whose file was removed");
+                }
+            }
+        } else if self.inner.installed_dir.is_none() && self.inner.local_dir.is_none() {
+            let err = tokio::fs::read_to_string(manifest_path).await.err();
+            return Err(SourceError::new(
                 SourceErrorCode::ManifestInvalid,
                 format!(
-                    "Failed to parse source manifest '{}': {}",
+                    "Failed to read source manifest '{}': {}",
                     manifest_path.display(),
-                    err
+                    err.map(|e| e.to_string()).unwrap_or_default()
                 ),
-            )
-        })?;
+            ));
+        }
 
-        // Optionally merge gitignored local/private sources from `index.local.json`
-        // so personal sources work locally without being committed to the public repo.
+        // 2. Installed marketplace sources (override bundled)
+        if let Some(installed_dir) = &self.inner.installed_dir {
+            for (m, file) in scan_source_subfolders(installed_dir).await {
+                if tokio::fs::metadata(&file).await.is_ok() {
+                    upsert_manifest_entry(&mut entries, m, file);
+                }
+            }
+        }
+
+        // 3. Local dev sources: index.local.json + local_dir subfolders (highest precedence)
         let local_manifest_path = self.inner.sources_dir.join("index.local.json");
         if let Ok(local_raw) = tokio::fs::read_to_string(&local_manifest_path).await {
-            match serde_json::from_str::<Vec<SourceManifest>>(&local_raw) {
+            match serde_json::from_str::<Vec<SourceManifest>>(local_raw.trim_start_matches('\u{feff}')) {
                 Ok(local_manifests) => {
                     for local in local_manifests {
-                        if let Some(existing) = manifests.iter_mut().find(|m| m.id == local.id) {
-                            *existing = local;
+                        let file = normalize_source_file(&self.inner.sources_dir, &local.file);
+                        if tokio::fs::metadata(&file).await.is_ok() {
+                            upsert_manifest_entry(&mut entries, local, file);
                         } else {
-                            manifests.push(local);
+                            debug!(source = %local.id, file = %file.display(), "Skipping local source whose file was removed");
                         }
                     }
                 }
@@ -203,22 +259,20 @@ impl SourceManager {
                 }
             }
         }
+        if let Some(local_dir) = &self.inner.local_dir {
+            for (m, file) in scan_source_subfolders(local_dir).await {
+                if tokio::fs::metadata(&file).await.is_ok() {
+                    upsert_manifest_entry(&mut entries, m, file);
+                }
+            }
+        }
 
         let mut loaded = HashMap::new();
         let mut infos = Vec::new();
 
-        for manifest in manifests {
-            let absolute_file = normalize_source_file(&self.inner.sources_dir, &manifest.file);
+        for (manifest, absolute_file) in entries {
             let info = SourceInfo::from_manifest(&manifest, absolute_file.to_string_lossy().into());
             let id = manifest.id.clone();
-
-            if tokio::fs::metadata(&absolute_file).await.is_err() {
-                warn!(
-                    source = %id,
-                    file = %absolute_file.display(),
-                    "Source plugin file is missing"
-                );
-            }
 
             loaded.insert(
                 id.clone(),
@@ -234,6 +288,11 @@ impl SourceManager {
         let count = loaded.len();
         *self.inner.sources.write().await = loaded;
         self.inner.cache.write().await.clear();
+        crate::api::handlers::ws::socket_hub().emit(
+            "extensions.sources.changed",
+            None,
+            json!({ "count": count }),
+        );
         info!(count, "JS source manifest loaded");
 
         Ok(infos)
@@ -306,9 +365,7 @@ impl SourceManager {
 
         let timeout = source_runtime_timeout(source.manifest.timeout_ms);
         let data = match self
-            .inner
-            .runtime
-            .call(
+            .call_runtime_with_guard(
                 &source,
                 "search",
                 vec![Value::String(query.to_string())],
@@ -361,9 +418,7 @@ impl SourceManager {
         let source = self.get_loaded_source(source_id).await?;
         let context = self.prepare_runtime_context(&source, context).await;
         let timeout = source_runtime_timeout(source.manifest.timeout_ms);
-        self.inner
-            .runtime
-            .call(&source, "getAnime", vec![anime], context, timeout)
+        self.call_runtime_with_guard(&source, "getAnime", vec![anime], context, timeout)
             .await
     }
 
@@ -376,9 +431,7 @@ impl SourceManager {
         let source = self.get_loaded_source(source_id).await?;
         let context = self.prepare_runtime_context(&source, context).await;
         let timeout = source_runtime_timeout(source.manifest.timeout_ms);
-        self.inner
-            .runtime
-            .call(&source, "getInfo", vec![result], context, timeout)
+        self.call_runtime_with_guard(&source, "getInfo", vec![result], context, timeout)
             .await
     }
 
@@ -403,9 +456,7 @@ impl SourceManager {
 
         let timeout = source_runtime_timeout(source.manifest.timeout_ms);
         let result = self
-            .inner
-            .runtime
-            .call(&source, "getEpisodes", vec![anime], context, timeout)
+            .call_runtime_with_guard(&source, "getEpisodes", vec![anime], context, timeout)
             .await;
 
         let data = match result {
@@ -441,9 +492,7 @@ impl SourceManager {
         let context = self.prepare_runtime_context(&source, context).await;
         let timeout = source_runtime_timeout(source.manifest.timeout_ms);
         let data = match self
-            .inner
-            .runtime
-            .call(&source, "getStreams", vec![episode], context, timeout)
+            .call_runtime_with_guard(&source, "getStreams", vec![episode], context, timeout)
             .await
         {
             Ok(data) => data,
@@ -456,6 +505,421 @@ impl SourceManager {
         };
 
         Ok(normalize_stream_results(data))
+    }
+
+    pub async fn get_catalog_trending(
+        &self,
+        source_id: &str,
+        context: SourceContext,
+    ) -> Result<Value, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        self.call_runtime_with_guard(&source, "getTrending", Vec::new(), context, timeout)
+            .await
+    }
+
+    pub async fn get_catalog_season(
+        &self,
+        source_id: &str,
+        season: Value,
+        context: SourceContext,
+    ) -> Result<Value, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        self.call_runtime_with_guard(&source, "getSeason", vec![season], context, timeout)
+            .await
+    }
+
+    pub async fn get_catalog_details(
+        &self,
+        source_id: &str,
+        item: Value,
+        context: SourceContext,
+    ) -> Result<Value, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        self.call_runtime_with_guard(&source, "getDetails", vec![item], context, timeout)
+            .await
+    }
+
+    pub async fn get_subtitles(
+        &self,
+        source_id: &str,
+        context: SourceContext,
+    ) -> Result<Vec<super::types::SubtitleResult>, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        let value = self
+            .call_runtime_with_guard(&source, "getSubtitles", Vec::new(), context, timeout)
+            .await?;
+        let subs: Vec<super::types::SubtitleResult> =
+            serde_json::from_value(value).unwrap_or_default();
+        Ok(subs)
+    }
+
+    pub async fn debrid_check_cached(
+        &self,
+        source_id: &str,
+        hashes: Vec<String>,
+        context: SourceContext,
+    ) -> Result<Value, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        self.call_runtime_with_guard(
+            &source,
+            "checkCached",
+            vec![json!(hashes)],
+            context,
+            timeout,
+        )
+        .await
+    }
+
+    pub async fn debrid_resolve_stream(
+        &self,
+        source_id: &str,
+        magnet_or_hash: &str,
+        context: SourceContext,
+    ) -> Result<Value, SourceError> {
+        let source = self.get_loaded_source(source_id).await?;
+        let context = self.prepare_runtime_context(&source, context).await;
+        let timeout = source_runtime_timeout(source.manifest.timeout_ms);
+        self.call_runtime_with_guard(
+            &source,
+            "resolveStream",
+            vec![Value::String(magnet_or_hash.to_string())],
+            context,
+            timeout,
+        )
+        .await
+    }
+
+    pub async fn call_runtime_with_guard(
+        &self,
+        source: &LoadedSource,
+        method: &str,
+        args: Vec<Value>,
+        context: SourceContext,
+        timeout: Duration,
+    ) -> Result<Value, SourceError> {
+        let source_id = source.manifest.id.clone();
+        {
+            let guard = self.inner.cooldowns.read().await;
+            if let Some(cd) = guard.get(&source_id) {
+                if let Some(until) = cd.cooldown_until {
+                    if Instant::now() < until {
+                        let remaining = until.saturating_duration_since(Instant::now()).as_secs();
+                        return Err(SourceError::new(
+                            SourceErrorCode::RateLimited,
+                            format!("Source '{source_id}' is in cooldown for {remaining}s"),
+                        ));
+                    }
+                }
+            }
+        }
+
+        let _ = super::quickjs_runtime::take_source_http_429(&source_id);
+        let res = self
+            .inner
+            .runtime
+            .call(source, method, args, context, timeout)
+            .await;
+        let saw_429 = super::quickjs_runtime::take_source_http_429(&source_id);
+
+        let mut guard = self.inner.cooldowns.write().await;
+        match &res {
+            Ok(_) if !saw_429 => {
+                guard.remove(&source_id);
+            }
+            Ok(_) => {
+                let entry = guard.entry(source_id.clone()).or_default();
+                entry.consecutive_failures += 1;
+                entry.last_error = Some("HTTP 429 rate limit".to_string());
+                let secs = (15_u64 * (1_u64 << entry.consecutive_failures.saturating_sub(1).min(5))).min(300);
+                entry.cooldown_until = Some(Instant::now() + Duration::from_secs(secs));
+                entry.cooldown_until_ms = Some(now_ms() + (secs * 1000) as i64);
+            }
+            Err(err) => {
+                let entry = guard.entry(source_id.clone()).or_default();
+                entry.consecutive_failures += 1;
+                entry.last_error = Some(err.message.clone());
+                let is_429 = saw_429
+                    || err.code == SourceErrorCode::RateLimited
+                    || err.message.contains("429")
+                    || err.message.to_ascii_lowercase().contains("too many requests");
+                if is_429 {
+                    let secs = (15_u64 * (1_u64 << entry.consecutive_failures.saturating_sub(1).min(5))).min(300);
+                    entry.cooldown_until = Some(Instant::now() + Duration::from_secs(secs));
+                    entry.cooldown_until_ms = Some(now_ms() + (secs * 1000) as i64);
+                } else if entry.consecutive_failures >= 3 {
+                    let secs = (10_u64 * (1_u64 << entry.consecutive_failures.saturating_sub(3).min(5))).min(180);
+                    entry.cooldown_until = Some(Instant::now() + Duration::from_secs(secs));
+                    entry.cooldown_until_ms = Some(now_ms() + (secs * 1000) as i64);
+                }
+            }
+        }
+        res
+    }
+
+    pub async fn get_source_settings_masked(&self, source_id: &str) -> Result<Value, SourceError> {
+        let source = self
+            .inner
+            .sources
+            .read()
+            .await
+            .get(source_id)
+            .cloned()
+            .ok_or_else(|| SourceError::not_found(source_id))?;
+        let mut stored = HashMap::new();
+        if let Some(pool) = &self.inner.db {
+            if let Ok(rows) = sqlx::query_as::<_, (String, String, i64)>(
+                "SELECT key, value_json, is_secret FROM source_settings WHERE source_id = ?",
+            )
+            .bind(source_id)
+            .fetch_all(pool)
+            .await
+            {
+                for (k, raw, is_secret) in rows {
+                    stored.insert(k, (raw, is_secret == 1));
+                }
+            }
+        }
+        let mut values = serde_json::Map::new();
+        for schema in &source.manifest.settings {
+            let entry = stored.get(&schema.key);
+            if schema.secret || entry.is_some_and(|(_, s)| *s) {
+                let has_value = entry.is_some_and(|(raw, _)| {
+                    serde_json::from_str::<Value>(raw)
+                        .ok()
+                        .and_then(|v| v.as_str().map(|s| !s.trim().is_empty()))
+                        .unwrap_or(false)
+                });
+                values.insert(
+                    schema.key.clone(),
+                    json!({ "value": Value::Null, "hasValue": has_value, "secret": true }),
+                );
+            } else {
+                let val = entry
+                    .and_then(|(raw, _)| serde_json::from_str::<Value>(raw).ok())
+                    .or_else(|| schema.default.clone())
+                    .unwrap_or(Value::Null);
+                values.insert(
+                    schema.key.clone(),
+                    json!({ "value": val, "hasValue": !val.is_null(), "secret": false }),
+                );
+            }
+        }
+        Ok(json!({
+            "sourceId": source_id,
+            "schema": source.manifest.settings,
+            "values": values,
+        }))
+    }
+
+    pub async fn save_source_settings(
+        &self,
+        source_id: &str,
+        updates: HashMap<String, Value>,
+    ) -> Result<Value, SourceError> {
+        let source = self
+            .inner
+            .sources
+            .read()
+            .await
+            .get(source_id)
+            .cloned()
+            .ok_or_else(|| SourceError::not_found(source_id))?;
+        let Some(pool) = &self.inner.db else {
+            return Err(SourceError::new(
+                SourceErrorCode::RuntimeUnavailable,
+                "Database unavailable for source settings",
+            ));
+        };
+        let secret_keys: HashSet<&str> = source
+            .manifest
+            .settings
+            .iter()
+            .filter(|s| s.secret)
+            .map(|s| s.key.as_str())
+            .collect();
+        let now = now_ms();
+        for (key, value) in updates {
+            let is_secret = secret_keys.contains(key.as_str());
+            // Keep existing secret untouched if client sends null/empty placeholder
+            if is_secret && value.is_null() {
+                continue;
+            }
+            let value_json = serde_json::to_string(&value).unwrap_or_else(|_| "null".to_string());
+            sqlx::query(
+                "INSERT INTO source_settings (source_id, key, value_json, is_secret, updated_at)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(source_id, key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    is_secret = excluded.is_secret,
+                    updated_at = excluded.updated_at",
+            )
+            .bind(source_id)
+            .bind(&key)
+            .bind(&value_json)
+            .bind(if is_secret { 1_i64 } else { 0_i64 })
+            .bind(now)
+            .execute(pool)
+            .await
+            .map_err(|e| SourceError::new(SourceErrorCode::InvalidJson, e.to_string()))?;
+        }
+        self.get_source_settings_masked(source_id).await
+    }
+
+    pub async fn export_non_secret_source_settings(&self) -> HashMap<String, HashMap<String, Value>> {
+        let mut out: HashMap<String, HashMap<String, Value>> = HashMap::new();
+        let Some(pool) = &self.inner.db else {
+            return out;
+        };
+        let sources = self.inner.sources.read().await;
+        if let Ok(rows) = sqlx::query_as::<_, (String, String, String, i64)>(
+            "SELECT source_id, key, value_json, is_secret FROM source_settings WHERE is_secret = 0",
+        )
+        .fetch_all(pool)
+        .await
+        {
+            for (source_id, key, raw, _) in rows {
+                let schema_secret = sources.get(&source_id).is_some_and(|src| {
+                    src.manifest
+                        .settings
+                        .iter()
+                        .any(|s| s.key == key && s.secret)
+                });
+                if schema_secret {
+                    continue;
+                }
+                if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    out.entry(source_id).or_default().insert(key, val);
+                }
+            }
+        }
+        out
+    }
+
+    pub async fn healthcheck_source(&self, source_id: &str) -> Result<Value, SourceError> {
+        let source = self
+            .inner
+            .sources
+            .read()
+            .await
+            .get(source_id)
+            .cloned()
+            .ok_or_else(|| SourceError::not_found(source_id))?;
+        let cooldown_until_ms = self
+            .inner
+            .cooldowns
+            .read()
+            .await
+            .get(source_id)
+            .and_then(|c| c.cooldown_until_ms);
+
+        let target_url = source
+            .manifest
+            .endpoints
+            .iter()
+            .find(|u| u.starts_with("http://") || u.starts_with("https://"))
+            .cloned();
+
+        let started = Instant::now();
+        if let Some(url) = target_url {
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(8))
+                .user_agent(super::quickjs_runtime::DEFAULT_USER_AGENT)
+                .build()
+                .map_err(|e| SourceError::new(SourceErrorCode::RuntimeUnavailable, e.to_string()))?;
+            match client.get(&url).send().await {
+                Ok(resp) => {
+                    let latency_ms = started.elapsed().as_millis() as u64;
+                    let status = resp.status().as_u16();
+                    let is_cf_server = resp
+                        .headers()
+                        .get("server")
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("cloudflare"));
+                    let has_cf_ray = resp.headers().contains_key("cf-ray");
+                    let body = resp.text().await.unwrap_or_default();
+                    let body_lower = body.to_ascii_lowercase();
+                    let cf_challenge = (matches!(status, 403 | 503) && (is_cf_server || has_cf_ray))
+                        || body_lower.contains("just a moment...")
+                        || body_lower.contains("cf-challenge")
+                        || body_lower.contains("turnstile");
+                    let ok = (200..400).contains(&status) && !cf_challenge;
+                    let suggestion = if cf_challenge {
+                        Some("Cloudflare challenge detected; consider enabling [browser] and using waluna.browser.fetch().")
+                    } else if status == 429 {
+                        Some("Rate limit detected (HTTP 429); cooldown applied.")
+                    } else {
+                        None
+                    };
+                    return Ok(json!({
+                        "ok": ok,
+                        "sourceId": source_id,
+                        "url": url,
+                        "status": status,
+                        "latencyMs": latency_ms,
+                        "cloudflareDetected": cf_challenge,
+                        "suggestion": suggestion,
+                        "cooldownUntilMs": cooldown_until_ms,
+                    }));
+                }
+                Err(err) => {
+                    return Ok(json!({
+                        "ok": false,
+                        "sourceId": source_id,
+                        "url": url,
+                        "status": Value::Null,
+                        "latencyMs": started.elapsed().as_millis() as u64,
+                        "cloudflareDetected": false,
+                        "error": err.to_string(),
+                        "cooldownUntilMs": cooldown_until_ms,
+                    }));
+                }
+            }
+        }
+
+        // Offline / no HTTP endpoint: probe search("test")
+        let ctx = self
+            .prepare_runtime_context(&source, SourceContext::default())
+            .await;
+        match self
+            .inner
+            .runtime
+            .call(
+                &source,
+                "search",
+                vec![Value::String("demo".to_string())],
+                ctx,
+                Duration::from_secs(5),
+            )
+            .await
+        {
+            Ok(_) => Ok(json!({
+                "ok": true,
+                "sourceId": source_id,
+                "status": 200,
+                "latencyMs": started.elapsed().as_millis() as u64,
+                "cloudflareDetected": false,
+                "cooldownUntilMs": cooldown_until_ms,
+            })),
+            Err(err) => Ok(json!({
+                "ok": false,
+                "sourceId": source_id,
+                "status": Value::Null,
+                "latencyMs": started.elapsed().as_millis() as u64,
+                "cloudflareDetected": false,
+                "error": err.message,
+                "cooldownUntilMs": cooldown_until_ms,
+            })),
+        }
     }
 
     pub async fn resolve_episodes(
@@ -737,6 +1201,9 @@ impl SourceManager {
             has_auth: source.has_auth,
             auth: source.auth.clone(),
             matching: source.matching.clone(),
+            settings: source.settings.clone(),
+            platforms: source.platforms.clone(),
+            nsfw: source.nsfw,
         };
         let loaded = LoadedSource {
             absolute_file: source.file.clone(),
@@ -799,6 +1266,9 @@ impl SourceManager {
                 "anime": all_sources.iter().filter(|s| s.source_type == SourceType::Anime).count(),
                 "torrent": all_sources.iter().filter(|s| s.source_type == SourceType::Torrent).count(),
                 "streaming": all_sources.iter().filter(|s| s.source_type == SourceType::Streaming).count(),
+                "catalog": all_sources.iter().filter(|s| s.source_type == SourceType::Catalog).count(),
+                "subtitles": all_sources.iter().filter(|s| s.source_type == SourceType::Subtitles).count(),
+                "debrid": all_sources.iter().filter(|s| s.source_type == SourceType::Debrid).count(),
             }
         })
     }
@@ -1430,6 +1900,51 @@ fn normalize_source_file(sources_dir: &Path, file: &str) -> PathBuf {
     }
 }
 
+fn upsert_manifest_entry(
+    entries: &mut Vec<(SourceManifest, PathBuf)>,
+    manifest: SourceManifest,
+    file: PathBuf,
+) {
+    if let Some(existing) = entries.iter_mut().find(|(m, _)| m.id == manifest.id) {
+        *existing = (manifest, file);
+    } else {
+        entries.push((manifest, file));
+    }
+}
+
+async fn scan_source_subfolders(dir: &Path) -> Vec<(SourceManifest, PathBuf)> {
+    let mut out = Vec::new();
+    let Ok(mut rd) = tokio::fs::read_dir(dir).await else {
+        return out;
+    };
+    while let Ok(Some(entry)) = rd.next_entry().await {
+        let sub = entry.path();
+        if !sub.is_dir() {
+            continue;
+        }
+        let manifest_path = sub.join("source.json");
+        let Ok(raw) = tokio::fs::read_to_string(&manifest_path).await else {
+            continue;
+        };
+        match serde_json::from_str::<SourceManifest>(raw.trim_start_matches('\u{feff}')) {
+            Ok(manifest) => {
+                let file = normalize_source_file(&sub, &manifest.file);
+                if tokio::fs::metadata(&file).await.is_ok() {
+                    out.push((manifest, file));
+                }
+            }
+            Err(err) => {
+                warn!(
+                    file = %manifest_path.display(),
+                    error = %err,
+                    "Failed to parse source.json"
+                );
+            }
+        }
+    }
+    out
+}
+
 fn stable_context_key(context: &SourceContext) -> String {
     serde_json::to_string(context).unwrap_or_else(|_| "{}".to_string())
 }
@@ -1632,9 +2147,14 @@ fn normalize_episode_results(value: Value) -> Vec<EpisodeResult> {
         .filter_map(normalize_episode_result)
         .collect();
     episodes.sort_by(|a, b| {
-        a.number
-            .partial_cmp(&b.number)
-            .unwrap_or(std::cmp::Ordering::Equal)
+        a.season
+            .unwrap_or(0)
+            .cmp(&b.season.unwrap_or(0))
+            .then_with(|| {
+                a.number
+                    .partial_cmp(&b.number)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
     });
     episodes
 }
@@ -2503,5 +3023,92 @@ mod mobile_auth_cookie_tests {
         assert_eq!(parsed_access.as_deref(), Some(jwt.as_str()));
         assert_eq!(parsed_refresh.as_deref(), Some("rt-1"));
         assert_eq!(parsed_exp, Some(1_900_000_000_000));
+    }
+
+    #[test]
+    fn normalize_episode_results_sorts_by_season_then_number() {
+        let input = serde_json::json!([
+            { "id": "s2e1", "season": 2, "number": 1, "title": "S2E1" },
+            { "id": "s1e2", "season": 1, "number": 2, "title": "S1E2" },
+            { "id": "s1e1", "season": 1, "number": 1, "title": "S1E1" },
+            { "id": "s2e2", "season": 2, "number": 2, "title": "S2E2" }
+        ]);
+        let sorted = super::normalize_episode_results(input);
+        let ids: Vec<&str> = sorted.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["s1e1", "s1e2", "s2e1", "s2e2"]);
+    }
+
+    #[tokio::test]
+    async fn reload_sources_skips_deleted_local_files_and_keeps_installed_copy() {
+        let nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("waluna-src-reload-{nanos}"));
+        let bundled = root.join("bundled");
+        let installed = root.join("installed");
+        std::fs::create_dir_all(&bundled).unwrap();
+        std::fs::create_dir_all(installed.join("demo")).unwrap();
+
+        let manifest_entry = serde_json::json!([{
+            "id": "demo",
+            "name": "Demo Bundled",
+            "version": "1.0.0",
+            "file": "./demo.js",
+            "description": "bundled",
+            "sourceType": "anime",
+            "enabled": true,
+            "priority": 10
+        }]);
+        std::fs::write(bundled.join("index.json"), manifest_entry.to_string()).unwrap();
+        std::fs::write(bundled.join("demo.js"), "export default { id: 'demo' };").unwrap();
+
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let profiles = crate::infra::profiles::ProfileManager::new_with_pool(pool);
+        let manager = super::SourceManager::with_all_options(
+            profiles,
+            None,
+            bundled.clone(),
+            None,
+            Some(installed.clone()),
+            None,
+        );
+
+        let initial = manager.reload_sources().await.unwrap();
+        assert_eq!(initial.len(), 1);
+        assert_eq!(initial[0].name, "Demo Bundled");
+
+        // Deleting bundled demo.js removes it completely on reload.
+        std::fs::remove_file(bundled.join("demo.js")).unwrap();
+        let after_delete = manager.reload_sources().await.unwrap();
+        assert!(after_delete.is_empty());
+
+        // Installing from marketplace works without being shadowed by the deleted bundled entry.
+        let installed_manifest = serde_json::json!({
+            "id": "demo",
+            "name": "Demo Marketplace",
+            "version": "1.0.1",
+            "file": "./demo.js",
+            "description": "installed",
+            "sourceType": "anime",
+            "enabled": true,
+            "priority": 10
+        });
+        std::fs::write(
+            installed.join("demo").join("source.json"),
+            installed_manifest.to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            installed.join("demo").join("demo.js"),
+            "export default { id: 'demo' };",
+        )
+        .unwrap();
+
+        let after_install = manager.reload_sources().await.unwrap();
+        assert_eq!(after_install.len(), 1);
+        assert_eq!(after_install[0].name, "Demo Marketplace");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

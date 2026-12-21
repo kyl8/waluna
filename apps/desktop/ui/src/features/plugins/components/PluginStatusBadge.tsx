@@ -11,6 +11,7 @@ const STATUS_LABELS: Record<PluginRuntimeStatus, string> = {
 	manifest_loaded: "Pronto",
 	loaded: "Ativo",
 	disabled: "Desativado",
+	pending_approval: "Aguardando aprovação",
 	error: "Com erro",
 };
 
@@ -18,6 +19,7 @@ const STATUS_STYLES: Record<PluginRuntimeStatus, string> = {
 	manifest_loaded: "text-zinc-400",
 	loaded: "text-zinc-300",
 	disabled: "text-zinc-600",
+	pending_approval: "text-amber-300",
 	error: "text-red-400",
 };
 

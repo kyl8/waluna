@@ -32,8 +32,12 @@ pub mod defaults {
     pub const EVENT_DEFAULT_LIMIT: usize = 60;
     pub const EVENT_MAX_LIMIT: usize = 250;
     pub const LUA_MEMORY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
-    pub const TOAST_VALID_KINDS: [&str; 4] = ["info", "success", "warning", "error"];
+    pub const TOAST_VALID_KINDS: [&str; 6] = [
+        "info", "success", "warning", "error", "update", "release",
+    ];
     pub const TOAST_FALLBACK_KIND: &str = "info";
+    pub const TOAST_VALID_PRIORITIES: [&str; 4] = ["low", "normal", "high", "critical"];
+    pub const TOAST_FALLBACK_PRIORITY: &str = "normal";
     pub const BUNDLED_PLUGINS_PATH: &str = "plugins";
 }
 

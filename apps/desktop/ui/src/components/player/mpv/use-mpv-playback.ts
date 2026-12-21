@@ -47,6 +47,7 @@ export type MpvState = {
 	bufferedRanges?: MpvBufferedRange[];
 	volume: number;
 	speed: number;
+	subDelay?: number;
 	tracks: Track[];
 	chapters?: MediaChapter[];
 	firstFrame?: boolean;
@@ -56,6 +57,7 @@ export type MpvState = {
 	videoAspect?: number | null;
 	frameDelivery?: MpvRenderMode;
 	stats?: MpvStats | null;
+	loadedUrl?: string;
 	error?: string | null;
 };
 
@@ -84,7 +86,8 @@ type MpvControl =
 				| "seek"
 				| "audio"
 				| "subtitleScale"
-				| "subtitlePosition";
+				| "subtitlePosition"
+				| "subtitleDelay";
 			value: number;
 	  }
 	| { type: "subtitle" | "video"; value: number | null };
@@ -531,6 +534,7 @@ export function useMpvPlayback(
 					videoAspect: snapshot.videoAspect ?? previous.videoAspect,
 					frameDelivery: frameDelivery ?? effectiveMode,
 					stats: snapshot.stats ?? previous.stats,
+					loadedUrl: snapshot.loaded ? url : undefined,
 				};
 				const report = options.current.onPlaybackProgress;
 				lastReporter = report;

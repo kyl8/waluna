@@ -91,6 +91,12 @@ const config = defineConfig(async () => {
 				"/sources": {
 					target: apiTarget,
 					changeOrigin: true,
+					bypass: (req: IncomingMessage) =>
+						req.method === "GET" &&
+						req.url?.split("?")[0] === "/sources" &&
+						req.headers.accept?.includes("text/html")
+							? req.url
+							: undefined,
 				},
 				"/ws": {
 					target: apiTarget,
@@ -98,6 +104,30 @@ const config = defineConfig(async () => {
 					changeOrigin: false,
 				},
 				"/plugins": {
+					target: apiTarget,
+					changeOrigin: true,
+					bypass: (req: IncomingMessage) =>
+						req.method === "GET" &&
+						req.url?.split("?")[0] === "/plugins" &&
+						req.headers.accept?.includes("text/html")
+							? req.url
+							: undefined,
+				},
+				"/marketplace": {
+					target: apiTarget,
+					changeOrigin: true,
+					bypass: (req: IncomingMessage) =>
+						req.method === "GET" &&
+						req.url?.split("?")[0] === "/marketplace" &&
+						req.headers.accept?.includes("text/html")
+							? req.url
+							: undefined,
+				},
+				"/extensions": {
+					target: apiTarget,
+					changeOrigin: true,
+				},
+				"/playground": {
 					target: apiTarget,
 					changeOrigin: true,
 				},

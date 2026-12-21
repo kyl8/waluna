@@ -46,8 +46,7 @@ const mainNavItems: SidebarItem[] = [
 	{ label: "Biblioteca", icon: Library, path: "/library" },
 	{ label: "Calendário", icon: CalendarDays, path: "/calendar" },
 	{ label: "Torrents", icon: Download, path: "/torrents" },
-	{ label: "Sources", icon: Globe, path: "/sources" },
-	{ label: "Plugins", icon: Puzzle, path: "/plugins" },
+	{ label: "Marketplace", icon: Puzzle, path: "/marketplace" },
 ];
 
 const menuItemClass =
@@ -310,5 +309,14 @@ function iconForPluginSlot(icon?: string | null): LucideIcon {
 
 function isActivePath(currentPath: string, itemPath: string) {
 	if (itemPath === "/") return currentPath === "/";
+	if (
+		itemPath === "/marketplace" &&
+		(currentPath === "/plugins" ||
+			currentPath.startsWith("/plugins/") ||
+			currentPath === "/sources" ||
+			currentPath.startsWith("/sources/"))
+	) {
+		return true;
+	}
 	return currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 }

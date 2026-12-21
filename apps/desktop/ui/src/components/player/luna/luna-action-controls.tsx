@@ -2,11 +2,14 @@ import {
 	Maximize,
 	Minimize,
 	MoreHorizontal,
+	PictureInPicture,
+	PictureInPicture2,
 	Settings,
 	SkipForward,
 	Subtitles,
 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
+import type { PlaybackSettings } from "@/hooks/usePlaybackSettings";
 import { cn } from "@/lib/utils";
 import type { CaptionAppearance } from "../constants/captions";
 import type { AudioTrack, QualityLevel, SubtitleTrack } from "../player-types";
@@ -35,11 +38,16 @@ interface LunaActionControlsProps {
 	currentSubLabel: string;
 	currentAudioLabel: string;
 	currentQualityLabel: string;
+	subtitleDelay?: number;
+	onSubtitleDelayChange?: (nextSeconds: number) => void;
+	playbackSettings?: PlaybackSettings;
+	onPatchPlayback?: (partial: Partial<PlaybackSettings>) => void;
 	setSettingsPage: (page: SettingsPage) => void;
 	setCaptionAppearance: Dispatch<SetStateAction<CaptionAppearance>>;
 	onSubtitleSettings: () => void;
 	onTogglePopup: (popup: Exclude<BottomPopup, null>) => void;
 	onNextEpisode?: () => void;
+	onMiniplayer?: () => void;
 	onSpeed: (value: number) => void;
 	onQuality: (id: string) => void;
 	onSubtitle: (id: string) => void;
@@ -55,9 +63,31 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 	return (
 		<div className="flex items-center gap-0.5">
 			{props.speed !== 1 && (
-				<span className="mr-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-zinc-400">
+				<span className="mr-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-zinc-300">
 					{props.speed}x
 				</span>
+			)}
+			{props.onMiniplayer && (
+				<button
+					type="button"
+					aria-label="Miniplayer"
+					title="Miniplayer (I)"
+					onClick={props.onMiniplayer}
+					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+				>
+					<PictureInPicture size={19} />
+				</button>
+			)}
+			{props.onPictureInPicture && (
+				<button
+					type="button"
+					aria-label="Picture-in-Picture"
+					title="Picture-in-Picture"
+					onClick={props.onPictureInPicture}
+					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+				>
+					<PictureInPicture2 size={19} />
+				</button>
 			)}
 			<div className="relative">
 				<button
@@ -89,6 +119,11 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 						selectedSubtitle={props.selectedSubtitle}
 						subtitles={props.subtitles}
 						onSelect={props.onSubtitle}
+						subtitleDelay={props.subtitleDelay}
+						subtitleDelayEnabled={Boolean(
+							props.playbackSettings?.subtitleDelayEnabled,
+						)}
+						onSubtitleDelayChange={props.onSubtitleDelayChange}
 					/>
 				</PopupShell>
 			</div>
@@ -132,6 +167,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 				<button
 					type="button"
 					data-popup-trigger
+					aria-label="Mais opções"
 					onClick={() => props.onTogglePopup("more")}
 					className={cn(
 						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",

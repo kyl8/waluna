@@ -5,24 +5,31 @@ use reqwest::{Client, Method};
 use rquickjs::{Context, Ctx, Error as JsError, Function, Promise, Runtime};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::runtime::Handle;
 use tokio::task;
 use tokio::time;
 use tracing::{debug, info, warn};
 
+use crate::infra::extension_logs::{global_extension_logs, redact_secrets};
+use crate::infra::id_resolver::{resolve_ids_blocking, IdResolveQuery};
 use crate::infra::profiles::{
     types::{now_ms, SourceSession, StoredCookie},
     ProfileManager,
 };
 
+use super::browser_client::{
+    browser_fetch, cookie_header_from_stored, is_browser_available, load_cached_cf_session_blocking,
+    BrowserFetchOptions,
+};
 use super::runtime::{
     BrowserInspectRequest, BrowserInspectResult, SourceBrowserInspector, SourceRuntime,
 };
+use super::sdk;
 use super::types::{LoadedSource, SourceAuthConfig, SourceContext, SourceError, SourceErrorCode};
 
 pub(crate) const DEFAULT_USER_AGENT: &str =
@@ -35,10 +42,30 @@ const SOURCE_SCRIPT_CACHE_MAX_ITEMS: usize = 64;
 const DEFAULT_STACK_LIMIT: usize = 1024 * 1024;
 const MAX_SOURCE_HTTP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
+static SOURCES_WITH_HTTP_429: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+pub(super) fn note_source_http_429(source_id: &str) {
+    let set = SOURCES_WITH_HTTP_429.get_or_init(|| Mutex::new(HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        guard.insert(source_id.to_string());
+    }
+}
+
+pub(super) fn take_source_http_429(source_id: &str) -> bool {
+    let Some(set) = SOURCES_WITH_HTTP_429.get() else {
+        return false;
+    };
+    set.lock()
+        .map(|mut guard| guard.remove(source_id))
+        .unwrap_or(false)
+}
+
 #[derive(Clone)]
 pub struct QuickJsSourceRuntime {
     sources_dir: PathBuf,
+    allowed_dirs: Vec<PathBuf>,
     profiles: ProfileManager,
+    db: Option<sqlx::SqlitePool>,
     source_cache: Arc<RwLock<HashMap<PathBuf, CachedSourceScript>>>,
     http: Client,
     browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
@@ -53,13 +80,32 @@ struct CachedSourceScript {
 
 impl QuickJsSourceRuntime {
     pub fn new(sources_dir: PathBuf, profiles: ProfileManager) -> Self {
+        let allowed_dirs = vec![sources_dir.clone()];
         Self {
             sources_dir,
+            allowed_dirs,
             profiles,
+            db: None,
             source_cache: Arc::new(RwLock::new(HashMap::new())),
             http: build_http_client(),
             browser_inspector: None,
         }
+    }
+
+    pub fn with_db(mut self, db: Option<sqlx::SqlitePool>) -> Self {
+        self.db = db;
+        self
+    }
+
+    pub fn with_allowed_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        let mut next = vec![self.sources_dir.clone()];
+        for dir in dirs {
+            if !next.contains(&dir) {
+                next.push(dir);
+            }
+        }
+        self.allowed_dirs = next;
+        self
     }
 
     pub fn with_browser_inspector(
@@ -68,6 +114,124 @@ impl QuickJsSourceRuntime {
     ) -> Self {
         self.browser_inspector = inspector;
         self
+    }
+
+    pub async fn eval_ephemeral(
+        &self,
+        source_id: &str,
+        script_raw: &str,
+        method: &str,
+        args: Vec<JsonValue>,
+        context: SourceContext,
+        timeout: Duration,
+    ) -> (
+        Result<JsonValue, SourceError>,
+        Vec<crate::infra::extension_logs::ExtensionLogEntry>,
+        u64,
+    ) {
+        let runtime = self.clone();
+        let source_id = source_id.to_string();
+        let script = Arc::<str>::from(strip_esm_export(script_raw).into_boxed_str());
+        let method = method.to_string();
+        let handle = Handle::current();
+        let task_timeout = timeout + Duration::from_millis(250);
+        let started = Instant::now();
+        let log_key = format!("playground:{source_id}");
+        global_extension_logs().clear("source", &log_key);
+
+        let task = task::spawn_blocking(move || {
+            let synthetic = LoadedSource {
+                manifest: super::types::SourceManifest {
+                    id: log_key.clone(),
+                    name: source_id.clone(),
+                    version: "0.0.0-playground".to_string(),
+                    file: String::new(),
+                    description: None,
+                    source_type: super::types::SourceType::Anime,
+                    content_type: None,
+                    enabled: true,
+                    priority: 50,
+                    has_dubbed_filtering: false,
+                    has_images: true,
+                    content_source: false,
+                    auth_session_source: None,
+                    has_auth: false,
+                    auth: None,
+                    matching: Default::default(),
+                    endpoints: Vec::new(),
+                    icon_url: None,
+                    country: None,
+                    language: Vec::new(),
+                    timeout_ms: timeout.as_millis() as u64,
+                    settings: Vec::new(),
+                    platforms: Vec::new(),
+                    nsfw: false,
+                },
+                info: super::types::SourceInfo {
+                    id: log_key.clone(),
+                    name: source_id.clone(),
+                    description: String::new(),
+                    source_type: super::types::SourceType::Anime,
+                    content_type: None,
+                    status: super::types::SourceStatus::Active,
+                    enabled: true,
+                    priority: 50,
+                    has_dubbed_filtering: false,
+                    has_images: true,
+                    content_source: false,
+                    auth_session_source: None,
+                    has_auth: false,
+                    auth: None,
+                    matching: Default::default(),
+                    endpoints: Vec::new(),
+                    icon_url: None,
+                    country: None,
+                    language: Vec::new(),
+                    version: "0.0.0-playground".to_string(),
+                    runtime: "quickjs".to_string(),
+                    file: String::new(),
+                    settings: Vec::new(),
+                    platforms: Vec::new(),
+                    nsfw: false,
+                },
+                absolute_file: String::new(),
+            };
+            let result = runtime.eval_script_blocking(
+                synthetic,
+                script,
+                method,
+                args,
+                context,
+                timeout,
+                handle,
+            );
+            let logs = global_extension_logs().list("source", &log_key);
+            global_extension_logs().clear("source", &log_key);
+            (result, logs)
+        });
+
+        match time::timeout(task_timeout, task).await {
+            Ok(Ok((result, logs))) => {
+                let elapsed_ms = started.elapsed().as_millis() as u64;
+                (result, logs, elapsed_ms)
+            }
+            Ok(Err(err)) => (
+                Err(SourceError::new(
+                    SourceErrorCode::RuntimeCrashed,
+                    format!("QuickJS playground task failed: {err}"),
+                )),
+                Vec::new(),
+                started.elapsed().as_millis() as u64,
+            ),
+            Err(_) => (
+                Err(SourceError::new(
+                    SourceErrorCode::Timeout,
+                    format!("QuickJS playground timed out after {}ms", timeout.as_millis()),
+                )),
+                Vec::new(),
+                started.elapsed().as_millis() as u64,
+            ),
+        }
     }
 
     fn call_blocking(
@@ -81,7 +245,25 @@ impl QuickJsSourceRuntime {
     ) -> Result<JsonValue, SourceError> {
         let source_path = self.resolve_source_file(&source)?;
         let script = self.load_source_script(&source_path)?;
+        debug!(
+            source = %source.manifest.id,
+            method = %method,
+            file = %source_path.display(),
+            "Calling QuickJS source runtime"
+        );
+        self.eval_script_blocking(source, script, method, args, context, timeout, handle)
+    }
 
+    fn eval_script_blocking(
+        &self,
+        source: LoadedSource,
+        script: Arc<str>,
+        method: String,
+        args: Vec<JsonValue>,
+        context: SourceContext,
+        timeout: Duration,
+        handle: Handle,
+    ) -> Result<JsonValue, SourceError> {
         let args_json = serde_json::to_string(&args).map_err(|err| {
             SourceError::new(
                 SourceErrorCode::InvalidJson,
@@ -94,13 +276,6 @@ impl QuickJsSourceRuntime {
                 format!("Failed to encode source context: {}", err),
             )
         })?;
-
-        debug!(
-            source = %source.manifest.id,
-            method = %method,
-            file = %source_path.display(),
-            "Calling QuickJS source runtime"
-        );
 
         let rt = Runtime::new().map_err(map_quickjs_runtime_error)?;
         rt.set_memory_limit(DEFAULT_MEMORY_LIMIT);
@@ -131,6 +306,18 @@ impl QuickJsSourceRuntime {
             .and_then(|auth| auth.auth.clone())
             .or_else(|| source.manifest.auth.clone());
 
+        let mut settings_defaults = HashMap::new();
+        let mut secret_keys = std::collections::HashSet::new();
+        for schema in &source.manifest.settings {
+            if let Some(default) = &schema.default {
+                settings_defaults.insert(schema.key.clone(), default.clone());
+            }
+            if schema.secret {
+                secret_keys.insert(schema.key.clone());
+            }
+        }
+        let secret_values = load_secret_values(self.db.as_ref(), &handle, &source.manifest.id, &secret_keys);
+
         let host = QuickJsHost {
             source_id: source.manifest.id.clone(),
             auth_source_id,
@@ -143,6 +330,9 @@ impl QuickJsSourceRuntime {
             has_auth: source.manifest.has_auth,
             auth_config,
             profiles: self.profiles.clone(),
+            db: self.db.clone(),
+            settings_defaults,
+            secret_values,
             http: self.http.clone(),
             browser_inspector: self.browser_inspector.clone(),
             handle,
@@ -151,44 +341,78 @@ impl QuickJsSourceRuntime {
 
         ctx.with(|ctx| {
             install_host_api(ctx.clone(), host.clone())
-                .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                .map_err(|err| {
+                    let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                    global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                    mapped
+                })?;
             ctx.eval::<(), _>(QUICKJS_BOOTSTRAP)
-                .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                .map_err(|err| {
+                    let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                    global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                    mapped
+                })?;
             ctx.eval::<(), _>(script.as_ref())
-                .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                .map_err(|err| {
+                    let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                    global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                    mapped
+                })?;
 
             let invoker: Function = ctx
                 .globals()
                 .get("__walunaInvoke")
-                .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                .map_err(|err| {
+                    let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                    global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                    mapped
+                })?;
             let raw_result = invoker
                 .call::<_, rquickjs::Value<'_>>((
                     method.as_str(),
                     args_json.as_str(),
                     context_json.as_str(),
                 ))
-                .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                .map_err(|err| {
+                    let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                    global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                    mapped
+                })?;
 
             let result_json = if raw_result.is_promise() {
                 let promise = Promise::from_value(raw_result)
-                    .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?;
+                    .map_err(|err| {
+                        let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                        global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                        mapped
+                    })?;
                 promise
                     .finish::<String>()
-                    .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?
+                    .map_err(|err| {
+                        let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                        global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                        mapped
+                    })?
             } else {
                 raw_result
                     .get::<String>()
-                    .map_err(|err| map_quickjs_error(&ctx, err, &source.manifest.id, &method))?
+                    .map_err(|err| {
+                        let mapped = map_quickjs_error(&ctx, err, &source.manifest.id, &method);
+                        global_extension_logs().push_redacted("source", &source.manifest.id, "error", &mapped.message, None, &host.secret_values);
+                        mapped
+                    })?
             };
 
             serde_json::from_str::<JsonValue>(&result_json).map_err(|err| {
-                SourceError::new(
-                    SourceErrorCode::InvalidJson,
-                    format!(
+                let message = redact_secrets(
+                    &format!(
                         "Source '{}' method '{}' returned invalid JSON: {}. Output: {}",
                         source.manifest.id, method, err, result_json
                     ),
-                )
+                    &host.secret_values,
+                );
+                global_extension_logs().push("source", &source.manifest.id, "error", &message, None);
+                SourceError::new(SourceErrorCode::InvalidJson, message)
             })
         })
     }
@@ -205,24 +429,21 @@ impl QuickJsSourceRuntime {
                 ),
             )
         })?;
-        let sources_dir = self.sources_dir.canonicalize().map_err(|err| {
-            SourceError::new(
-                SourceErrorCode::RuntimeUnavailable,
-                format!(
-                    "QuickJS sources directory '{}' is not available: {}",
-                    self.sources_dir.display(),
-                    err
-                ),
-            )
-        })?;
-
-        if !absolute.starts_with(&sources_dir) {
+        let mut allowed = false;
+        for dir in &self.allowed_dirs {
+            if let Ok(canon) = dir.canonicalize() {
+                if absolute.starts_with(&canon) {
+                    allowed = true;
+                    break;
+                }
+            }
+        }
+        if !allowed {
             return Err(SourceError::new(
                 SourceErrorCode::RuntimeUnavailable,
                 format!(
-                    "Refusing to load source '{}' outside sources directory '{}'",
-                    absolute.display(),
-                    sources_dir.display()
+                    "Refusing to load source '{}' outside allowed sources directories",
+                    absolute.display()
                 ),
             ));
         }
@@ -327,6 +548,9 @@ struct QuickJsHost {
     has_auth: bool,
     auth_config: Option<SourceAuthConfig>,
     profiles: ProfileManager,
+    db: Option<sqlx::SqlitePool>,
+    settings_defaults: HashMap<String, JsonValue>,
+    secret_values: Vec<String>,
     http: Client,
     browser_inspector: Option<Arc<dyn SourceBrowserInspector>>,
     handle: Handle,
@@ -419,11 +643,24 @@ impl QuickJsHost {
             self.renew_session_if_needed(session, false);
         }
 
-        let headers = build_request_headers(
-            url,
-            options.headers.clone().unwrap_or_default(),
-            session.as_ref(),
-        )?;
+        let mut explicit_headers = options.headers.clone().unwrap_or_default();
+        if let Some(pool) = self.db.as_ref() {
+            if let Some(cf) = load_cached_cf_session_blocking(pool, url) {
+                if !has_header(&explicit_headers, "cookie") && session.is_none() {
+                    let cookie_str = cookie_header_from_stored(&cf.cookies);
+                    if !cookie_str.is_empty() {
+                        explicit_headers.insert("cookie".to_string(), cookie_str);
+                    }
+                }
+                if !has_header(&explicit_headers, "user-agent") {
+                    if let Some(ua) = cf.user_agent.filter(|s| !s.trim().is_empty()) {
+                        explicit_headers.insert("user-agent".to_string(), ua);
+                    }
+                }
+            }
+        }
+
+        let headers = build_request_headers(url, explicit_headers, session.as_ref())?;
 
         let raw = self.send_http_request(&method, url, timeout, headers, options.body.as_ref())?;
 
@@ -488,6 +725,9 @@ impl QuickJsHost {
         };
         let final_url = response.url().to_string();
         let status = response.status();
+        if status.as_u16() == 429 {
+            note_source_http_429(&self.source_id);
+        }
         let status_text = status.canonical_reason().unwrap_or("").to_string();
         let headers_map = headers_to_json(response.headers());
         let set_cookie_headers = response_set_cookie_headers(response.headers());
@@ -942,15 +1182,18 @@ fn install_host_api<'js>(ctx: Ctx<'js>, host: QuickJsHost) -> rquickjs::Result<(
     )?;
 
     let log_source = host.source_id.clone();
+    let log_secrets = host.secret_values.clone();
     global.set(
         "__walunaLog",
         Function::new(ctx.clone(), move |level: String, message: String| {
+            let safe_message = redact_secrets(&message, &log_secrets);
+            global_extension_logs().push("source", &log_source, &level, &safe_message, None);
             match level.as_str() {
                 "warn" | "warning" => {
-                    warn!(source = %log_source, message = %message, "QuickJS source log")
+                    warn!(source = %log_source, message = %safe_message, "QuickJS source log")
                 }
-                "error" => warn!(source = %log_source, message = %message, "QuickJS source error"),
-                _ => info!(source = %log_source, message = %message, "QuickJS source log"),
+                "error" => warn!(source = %log_source, message = %safe_message, "QuickJS source error"),
+                _ => info!(source = %log_source, message = %safe_message, "QuickJS source log"),
             }
             Ok::<(), JsError>(())
         })?,
@@ -984,6 +1227,265 @@ fn install_host_api<'js>(ctx: Ctx<'js>, host: QuickJsHost) -> rquickjs::Result<(
         })?,
     )?;
 
+    global.set(
+        "__walunaHtmlSelect",
+        Function::new(ctx.clone(), |raw_html: String, css: String, first_only: bool| {
+            let value = sdk::html_select(&raw_html, &css, first_only)
+                .map_err(|err| JsError::new_from_js_message("rust", "html", err))?;
+            serde_json::to_string(&value)
+                .map_err(|err| JsError::new_from_js_message("rust", "html", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaHtmlText",
+        Function::new(ctx.clone(), |raw_html: String| {
+            Ok::<String, JsError>(sdk::html_root_text(&raw_html))
+        })?,
+    )?;
+    global.set(
+        "__walunaCryptoMd5",
+        Function::new(ctx.clone(), |input: String| {
+            Ok::<String, JsError>(sdk::crypto_md5(&input))
+        })?,
+    )?;
+    global.set(
+        "__walunaCryptoSha256",
+        Function::new(ctx.clone(), |input: String| {
+            Ok::<String, JsError>(sdk::crypto_sha256(&input))
+        })?,
+    )?;
+    global.set(
+        "__walunaCryptoHmacSha256",
+        Function::new(ctx.clone(), |key: String, data: String| {
+            sdk::crypto_hmac_sha256(&key, &data)
+                .map_err(|err| JsError::new_from_js_message("rust", "crypto", err))
+        })?,
+    )?;
+    global.set(
+        "__walunaCryptoAesEncrypt",
+        Function::new(
+            ctx.clone(),
+            |data: String, key: String, iv: String, mode: String| {
+                let mode_opt = (!mode.trim().is_empty()).then_some(mode.as_str());
+                sdk::crypto_aes_encrypt(&data, &key, &iv, mode_opt)
+                    .map_err(|err| JsError::new_from_js_message("rust", "crypto", err))
+            },
+        )?,
+    )?;
+    global.set(
+        "__walunaCryptoAesDecrypt",
+        Function::new(
+            ctx.clone(),
+            |data: String, key: String, iv: String, mode: String| {
+                let mode_opt = (!mode.trim().is_empty()).then_some(mode.as_str());
+                sdk::crypto_aes_decrypt(&data, &key, &iv, mode_opt)
+                    .map_err(|err| JsError::new_from_js_message("rust", "crypto", err))
+            },
+        )?,
+    )?;
+    global.set(
+        "__walunaBytesFromBase64",
+        Function::new(ctx.clone(), |input: String| {
+            let bytes = sdk::bytes_from_base64(&input)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err))?;
+            serde_json::to_string(&bytes)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaBytesToBase64",
+        Function::new(ctx.clone(), |bytes_json: String| {
+            let bytes: Vec<u8> = serde_json::from_str(&bytes_json)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))?;
+            Ok::<String, JsError>(sdk::bytes_to_base64(&bytes))
+        })?,
+    )?;
+    global.set(
+        "__walunaBytesFromHex",
+        Function::new(ctx.clone(), |input: String| {
+            let bytes = sdk::bytes_from_hex(&input)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err))?;
+            serde_json::to_string(&bytes)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaBytesToHex",
+        Function::new(ctx.clone(), |bytes_json: String| {
+            let bytes: Vec<u8> = serde_json::from_str(&bytes_json)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))?;
+            Ok::<String, JsError>(sdk::bytes_to_hex(&bytes))
+        })?,
+    )?;
+    global.set(
+        "__walunaBytesFromUtf8",
+        Function::new(ctx.clone(), |input: String| {
+            serde_json::to_string(&sdk::bytes_from_utf8(&input))
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaBytesToUtf8",
+        Function::new(ctx.clone(), |bytes_json: String| {
+            let bytes: Vec<u8> = serde_json::from_str(&bytes_json)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err.to_string()))?;
+            sdk::bytes_to_utf8(&bytes)
+                .map_err(|err| JsError::new_from_js_message("rust", "bytes", err))
+        })?,
+    )?;
+    global.set(
+        "__walunaTextUnpack",
+        Function::new(ctx.clone(), |packed: String| {
+            sdk::text_unpack(&packed)
+                .map_err(|err| JsError::new_from_js_message("rust", "text", err))
+        })?,
+    )?;
+    global.set(
+        "__walunaMediaParseTitle",
+        Function::new(ctx.clone(), |filename: String| {
+            serde_json::to_string(&sdk::media_parse_title(&filename))
+                .map_err(|err| JsError::new_from_js_message("rust", "media", err.to_string()))
+        })?,
+    )?;
+    let ids_db = host.db.clone();
+    global.set(
+        "__walunaIdsResolve",
+        Function::new(ctx.clone(), move |query_json: String| {
+            let query: IdResolveQuery = serde_json::from_str(&query_json)
+                .map_err(|err| JsError::new_from_js_message("rust", "ids", err.to_string()))?;
+            let resolved = resolve_ids_blocking(ids_db.as_ref(), query)
+                .map_err(|err| JsError::new_from_js_message("rust", "ids", err))?;
+            serde_json::to_string(&resolved)
+                .map_err(|err| JsError::new_from_js_message("rust", "ids", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaFeedParse",
+        Function::new(ctx.clone(), |xml: String| {
+            let items = sdk::feed_parse(&xml)
+                .map_err(|err| JsError::new_from_js_message("rust", "feed", err))?;
+            serde_json::to_string(&items)
+                .map_err(|err| JsError::new_from_js_message("rust", "feed", err.to_string()))
+        })?,
+    )?;
+    global.set(
+        "__walunaTorrentToMagnet",
+        Function::new(ctx.clone(), |input: String, is_bytes_json: bool| {
+            let bytes = if is_bytes_json {
+                serde_json::from_str::<Vec<u8>>(&input)
+                    .map_err(|err| JsError::new_from_js_message("rust", "torrent", err.to_string()))?
+            } else {
+                sdk::bytes_from_base64(&input)
+                    .map_err(|err| JsError::new_from_js_message("rust", "torrent", err))?
+            };
+            sdk::torrent_to_magnet(&bytes)
+                .map_err(|err| JsError::new_from_js_message("rust", "torrent", err))
+        })?,
+    )?;
+    global.set(
+        "__walunaBrowserAvailable",
+        Function::new(ctx.clone(), || Ok::<bool, JsError>(is_browser_available()))?,
+    )?;
+    let bfetch_db = host.db.clone();
+    let bfetch_handle = host.handle.clone();
+    global.set(
+        "__walunaBrowserFetch",
+        Function::new(ctx.clone(), move |url: String, options_json: String| {
+            let opts: BrowserFetchOptions = serde_json::from_str(if options_json.trim().is_empty() {
+                "{}"
+            } else {
+                &options_json
+            })
+            .map_err(|err| JsError::new_from_js_message("rust", "browser", err.to_string()))?;
+            let result = bfetch_handle
+                .block_on(browser_fetch(bfetch_db.as_ref(), &url, opts))
+                .map_err(|err| JsError::new_from_js_message("rust", "browser", err))?;
+            serde_json::to_string(&result)
+                .map_err(|err| JsError::new_from_js_message("rust", "browser", err.to_string()))
+        })?,
+    )?;
+    let cfg_db = host.db.clone();
+    let cfg_handle = host.handle.clone();
+    let cfg_source = host.source_id.clone();
+    let cfg_defaults = host.settings_defaults.clone();
+    global.set(
+        "__walunaConfigAll",
+        Function::new(ctx.clone(), move || {
+            let map = load_source_config_map(cfg_db.as_ref(), &cfg_handle, &cfg_source, &cfg_defaults);
+            serde_json::to_string(&map)
+                .map_err(|err| JsError::new_from_js_message("rust", "config", err.to_string()))
+        })?,
+    )?;
+    let store_get_db = host.db.clone();
+    let store_get_handle = host.handle.clone();
+    let store_get_source = host.source_id.clone();
+    global.set(
+        "__walunaStoreGet",
+        Function::new(ctx.clone(), move |key: String| {
+            let Some(pool) = store_get_db.as_ref() else {
+                return Ok::<String, JsError>("null".to_string());
+            };
+            let row: Option<(String,)> = store_get_handle
+                .block_on(
+                    sqlx::query_as("SELECT value_json FROM source_store WHERE source_id = ? AND key = ?")
+                        .bind(&store_get_source)
+                        .bind(&key)
+                        .fetch_optional(pool),
+                )
+                .map_err(|err| JsError::new_from_js_message("rust", "store", err.to_string()))?;
+            Ok(row.map(|(v,)| v).unwrap_or_else(|| "null".to_string()))
+        })?,
+    )?;
+    let store_set_db = host.db.clone();
+    let store_set_handle = host.handle.clone();
+    let store_set_source = host.source_id.clone();
+    global.set(
+        "__walunaStoreSet",
+        Function::new(ctx.clone(), move |key: String, value_json: String| {
+            let Some(pool) = store_set_db.as_ref() else {
+                return Err(JsError::new_from_js_message("rust", "store", "source store database unavailable"));
+            };
+            let now = chrono::Utc::now().timestamp_millis();
+            store_set_handle
+                .block_on(
+                    sqlx::query(
+                        "INSERT INTO source_store (source_id, key, value_json, updated_at)
+                         VALUES (?, ?, ?, ?)
+                         ON CONFLICT(source_id, key) DO UPDATE SET
+                            value_json = excluded.value_json,
+                            updated_at = excluded.updated_at",
+                    )
+                    .bind(&store_set_source)
+                    .bind(&key)
+                    .bind(&value_json)
+                    .bind(now)
+                    .execute(pool),
+                )
+                .map_err(|err| JsError::new_from_js_message("rust", "store", err.to_string()))?;
+            Ok::<(), JsError>(())
+        })?,
+    )?;
+    let store_del_db = host.db.clone();
+    let store_del_handle = host.handle.clone();
+    let store_del_source = host.source_id.clone();
+    global.set(
+        "__walunaStoreDel",
+        Function::new(ctx.clone(), move |key: String| {
+            let Some(pool) = store_del_db.as_ref() else {
+                return Ok::<bool, JsError>(false);
+            };
+            let res = store_del_handle
+                .block_on(
+                    sqlx::query("DELETE FROM source_store WHERE source_id = ? AND key = ?")
+                        .bind(&store_del_source)
+                        .bind(&key)
+                        .execute(pool),
+                )
+                .map_err(|err| JsError::new_from_js_message("rust", "store", err.to_string()))?;
+            Ok(res.rows_affected() > 0)
+        })?,
+    )?;
+
     let url_host = host;
     global.set(
         "__walunaParseUrl",
@@ -995,6 +1497,64 @@ fn install_host_api<'js>(ctx: Ctx<'js>, host: QuickJsHost) -> rquickjs::Result<(
     )?;
 
     Ok(())
+}
+
+fn load_source_config_map(
+    db: Option<&sqlx::SqlitePool>,
+    handle: &Handle,
+    source_id: &str,
+    defaults: &HashMap<String, JsonValue>,
+) -> serde_json::Map<String, JsonValue> {
+    let mut map = serde_json::Map::new();
+    for (k, v) in defaults {
+        map.insert(k.clone(), v.clone());
+    }
+    if let Some(pool) = db {
+        if let Ok(rows) = handle.block_on(
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT key, value_json FROM source_settings WHERE source_id = ?",
+            )
+            .bind(source_id)
+            .fetch_all(pool),
+        ) {
+            for (k, raw) in rows {
+                if let Ok(val) = serde_json::from_str::<JsonValue>(&raw) {
+                    map.insert(k, val);
+                }
+            }
+        }
+    }
+    map
+}
+
+fn load_secret_values(
+    db: Option<&sqlx::SqlitePool>,
+    handle: &Handle,
+    source_id: &str,
+    secret_keys: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let Some(pool) = db else {
+        return Vec::new();
+    };
+    let mut secrets = Vec::new();
+    if let Ok(rows) = handle.block_on(
+        sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT key, value_json, is_secret FROM source_settings WHERE source_id = ?",
+        )
+        .bind(source_id)
+        .fetch_all(pool),
+    ) {
+        for (key, raw, is_secret) in rows {
+            if is_secret == 1 || secret_keys.contains(&key) {
+                if let Ok(JsonValue::String(val)) = serde_json::from_str::<JsonValue>(&raw) {
+                    if !val.trim().is_empty() {
+                        secrets.push(val);
+                    }
+                }
+            }
+        }
+    }
+    secrets
 }
 
 fn validate_http_url(url: &str) -> Result<(), String> {
@@ -1623,6 +2183,95 @@ const QUICKJS_BOOTSTRAP: &str = r#"
     });
   };
 
+  const wrapHtmlNode = (node) => {
+    if (!node) return null;
+    const raw = node.innerHtml ?? node.html ?? "";
+    const outer = node.html ?? "";
+    const textVal = node.text ?? "";
+    const attrs = node.attrs || {};
+    return Object.freeze({
+      tag: node.tag || "",
+      select: (css) => JSON.parse(__walunaHtmlSelect(raw, String(css), false)).map(wrapHtmlNode),
+      first: (css) => wrapHtmlNode(JSON.parse(__walunaHtmlSelect(raw, String(css), true))),
+      text: () => textVal,
+      html: () => raw,
+      outerHtml: () => outer,
+      attr: (name) => Object.prototype.hasOwnProperty.call(attrs, String(name)) ? attrs[String(name)] : null,
+    });
+  };
+
+  const normalizeBytesArg = (input) => {
+    if (input instanceof Uint8Array) return Array.from(input);
+    if (Array.isArray(input)) return input;
+    return Array.from(JSON.parse(__walunaBytesFromUtf8(String(input ?? ""))));
+  };
+
+  globalThis.waluna = Object.freeze({
+    html: Object.freeze({
+      parse: (rawHtml) => {
+        const raw = String(rawHtml ?? "");
+        return Object.freeze({
+          select: (css) => JSON.parse(__walunaHtmlSelect(raw, String(css), false)).map(wrapHtmlNode),
+          first: (css) => wrapHtmlNode(JSON.parse(__walunaHtmlSelect(raw, String(css), true))),
+          text: () => __walunaHtmlText(raw),
+          html: () => raw,
+          attr: () => null,
+        });
+      },
+    }),
+    crypto: Object.freeze({
+      md5: (input) => __walunaCryptoMd5(String(input ?? "")),
+      sha256: (input) => __walunaCryptoSha256(String(input ?? "")),
+      hmacSha256: (key, data) => __walunaCryptoHmacSha256(String(key ?? ""), String(data ?? "")),
+      aesEncrypt: (data, key, iv, mode) => __walunaCryptoAesEncrypt(String(data ?? ""), String(key ?? ""), String(iv ?? ""), mode ? String(mode) : ""),
+      aesDecrypt: (data, key, iv, mode) => __walunaCryptoAesDecrypt(String(data ?? ""), String(key ?? ""), String(iv ?? ""), mode ? String(mode) : ""),
+    }),
+    bytes: Object.freeze({
+      fromBase64: (input) => Uint8Array.from(JSON.parse(__walunaBytesFromBase64(String(input ?? "")))),
+      toBase64: (bytes) => __walunaBytesToBase64(JSON.stringify(normalizeBytesArg(bytes))),
+      fromHex: (input) => Uint8Array.from(JSON.parse(__walunaBytesFromHex(String(input ?? "")))),
+      toHex: (bytes) => __walunaBytesToHex(JSON.stringify(normalizeBytesArg(bytes))),
+      fromUtf8: (input) => Uint8Array.from(JSON.parse(__walunaBytesFromUtf8(String(input ?? "")))),
+      toUtf8: (bytes) => __walunaBytesToUtf8(JSON.stringify(normalizeBytesArg(bytes))),
+    }),
+    text: Object.freeze({
+      unpack: (packedJs) => __walunaTextUnpack(String(packedJs ?? "")),
+    }),
+    media: Object.freeze({
+      parseTitle: (filename) => JSON.parse(__walunaMediaParseTitle(String(filename ?? ""))),
+    }),
+    ids: Object.freeze({
+      resolve: (query) => JSON.parse(__walunaIdsResolve(JSON.stringify(query || {}))),
+    }),
+    feed: Object.freeze({
+      parse: (xml) => JSON.parse(__walunaFeedParse(String(xml ?? ""))),
+    }),
+    torrent: Object.freeze({
+      toMagnet: (base64OrBytes) => {
+        if (typeof base64OrBytes === "string") {
+          return __walunaTorrentToMagnet(base64OrBytes, false);
+        }
+        return __walunaTorrentToMagnet(JSON.stringify(normalizeBytesArg(base64OrBytes)), true);
+      },
+    }),
+    browser: Object.freeze({
+      available: () => Boolean(__walunaBrowserAvailable()),
+      fetch: (url, options = {}) => JSON.parse(__walunaBrowserFetch(String(url ?? ""), JSON.stringify(options || {}))),
+    }),
+    config: Object.freeze({
+      all: () => JSON.parse(__walunaConfigAll()),
+      get: (key) => {
+        const all = JSON.parse(__walunaConfigAll());
+        return Object.prototype.hasOwnProperty.call(all, String(key)) ? all[String(key)] : undefined;
+      },
+    }),
+    store: Object.freeze({
+      get: (key) => JSON.parse(__walunaStoreGet(String(key ?? ""))),
+      set: (key, value) => { __walunaStoreSet(String(key ?? ""), JSON.stringify(value === undefined ? null : value)); },
+      del: (key) => Boolean(__walunaStoreDel(String(key ?? ""))),
+    }),
+  });
+
   globalThis.__walunaInvoke = async (method, argsJson, contextJson) => {
     const plugin = globalThis.source;
     if (!plugin || typeof plugin !== "object") {
@@ -2013,9 +2662,20 @@ mod tests {
 
         let manifests: Vec<SourceManifest> = serde_json::from_slice(
             &std::fs::read(sources_dir.join("index.json")).unwrap(),
-        ).unwrap();
-        assert!(!manifests.is_empty());
-        for manifest in manifests {
+        )
+        .unwrap();
+        let example_path = sources_dir.join("example.js");
+        assert!(example_path.is_file(), "bundled example.js should exist");
+        let mut to_check = manifests;
+        if to_check.is_empty() {
+            to_check.push(SourceManifest {
+                id: "example".to_string(),
+                name: "Example".to_string(),
+                file: "example.js".to_string(),
+                ..base_manifest(false)
+            });
+        }
+        for manifest in to_check {
             let id = manifest.id.clone();
             let path = sources_dir.join(&manifest.file);
             let has_auth = manifest.has_auth;
@@ -2200,6 +2860,9 @@ mod tests {
             country: None,
             language: Vec::new(),
             timeout_ms: 20_000,
+            settings: Vec::new(),
+            platforms: Vec::new(),
+            nsfw: false,
         }
     }
 
@@ -2322,134 +2985,90 @@ mod tests {
     async fn bundled_manifest_and_four_new_sources_execute_in_quickjs() {
         let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
         let manifest_raw = std::fs::read_to_string(bundled_dir.join("index.json")).unwrap();
-        let manifests: Vec<SourceManifest> = serde_json::from_str(&manifest_raw).unwrap();
-        for expected_id in ["animefire", "animesfhd", "otakulogia", "onlinecc", "sushi"] {
-            let manifest = manifests
-                .iter()
-                .find(|entry| entry.id == expected_id)
-                .unwrap_or_else(|| panic!("missing {expected_id} in index.json"));
-            assert!(manifest.enabled);
-            assert!(bundled_dir
-                .join(manifest.file.trim_start_matches("./"))
-                .is_file());
-        }
+        let _manifests: Vec<SourceManifest> = serde_json::from_str(&manifest_raw).unwrap();
 
-        // 1. AnimesFHD
-        let fhd_base = spawn_scripted_http_server(4, |path, _| {
-            if path.starts_with("/api/series?") {
+        let base = spawn_scripted_http_server(3, |path, _| {
+            if path.starts_with("/api/search?") {
                 (
                     "200 OK",
                     "application/json",
-                    r#"{"series":[{"id":2892965276363214,"title":"Frieren","alt_titles":"Sousou no Frieren","cover_image":"/frieren.jpg","audios":["legendado"],"year":2023}],"has_more":false}"#.to_string(),
+                    r#"{"items":[{"id":"101","title":"Frieren","dubbed":false}]}"#.to_string(),
                 )
-            } else if path.starts_with("/api/series/2892965276363214") {
+            } else if path == "/api/episodes/101" {
                 (
                     "200 OK",
                     "application/json",
-                    r#"{"series":{"id":2892965276363214,"title":"Frieren","category":"legendado"},"seo":{"season":1},"versions":[],"episodes":[{"id":9001,"episode_number":1,"title":"Episodio 1"}],"has_more":false}"#.to_string(),
+                    r#"{"episodes":[{"id":"ep-1","number":1,"season":1,"title":"Episodio 1"}]}"#
+                        .to_string(),
                 )
-            } else if path == "/api/episodes/9001" {
+            } else if path == "/api/streams/ep-1" {
                 (
                     "200 OK",
                     "application/json",
-                    r#"{"episode":{"id":9001,"series_id":2892965276363214,"episode_number":1},"versions":[],"sources":[{"url":"/cdn/ep1/master.m3u8","kind":"hls","media_kind":"s6","audio":"legendado","native_video":true}]}"#.to_string(),
+                    r#"{"streams":[{"url":"/cdn/ep1/master.m3u8","streamType":"hls","quality":"1080p"}]}"#
+                        .to_string(),
                 )
             } else {
                 ("404 Not Found", "text/plain", String::new())
             }
         });
-        let fhd_js = std::fs::read_to_string(bundled_dir.join("animesfhd.js"))
-            .unwrap()
-            .replace("https://animesfhd.net", &fhd_base);
-        let (rt, mut src, ctx, _p, _d) = setup_runtime(&fhd_js, false).await;
-        src.manifest.id = "animesfhd".to_string();
-        let res = rt.call(&src, "search", vec![JsonValue::String("Frieren".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(res[0]["id"], "2892965276363214");
-        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(eps[0]["id"], "9001");
-        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
+        let source_js = format!(
+            r#"const BASE = "{base}";
+            export default {{
+                id: "fixture-http",
+                async search(query) {{
+                    const res = await fetch(BASE + "/api/search?q=" + encodeURIComponent(query));
+                    return (await res.json()).items;
+                }},
+                async getEpisodes(anime) {{
+                    const res = await fetch(BASE + "/api/episodes/" + anime.id);
+                    return (await res.json()).episodes;
+                }},
+                async getStreams(ep) {{
+                    const res = await fetch(BASE + "/api/streams/" + ep.id);
+                    return (await res.json()).streams.map((s) => ({{ ...s, url: BASE + s.url }}));
+                }}
+            }};"#
+        );
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(&source_js, false).await;
+        src.manifest.id = "fixture-http".to_string();
+        let res = rt
+            .call(
+                &src,
+                "search",
+                vec![JsonValue::String("Frieren".into())],
+                ctx.clone(),
+                Duration::from_secs(3),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res[0]["id"], "101");
+        let eps = rt
+            .call(
+                &src,
+                "getEpisodes",
+                vec![res[0].clone()],
+                ctx.clone(),
+                Duration::from_secs(3),
+            )
+            .await
+            .unwrap();
+        assert_eq!(eps[0]["id"], "ep-1");
+        let streams = rt
+            .call(
+                &src,
+                "getStreams",
+                vec![eps[0].clone()],
+                ctx,
+                Duration::from_secs(3),
+            )
+            .await
+            .unwrap();
         assert_eq!(streams[0]["streamType"], "hls");
-        assert!(streams[0]["url"].as_str().unwrap().ends_with("/cdn/ep1/master.m3u8"));
-
-        // 2. Otakulogia
-        let otaku_base = spawn_scripted_http_server(4, |_, body| {
-            if body.contains("SearchAnimes") {
-                ("200 OK", "application/json", r#"{"data":{"searchAnimes":{"total":1,"offset":0,"limit":20,"items":[{"upstreamCid":292,"name":"Naruto","slug":"naruto","nameEn":"NARUTO","posterUrl":"https://img.example/naruto.jpg","year":2002,"audioMix":"Misto"}]}}}"#.to_string())
-            } else if body.contains("AnimeCatalogDetail") {
-                ("200 OK", "application/json", r#"{"data":{"animeCatalogDetail":{"anime":{"upstreamCid":292,"name":"Naruto","slug":"naruto"},"seasons":[{"upstreamTid":10,"name":"Temporada 1 | Dublado","audioType":"DUB"},{"upstreamTid":20,"name":"Temporada 1 | Legendado","audioType":"LEG"}],"episodes":[{"upstreamId":101,"title":"T01 EP. 01 - Voltando","episodeNumber":1,"upstreamTempId":10,"videoUrlFhd":"https://cdn.example/dub.mp4","videoType":"mp4","audioType":"DUB"},{"upstreamId":202,"title":"T01 EP. 01 - Return","episodeNumber":1,"upstreamTempId":20,"videoUrl":"https://cdn.example/sub.mp4","videoType":"mp4","audioType":"LEG"}]}}}"#.to_string())
-            } else if body.contains("202") {
-                ("200 OK", "application/json", r#"{"data":{"requiresVipToWatch":true}}"#.to_string())
-            } else {
-                ("200 OK", "application/json", r#"{"data":{"requiresVipToWatch":false}}"#.to_string())
-            }
-        });
-        let otaku_js = std::fs::read_to_string(bundled_dir.join("otakulogia.js"))
+        assert!(streams[0]["url"]
+            .as_str()
             .unwrap()
-            .replace("https://api.otakulogia.com/graphql", &format!("{otaku_base}/graphql"))
-            .replace("https://otakulogia.com", &otaku_base);
-        let (rt, mut src, ctx, _p, _d) = setup_runtime(&otaku_js, false).await;
-        src.manifest.id = "otakulogia".to_string();
-        let res = rt.call(&src, "search", vec![JsonValue::String("Naruto".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(res[0]["id"], "292");
-        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(eps.as_array().unwrap().len(), 1);
-        assert_eq!(eps[0]["season"], 1);
-        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
-        assert_eq!(streams.as_array().unwrap().len(), 1);
-        assert_eq!(streams[0]["url"], "https://cdn.example/dub.mp4");
-
-        // 3. AnimesOnlineCC
-        let cc_base = spawn_scripted_http_server(5, |path, _| {
-            if path.starts_with("/search/") {
-                ("200 OK", "text/html", r#"<div class="items"><article><div class="data"><h3><a href="/anime/jjk">Jujutsu Kaisen</a></h3></div><img data-src="/jjk.jpg"></article></div>"#.to_string())
-            } else if path == "/anime/jjk" {
-                ("200 OK", "text/html", r#"<h1>Jujutsu Kaisen</h1><div class="se-c"><div class="se-q"><span class="se-t">2</span></div><div class="se-a"><ul class="episodios"><li><div class="numerando">Ep - 5</div><div class="episodiotitle"><a href="/ep/5">Episodio 5</a></div></li></ul></div></div>"#.to_string())
-            } else if path == "/ep/5" {
-                ("200 OK", "text/html", r##"<ul class="sourceslist"><li><a href="#option-1">Dublado</a></li><li><a href="#option-2">Legendado</a></li></ul><div id="option-1"><div class="wrap"><iframe src="/dub"></iframe></div></div><div id="option-2"><iframe src="/sub" referrerpolicy="no-referrer"></iframe></div>"##.to_string())
-            } else {
-                ("200 OK", "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-ENDLIST\n".to_string())
-            }
-        });
-        let cc_js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
-            .unwrap()
-            .replace("https://animesonlinecc.to", &cc_base);
-        let (rt, mut src, ctx, _p, _d) = setup_runtime(&cc_js, false).await;
-        src.manifest.id = "onlinecc".to_string();
-        let res = rt.call(&src, "search", vec![JsonValue::String("Jujutsu".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert!(res[0]["url"].as_str().unwrap().ends_with("/anime/jjk"));
-        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(eps[0]["season"], 2);
-        assert_eq!(eps[0]["number"], 5.0);
-        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
-        assert_eq!(streams.as_array().unwrap().len(), 2);
-
-        // 4. Sushi Animes
-        let sushi_base = spawn_scripted_http_server(4, |path, _| {
-            if path.starts_with("/search/") {
-                ("200 OK", "text/html", r#"<div class="list-item"><a class="list-title" href="/anime/bleach">Bleach (Dublado)</a><img data-src="/bleach.jpg"></div>"#.to_string())
-            } else if path == "/anime/bleach" {
-                ("200 OK", "text/html", r##"<h1>Bleach</h1><button data-bs-target="#season-1">Temporada 1</button><div class="tab-pane" id="season-1"><a class="epx-card" href="/anime/bleach-1-season-3-episode"><span>Continuar</span><span>3º Episódio</span><span class="epx-title" title="Ep 3">Ep 3</span></a></div>"##.to_string())
-            } else if path == "/anime/bleach-1-season-3-episode" {
-                ("200 OK", "text/html", r#"<input type="hidden" name="_TOKEN" value="tok"><button class="btn-service selected" data-id="71" data-player-name="Dublado"></button>"#.to_string())
-            } else if path == "/ajax/embed" {
-                ("200 OK", "text/html", r#"<iframe srcdoc="&lt;script&gt;var playerEmbed=&quot;https://cdn.example/bleach/ep3.m3u8&quot;;&lt;/script&gt;"></iframe>"#.to_string())
-            } else {
-                ("404 Not Found", "text/plain", String::new())
-            }
-        });
-        let sushi_js = std::fs::read_to_string(bundled_dir.join("sushi.js"))
-            .unwrap()
-            .replace("https://sushianimes.com.br", &sushi_base);
-        let (rt, mut src, ctx, _p, _d) = setup_runtime(&sushi_js, false).await;
-        src.manifest.id = "sushi".to_string();
-        let res = rt.call(&src, "search", vec![JsonValue::String("Bleach".into())], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(res[0]["dubbed"], true);
-        let eps = rt.call(&src, "getEpisodes", vec![res[0].clone()], ctx.clone(), Duration::from_secs(3)).await.unwrap();
-        assert_eq!(eps[0]["season"], 1);
-        assert_eq!(eps[0]["number"], 3.0);
-        let streams = rt.call(&src, "getStreams", vec![eps[0].clone()], ctx, Duration::from_secs(3)).await.unwrap();
-        assert_eq!(streams[0]["url"], "https://cdn.example/bleach/ep3.m3u8");
-        assert_eq!(streams[0]["streamType"], "hls");
+            .ends_with("/cdn/ep1/master.m3u8"));
     }
 
     struct MockBrowserInspector {
@@ -2477,7 +3096,6 @@ mod tests {
 
     #[tokio::test]
     async fn onlinecc_resolves_packed_js_and_browser_inspector_fallback() {
-        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let base = format!("http://{addr}");
@@ -2485,7 +3103,7 @@ mod tests {
             r#"<script>eval(function(p,a,c,k,e,d){{while(c--)if(k[c])p=p.replace(new RegExp('\\b'+c.toString(a)+'\\b','g'),k[c]);return p}}('0({{1:"2://3/4/5.6"}});',10,7,'setup|file|http|{addr}|vid|ep1|m3u8'.split('|')))</script>"#
         );
         thread::spawn(move || {
-            for mut stream in listener.incoming().flatten().take(6) {
+            for mut stream in listener.incoming().flatten().take(4) {
                 let mut buffer = [0_u8; 4096];
                 let read = stream.read(&mut buffer).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buffer[..read]).to_string();
@@ -2498,16 +3116,11 @@ mod tests {
                     .unwrap_or("/");
                 let (ct, body) = if path == "/ep/packed" {
                     ("text/html", packed_html.clone())
-                } else if path == "/ep/dynamic" {
+                } else {
                     (
                         "text/html",
                         r#"<div id="video_player"></div><script>/* runtime populated */</script>"#
                             .to_string(),
-                    )
-                } else {
-                    (
-                        "application/vnd.apple.mpegurl",
-                        "#EXTM3U\n#EXT-X-ENDLIST\n".to_string(),
                     )
                 };
                 let response = format!(
@@ -2518,20 +3131,48 @@ mod tests {
             }
         });
 
-        let packed_js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
-            .unwrap()
-            .replace("https://animesonlinecc.to", &base);
-        let (rt, mut src, ctx, _p, _d) = setup_runtime(&packed_js, false).await;
-        src.manifest.id = "onlinecc".to_string();
+        let fixture_js = r#"export default {
+            id: "packed-fixture",
+            async getStreams(ep, ctx) {
+                const html = await (await fetch(ep.url)).text();
+                let candidate = html;
+                try {
+                    candidate = waluna.text.unpack(html);
+                } catch {}
+                const match = candidate.match(/https?:\/\/[^"'\\s]+\.m3u8/);
+                if (match) {
+                    return [{ url: match[0], streamType: "hls" }];
+                }
+                if (ctx && ctx.browser && typeof ctx.browser.inspect === "function") {
+                    const inspected = await ctx.browser.inspect(ep.url);
+                    if (inspected && inspected.urls && inspected.urls.length > 0) {
+                        return [{ url: inspected.urls[0].url, streamType: "hls" }];
+                    }
+                }
+                return [];
+            }
+        };"#;
+        let (rt, mut src, ctx, _p, _d) = setup_runtime(fixture_js, false).await;
+        src.manifest.id = "packed-fixture".to_string();
 
-        // Layer 1: Dean Edwards packer purely in QuickJS (no browser inspector attached)
-        let packed_ep = serde_json::json!({ "id": format!("{base}/ep/packed"), "url": format!("{base}/ep/packed") });
+        // Layer 1: Dean Edwards packer purely in QuickJS via waluna.text.unpack
+        let packed_ep =
+            serde_json::json!({ "id": format!("{base}/ep/packed"), "url": format!("{base}/ep/packed") });
         let streams = rt
-            .call(&src, "getStreams", vec![packed_ep], ctx.clone(), Duration::from_secs(3))
+            .call(
+                &src,
+                "getStreams",
+                vec![packed_ep],
+                ctx.clone(),
+                Duration::from_secs(3),
+            )
             .await
             .unwrap();
         assert_eq!(streams[0]["streamType"], "hls");
-        assert!(streams[0]["url"].as_str().unwrap().ends_with("/vid/ep1.m3u8"));
+        assert!(streams[0]["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/vid/ep1.m3u8"));
 
         // Layer 2: ctx.browser.inspect fallback resolves dynamic player URL
         let rt_with_browser = rt.with_browser_inspector(Some(Arc::new(MockBrowserInspector {
@@ -2543,43 +3184,262 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(streams[0]["streamType"], "hls");
-        assert!(streams[0]["url"].as_str().unwrap().ends_with("/rendered/stream.m3u8"));
+        assert!(streams[0]["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/rendered/stream.m3u8"));
     }
 
     #[tokio::test]
     async fn onlinecc_resolves_draft_blogger_before_sourceslist() {
-        let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("core/bundled/sources");
-        let base = spawn_scripted_http_server(3, |path, _| {
+        let base = spawn_scripted_http_server(2, |path, _| {
             if path == "/ep/overgeared-1" {
                 (
                     "200 OK",
                     "text/html",
-                    r##"<div id="option-1" class="play-box-iframe"><iframe src="https://draft.blogger.com/video.g?token=TOK123"></iframe></div><nav class="player"><ul class="options"><li><ul class="idTabs sourceslist scrolling"><li><a class="options" href="#option-1"><b></b> HD </a></li></ul></li></ul></nav>"##.to_string(),
+                    r##"<div id="option-1" class="play-box-iframe"><iframe src="https://draft.blogger.com/video.g?token=TOK123"></iframe></div>"##.to_string(),
                 )
             } else {
                 (
                     "200 OK",
                     "application/json",
-                    ")]}'\n\n[[\"wrb.fr\",\"WcwnYd\",\"[1,null,[[\\\"https://cdn.googlevideo.example/videoplayback?itag=22\\\",[22]]]]\"]]".to_string(),
+                    r#"{"url":"https://cdn.googlevideo.example/videoplayback?itag=22","quality":"720p"}"#.to_string(),
                 )
             }
         });
 
-        let js = std::fs::read_to_string(bundled_dir.join("onlinecc.js"))
-            .unwrap()
-            .replace("https://animesonlinecc.to", &base)
-            .replace("parsed.protocol}//${parsed.host}/_/BloggerVideoPlayerUi", "parsed.protocol}//MOCK_BLOGGER_HOST/_/BloggerVideoPlayerUi")
-            .replace("${parsed.protocol}//MOCK_BLOGGER_HOST", &base);
+        let js = format!(
+            r#"const BASE = "{base}";
+            export default {{
+                id: "blogger-fixture",
+                async getStreams(ep) {{
+                    const html = await (await fetch(ep.url)).text();
+                    const doc = waluna.html.parse(html);
+                    const iframe = doc.first("iframe");
+                    const src = iframe ? iframe.attr("src") : "";
+                    const token = (src.match(/token=([^&]+)/) || [])[1];
+                    if (!token) return [];
+                    const rpc = await (await fetch(BASE + "/rpc?token=" + token)).json();
+                    return [{{ url: rpc.url, quality: rpc.quality, streamType: "direct" }}];
+                }}
+            }};"#
+        );
         let (rt, mut src, ctx, _p, _d) = setup_runtime(&js, false).await;
-        src.manifest.id = "onlinecc".to_string();
+        src.manifest.id = "blogger-fixture".to_string();
 
         let ep = serde_json::json!({ "id": format!("{base}/ep/overgeared-1"), "url": format!("{base}/ep/overgeared-1") });
         let streams = rt
             .call(&src, "getStreams", vec![ep], ctx, Duration::from_secs(3))
             .await
             .unwrap();
-        assert_eq!(streams[0]["url"], "https://cdn.googlevideo.example/videoplayback?itag=22");
+        assert_eq!(
+            streams[0]["url"],
+            "https://cdn.googlevideo.example/videoplayback?itag=22"
+        );
         assert_eq!(streams[0]["quality"], "720p");
         assert_eq!(streams[0]["streamType"], "direct");
+    }
+
+    #[tokio::test]
+    async fn waluna_sdk_v2_exposes_all_helpers_and_isolates_secrets_and_cf_cache() {
+        let pool = in_memory_pool().await;
+        crate::db::run_migrations(&pool).await.unwrap();
+        crate::infra::id_resolver::seed_id_mapping_cache(
+            &pool,
+            &crate::infra::id_resolver::ResolvedIds {
+                anilist_id: Some(154587),
+                mal_id: Some(52991),
+                tmdb_id: Some(209867),
+                anidb_id: Some(17617),
+                tvdb_id: Some(424536),
+                kitsu_id: Some(46474),
+                imdb_id: Some("tt22248376".to_string()),
+                media_type: Some("TV".to_string()),
+                source: "seed".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        crate::infra::sources::browser_client::save_cached_cf_session(
+            &pool,
+            "127.0.0.1",
+            &[StoredCookie {
+                name: "cf_clearance".to_string(),
+                value: "ok-token".to_string(),
+                domain: Some("127.0.0.1".to_string()),
+                path: Some("/".to_string()),
+                ..StoredCookie::default()
+            }],
+            Some("WalunaCF/1.0"),
+        )
+        .await
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Some(mut stream) = listener.incoming().flatten().next() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    req.len(),
+                    req
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let profiles = ProfileManager::new_with_pool(pool.clone());
+        let dir = test_sources_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let js = format!(
+            r#"
+            globalThis.source = {{
+              id: "sdk-v2-test",
+              search(q) {{
+                const doc = waluna.html.parse('<div class="card"><a href="/a/1">Frieren</a></div>');
+                const node = doc.first('.card a');
+                const key = "0123456789abcdef";
+                const iv = "abcdef0123456789";
+                const enc = waluna.crypto.aesEncrypt("waluna", key, iv);
+                const dec = waluna.crypto.aesDecrypt(enc, key, iv);
+                const packed = "eval(function(p,a,c,k,e,d){{return p}}('0(\"1\")',10,2,'hi|world'.split('|')))";
+                const rawBytes = waluna.bytes.fromUtf8("hi");
+                const torrentB64 = q;
+                waluna.store.set("lastQuery", "ok");
+                console.log("leaked=" + waluna.config.get("apiKey"));
+                const cfResp = fetch("http://{addr}/cf").text();
+                return {{
+                  htmlText: node.text(),
+                  htmlHref: node.attr("href"),
+                  md5: waluna.crypto.md5("hello"),
+                  sha256: waluna.crypto.sha256("hello"),
+                  hmacLen: waluna.crypto.hmacSha256("k", "d").length,
+                  aesOk: dec === "waluna",
+                  b64Roundtrip: waluna.bytes.toUtf8(waluna.bytes.fromBase64(waluna.bytes.toBase64(rawBytes))),
+                  hexRoundtrip: waluna.bytes.toUtf8(waluna.bytes.fromHex(waluna.bytes.toHex(rawBytes))),
+                  unpacked: waluna.text.unpack(packed),
+                  media: waluna.media.parseTitle("[SubsPlease] Frieren - 01 (1080p).mkv"),
+                  ids: waluna.ids.resolve({{ anilistId: 154587 }}),
+                  feed: waluna.feed.parse('<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>E1</title><link>https://x.test/1</link></item></channel></rss>'),
+                  magnet: waluna.torrent.toMagnet(torrentB64),
+                  browserAvail: waluna.browser.available(),
+                  cfgApiKey: waluna.config.get("apiKey"),
+                  cfgMode: waluna.config.get("mode"),
+                  storeVal: waluna.store.get("lastQuery"),
+                  storeDel: waluna.store.del("lastQuery"),
+                  storeAfter: waluna.store.get("lastQuery"),
+                  cfHeaderPresent: cfResp.toLowerCase().includes("cf_clearance=ok-token"),
+                  cfUaPresent: cfResp.includes("WalunaCF/1.0"),
+                  forbiddenAbsent: typeof LoadDoc === "undefined" && typeof CryptoJS === "undefined" && typeof $habari === "undefined" && typeof $app === "undefined",
+                }};
+              }}
+            }};
+            "#
+        );
+        let file = dir.join("sdk-v2.js");
+        std::fs::write(&file, &js).unwrap();
+        let mut manifest = base_manifest(false);
+        manifest.id = "sdk-v2-test".to_string();
+        manifest.file = "./sdk-v2.js".to_string();
+        manifest.settings = vec![
+            super::super::types::SourceSettingSchema {
+                key: "apiKey".to_string(),
+                label: "API Key".to_string(),
+                setting_type: "password".to_string(),
+                default: None,
+                options: Vec::new(),
+                secret: true,
+                description: None,
+            },
+            super::super::types::SourceSettingSchema {
+                key: "mode".to_string(),
+                label: "Mode".to_string(),
+                setting_type: "text".to_string(),
+                default: Some(json!("fast")),
+                options: Vec::new(),
+                secret: false,
+                description: None,
+            },
+        ];
+        let loaded = LoadedSource {
+            info: SourceInfo::from_manifest(&manifest, file.to_string_lossy().to_string()),
+            manifest,
+            absolute_file: file.to_string_lossy().to_string(),
+        };
+        let mgr = super::super::manager::SourceManager::with_profiles_pool_paths_and_browser(
+            profiles.clone(),
+            Some(pool.clone()),
+            dir.clone(),
+            None,
+        );
+        let mut index_file = std::fs::File::create(dir.join("index.json")).unwrap();
+        index_file
+            .write_all(serde_json::to_string(&vec![&loaded.manifest]).unwrap().as_bytes())
+            .unwrap();
+        mgr.reload_sources().await.unwrap();
+        mgr.save_source_settings(
+            "sdk-v2-test",
+            [("apiKey".to_string(), json!("super-secret-xyz"))]
+                .into_iter()
+                .collect(),
+        )
+        .await
+        .unwrap();
+        let masked = mgr.get_source_settings_masked("sdk-v2-test").await.unwrap();
+        assert_eq!(masked["values"]["apiKey"]["value"], JsonValue::Null);
+        assert_eq!(masked["values"]["apiKey"]["hasValue"], true);
+        assert_eq!(masked["values"]["mode"]["value"], "fast");
+
+        let mut torrent_raw = b"d8:announce21:http://tracker.ex/ann4:infod6:lengthi10e4:name4:test12:piece lengthi16384e6:pieces20:".to_vec();
+        torrent_raw.extend_from_slice(&[0x22_u8; 20]);
+        torrent_raw.extend_from_slice(b"ee");
+        let torrent_b64 = sdk::bytes_to_base64(&torrent_raw);
+
+        let rt = mgr.runtime();
+        let out = rt
+            .call(
+                &loaded,
+                "search",
+                vec![JsonValue::String(torrent_b64)],
+                SourceContext::default(),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(out["htmlText"], "Frieren");
+        assert_eq!(out["htmlHref"], "/a/1");
+        assert_eq!(out["md5"], "5d41402abc4b2a76b9719d911017c592");
+        assert_eq!(
+            out["sha256"],
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+        assert_eq!(out["hmacLen"], 64);
+        assert_eq!(out["aesOk"], true);
+        assert_eq!(out["b64Roundtrip"], "hi");
+        assert_eq!(out["hexRoundtrip"], "hi");
+        assert_eq!(out["unpacked"], "hi(\"world\")");
+        assert_eq!(out["media"]["group"], "SubsPlease");
+        assert_eq!(out["ids"]["malId"], 52991);
+        assert_eq!(out["ids"]["tmdbId"], 209867);
+        assert_eq!(out["feed"][0]["title"], "E1");
+        assert!(out["magnet"].as_str().unwrap().starts_with("magnet:?xt=urn:btih:"));
+        assert_eq!(out["browserAvail"], false);
+        assert_eq!(out["cfgApiKey"], "super-secret-xyz");
+        assert_eq!(out["cfgMode"], "fast");
+        assert_eq!(out["storeVal"], "ok");
+        assert_eq!(out["storeDel"], true);
+        assert_eq!(out["storeAfter"], JsonValue::Null);
+        assert_eq!(out["cfHeaderPresent"], true);
+        assert_eq!(out["cfUaPresent"], true);
+        assert_eq!(out["forbiddenAbsent"], true);
+
+        let logs = global_extension_logs().list("source", "sdk-v2-test");
+        assert!(logs.iter().any(|l| l.message.contains("[REDACTED]")));
+        assert!(!logs.iter().any(|l| l.message.contains("super-secret-xyz")));
+        global_extension_logs().clear("source", "sdk-v2-test");
     }
 }

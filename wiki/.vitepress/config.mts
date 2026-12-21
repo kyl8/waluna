@@ -9,6 +9,10 @@ export default defineConfig({
   cleanUrls: false,
   lastUpdated: false,
 
+  markdown: {
+    theme: 'one-dark-pro',
+  },
+
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/app-icon.svg' }],
     ['meta', { name: 'theme-color', content: '#09090b' }],

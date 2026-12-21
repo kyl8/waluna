@@ -47,9 +47,7 @@ pub enum LibraryPageKind {
 impl LibraryPageKind {
     pub fn predicate(self) -> &'static str {
         match self {
-            Self::Continue => {
-                "(status = 'WATCHING' OR (last_position_ms > 0 AND current_episode > progress))"
-            }
+            Self::Continue => "(status = 'WATCHING' OR last_position_ms > 0)",
             Self::Watching => "status = 'WATCHING'",
             Self::Planned => "status = 'PLANNING'",
             Self::Completed => "status = 'COMPLETED'",
@@ -186,7 +184,7 @@ pub async fn get_continue_watching(
     let sql = format!(
         "SELECT {LIBRARY_ENTRY_COLUMNS} FROM library_entries
          WHERE profile_id = ?
-           AND (status = 'WATCHING' OR (last_position_ms > 0 AND current_episode > progress))
+           AND (status = 'WATCHING' OR last_position_ms > 0)
          ORDER BY updated_at DESC, id DESC"
     );
     let rows = sqlx::query_as::<_, LibraryEntryRow>(&sql)
@@ -461,7 +459,7 @@ pub async fn get_aggregates(pool: &SqlitePool, profile_id: &str) -> Result<Libra
            COALESCE(SUM(progress), 0) AS total_episodes,
            COALESCE(SUM(CASE WHEN score > 0.0 THEN score ELSE 0.0 END), 0.0) AS score_sum,
            COALESCE(SUM(CASE WHEN score > 0.0 THEN 1 ELSE 0 END), 0) AS scored_count,
-           COALESCE(SUM(CASE WHEN status = 'WATCHING' OR (last_position_ms > 0 AND current_episode > progress) THEN 1 ELSE 0 END), 0) AS continue_watching,
+           COALESCE(SUM(CASE WHEN status = 'WATCHING' OR last_position_ms > 0 THEN 1 ELSE 0 END), 0) AS continue_watching,
            COALESCE(SUM(CASE WHEN status = 'WATCHING' THEN 1 ELSE 0 END), 0) AS watching,
            COALESCE(SUM(CASE WHEN status = 'PLANNING' THEN 1 ELSE 0 END), 0) AS planned,
            COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed,

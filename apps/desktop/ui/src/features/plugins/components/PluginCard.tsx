@@ -5,6 +5,7 @@ import {
 	Loader2,
 	Play,
 	RefreshCw,
+	ShieldCheck,
 	SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
+	useApprovePlugin,
 	useDisablePlugin,
 	useEnablePlugin,
 	useRunPluginSchedule,
@@ -41,6 +43,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
 	const [detailsExpanded, setDetailsExpanded] = useState(false);
 	const enablePlugin = useEnablePlugin();
 	const disablePlugin = useDisablePlugin();
+	const approvePlugin = useApprovePlugin();
 	const runSchedule = useRunPluginSchedule();
 	const uiSlots = usePluginUiSlots(Boolean(plugin?.enabled));
 	const toggling = enablePlugin.isPending || disablePlugin.isPending;
@@ -97,7 +100,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
 		<>
 			<article
 				className={cn(
-					"-mx-3 flex flex-col gap-3 rounded-xl px-3 py-5 transition-colors duration-150 hover:bg-white/[0.025]",
+					"waluna-list-item flex min-w-0 flex-col gap-3 rounded-xl px-3 py-5 transition-colors duration-150 hover:bg-white/[0.025]",
 					!plugin.enabled && "opacity-75 hover:opacity-100",
 				)}
 			>
@@ -238,6 +241,26 @@ export function PluginCard({ plugin }: PluginCardProps) {
 					</button>
 
 					<div className="flex flex-wrap items-center gap-1">
+						{plugin.runtimeStatus === "pending_approval" && (
+							<Button
+								size="sm"
+								variant="ghost"
+								className="h-7 gap-1.5 rounded-md bg-amber-500/10 px-2.5 text-xs text-amber-300 hover:bg-amber-500/20 hover:text-amber-200"
+								disabled={approvePlugin.isPending}
+								onClick={() =>
+									approvePlugin.mutate(plugin.id, {
+										onSuccess: () =>
+											toast.success(
+												`Permissões aprovadas para "${plugin.name}"`,
+											),
+										onError: (err) => toast.error(`Erro: ${String(err)}`),
+									})
+								}
+							>
+								<ShieldCheck className="h-3.5 w-3.5" />
+								Aprovar permissões
+							</Button>
+						)}
 						{settingsSchema && (
 							<Button
 								size="sm"
@@ -249,15 +272,17 @@ export function PluginCard({ plugin }: PluginCardProps) {
 								Configurar
 							</Button>
 						)}
-						<Button
-							size="sm"
-							variant="ghost"
-							className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
-							onClick={() => setLogsOpen(true)}
-						>
-							<FileText className="h-3.5 w-3.5" />
-							Logs
-						</Button>
+						{(plugin.hasLogs || plugin.lastError) && (
+							<Button
+								size="sm"
+								variant="ghost"
+								className="h-7 gap-1.5 rounded-md px-2.5 text-xs text-red-400 hover:bg-red-500/10 hover:text-red-300"
+								onClick={() => setLogsOpen(true)}
+							>
+								<FileText className="h-3.5 w-3.5" />
+								Erros/Logs
+							</Button>
+						)}
 						<Button
 							size="sm"
 							variant="ghost"

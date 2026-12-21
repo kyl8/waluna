@@ -19,6 +19,7 @@ const { control, takeScreenshot, requestThumbnail, playback } = vi.hoisted(() =>
 	playback: {
 		paused: true,
 		loaded: true,
+		ended: false,
 		chapters: undefined,
 		stats: undefined,
 		tracks: [],
@@ -28,6 +29,7 @@ const { control, takeScreenshot, requestThumbnail, playback } = vi.hoisted(() =>
 		MpvState,
 		| "paused"
 		| "loaded"
+		| "ended"
 		| "chapters"
 		| "stats"
 		| "tracks"
@@ -43,7 +45,6 @@ vi.mock("./use-mpv-playback", () => ({
 		state: {
 			...playback,
 			buffering: false,
-			ended: false,
 			time: 42,
 			duration: 120,
 			volume: 1,
@@ -60,6 +61,7 @@ afterEach(() => {
 	cleanup();
 	playback.paused = true;
 	playback.loaded = true;
+	playback.ended = false;
 	playback.chapters = undefined;
 	playback.stats = undefined;
 	playback.tracks = [];
@@ -187,7 +189,7 @@ it("shows grouped diagnostics with real snapshot data and no engine header", () 
 			<MpvPlayer src="http://127.0.0.1:8080/stream" />
 		</QueryClientProvider>,
 	);
-	fireEvent.keyDown(window, { key: "s" });
+	fireEvent.keyDown(window, { key: "S", shiftKey: true });
 	const panel = screen.getByRole("dialog", { name: "Estatísticas de vídeo" });
 	expect(panel.classList.contains("bg-black/80")).toBe(true);
 	expect(panel.classList.contains("@container")).toBe(true);
@@ -283,4 +285,174 @@ it("exposes multi-track HLS video resolutions (240p..4K) and switches video trac
 	expect(screen.queryByText("MKV")).toBeNull();
 	fireEvent.click(screen.getByText("4K (2160p)"));
 	expect(control).toHaveBeenCalledWith({ type: "video", value: 3 });
+});
+
+it("shows the anime clear logo before the first video frame loads", () => {
+	playback.loaded = false;
+	const logo = "https://assets.fanart.tv/fanart/tv/1/clearlogo/mushishi.png";
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				title="Mushishi"
+				logo={logo}
+				episodeTitle="Episódio 1 • O Assento Verde"
+			/>
+		</QueryClientProvider>,
+	);
+
+	const overlay = document.querySelector(".waluna-paused-title");
+	expect(overlay?.getAttribute("data-visible")).toBe("true");
+	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
+	expect(screen.getByRole("img", { name: "Mushishi" })).toBeTruthy();
+});
+
+it("keeps the paused title visible while settings/more popups are open and hides it for stats", () => {
+	const logo = "https://assets.fanart.tv/fanart/tv/1/clearlogo/mushishi.png";
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				title="Mushishi"
+				logo={logo}
+				episodeTitle="Episódio 1 • O Assento Verde"
+				episodes={[{ id: "ep-1", number: 1, title: "O Assento Verde" }]}
+			/>
+		</QueryClientProvider>,
+	);
+
+	const overlay = () => document.querySelector(".waluna-paused-title");
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+
+	fireEvent.click(screen.getByTitle("Configurações"));
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+
+	fireEvent.click(screen.getByTitle("Configurações"));
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+
+	fireEvent.click(screen.getByRole("button", { name: "Mais opções" }));
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+
+	fireEvent.click(screen.getByText("Video Stats"));
+	expect(
+		screen.getByRole("dialog", { name: "Estatísticas de vídeo" }),
+	).toBeTruthy();
+	expect(overlay()).toBeNull();
+
+	fireEvent.click(
+		screen.getByRole("button", { name: "Fechar estatísticas" }),
+	);
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+
+	fireEvent.click(screen.getByRole("button", { name: "Episódios" }));
+	expect(overlay()?.getAttribute("data-visible")).toBe("true");
+});
+
+it("supports +85s quick skip via s key, subtitle delay shortcuts, and next-episode countdown overlay", () => {
+	const onEpisodeSelect = vi.fn();
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				episodes={[
+					{ id: "ep-1", number: 1, title: "Primeiro" },
+					{ id: "ep-2", number: 2, title: "Segundo" },
+				]}
+				currentEpisodeIndex={0}
+				onEpisodeSelect={onEpisodeSelect}
+			/>
+		</QueryClientProvider>,
+	);
+
+	fireEvent.keyDown(window, { key: "s" });
+	expect(control).toHaveBeenCalledWith({ type: "seek", value: 120 });
+
+	fireEvent.keyDown(window, { key: "]" });
+	expect(control).toHaveBeenCalledWith({ type: "subtitleDelay", value: 0.1 });
+
+	fireEvent.keyDown(window, { key: "\\" });
+	expect(control).toHaveBeenCalledWith({ type: "subtitleDelay", value: 0 });
+});
+
+it("renders the monochrome next-episode countdown overlay when playback ends", () => {
+	playback.ended = true;
+	const onEpisodeSelect = vi.fn();
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				episodes={[
+					{ id: "ep-1", number: 1, title: "Primeiro" },
+					{ id: "ep-2", number: 2, title: "O Retorno" },
+				]}
+				currentEpisodeIndex={0}
+				onEpisodeSelect={onEpisodeSelect}
+			/>
+		</QueryClientProvider>,
+	);
+
+	const dialog = screen.getByRole("dialog", { name: "Próximo episódio" });
+	expect(within(dialog).getByText(/Ep\. 2 · O Retorno/)).toBeTruthy();
+	fireEvent.click(within(dialog).getByRole("button", { name: "Assistir agora" }));
+	expect(onEpisodeSelect).toHaveBeenCalledWith(
+		expect.objectContaining({ id: "ep-2", number: 2 }),
+		1,
+	);
+});
+
+it("lets users enter exact decimal volume values inline without showing a volume HUD pill", () => {
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer src="http://127.0.0.1:8080/stream" />
+		</QueryClientProvider>,
+	);
+
+	const input = screen.getByRole("textbox", { name: "Percentual do volume" });
+	expect((input as HTMLInputElement).value).toBe("100");
+
+	fireEvent.focus(input);
+	fireEvent.change(input, { target: { value: "12.5" } });
+	fireEvent.blur(input);
+
+	expect(control).toHaveBeenCalledWith({ type: "volume", value: 0.125 });
+	expect(screen.queryByText(/Volume 13%/)).toBeNull();
+	expect(screen.queryByRole("button", { name: "+85s" })).toBeNull();
+});
+
+it("shows the full-screen ended stage with next episode and back button when autoplay is cancelled", () => {
+	playback.ended = true;
+	const onEpisodeSelect = vi.fn();
+	const onBack = vi.fn();
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MpvPlayer
+				src="http://127.0.0.1:8080/stream"
+				title="Overgeared"
+				episodes={[
+					{ id: "ep-1", number: 1, title: "Classe Lendária" },
+					{ id: "ep-2", number: 2, title: "O Retorno" },
+				]}
+				currentEpisodeIndex={0}
+				onEpisodeSelect={onEpisodeSelect}
+				onBack={onBack}
+			/>
+		</QueryClientProvider>,
+	);
+
+	// Cancelling the Up Next card transitions cleanly to the Waluna Ended Screen.
+	const card = screen.getByRole("dialog", { name: "Próximo episódio" });
+	fireEvent.click(within(card).getByRole("button", { name: "Cancelar" }));
+
+	const endedStage = screen.getByRole("dialog", { name: "Overgeared" });
+	expect(within(endedStage).getByText("Episódio 2 · O Retorno")).toBeTruthy();
+	expect(within(endedStage).queryByText("Ep. 2")).toBeNull();
+	fireEvent.click(within(endedStage).getByRole("button", { name: "Voltar" }));
+	expect(onBack).toHaveBeenCalledOnce();
+	fireEvent.click(
+		within(endedStage).getByRole("button", { name: "Próximo episódio" }),
+	);
+	expect(onEpisodeSelect).toHaveBeenCalledWith(
+		expect.objectContaining({ id: "ep-2", number: 2 }),
+		1,
+	);
 });

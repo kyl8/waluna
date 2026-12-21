@@ -32,20 +32,17 @@ export function SourceMatchPicker({
 
 	if (loading) {
 		return (
-			<div
-				className="flex flex-col gap-2 pt-1 pb-4"
-				aria-busy="true"
-			>
+			<div className="flex flex-col gap-1.5 pb-3" aria-busy="true">
 				{LOADING_CANDIDATES.map((slot) => (
 					<div
 						key={slot}
-						className="flex min-h-[76px] items-center gap-3 rounded-xl bg-zinc-900/40 px-3 py-3"
+						className="flex items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5"
 					>
-						{showImages && <Skeleton width={40} height={56} borderRadius={6} />}
-						<p className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-							<Skeleton width="72%" />
+						{showImages && <Skeleton width={36} height={48} borderRadius={6} />}
+						<p className="min-w-0 flex-1 text-sm font-medium leading-snug">
+							<Skeleton width="68%" />
 						</p>
-						<Skeleton width={92} height={36} borderRadius={6} />
+						<Skeleton width={82} height={32} borderRadius={8} />
 					</div>
 				))}
 			</div>
@@ -64,21 +61,21 @@ export function SourceMatchPicker({
 				<div className="flex min-h-0 flex-1 items-center justify-center">
 					<EpisodeErrorState
 						type="empty"
-						message={`Nenhum candidato encontrado no ${source.name}.`}
+						message={`Nenhum resultado no ${source.name}.`}
 					/>
 				</div>
 			)}
 
 			{!error && candidates.length > 0 && (
-				<div className="episode-source-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
-					<div className="flex flex-col gap-2 pt-1 pb-4">
+				<div className="player-settings-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
+					<div className="flex flex-col gap-1.5 pb-2">
 						{candidates.map((candidate) => (
 							<div
 								key={
 									sourceAnimeIdFromCandidate(candidate, source) ||
 									sourceCandidateTitle(candidate)
 								}
-								className="flex min-h-[76px] w-full items-center justify-between gap-4 rounded-xl bg-zinc-900/40 px-3 py-3 transition hover:bg-zinc-900/70"
+								className="flex w-full items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5 transition-[background-color] duration-150 hover:bg-white/[0.06]"
 							>
 								<div className="flex min-w-0 flex-1 items-center gap-3">
 									{showImages && sourceCandidatePoster(candidate) && (
@@ -86,20 +83,18 @@ export function SourceMatchPicker({
 											src={sourceCandidatePoster(candidate)}
 											alt=""
 											variant="poster"
-											className="h-14 w-10 shrink-0 rounded-md"
+											className="h-12 w-9 shrink-0 rounded-md"
 										/>
 									)}
 
-									<div className="min-w-0 flex-1">
-										<p className="truncate text-sm font-semibold leading-snug text-zinc-100">
-											{sourceCandidateTitle(candidate)}
-										</p>
-									</div>
+									<p className="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug text-zinc-100">
+										{sourceCandidateTitle(candidate)}
+									</p>
 								</div>
 
 								<Button
 									size="sm"
-									className="h-9 w-[92px] shrink-0 rounded-md bg-white px-4 text-black hover:bg-white/90"
+									className="h-8 min-w-[82px] shrink-0 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98]"
 									disabled={saving}
 									onClick={() => onChoose(candidate)}
 								>
@@ -111,10 +106,11 @@ export function SourceMatchPicker({
 				</div>
 			)}
 
-			<div className="sticky bottom-0 z-10 shrink-0 bg-zinc-950 pt-3">
+			<div className="shrink-0 pt-2.5">
 				<Button
 					variant="ghost"
-					className="rounded-md text-zinc-400 hover:bg-zinc-900 hover:text-white"
+					size="sm"
+					className="h-8 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition-[color,background-color] duration-150 hover:bg-white/[0.06] hover:text-zinc-100"
 					onClick={onCancel}
 				>
 					Cancelar

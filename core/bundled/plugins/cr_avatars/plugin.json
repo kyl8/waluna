@@ -6,6 +6,13 @@
   "description": "Adiciona o pacote de avatars estilo Crunchyroll ao seletor de perfis do Waluna.",
   "author": "Waluna",
   "enabled": true,
+  "platforms": ["desktop"],
+  "allow": {
+    "domains": ["static.crunchyroll.com", "*.crunchyroll.com"],
+    "readPaths": [],
+    "writePaths": []
+  },
+  "unsafeFlags": [],
   "permissions": [
     "log:write",
     "profiles:avatars",

@@ -1,13 +1,11 @@
 import { Loader2, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { MonokaiJson } from "@/components/ui/monokai-json";
 import { useDeletePluginStorage, usePluginStorage } from "@/hooks/usePlugins";
 
 interface PluginStorageModalProps {
@@ -27,53 +25,56 @@ export function PluginStorageModal({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-h-[calc(100vh-4rem)] max-w-3xl overflow-hidden">
+			<DialogContent className="max-h-[calc(100vh-4rem)] max-w-2xl overflow-hidden border-0 bg-zinc-950 text-zinc-100 shadow-2xl">
 				<DialogHeader>
-					<div className="flex items-center justify-between gap-3 pr-6">
-						<div>
-							<DialogTitle>Armazenamento - {pluginId}</DialogTitle>
-							<DialogDescription>
-								Chaves JSON persistidas via `waluna.storage.set`.
-							</DialogDescription>
+					<div className="flex items-center justify-between gap-3 pr-7">
+						<div className="flex min-w-0 items-center gap-2">
+							<DialogTitle className="truncate text-base font-semibold text-zinc-100">
+								{pluginId}
+							</DialogTitle>
+							<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-400">
+								Armazenamento
+							</span>
 						</div>
 						{hasEntries && (
-							<Button
-								variant="outline"
-								size="xs"
+							<button
+								type="button"
 								onClick={() => deleteStorage.mutate({ id: pluginId })}
 								disabled={deleteStorage.isPending}
-								className="gap-1.5 border-zinc-800 text-zinc-300 hover:text-red-300"
+								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-50"
 							>
 								<Trash2 className="size-3" />
 								Limpar tudo
-							</Button>
+							</button>
 						)}
 					</div>
 				</DialogHeader>
-				<ScrollArea className="h-[420px] min-w-0 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-[11px]">
+
+				<div className="player-settings-scrollbar h-[55vh] max-h-[460px] min-w-0 overflow-y-auto rounded-xl bg-white/[0.02] p-2.5 font-mono text-[11.5px]">
 					{isLoading && (
-						<div className="flex items-center gap-2 text-zinc-500">
-							<Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando...
+						<div className="flex items-center gap-2 p-2 text-zinc-500">
+							<Loader2 className="size-3.5 animate-spin" />
+							Carregando...
 						</div>
 					)}
 					{error && (
-						<div className="text-red-300">
-							Falha ao carregar armazenamento: {String(error)}
+						<div className="p-2 text-red-400">
+							Falha ao carregar: {String(error)}
 						</div>
 					)}
 					{!isLoading && !error && !hasEntries && (
-						<div className="text-zinc-500">Armazenamento vazio.</div>
+						<div className="p-2 text-zinc-500">Vazio.</div>
 					)}
-					<ul className="min-w-0 space-y-3">
+					<ul className="min-w-0 space-y-2">
 						{data?.data.map((entry) => (
 							<li
 								key={entry.key}
-								className="min-w-0 overflow-hidden rounded-md border border-zinc-900 bg-zinc-950 p-3"
+								className="min-w-0 overflow-hidden rounded-lg bg-white/[0.025] p-3"
 							>
-								<div className="mb-1 flex items-center justify-between gap-2">
-									<div className="truncate text-emerald-300">
+								<div className="mb-1.5 flex items-center justify-between gap-2">
+									<span className="truncate text-xs font-medium text-[#a6e22e]">
 										{entry.key}.json
-									</div>
+									</span>
 									<button
 										type="button"
 										onClick={() =>
@@ -81,18 +82,18 @@ export function PluginStorageModal({
 										}
 										disabled={deleteStorage.isPending}
 										title={`Remover ${entry.key}`}
-										className="rounded p-1 text-zinc-500 transition hover:bg-zinc-900 hover:text-red-300"
+										className="rounded-md p-1 text-zinc-500 transition hover:bg-red-500/15 hover:text-red-300"
 									>
-										<Trash2 className="size-3" />
+										<Trash2 className="size-3.5" />
 									</button>
 								</div>
-								<pre className="max-w-full whitespace-pre-wrap break-all text-zinc-300">
-									{JSON.stringify(entry.value, null, 2)}
+								<pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words leading-relaxed">
+									<MonokaiJson value={JSON.stringify(entry.value, null, 2)} />
 								</pre>
 							</li>
 						))}
 					</ul>
-				</ScrollArea>
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

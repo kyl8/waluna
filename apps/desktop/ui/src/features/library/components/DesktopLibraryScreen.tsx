@@ -5,9 +5,7 @@ import type { useLibraryPage } from "../hooks/useLibraryPage";
 import type { LibraryTab, ViewMode } from "../types/library.types";
 import {
 	clearLibraryLogoCache,
-	LIBRARY_LOGO_SLIDE_MARGIN,
-	LIBRARY_LOGO_WINDOW_SIZE,
-	syncLibraryLogoWindow,
+	prefetchAnimeLogo,
 } from "../utils/logo-preload";
 import { LibraryContent } from "./LibraryContent";
 import { LibraryEntryEditorModal } from "./LibraryEntryEditorModal";
@@ -33,66 +31,20 @@ export function DesktopLibraryScreen({
 	const queryClient = useQueryClient();
 	const [editingItem, setEditingItem] = useState<LibraryAnime | null>(null);
 	const [transferOpen, setTransferOpen] = useState(false);
-	const [logoWindowStart, setLogoWindowStart] = useState(0);
 
-	// Reset sliding window when tab changes
-	useEffect(() => {
-		void activeTab;
-		setLogoWindowStart(0);
-	}, [activeTab]);
-
-	// Keep only the active sliding window (18 logos) decoded in RAM
-	useEffect(() => {
-		const items = library.animeItems;
-		if (items.length === 0) return;
-		const maxStart = Math.max(0, items.length - LIBRARY_LOGO_WINDOW_SIZE);
-		const safeStart = Math.min(logoWindowStart, maxStart);
-		const windowIds = items
-			.slice(safeStart, safeStart + LIBRARY_LOGO_WINDOW_SIZE)
-			.map((entry) => entry.anilistId);
-		return syncLibraryLogoWindow(queryClient, windowIds);
-	}, [library.animeItems, logoWindowStart, queryClient]);
-
-	// Free all preloaded logos and blob URLs when leaving the Library screen
+	// Free any on-demand logos when leaving the Library screen
 	useEffect(() => {
 		return () => {
 			clearLibraryLogoCache();
 		};
 	}, []);
 
-	const handleTouchLogoIndex = useCallback(
-		(index: number) => {
-			const total = library.animeItems.length;
-			if (total <= LIBRARY_LOGO_WINDOW_SIZE || index < 0) return;
-			setLogoWindowStart((currentStart) => {
-				const windowEnd = currentStart + LIBRARY_LOGO_WINDOW_SIZE - 1;
-				const nearEnd = index >= windowEnd - LIBRARY_LOGO_SLIDE_MARGIN;
-				const beforeStart = index < currentStart;
-				const beyondEnd = index > windowEnd;
-				if (!nearEnd && !beforeStart && !beyondEnd) {
-					return currentStart;
-				}
-				const maxStart = Math.max(0, total - LIBRARY_LOGO_WINDOW_SIZE);
-				const nextStart = beforeStart
-					? Math.max(0, index - (LIBRARY_LOGO_WINDOW_SIZE - 4))
-					: Math.min(maxStart, Math.max(0, index - 2));
-				return nextStart === currentStart ? currentStart : nextStart;
-			});
-		},
-		[library.animeItems.length],
-	);
-
 	const handleEditItem = useCallback(
 		(item: LibraryAnime) => {
-			const idx = library.animeItems.findIndex(
-				(candidate) => candidate.anilistId === item.anilistId,
-			);
-			if (idx >= 0) {
-				handleTouchLogoIndex(idx);
-			}
+			void prefetchAnimeLogo(queryClient, item.anilistId);
 			setEditingItem(item);
 		},
-		[handleTouchLogoIndex, library.animeItems],
+		[queryClient],
 	);
 
 	return (
@@ -131,7 +83,6 @@ export function DesktopLibraryScreen({
 					onIncrement={library.incrementEpisode}
 					onToggleFavorite={library.toggleFavorite}
 					onEdit={handleEditItem}
-					onCardFocusIndex={handleTouchLogoIndex}
 					hasMore={library.hasMore}
 					isLoadingMore={library.isLoadingMore}
 					onLoadMore={library.loadMore}

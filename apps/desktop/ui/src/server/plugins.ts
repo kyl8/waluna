@@ -6,7 +6,14 @@ export type PluginRuntimeStatus =
 	| "manifest_loaded"
 	| "loaded"
 	| "disabled"
+	| "pending_approval"
 	| "error";
+
+export interface PluginAllowConfig {
+	domains: string[];
+	readPaths: string[];
+	writePaths: string[];
+}
 
 export interface PluginInfo {
 	id: string;
@@ -17,7 +24,13 @@ export interface PluginInfo {
 	enabled: boolean;
 	runtimeStatus: PluginRuntimeStatus;
 	lastError?: string | null;
+	hasLogs?: boolean;
 	permissions: string[];
+	permissionsHash?: string;
+	platforms?: string[];
+	priority?: number;
+	allow?: PluginAllowConfig;
+	unsafeFlags?: string[];
 	hooks: string[];
 	entry: string;
 	pluginDir: string;
@@ -121,7 +134,7 @@ export interface PluginCommandEntry {
 	payload: JsonValue;
 }
 
-interface PluginUiSlot {
+export interface PluginUiSlot {
 	id: string;
 	pluginId: string;
 	kind: string;
@@ -133,6 +146,24 @@ interface PluginUiSlot {
 	event?: string | null;
 	placement?: string | null;
 	badge?: string | null;
+	shortcut?: string | null;
+	tooltip?: string | null;
+	loading?: boolean;
+	disabled?: boolean;
+	visible?: boolean;
+	variant?: string | null;
+	onRun?: string | null;
+	payload?: JsonValue;
+}
+
+export interface PluginUiView {
+	id: string;
+	pluginId: string;
+	title: string;
+	entryUrl: string;
+	placement?: string | null;
+	width?: number | null;
+	height?: number | null;
 	payload?: JsonValue;
 }
 
@@ -203,6 +234,8 @@ export interface PluginUiSlotsResponse {
 	data: PluginUiSlot[];
 	settings?: PluginSettingsSchema[];
 	styles?: PluginUiStyle[];
+	views?: PluginUiView[];
+	state?: Record<string, Record<string, JsonValue>>;
 }
 
 async function jsonGet<T>(path: string): Promise<T> {
@@ -255,6 +288,46 @@ export const disablePluginFn = createServerFn({ method: "POST" })
 	.handler(async ({ data: id }): Promise<PluginGetResponse> => {
 		return jsonPost<PluginGetResponse>(
 			`/plugins/${encodeURIComponent(id)}/disable`,
+		);
+	});
+
+export const approvePluginFn = createServerFn({ method: "POST" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data: id }): Promise<PluginGetResponse> => {
+		return jsonPost<PluginGetResponse>(
+			`/plugins/${encodeURIComponent(id)}/approve`,
+		);
+	});
+
+export interface TriggerPluginInput {
+	id: string;
+	hook?: string;
+	event?: string;
+	payload?: JsonValue;
+	anime?: JsonValue;
+	episode?: JsonValue;
+}
+
+export interface TriggerPluginResponse {
+	ok: boolean;
+	pluginId: string;
+	hook: string;
+	result?: JsonValue;
+	error?: string;
+}
+
+export const triggerPluginFn = createServerFn({ method: "POST" })
+	.inputValidator((params: TriggerPluginInput) => params)
+	.handler(async ({ data }): Promise<TriggerPluginResponse> => {
+		const body: JsonObject = {};
+		if (data.hook) body.hook = data.hook;
+		if (data.event) body.event = data.event;
+		if (data.payload !== undefined) body.payload = data.payload;
+		if (data.anime !== undefined) body.anime = data.anime;
+		if (data.episode !== undefined) body.episode = data.episode;
+		return jsonPost<TriggerPluginResponse>(
+			`/plugins/${encodeURIComponent(data.id)}/trigger`,
+			body,
 		);
 	});
 

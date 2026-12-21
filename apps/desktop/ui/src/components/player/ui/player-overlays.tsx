@@ -7,7 +7,9 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { OptimizedImage } from "@/components/ui/optimized-image";
 import { cn } from "@/lib/utils";
+import { formatUpNextRemaining } from "../utils/next-episode";
 
 export function PlayerLoadingSpinner({
 	progress = null,
@@ -94,35 +96,57 @@ export function PlayerSeekFeedback({
 
 export function PlayerPausedTitle({
 	title,
+	logo,
 	episodeTitle,
 	className,
 	children,
+	active = true,
 }: {
 	title?: string;
+	logo?: string;
 	episodeTitle?: string;
 	className?: string;
 	children?: ReactNode;
+	active?: boolean;
 }) {
 	return (
 		<div
+			data-visible={active ? "true" : "false"}
 			className={cn(
-				"absolute inset-0 z-[25] flex flex-col items-start justify-end px-10 pb-28 pointer-events-none transition-opacity duration-700 bg-gradient-to-t from-black/100 via-black/70 to-transparent",
+				"waluna-paused-title absolute inset-0 z-[25] flex flex-col items-start justify-end px-10 pb-28 pointer-events-none transition-opacity duration-500 ease-out bg-gradient-to-t from-black/100 via-black/70 to-transparent",
 				className,
 			)}
 		>
 			{children}
 			{title && (
 				<>
-					<span className="text-zinc-500 text-sm font-medium tracking-wide drop-shadow-lg">
+					<span className="waluna-paused-label text-zinc-500 text-sm font-medium tracking-wide drop-shadow-lg">
 						Você está assistindo
 					</span>
-					<h2 className="text-3xl md:text-4xl font-bold text-white mt-1 drop-shadow-xl">
-						{title}
-					</h2>
+					{logo ? (
+						<OptimizedImage
+							src={logo}
+							alt={title}
+							variant="logo"
+							priority
+							placeholder="none"
+							className="waluna-paused-logo mt-1 h-16 w-[min(520px,78vw)] bg-transparent md:h-24"
+							imgClassName="object-contain object-left drop-shadow-xl"
+							fallback={
+								<h2 className="waluna-paused-logo mt-1 text-3xl font-bold text-white drop-shadow-xl md:text-4xl">
+									{title}
+								</h2>
+							}
+						/>
+					) : (
+						<h2 className="waluna-paused-logo mt-1 text-3xl font-bold text-white drop-shadow-xl md:text-4xl">
+							{title}
+						</h2>
+					)}
 				</>
 			)}
 			{episodeTitle && (
-				<p className="text-base font-medium text-blue-400 mt-1.5 drop-shadow-md">
+				<p className="waluna-paused-episode text-base font-medium text-zinc-500 mt-1.5 drop-shadow-md">
 					{episodeTitle}
 				</p>
 			)}
@@ -157,6 +181,99 @@ export function PlayerSkipIntroButton({
 		>
 			{label}
 		</button>
+	);
+}
+
+export function PlayerNextEpisodeOverlay({
+	episodeTitle,
+	episodeNumber,
+	thumbnail,
+	secondsLeft,
+	skippedFillers = 0,
+	controlsVisible,
+	onWatchNow,
+	onCancel,
+}: {
+	episodeTitle: string;
+	episodeNumber: number;
+	thumbnail?: string;
+	secondsLeft: number;
+	skippedFillers?: number;
+	controlsVisible: boolean;
+	onWatchNow: () => void;
+	onCancel: () => void;
+}) {
+	return (
+		<div
+			role="dialog"
+			aria-label="Próximo episódio"
+			className={cn(
+				"waluna-overlay-font pointer-events-auto absolute right-6 z-[45] w-[min(320px,calc(100vw-3rem))] overflow-hidden rounded-xl bg-zinc-950/92 p-3 text-zinc-100 shadow-2xl backdrop-blur-md transition-[bottom,opacity,transform] duration-200",
+				controlsVisible ? "bottom-28" : "bottom-6",
+			)}
+		>
+			<div className="flex items-center gap-3">
+				{thumbnail && (
+					<OptimizedImage
+						src={thumbnail}
+						alt=""
+						variant="poster"
+						className="h-12 w-20 shrink-0 rounded-md bg-zinc-900"
+						imgClassName="object-cover"
+					/>
+				)}
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center justify-between gap-2">
+						<span className="text-[11px] font-medium text-zinc-400">
+							Próximo em{" "}
+							<span className="tabular-nums text-white/90">
+								{formatUpNextRemaining(secondsLeft)}
+							</span>
+						</span>
+						{skippedFillers > 0 && (
+							<span className="text-[10px] text-zinc-400">
+								+{skippedFillers} filler{skippedFillers > 1 ? "s" : ""}
+							</span>
+						)}
+					</div>
+					<p className="mt-0.5 truncate text-xs font-semibold text-white">
+						Ep. {episodeNumber}
+						{episodeTitle && episodeTitle !== `Episódio ${episodeNumber}`
+							? ` · ${episodeTitle}`
+							: ""}
+					</p>
+				</div>
+			</div>
+			<div className="mt-2.5 flex items-center justify-end gap-1.5">
+				<button
+					type="button"
+					onClick={onCancel}
+					className="h-7 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition-[color,background-color] duration-150 hover:bg-white/[0.08] hover:text-zinc-100"
+				>
+					Cancelar
+				</button>
+				<button
+					type="button"
+					onClick={onWatchNow}
+					className="h-7 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98]"
+				>
+					Assistir agora
+				</button>
+			</div>
+		</div>
+	);
+}
+
+export function PlayerHudNotice({ message }: { message: string | null }) {
+	if (!message) return null;
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="pointer-events-none absolute left-1/2 top-14 z-50 -translate-x-1/2 rounded-lg bg-zinc-950/88 px-3 py-1.5 text-xs font-medium tabular-nums text-white/90 shadow-xl backdrop-blur-sm"
+		>
+			{message}
+		</div>
 	);
 }
 
@@ -205,7 +322,9 @@ function getTopSafeInset(): number {
 		const rems = Number.parseFloat(raw);
 		const rootFontSize =
 			Number.parseFloat(window.getComputedStyle(root).fontSize) || 16;
-		return Number.isFinite(rems) ? Math.max(0, Math.round(rems * rootFontSize)) : 0;
+		return Number.isFinite(rems)
+			? Math.max(0, Math.round(rems * rootFontSize))
+			: 0;
 	}
 	const px = Number.parseFloat(raw);
 	return Number.isFinite(px) ? Math.max(0, Math.round(px)) : 0;

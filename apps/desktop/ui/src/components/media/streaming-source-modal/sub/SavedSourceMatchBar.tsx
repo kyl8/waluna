@@ -1,41 +1,45 @@
-import { Button } from "@/components/ui/button";
 import type { SourceMatch } from "@/server/sources";
 
 export function SavedSourceMatchBar({
 	match,
+	summary,
 	onChange,
 	onRemove,
 }: {
 	match: SourceMatch;
+	summary?: string;
 	onChange: () => void;
 	onRemove: () => void;
 }) {
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-900/50 px-3 py-2">
-			<div className="min-w-0">
-				<p className="truncate text-xs text-zinc-300">
+		<div className="flex h-9 items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-3">
+			<div className="flex min-w-0 items-center gap-2">
+				<p className="truncate text-xs font-medium text-zinc-200">
 					{match.sourceTitle || match.sourceAnimeId}
 				</p>
+				{summary && (
+					<span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
+						{summary}
+					</span>
+				)}
 			</div>
 
-			<div className="flex gap-1.5">
-				<Button
-					size="xs"
-					variant="ghost"
-					className="rounded-md bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+			<div className="flex shrink-0 items-center gap-1">
+				<button
+					type="button"
+					className="rounded-md px-2 py-1 text-[11px] font-medium text-zinc-300 transition-[color,background-color] duration-150 hover:bg-white/[0.08] hover:text-white"
 					onClick={onChange}
 				>
 					Trocar
-				</Button>
+				</button>
 
-				<Button
-					size="xs"
-					variant="ghost"
-					className="rounded-md text-red-200 hover:bg-red-950/40"
+				<button
+					type="button"
+					className="rounded-md px-2 py-1 text-[11px] font-medium text-zinc-500 transition-[color,background-color] duration-150 hover:bg-red-500/15 hover:text-red-300"
 					onClick={onRemove}
 				>
 					Remover
-				</Button>
+				</button>
 			</div>
 		</div>
 	);

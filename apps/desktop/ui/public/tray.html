@@ -9,32 +9,67 @@
 </head>
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
-    <symbol id="catalog" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
-    <symbol id="library" viewBox="0 0 24 24"><path d="M4 5v14M9 5v14M14 5v14m3-13 4 12"/></symbol>
-    <symbol id="calendar" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 11h16m-11 4h2"/></symbol>
-    <symbol id="downloads" viewBox="0 0 24 24"><path d="M12 4v10m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></symbol>
-    <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 12h10m4 0h2M4 17h2m4 0h10M9 5v4m5 1v4m-8 1v4"/></symbol>
-    <symbol id="quit" viewBox="0 0 24 24"><path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4m4-11 4 4-4 4m-5-4h9"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="catalog" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.75"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.75"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.75"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.75"/></symbol>
+    <symbol id="library" viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2.5"/><path d="M3 10h18"/></symbol>
+    <symbol id="downloads" viewBox="0 0 24 24"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><path d="M4 6h7m4 0h5M4 12h11m4 0h1M4 18h4m4 0h8"/><circle cx="13" cy="6" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="quit" viewBox="0 0 24 24"><path d="M9 21H5.5A2.5 2.5 0 0 1 3 18.5v-13A2.5 2.5 0 0 1 5.5 3H9M16 17l5-5-5-5M21 12H9"/></symbol>
   </svg>
+
   <main class="tray" aria-label="Atalhos do Waluna">
-    <button class="tray-open" data-action="open" aria-label="Abrir Waluna">
-      <img src="/brand/icon.svg" alt="" width="28" height="28" />
-      <span><strong>Waluna</strong><small>Abrir aplicativo</small></span>
-      <svg aria-hidden="true"><use href="#arrow"></use></svg>
+    <div class="tray-hover-pill" aria-hidden="true"></div>
+
+    <button class="tray-item tray-open" data-action="open" style="--i: 0" aria-label="Abrir Waluna">
+      <span class="tray-item-inner">
+        <img class="tray-wordmark" src="/brand/logo.svg" alt="Waluna" width="84" height="34" draggable="false" />
+        <svg class="tray-arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+      </span>
     </button>
-    <div class="tray-group" role="group" aria-label="Navegação">
-      <button data-action="catalog"><svg aria-hidden="true"><use href="#catalog"></use></svg>Explorar</button>
-      <button data-action="library"><svg aria-hidden="true"><use href="#library"></use></svg>Biblioteca</button>
-      <button data-action="calendar"><svg aria-hidden="true"><use href="#calendar"></use></svg>Calendário</button>
-      <button data-action="downloads"><svg aria-hidden="true"><use href="#downloads"></use></svg>Downloads</button>
+
+    <div class="tray-section" role="group" aria-label="Navegação">
+      <button class="tray-item" data-action="catalog" style="--i: 1">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#catalog"></use></svg>
+          <span class="tray-label">Explorar</span>
+        </span>
+      </button>
+      <button class="tray-item" data-action="library" style="--i: 2">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#library"></use></svg>
+          <span class="tray-label">Biblioteca</span>
+        </span>
+      </button>
+      <button class="tray-item" data-action="calendar" style="--i: 3">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#calendar"></use></svg>
+          <span class="tray-label">Calendário</span>
+        </span>
+      </button>
+      <button class="tray-item" data-action="downloads" style="--i: 4">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#downloads"></use></svg>
+          <span class="tray-label">Downloads</span>
+        </span>
+      </button>
     </div>
-    <div class="tray-group" role="group" aria-label="Aplicativo">
-      <button data-action="settings"><svg aria-hidden="true"><use href="#settings"></use></svg>Configurações</button>
+
+    <div class="tray-section tray-section-utility" role="group" aria-label="Aplicativo">
+      <button class="tray-item" data-action="settings" style="--i: 5">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#settings"></use></svg>
+          <span class="tray-label">Configurações</span>
+        </span>
+      </button>
+      <button class="tray-item tray-quit" data-action="quit" data-danger="true" style="--i: 6">
+        <span class="tray-item-inner">
+          <svg aria-hidden="true"><use href="#quit"></use></svg>
+          <span class="tray-label">Sair</span>
+        </span>
+      </button>
     </div>
-    <div class="tray-group tray-footer">
-      <button class="tray-quit" data-action="quit"><svg aria-hidden="true"><use href="#quit"></use></svg>Sair do Waluna</button>
-    </div>
+
     <output class="tray-error" hidden>Não foi possível executar o atalho.</output>
   </main>
 </body>

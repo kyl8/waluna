@@ -191,18 +191,24 @@ export function useLibraryPage(activeTab: LibraryTab) {
 	const activeTotal = isStatsTab
 		? tabCounts.stats
 		: (activePageQuery.data?.pages[0]?.total ?? tabCounts[activeTab]);
+	const knownEmptyTab =
+		Boolean(counts) &&
+		!deferredSearch &&
+		!isStatsTab &&
+		tabCounts[activeTab] === 0;
 
 	return {
-		activeItems,
-		animeItems,
-		historyItems,
+		activeItems: knownEmptyTab ? [] : activeItems,
+		animeItems: knownEmptyTab && !isHistoryTab ? [] : animeItems,
+		historyItems: knownEmptyTab && isHistoryTab ? [] : historyItems,
 		activeCount: deferredSearch ? activeItems.length : activeTotal,
 		activeTabCopy,
 		heroGoesToWatch,
-		heroItem,
+		heroItem: knownEmptyTab ? null : heroItem,
 		heroPrimaryLabel,
-		heroWatchSearch: heroItem ? buildWatchSearch(heroItem) : undefined,
-		isLoading: countsQuery.isLoading || activePageQuery.isLoading,
+		heroWatchSearch: !knownEmptyTab && heroItem ? buildWatchSearch(heroItem) : undefined,
+		isLoading:
+			countsQuery.isLoading || (!knownEmptyTab && activePageQuery.isLoading),
 		isSavingEdit: patchAnime.isPending,
 		hasMore,
 		isLoadingMore,

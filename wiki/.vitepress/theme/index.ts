@@ -1,63 +1,26 @@
 import DefaultTheme from 'vitepress/theme'
 import type { Theme } from 'vitepress'
-import { onMounted, watch } from 'vue'
-import { useRoute } from 'vitepress'
+import { h } from 'vue'
+import ApiPlayground from './components/ApiPlayground.vue'
+import ApiReference from './components/ApiReference.vue'
+import ArchitectureMap from './components/ArchitectureMap.vue'
+import HomeIndex from './components/HomeIndex.vue'
+import InteractiveFiles from './components/InteractiveFiles.vue'
+import SiteCredit from './components/SiteCredit.vue'
 import './custom.css'
-
-async function renderMermaidBlocks() {
-  if (typeof window === 'undefined') return
-  const blocks = document.querySelectorAll<HTMLElement>('.language-mermaid')
-  if (!blocks.length) return
-
-  try {
-    const mermaidUrl = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'
-    const mod = await import(/* @vite-ignore */ mermaidUrl)
-    const mermaid = mod.default
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'dark',
-      themeVariables: {
-        background: '#111113',
-        primaryColor: '#18181b',
-        primaryTextColor: '#fafafa',
-        primaryBorderColor: '#3f3f46',
-        lineColor: '#71717a',
-        secondaryColor: '#111113',
-        tertiaryColor: '#09090b',
-        fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
-      },
-    })
-
-    let idx = 0
-    for (const block of blocks) {
-      if (block.dataset.mermaidRendered === '1') continue
-      const codeEl = block.querySelector('code')
-      const source = codeEl?.textContent?.trim()
-      if (!source) continue
-      const { svg } = await mermaid.render(`waluna-mmd-${Date.now()}-${idx++}`, source)
-      const wrapper = document.createElement('div')
-      wrapper.className = 'waluna-mermaid'
-      wrapper.innerHTML = svg
-      block.dataset.mermaidRendered = '1'
-      block.replaceWith(wrapper)
-    }
-  } catch {
-    // Offline fallback: preserves syntax-highlighted mermaid source block.
-  }
-}
 
 export default {
   extends: DefaultTheme,
-  setup() {
-    const route = useRoute()
-    onMounted(() => {
-      renderMermaidBlocks()
+  Layout() {
+    return h(DefaultTheme.Layout, null, {
+      'layout-bottom': () => h(SiteCredit),
     })
-    watch(
-      () => route.path,
-      () => {
-        setTimeout(renderMermaidBlocks, 60)
-      }
-    )
+  },
+  enhanceApp({ app }) {
+    app.component('ApiPlayground', ApiPlayground)
+    app.component('ApiReference', ApiReference)
+    app.component('ArchitectureMap', ArchitectureMap)
+    app.component('HomeIndex', HomeIndex)
+    app.component('InteractiveFiles', InteractiveFiles)
   },
 } satisfies Theme

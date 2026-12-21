@@ -10,6 +10,33 @@ pub enum SourceType {
     Anime,
     Torrent,
     Streaming,
+    Catalog,
+    Subtitles,
+    Debrid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSettingOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSettingSchema {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub setting_type: String,
+    #[serde(default)]
+    pub default: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<SourceSettingOption>,
+    #[serde(default)]
+    pub secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +211,12 @@ pub struct SourceManifest {
     pub language: Vec<String>,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub settings: Vec<SourceSettingSchema>,
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub nsfw: bool,
 }
 
 fn default_enabled() -> bool {
@@ -247,6 +280,12 @@ pub struct SourceInfo {
     pub runtime: String,
     #[serde(default)]
     pub file: String,
+    #[serde(default)]
+    pub settings: Vec<SourceSettingSchema>,
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub nsfw: bool,
 }
 
 impl SourceInfo {
@@ -285,6 +324,9 @@ impl SourceInfo {
             version: manifest.version.clone(),
             runtime: "quickjs".to_string(),
             file,
+            settings: manifest.settings.clone(),
+            platforms: manifest.platforms.clone(),
+            nsfw: manifest.nsfw,
         }
     }
 }
@@ -463,6 +505,7 @@ pub enum SourceErrorCode {
     Timeout,
     InvalidJson,
     AuthRequired,
+    RateLimited,
     JsError,
 }
 

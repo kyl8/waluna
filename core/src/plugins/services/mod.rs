@@ -13,6 +13,7 @@
 pub mod discord;
 pub mod events;
 pub mod player_state;
+pub mod plugin_db;
 pub mod profiles;
 pub mod scheduler;
 pub mod settings;
@@ -22,12 +23,14 @@ use std::sync::Arc;
 
 pub use discord::DiscordRpcService;
 pub use events::{PluginEvent, PluginEventBus};
-pub use player_state::{PlayerContextSnapshot, PlayerStateProvider, PluginCommand};
+pub use player_state::{PlayerContextSnapshot, PlayerStateProvider, PluginCommand, SkipSegment};
+pub use plugin_db::PluginDbManager;
 pub use profiles::{ProfileAvatar, ProfileAvatarGroup, ProfileAvatarRegistry};
 pub use scheduler::{PluginScheduleDue, PluginScheduleStatus, PluginScheduler};
 pub use settings::PluginSettingsService;
 pub use ui::{
     PluginNativeCursorProfile, PluginSettingsSchema, PluginUiRegistry, PluginUiSlot, PluginUiStyle,
+    PluginUiView,
 };
 
 use crate::infra::{profiles::ProfileManager, LibraryManager, SourceManager};
@@ -46,6 +49,7 @@ pub struct PluginRuntimeServices {
     pub settings: Option<PluginSettingsService>,
     pub ui_registry: Option<PluginUiRegistry>,
     pub scheduler: Option<PluginScheduler>,
+    pub plugin_db: Option<PluginDbManager>,
 }
 
 impl PluginRuntimeServices {
@@ -100,6 +104,11 @@ impl PluginRuntimeServices {
 
     pub fn with_scheduler(mut self, scheduler: PluginScheduler) -> Self {
         self.scheduler = Some(scheduler);
+        self
+    }
+
+    pub fn with_plugin_db(mut self, plugin_db: PluginDbManager) -> Self {
+        self.plugin_db = Some(plugin_db);
         self
     }
 }

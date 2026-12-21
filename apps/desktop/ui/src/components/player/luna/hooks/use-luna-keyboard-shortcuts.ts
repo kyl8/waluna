@@ -15,6 +15,11 @@ interface UseLunaKeyboardShortcutsOptions {
 	setBottomPopup: Dispatch<SetStateAction<BottomPopup>>;
 	setSettingsPage: Dispatch<SetStateAction<SettingsPage>>;
 	setShowEpisodes: Dispatch<SetStateAction<boolean>>;
+	onQuickSkip85s?: () => void;
+	onToggleMiniplayer?: () => void;
+	onAdjustSubtitleDelay?: (deltaSeconds: number) => void;
+	onResetSubtitleDelay?: () => void;
+	disabled?: boolean;
 }
 
 export function useLunaKeyboardShortcuts({
@@ -29,8 +34,14 @@ export function useLunaKeyboardShortcuts({
 	setBottomPopup,
 	setSettingsPage,
 	setShowEpisodes,
+	onQuickSkip85s,
+	onToggleMiniplayer,
+	onAdjustSubtitleDelay,
+	onResetSubtitleDelay,
+	disabled = false,
 }: UseLunaKeyboardShortcutsOptions) {
 	useEffect(() => {
+		if (disabled) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (shouldIgnorePlayerShortcut(event)) return;
 
@@ -73,7 +84,36 @@ export function useLunaKeyboardShortcuts({
 				case "s":
 					if (!event.ctrlKey && !event.metaKey) {
 						event.preventDefault();
-						setShowStats((value) => !value);
+						if (event.shiftKey || !onQuickSkip85s) {
+							setShowStats((value) => !value);
+						} else {
+							onQuickSkip85s();
+							onResetIdle();
+						}
+					}
+					break;
+				case "i":
+					if (!event.ctrlKey && !event.metaKey && onToggleMiniplayer) {
+						event.preventDefault();
+						onToggleMiniplayer();
+					}
+					break;
+				case "[":
+					if (!event.ctrlKey && !event.metaKey && onAdjustSubtitleDelay) {
+						event.preventDefault();
+						onAdjustSubtitleDelay(-0.1);
+					}
+					break;
+				case "]":
+					if (!event.ctrlKey && !event.metaKey && onAdjustSubtitleDelay) {
+						event.preventDefault();
+						onAdjustSubtitleDelay(0.1);
+					}
+					break;
+				case "\\":
+					if (!event.ctrlKey && !event.metaKey && onResetSubtitleDelay) {
+						event.preventDefault();
+						onResetSubtitleDelay();
 					}
 					break;
 				case "escape":
@@ -86,10 +126,15 @@ export function useLunaKeyboardShortcuts({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [
+		disabled,
+		onAdjustSubtitleDelay,
 		onFlashSeek,
+		onQuickSkip85s,
 		onResetIdle,
+		onResetSubtitleDelay,
 		onSeekBy,
 		onToggleFullscreen,
+		onToggleMiniplayer,
 		onTogglePlay,
 		setBottomPopup,
 		setMuted,

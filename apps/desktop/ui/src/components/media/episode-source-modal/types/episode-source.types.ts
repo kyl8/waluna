@@ -2,6 +2,7 @@ export interface EpisodeSourceModalProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	animeTitle: string;
+	animeLogo?: string;
 	animeRomajiTitle?: string;
 	episodeNumber: number;
 	animeId: string;

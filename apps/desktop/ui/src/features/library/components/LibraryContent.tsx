@@ -77,7 +77,7 @@ export function LibraryContent({
 		const avg =
 			stats && stats.meanScore > 0 ? stats.meanScore.toFixed(1) : "—";
 		return (
-			<div key="stats" className="library-reveal library-delay-2">
+			<div key="stats" className="waluna-panel-enter">
 				<div className="flex flex-col items-center justify-center rounded-xl bg-zinc-900/40 px-6 py-16 text-center">
 					<div className="mb-4 flex size-11 items-center justify-center rounded-full bg-zinc-900 text-zinc-400">
 						<BarChart3 className="size-5" />
@@ -122,7 +122,7 @@ export function LibraryContent({
 
 	if (activeTab === "history") {
 		return (
-			<div key="history" className="library-reveal library-delay-2">
+			<div key="history">
 				<HistoryList
 					items={historyItems}
 					onRemove={onRemoveHistory}
@@ -136,10 +136,7 @@ export function LibraryContent({
 
 	const copy = tabCopy[activeTab];
 	return (
-		<div
-			key={`${activeTab}-${viewMode}`}
-			className="library-reveal library-delay-2"
-		>
+		<div key={`${activeTab}-${viewMode}`}>
 			<AnimeRail
 				items={animeItems}
 				emptyTitle={copy.emptyTitle}

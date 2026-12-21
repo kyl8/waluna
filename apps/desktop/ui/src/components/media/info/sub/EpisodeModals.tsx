@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { resolveClearLogo } from "@/lib/artwork";
 import type { InfoAnime, InfoEpisode } from "../types/info.types";
 
 const EpisodeSourceModal = lazy(() =>
@@ -31,6 +32,8 @@ export function EpisodeModals({
 	onSelectedEpisodeChange,
 	onStreamingEpisodeChange,
 }: EpisodeModalsProps) {
+	const animeLogo = resolveClearLogo(anime.artwork?.logo, anime.logo);
+
 	return (
 		<Suspense fallback={null}>
 			{selectedEpisode && (
@@ -40,6 +43,7 @@ export function EpisodeModals({
 						if (!open) onSelectedEpisodeChange(null);
 					}}
 					animeTitle={anime.titles?.display || anime.title}
+					animeLogo={animeLogo}
 					animeRomajiTitle={anime.titles?.romaji || anime.romajiTitle}
 					episodeNumber={selectedEpisode.number}
 					animeId={anime.id.toString()}
@@ -53,6 +57,7 @@ export function EpisodeModals({
 						if (!open) onStreamingEpisodeChange(null);
 					}}
 					animeTitle={anime.titles?.display || anime.title}
+					animeLogo={animeLogo}
 					animeRomajiTitle={anime.titles?.romaji || anime.romajiTitle}
 					aliases={anime.synonyms}
 					sourceAnime={anime.externalSourcePayload}

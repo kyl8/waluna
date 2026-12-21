@@ -17,15 +17,12 @@ export function UnifiedSourceResultCard({
 }: UnifiedSourceResultCardProps) {
 	if (!result) {
 		return (
-			<article
-				className="rounded-lg border border-zinc-900 bg-zinc-950 p-4"
-				aria-busy="true"
-			>
+			<article className="rounded-xl bg-white/[0.025] p-4" aria-busy="true">
 				<div className="flex items-center justify-between gap-3 text-sm leading-5">
 					<Skeleton width="32%" />
 					<div className="flex gap-2">
-						<Skeleton width={64} height={24} borderRadius={6} />
-						<Skeleton width={72} height={24} borderRadius={6} />
+						<Skeleton width={64} height={22} borderRadius={999} />
+						<Skeleton width={72} height={22} borderRadius={999} />
 					</div>
 				</div>
 				<div className="mt-3 text-xs leading-5">
@@ -38,39 +35,39 @@ export function UnifiedSourceResultCard({
 	const success = result.status === "success";
 
 	return (
-		<article className="sources-row-enter rounded-lg border border-zinc-900 bg-zinc-950 p-4 transition duration-200 hover:border-zinc-800 hover:bg-zinc-900/70">
-			<div className="space-y-3">
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+		<article className="rounded-xl bg-white/[0.025] p-4 transition-colors hover:bg-zinc-900/60">
+			<div className="space-y-2.5">
+				<div className="flex flex-wrap items-center justify-between gap-3">
 					<h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-zinc-100">
-						<Globe className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+						<Globe className="size-3.5 shrink-0 text-zinc-500" />
 						<span className="truncate">{sourceId}</span>
 					</h3>
 					<div className="flex flex-wrap items-center gap-2">
 						<span
 							className={cn(
-								"inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold",
+								"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
 								success
-									? "border-emerald-900/50 bg-emerald-950/40 text-emerald-300"
-									: "border-red-950/70 bg-red-950/30 text-red-300",
+									? "bg-emerald-500/15 text-emerald-300"
+									: "bg-red-500/15 text-red-400",
 							)}
 						>
 							{success ? (
-								<CheckCircle2 className="h-3 w-3" />
+								<CheckCircle2 className="size-3" />
 							) : (
-								<AlertCircle className="h-3 w-3" />
+								<AlertCircle className="size-3" />
 							)}
 							{result.status}
 						</span>
-						<span className="text-[10px] font-semibold tabular-nums text-zinc-600">
+						<span className="font-mono text-[11px] tabular-nums text-zinc-500">
 							{result.latency_ms}ms
 						</span>
-						<span className="rounded-md border border-zinc-900 bg-zinc-900 px-2 py-1 text-[10px] font-semibold text-zinc-500">
-							{result.count} results
+						<span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-400">
+							{result.count}
 						</span>
 					</div>
 				</div>
 				{result.error && (
-					<p className="rounded-lg border border-red-950/70 bg-red-950/20 px-3 py-2 text-xs text-red-300">
+					<p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
 						{result.error}
 					</p>
 				)}
@@ -88,16 +85,16 @@ function UnifiedResultItems({ items }: { items: unknown[] }) {
 			{items.slice(0, 5).map((item) => (
 				<div
 					key={getResultItemKey(item)}
-					className="flex items-center gap-2 rounded-md bg-zinc-900 px-3 py-2 text-xs transition-colors hover:bg-zinc-800"
+					className="flex items-center gap-2 rounded-lg bg-zinc-950/80 px-3 py-2 text-xs text-zinc-300 transition-colors hover:bg-zinc-900"
 				>
-					<span className="flex-1 truncate font-medium text-zinc-300">
+					<span className="flex-1 truncate font-medium">
 						{getResultItemTitle(item)}
 					</span>
 				</div>
 			))}
 			{items.length > 5 && (
-				<p className="pt-1 text-center text-[10px] font-medium text-zinc-600">
-					+{items.length - 5} mais resultados
+				<p className="pt-1 text-center text-[11px] text-zinc-500">
+					+{items.length - 5} resultados
 				</p>
 			)}
 		</div>

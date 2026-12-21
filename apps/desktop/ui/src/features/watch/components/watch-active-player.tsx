@@ -7,6 +7,7 @@ import { getPrimarySrc } from "@/components/player/utils/source-utils";
 import { usePluginPlayerBridge } from "@/hooks/usePluginPlayerBridge";
 import { usePlayerOperationLifecycle } from "@/lib/observability-store";
 import { testSourceAuthFn } from "@/server/sources";
+import { useWatchArtworkPreload } from "../hooks/use-watch-artwork-preload";
 import type { useWatchScreen } from "../hooks/use-watch-screen";
 import { useWatchSourceAuth } from "../hooks/use-watch-source-auth";
 import { getLibraryEpisodeTitle } from "../utils/watch-progress-utils";
@@ -34,6 +35,11 @@ interface WatchActivePlayerProps {
 
 export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 	usePlayerOperationLifecycle(watch.streamOperationId);
+	useWatchArtworkPreload({
+		logo: watch.logo,
+		episodes: watch.playerEpisodes,
+		currentEpisodeIndex: watch.playerEpisodeIndex,
+	});
 	const queryClient = useQueryClient();
 	const currentSrc = getPrimarySrc(watch.resolvedSrc);
 	const [playbackErrorState, setPlaybackErrorState] = useState<{
@@ -330,6 +336,15 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 				resumePrompt={watch.resumePrompt}
 				playerSrc={watch.resolvedSrc}
 				poster={watch.currentEpisodeImage || watch.currentEpData?.image}
+				backdrop={
+					watch.anime?.artwork?.banner ||
+					watch.anime?.bannerImage ||
+					watch.anime?.artwork?.poster ||
+					watch.anime?.artwork?.coverLarge ||
+					watch.anime?.coverImage ||
+					undefined
+				}
+				logo={watch.logo}
 				title={watch.title}
 				season={
 					watch.torrentSeason ||
@@ -342,6 +357,9 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 				currentEpisodeIndex={watch.playerEpisodeIndex}
 				subtitles={watch.playerSubtitles}
 				audioTracks={watch.playerAudioTracks}
+				sourceAudioOptions={watch.sourceAudioOptions}
+				selectedSourceAudio={watch.selectedSourceAudio}
+				onSourceAudioChange={watch.selectSourceAudio}
 				qualities={watch.playerQualities}
 				selectedQuality={watch.selectedQuality}
 				onQualityChange={watch.selectQuality}

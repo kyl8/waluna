@@ -438,7 +438,7 @@ fn sanitize_filename(value: &str) -> String {
     }
 }
 
-fn find_auth_browser() -> Option<String> {
+pub(crate) fn find_auth_browser() -> Option<String> {
     let candidates = if cfg!(windows) {
         vec![
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -537,7 +537,7 @@ async fn wait_for_cdp(port: u16) -> Result<(), String> {
     Err("o navegador ainda não expôs a porta de captura".to_string())
 }
 
-fn stored_cookie_from_cdp(value: &Value) -> Option<StoredCookie> {
+pub(crate) fn stored_cookie_from_cdp(value: &Value) -> Option<StoredCookie> {
     let name = value.get("name")?.as_str()?.to_string();
     let cookie_value = value.get("value")?.as_str()?.to_string();
     if name.is_empty() {
@@ -642,7 +642,7 @@ async fn cdp_command(ws_url: &str, method: &str) -> Result<Value, String> {
     }
 }
 
-async fn read_http_upgrade(stream: &mut TcpStream) -> Result<(), String> {
+pub(crate) async fn read_http_upgrade(stream: &mut TcpStream) -> Result<(), String> {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 512];
     loop {
@@ -671,7 +671,7 @@ async fn read_http_upgrade(stream: &mut TcpStream) -> Result<(), String> {
     Ok(())
 }
 
-async fn write_ws_text(stream: &mut TcpStream, text: &str) -> Result<(), String> {
+pub(crate) async fn write_ws_text(stream: &mut TcpStream, text: &str) -> Result<(), String> {
     let payload = text.as_bytes();
     let mut frame = Vec::new();
     frame.push(0x81);
@@ -697,7 +697,7 @@ async fn write_ws_text(stream: &mut TcpStream, text: &str) -> Result<(), String>
         .map_err(|err| format!("Falha enviando comando CDP: {}", err))
 }
 
-async fn read_ws_text(stream: &mut TcpStream) -> Result<Option<String>, String> {
+pub(crate) async fn read_ws_text(stream: &mut TcpStream) -> Result<Option<String>, String> {
     let mut header = [0_u8; 2];
     stream
         .read_exact(&mut header)

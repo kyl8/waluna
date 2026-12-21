@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Waluna",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "identifier": "app.waluna.desktop",
   "build": {
     "features": ["desktop"],
@@ -38,11 +38,6 @@
       "apps/assets/brand/app-icon.icns"
     ],
     "resources": {
-      "core/bundled/sources/animefire.js": "sources/animefire.js",
-      "core/bundled/sources/animesfhd.js": "sources/animesfhd.js",
-      "core/bundled/sources/otakulogia.js": "sources/otakulogia.js",
-      "core/bundled/sources/onlinecc.js": "sources/onlinecc.js",
-      "core/bundled/sources/sushi.js": "sources/sushi.js",
       "core/bundled/sources/index.json": "sources/index.json",
       "core/bundled/plugins/discord-rpc/plugin.json": "plugins/discord-rpc/plugin.json",
       "core/bundled/plugins/discord-rpc/plugin.lua": "plugins/discord-rpc/plugin.lua",

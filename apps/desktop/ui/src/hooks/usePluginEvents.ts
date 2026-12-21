@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
-import { toast } from "sonner";
+import {
+	clearAllNotifications,
+	navigateToAppRoute,
+	pushNotification,
+} from "@/lib/notifications";
 import type { WalunaSocketMessage } from "@/lib/waluna-socket";
 import { walunaSocket } from "@/lib/waluna-socket";
 import type { JsonValue } from "@/server/json";
@@ -8,24 +12,19 @@ import type { PluginEventEntry } from "@/server/plugins";
 interface ToastPayload {
 	title?: string | null;
 	message: string;
-	kind?: "info" | "success" | "warning" | "error";
+	kind?: string;
+	priority?: string;
 	durationMs?: number;
+	route?: string | null;
+	actionLabel?: string | null;
+	persist?: boolean;
+	dedupeKey?: string | null;
 }
 
 interface UsePluginEventsOptions {
-	/**
-	 * Quando definido, eventos `ui.event` sao entregues a esse callback alem
-	 * de serem disparados como `CustomEvent` na window (`waluna:plugin-event`).
-	 */
 	onCustomEvent?: (event: PluginEventEntry) => void;
 }
 
-/**
- * Consome eventos realtime de plugin via WebSocket:
- * - mostra `ui.toast` via `sonner`
- * - emite `ui.event` como `CustomEvent` na window com nome
- *   `waluna:plugin-event` (cada listener deve filtrar por `event` se quiser).
- */
 export function usePluginEvents(options: UsePluginEventsOptions = {}) {
 	const sinceRef = useRef<number>(0);
 	const seenIdsRef = useRef<Set<number>>(new Set());
@@ -97,6 +96,13 @@ function handleEvents(
 	for (const event of events) {
 		if (event.type === "ui.toast") {
 			emitToast(event);
+		} else if (event.type === "ui.navigate") {
+			const payload = (event.payload ?? {}) as { route?: string };
+			if (typeof payload.route === "string") {
+				navigateToAppRoute(payload.route);
+			}
+		} else if (event.type === "ui.notifications.clear") {
+			clearAllNotifications();
 		} else if (event.type === "ui.event") {
 			emitCustomEvent(event);
 			onCustomEvent?.(event);
@@ -111,47 +117,18 @@ function emitToast(event: PluginEventEntry) {
 	const payload = (event.payload ?? {}) as Partial<ToastPayload>;
 	if (!payload.message) return;
 
-	const duration =
-		typeof payload.durationMs === "number" && payload.durationMs > 0
-			? payload.durationMs
-			: undefined;
-
-	const messageWithSource = `${payload.message} - ${event.pluginId}`;
-
-	switch (payload.kind) {
-		case "success":
-			toast.success(payload.title || payload.message, {
-				description: payload.title
-					? messageWithSource
-					: `via ${event.pluginId}`,
-				duration,
-			});
-			break;
-		case "warning":
-			toast.warning(payload.title || payload.message, {
-				description: payload.title
-					? messageWithSource
-					: `via ${event.pluginId}`,
-				duration,
-			});
-			break;
-		case "error":
-			toast.error(payload.title || payload.message, {
-				description: payload.title
-					? messageWithSource
-					: `via ${event.pluginId}`,
-				duration,
-			});
-			break;
-		default:
-			toast(payload.title || payload.message, {
-				description: payload.title
-					? messageWithSource
-					: `via ${event.pluginId}`,
-				duration,
-			});
-			break;
-	}
+	pushNotification({
+		title: payload.title,
+		message: payload.message,
+		kind: payload.kind,
+		priority: payload.priority,
+		durationMs: payload.durationMs,
+		route: payload.route,
+		actionLabel: payload.actionLabel,
+		persist: payload.persist,
+		dedupeKey: payload.dedupeKey,
+		source: event.pluginId,
+	});
 }
 
 function emitCustomEvent(event: PluginEventEntry) {
