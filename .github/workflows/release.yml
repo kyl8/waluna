@@ -98,21 +98,13 @@ jobs:
           $stageDir = Join-Path "target/release/bundle" $portableName
           $zipPath = Join-Path "target/release/bundle" "$portableName.zip"
           if (Test-Path $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path $stageDir, (Join-Path $stageDir "mpv"), (Join-Path $stageDir "sources"), (Join-Path $stageDir "plugins") | Out-Null
+          New-Item -ItemType Directory -Force -Path $stageDir, (Join-Path $stageDir "mpv") | Out-Null
 
           Copy-Item -Force "target/release/waluna-desktop.exe" (Join-Path $stageDir "Waluna.exe")
           Copy-Item -Force "core/config.toml" $stageDir
           Copy-Item -Force "THIRD_PARTY.md" $stageDir
           Copy-Item -Force "target/bundle-runtime/libmpv-2.dll" (Join-Path $stageDir "mpv/libmpv-2.dll")
           Copy-Item -Force "target/bundle-runtime/LICENSE.LGPL" (Join-Path $stageDir "mpv/LICENSE.LGPL")
-          Copy-Item -Force "core/bundled/sources/index.json" (Join-Path $stageDir "sources/index.json")
-
-          foreach ($plugin in @("discord-rpc", "cr_avatars", "cr_banners", "custom-cursors")) {
-            $src = Join-Path "core/bundled/plugins" $plugin
-            if (Test-Path $src) {
-              Copy-Item -Recurse -Force $src (Join-Path $stageDir "plugins/$plugin")
-            }
-          }
 
           if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
           Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
