@@ -41,17 +41,48 @@ jobs:
         working-directory: apps/desktop/ui
         run: npm ci
 
+      - name: Build frontend
+        working-directory: apps/desktop/ui
+        run: npm run build
+
+      - name: Download libmpv runtime (v0.42.0 LGPL x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zipPath = Join-Path $env:RUNNER_TEMP "libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "libmpv-extract"
+          $destDir = "target/bundle-runtime"
+          New-Item -ItemType Directory -Force -Path $destDir, $extractDir | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $dll = Get-ChildItem -Path $extractDir -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) {
+            throw "libmpv-2.dll not found inside archive."
+          }
+          Copy-Item -Force $dll.FullName (Join-Path $destDir "libmpv-2.dll")
+          $lic = Get-ChildItem -Path $extractDir -Recurse -File | Where-Object { $_.Name -match "^LICENSE(\.LGPL)?$|^COPYING" } | Select-Object -First 1
+          if ($lic) {
+            Copy-Item -Force $lic.FullName (Join-Path $destDir "LICENSE.LGPL")
+          } else {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/mpv-player/mpv/v0.42.0/LICENSE.LGPL" -OutFile (Join-Path $destDir "LICENSE.LGPL")
+          }
+          '{"build":{"beforeBuildCommand":""}}' | Set-Content -Encoding utf8NoBOM "target/ci-tauri.conf.json"
+          Get-ChildItem $destDir | Select-Object Name, Length
+
       - name: Build, sign and publish Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_APP_PATH: ${{ github.workspace }}
+          TAURI_FRONTEND_PATH: ${{ github.workspace }}\apps\desktop\ui
         with:
           projectPath: .
+          tauriScript: node apps/desktop/ui/scripts/desktop.mjs
           tagName: ${{ github.ref_name }}
           releaseName: "Waluna ${{ github.ref_name }}"
-          releaseBody: "Atualização automática assinada do Waluna Desktop. O arquivo `latest.json` é publicado junto com os instaladores."
+          releaseBody: "Atualização do Waluna Desktop (Windows x64) com instalador `.exe` e auto-updater (`latest.json`)."
           releaseDraft: true
           prerelease: true
-          args: ${{ matrix.args }}
+          args: --bundles nsis --config target/ci-tauri.conf.json

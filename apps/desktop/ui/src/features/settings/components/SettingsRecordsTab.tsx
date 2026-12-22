@@ -108,7 +108,7 @@ function DevDebugSettingsCard() {
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<h3 className="text-xs font-semibold text-zinc-100">
-						Debug Mode (DEV · F3+M)
+						Debug Mode (DEV)
 					</h3>
 					<p className="mt-0.5 text-[11px] text-zinc-500">
 						HUD de sistema e drawer de diagnóstico (Ctrl+Shift+D).

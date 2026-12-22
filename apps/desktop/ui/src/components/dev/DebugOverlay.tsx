@@ -142,7 +142,8 @@ function DebugOverlayInner() {
 	const [copied, setCopied] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
 
-	const f3DownRef = useRef(false);
+	const cheatBufferRef = useRef("");
+	const cheatResetTimerRef = useRef<number | null>(null);
 	const pingSentRef = useRef<Map<string, number>>(new Map());
 
 	// Capture runtime frontend errors while in DEV.
@@ -150,22 +151,18 @@ function DebugOverlayInner() {
 		installFrontendErrorCapture();
 	}, []);
 
-	// Secret chord F3+M to toggle Debug Mode, Ctrl+Shift+D to toggle Drawer when enabled.
+	// GTA-style secret cheat code "mariana momozi" to toggle Debug Mode,
+	// Ctrl+Shift+D to toggle Drawer when enabled.
 	useEffect(() => {
+		const SECRET_CODE = "mariana momozi";
+		const clearCheatBuffer = () => {
+			cheatBufferRef.current = "";
+			if (cheatResetTimerRef.current !== null) {
+				window.clearTimeout(cheatResetTimerRef.current);
+				cheatResetTimerRef.current = null;
+			}
+		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.code === "F3" || event.key === "F3") {
-				f3DownRef.current = true;
-				return;
-			}
-			if (
-				f3DownRef.current &&
-				(event.code === "KeyM" || event.key.toLowerCase() === "m")
-			) {
-				event.preventDefault();
-				const next = toggleDebugMode();
-				toast.message(next ? "Debug Mode ativado" : "Debug Mode desativado");
-				return;
-			}
 			if (
 				event.ctrlKey &&
 				event.shiftKey &&
@@ -176,22 +173,49 @@ function DebugOverlayInner() {
 					event.preventDefault();
 					toggleDebugDrawer();
 				}
+				return;
 			}
-		};
-		const onKeyUp = (event: KeyboardEvent) => {
-			if (event.code === "F3" || event.key === "F3") {
-				f3DownRef.current = false;
+			if (event.ctrlKey || event.metaKey || event.altKey) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target &&
+				(target.tagName === "INPUT" ||
+					target.tagName === "TEXTAREA" ||
+					target.isContentEditable)
+			) {
+				return;
 			}
+			if (event.key.length !== 1) return;
+			const nextChar = event.key.toLowerCase();
+			let buf = cheatBufferRef.current + nextChar;
+			// Keep the longest suffix matching the start of SECRET_CODE so stray
+			// keys before the code don't block triggering it.
+			while (buf.length > 0 && !SECRET_CODE.startsWith(buf)) {
+				buf = buf.slice(1);
+			}
+			cheatBufferRef.current = buf;
+			if (cheatResetTimerRef.current !== null) {
+				window.clearTimeout(cheatResetTimerRef.current);
+			}
+			if (buf === SECRET_CODE) {
+				clearCheatBuffer();
+				const next = toggleDebugMode();
+				toast.message(next ? "Debug Mode ativado" : "Debug Mode desativado");
+				return;
+			}
+			cheatResetTimerRef.current = window.setTimeout(() => {
+				cheatBufferRef.current = "";
+				cheatResetTimerRef.current = null;
+			}, 3000);
 		};
 		const onBlur = () => {
-			f3DownRef.current = false;
+			clearCheatBuffer();
 		};
 		window.addEventListener("keydown", onKeyDown);
-		window.addEventListener("keyup", onKeyUp);
 		window.addEventListener("blur", onBlur);
 		return () => {
+			clearCheatBuffer();
 			window.removeEventListener("keydown", onKeyDown);
-			window.removeEventListener("keyup", onKeyUp);
 			window.removeEventListener("blur", onBlur);
 		};
 	}, [debug.enabled]);
@@ -464,7 +488,7 @@ function DebugOverlayInner() {
 							Debug
 						</h2>
 						<span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-							DEV · F3+M
+							DEV
 						</span>
 					</div>
 					<div className="flex shrink-0 items-center gap-1.5">
