@@ -58,7 +58,7 @@ export function DesktopHomeScreen() {
 	);
 
 	return (
-		<div className="min-h-screen bg-zinc-950 pb-28 text-zinc-100 transition-colors duration-500 animate-in fade-in font-sans selection:bg-white/15">
+		<div className="min-h-screen bg-zinc-950 pb-28 text-zinc-100 font-sans selection:bg-white/15">
 			<HeroCarousel
 				animes={home.carouselAnimes}
 				isLoading={home.trendingIsLoading || home.seasonIsLoading}
@@ -98,10 +98,11 @@ export function DesktopHomeScreen() {
 				<SectionErrorBoundary>
 					<GenreBrowseSection excludedItems={genreExclusions} />
 				</SectionErrorBoundary>
-				<SectionErrorBoundary>
-					<RandomAnimeCta />
-				</SectionErrorBoundary>
 			</div>
+
+			<SectionErrorBoundary>
+				<RandomAnimeCta />
+			</SectionErrorBoundary>
 		</div>
 	);
 }

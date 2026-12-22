@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import {
 	Activity,
@@ -6,6 +7,9 @@ import {
 	Copy,
 	Download,
 	FolderOpen,
+	Gauge,
+	Maximize2,
+	Minimize2,
 	RefreshCw,
 	Trash2,
 	Wrench,
@@ -28,6 +32,10 @@ import {
 	toggleDebugMode,
 	useDebugModeState,
 } from "@/lib/debug-mode";
+import {
+	getAppearancePreferences,
+	updateAppearancePreferences,
+} from "@/lib/settings";
 import { openPreviewUpdatePrompt } from "@/lib/updater";
 import { cn } from "@/lib/utils";
 import { walunaSocket } from "@/lib/waluna-socket";
@@ -48,9 +56,14 @@ import { openStoragePathFn } from "@/server/settings";
 import { openSetupWizard } from "@/server/setup";
 import { getApiUrl, rustFetch } from "@/server/utils";
 
-type DrawerTab = "logs" | "profiler" | "system" | "actions";
+type DrawerTab = "perf" | "logs" | "profiler" | "system" | "actions";
 
 const MAX_BACKEND_LOGS = 300;
+const MAX_SPARK_SAMPLES = 60;
+const MAX_DROP_EVENTS = 50;
+const MAX_ROUTE_TIMINGS = 20;
+const MAX_LONG_TASKS = 30;
+
 const MODULE_FILTERS = [
 	"all",
 	"sources",
@@ -70,6 +83,61 @@ interface PerformanceWithMemory extends Performance {
 		totalJSHeapSize: number;
 	};
 }
+
+interface FpsDropEvent {
+	id: number;
+	timestamp: string;
+	route: string;
+	fromFps: number;
+	toFps: number;
+	worstFrameMs: number;
+	cause: "route" | "longtask" | "frame";
+}
+
+interface RouteTiming {
+	id: number;
+	timestamp: string;
+	from: string;
+	to: string;
+	durationMs: number;
+	minFps: number;
+}
+
+interface LongTaskEntry {
+	id: number;
+	timestamp: string;
+	durationMs: number;
+	route: string;
+	name: string;
+}
+
+interface PerfSnapshot {
+	fps: number;
+	avgFps: number;
+	minFps: number;
+	baselineFps: number;
+	worstFrameMs: number;
+	droppedFrames: number;
+	jsHeapMb: number | null;
+	samples: number[];
+	drops: FpsDropEvent[];
+	routeTimings: RouteTiming[];
+	longTasks: LongTaskEntry[];
+}
+
+const INITIAL_PERF: PerfSnapshot = {
+	fps: 0,
+	avgFps: 0,
+	minFps: 0,
+	baselineFps: 60,
+	worstFrameMs: 0,
+	droppedFrames: 0,
+	jsHeapMb: null,
+	samples: [],
+	drops: [],
+	routeTimings: [],
+	longTasks: [],
+};
 
 function getActiveProfileIdSafe(): string {
 	if (typeof window === "undefined") return "default";
@@ -122,12 +190,425 @@ export default function DebugOverlay() {
 	return <DebugOverlayInner />;
 }
 
+/**
+ * Lightweight FPS + drop detector kept outside the drawer table trees so
+ * ticking FPS never causes expensive re-renders.
+ */
+function usePerfTelemetry(enabled: boolean, pathname: string) {
+	const [perf, setPerf] = useState<PerfSnapshot>(INITIAL_PERF);
+	const routeRef = useRef(pathname);
+	const lastRouteChangeAtRef = useRef(0);
+	const lastLongTaskAtRef = useRef(0);
+	const seqRef = useRef(1);
+	const pendingRouteRef = useRef<{
+		from: string;
+		to: string;
+		startedAt: number;
+		minFps: number;
+	} | null>(null);
+	const statsRef = useRef({
+		samples: [] as number[],
+		drops: [] as FpsDropEvent[],
+		routeTimings: [] as RouteTiming[],
+		longTasks: [] as LongTaskEntry[],
+		droppedFrames: 0,
+		minFps: Infinity,
+		baselineFps: 60,
+		worstFrameMs: 0,
+		lastFps: 0,
+	});
+
+	const resetPerf = useCallback(() => {
+		statsRef.current = {
+			samples: [],
+			drops: [],
+			routeTimings: [],
+			longTasks: [],
+			droppedFrames: 0,
+			minFps: Infinity,
+			baselineFps: statsRef.current.baselineFps,
+			worstFrameMs: 0,
+			lastFps: 0,
+		};
+		setPerf({ ...INITIAL_PERF, baselineFps: statsRef.current.baselineFps });
+	}, []);
+
+	// Track route transitions (start -> double rAF painted frame).
+	useEffect(() => {
+		if (!enabled) {
+			routeRef.current = pathname;
+			return;
+		}
+		if (routeRef.current === pathname) return;
+		const from = routeRef.current;
+		routeRef.current = pathname;
+		const now = performance.now();
+		lastRouteChangeAtRef.current = now;
+		pendingRouteRef.current = {
+			from,
+			to: pathname,
+			startedAt: now,
+			minFps: statsRef.current.lastFps || 0,
+		};
+
+		let cancelled = false;
+		let raf2 = 0;
+		const raf1 = window.requestAnimationFrame(() => {
+			raf2 = window.requestAnimationFrame(() => {
+				if (cancelled || !pendingRouteRef.current) return;
+				const pending = pendingRouteRef.current;
+				pendingRouteRef.current = null;
+				const entry: RouteTiming = {
+					id: seqRef.current++,
+					timestamp: new Date().toISOString(),
+					from: pending.from,
+					to: pending.to,
+					durationMs: Math.round(performance.now() - pending.startedAt),
+					minFps: pending.minFps,
+				};
+				statsRef.current.routeTimings = [
+					entry,
+					...statsRef.current.routeTimings,
+				].slice(0, MAX_ROUTE_TIMINGS);
+			});
+		});
+		return () => {
+			cancelled = true;
+			window.cancelAnimationFrame(raf1);
+			if (raf2) window.cancelAnimationFrame(raf2);
+		};
+	}, [enabled, pathname]);
+
+	// Observe JS main-thread long tasks (> 50ms).
+	useEffect(() => {
+		if (!enabled || typeof PerformanceObserver === "undefined") return;
+		let observer: PerformanceObserver | null = null;
+		try {
+			observer = new PerformanceObserver((list) => {
+				for (const entry of list.getEntries()) {
+					lastLongTaskAtRef.current = performance.now();
+					const item: LongTaskEntry = {
+						id: seqRef.current++,
+						timestamp: new Date().toISOString(),
+						durationMs: Math.round(entry.duration),
+						route: routeRef.current,
+						name: entry.name || "self",
+					};
+					statsRef.current.longTasks = [
+						item,
+						...statsRef.current.longTasks,
+					].slice(0, MAX_LONG_TASKS);
+				}
+			});
+			observer.observe({ entryTypes: ["longtask"] });
+		} catch {
+			return;
+		}
+		return () => observer?.disconnect();
+	}, [enabled]);
+
+	// Sample frames and detect drops relative to the detected monitor refresh rate.
+	useEffect(() => {
+		if (!enabled) return;
+		let raf = 0;
+		let frames = 0;
+		let windowStart = performance.now();
+		let prevFrame = windowStart;
+		let windowWorstMs = 0;
+		const frameDeltas: number[] = [];
+
+		const tick = (now: number) => {
+			const delta = now - prevFrame;
+			prevFrame = now;
+			frames += 1;
+			if (delta > windowWorstMs && delta < 5000) windowWorstMs = delta;
+			if (delta > 0 && delta < 200) frameDeltas.push(delta);
+
+			const st = statsRef.current;
+			const targetBudgetMs = 1000 / Math.max(60, st.baselineFps);
+			if (delta > targetBudgetMs * 1.9 && delta < 5000) {
+				st.droppedFrames += 1;
+			}
+			if (delta > st.worstFrameMs && delta < 5000) {
+				st.worstFrameMs = delta;
+			}
+
+			const elapsed = now - windowStart;
+			if (elapsed >= 350) {
+				const fps = Math.round((frames * 1000) / elapsed);
+				const prevFps = st.lastFps || fps;
+				st.lastFps = fps;
+
+				// Estimate monitor baseline from recent fast frames (handles 60/120/144/180Hz).
+				if (frameDeltas.length >= 12) {
+					const sorted = [...frameDeltas].sort((a, b) => a - b);
+					const p25 = sorted[Math.floor(sorted.length * 0.25)];
+					if (p25 > 0) {
+						const est = Math.round(1000 / p25);
+						const snapped =
+							est >= 165 ? 180 : est >= 135 ? 144 : est >= 105 ? 120 : 60;
+						if (snapped > st.baselineFps) st.baselineFps = snapped;
+					}
+					frameDeltas.length = 0;
+				}
+
+				st.samples = [...st.samples, fps].slice(-MAX_SPARK_SAMPLES);
+				if (fps > 0 && fps < st.minFps) st.minFps = fps;
+				if (
+					pendingRouteRef.current &&
+					fps > 0 &&
+					(pendingRouteRef.current.minFps === 0 ||
+						fps < pendingRouteRef.current.minFps)
+				) {
+					pendingRouteRef.current.minFps = fps;
+				}
+
+				const dropThreshold = Math.round(st.baselineFps * 0.82);
+				const bigDrop =
+					st.samples.length > 3 &&
+					fps > 0 &&
+					fps < dropThreshold &&
+					prevFps - fps >= Math.max(12, Math.round(st.baselineFps * 0.12));
+
+				if (bigDrop) {
+					const cause: FpsDropEvent["cause"] =
+						now - lastRouteChangeAtRef.current < 850
+							? "route"
+							: now - lastLongTaskAtRef.current < 700
+								? "longtask"
+								: "frame";
+					const evt: FpsDropEvent = {
+						id: seqRef.current++,
+						timestamp: new Date().toISOString(),
+						route: routeRef.current,
+						fromFps: prevFps,
+						toFps: fps,
+						worstFrameMs: Math.round(windowWorstMs * 10) / 10,
+						cause,
+					};
+					st.drops = [evt, ...st.drops].slice(0, MAX_DROP_EVENTS);
+				}
+
+				const sum = st.samples.reduce((acc, v) => acc + v, 0);
+				const avgFps =
+					st.samples.length > 0 ? Math.round(sum / st.samples.length) : fps;
+				const mem = (performance as PerformanceWithMemory).memory;
+				const jsHeapMb =
+					mem && Number.isFinite(mem.usedJSHeapSize)
+						? Math.round(mem.usedJSHeapSize / (1024 * 1024))
+						: null;
+
+				setPerf({
+					fps,
+					avgFps,
+					minFps: Number.isFinite(st.minFps) ? st.minFps : fps,
+					baselineFps: st.baselineFps,
+					worstFrameMs: Math.round(st.worstFrameMs * 10) / 10,
+					droppedFrames: st.droppedFrames,
+					jsHeapMb,
+					samples: st.samples,
+					drops: st.drops,
+					routeTimings: st.routeTimings,
+					longTasks: st.longTasks,
+				});
+
+				frames = 0;
+				windowWorstMs = 0;
+				windowStart = now;
+			}
+
+			raf = window.requestAnimationFrame(tick);
+		};
+		raf = window.requestAnimationFrame(tick);
+		return () => window.cancelAnimationFrame(raf);
+	}, [enabled]);
+
+	return { perf, resetPerf };
+}
+
+function FpsSparkline({
+	samples,
+	baseline,
+	width = 76,
+	height = 20,
+}: {
+	samples: number[];
+	baseline: number;
+	width?: number;
+	height?: number;
+}) {
+	if (samples.length < 2) {
+		return (
+			<svg width={width} height={height} className="opacity-30" aria-hidden="true">
+				<line
+					x1={0}
+					y1={height / 2}
+					x2={width}
+					y2={height / 2}
+					stroke="currentColor"
+					strokeWidth={1}
+				/>
+			</svg>
+		);
+	}
+	const max = Math.max(baseline, ...samples, 60);
+	const points = samples
+		.map((val, i) => {
+			const x = (i / (MAX_SPARK_SAMPLES - 1)) * width;
+			const y = height - Math.min(1, Math.max(0, val / max)) * (height - 2) - 1;
+			return `${x.toFixed(1)},${y.toFixed(1)}`;
+		})
+		.join(" ");
+	const latest = samples[samples.length - 1] ?? 0;
+	const stroke =
+		latest < baseline * 0.65
+			? "#f87171"
+			: latest < baseline * 0.85
+				? "#fbbf24"
+				: "#a1a1aa";
+
+	return (
+		<svg
+			width={width}
+			height={height}
+			viewBox={`0 0 ${width} ${height}`}
+			className="overflow-visible"
+			aria-hidden="true"
+		>
+			<polyline
+				points={points}
+				fill="none"
+				stroke={stroke}
+				strokeWidth={1.35}
+				strokeLinejoin="round"
+				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
+
+function DebugHud({
+	perf,
+	metrics,
+	wsStatus,
+	wsPingMs,
+	pathname,
+	drawerOpen,
+	onToggleDrawer,
+}: {
+	perf: PerfSnapshot;
+	metrics: DebugMetrics | null;
+	wsStatus: string;
+	wsPingMs: number | null;
+	pathname: string;
+	drawerOpen: boolean;
+	onToggleDrawer: () => void;
+}) {
+	const [expanded, setExpanded] = useState(false);
+	const rustRamMb =
+		metrics && metrics.memoryBytes > 0
+			? Math.round(metrics.memoryBytes / (1024 * 1024))
+			: null;
+	const fpsTone =
+		perf.fps > 0 && perf.fps < perf.baselineFps * 0.65
+			? "text-red-400"
+			: perf.fps > 0 && perf.fps < perf.baselineFps * 0.85
+				? "text-amber-300"
+				: "text-zinc-100";
+	const lastRoute = perf.routeTimings[0];
+
+	return (
+		<div
+			className="fixed bottom-4 left-4 z-[9990] flex flex-col gap-1.5 rounded-2xl bg-[#0b0b0e]/92 px-3 py-1.5 font-mono text-[11px] text-zinc-300 shadow-xl ring-1 ring-white/[0.08]"
+			style={{ transform: "translate3d(0,0,0)" }}
+		>
+			<div className="flex items-center gap-2.5">
+				<span
+					className={cn(
+						"size-1.5 shrink-0 rounded-full",
+						wsStatus === "connected" ? "bg-emerald-400" : "bg-amber-400",
+					)}
+					title={`WebSocket: ${wsStatus}`}
+				/>
+				<span className={cn("tabular-nums font-medium", fpsTone)}>
+					{perf.fps} FPS
+				</span>
+				{expanded && (
+					<FpsSparkline
+						samples={perf.samples}
+						baseline={perf.baselineFps}
+						width={64}
+						height={16}
+					/>
+				)}
+				{perf.drops.length > 0 && (
+					<span
+						className="tabular-nums text-amber-300/90"
+						title="Quedas de FPS detectadas"
+					>
+						{perf.drops.length}↓
+					</span>
+				)}
+				{perf.jsHeapMb != null && (
+					<span className="tabular-nums text-zinc-400">
+						JS {perf.jsHeapMb}M
+					</span>
+				)}
+				{rustRamMb != null && (
+					<span className="tabular-nums text-zinc-400">RS {rustRamMb}M</span>
+				)}
+				{wsPingMs != null && (
+					<span className="tabular-nums text-zinc-400">{wsPingMs}ms</span>
+				)}
+				<span className="max-w-[110px] truncate text-zinc-500">
+					{pathname}
+				</span>
+				<button
+					type="button"
+					onClick={() => setExpanded((v) => !v)}
+					className="inline-flex size-5 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400 transition-colors hover:bg-white/[0.12] hover:text-zinc-100"
+					title={expanded ? "Compactar HUD" : "Expandir HUD"}
+				>
+					{expanded ? (
+						<Minimize2 className="size-2.5" />
+					) : (
+						<Maximize2 className="size-2.5" />
+					)}
+				</button>
+				<button
+					type="button"
+					onClick={onToggleDrawer}
+					className="inline-flex h-5 items-center gap-1 rounded-full bg-white/[0.08] px-2 font-sans text-[10px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.14]"
+					title="Abrir Drawer de Debug (Ctrl+Shift+D)"
+				>
+					<Bug className="size-3" />
+					<span>{drawerOpen ? "Fechar" : "Debug"}</span>
+				</button>
+			</div>
+
+			{expanded && (
+				<div className="flex items-center gap-3 border-t border-white/[0.06] pt-1 text-[10px] text-zinc-400 tabular-nums">
+					<span>avg {perf.avgFps}</span>
+					<span>min {perf.minFps}</span>
+					<span>base {perf.baselineFps}Hz</span>
+					<span>worst {perf.worstFrameMs}ms</span>
+					<span>drop {perf.droppedFrames}f</span>
+					{lastRoute && (
+						<span className="truncate text-zinc-300">
+							{lastRoute.to} {lastRoute.durationMs}ms
+						</span>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
 function DebugOverlayInner() {
 	const debug = useDebugModeState();
+	const queryClient = useQueryClient();
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
-	const [tab, setTab] = useState<DrawerTab>("logs");
-	const [fps, setFps] = useState(0);
-	const [jsHeapMb, setJsHeapMb] = useState<number | null>(null);
+	const [tab, setTab] = useState<DrawerTab>("perf");
 	const [wsPingMs, setWsPingMs] = useState<number | null>(null);
 	const [wsStatus, setWsStatus] = useState(() => walunaSocket.getStatus());
 
@@ -141,12 +622,23 @@ function DebugOverlayInner() {
 	const [search, setSearch] = useState("");
 	const [copied, setCopied] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
+	const [animationsEnabled, setAnimationsEnabled] = useState(
+		() => getAppearancePreferences().animations,
+	);
+	const [backdropOff, setBackdropOff] = useState(() => {
+		if (typeof document === "undefined") return false;
+		return document.documentElement.dataset.walunaBackdrop === "off";
+	});
+
+	const { perf, resetPerf } = usePerfTelemetry(
+		debug.enabled && (debug.showHud || debug.drawerOpen),
+		pathname,
+	);
 
 	const cheatBufferRef = useRef("");
 	const cheatResetTimerRef = useRef<number | null>(null);
 	const pingSentRef = useRef<Map<string, number>>(new Map());
 
-	// Capture runtime frontend errors while in DEV.
 	useEffect(() => {
 		installFrontendErrorCapture();
 	}, []);
@@ -188,8 +680,6 @@ function DebugOverlayInner() {
 			if (event.key.length !== 1) return;
 			const nextChar = event.key.toLowerCase();
 			let buf = cheatBufferRef.current + nextChar;
-			// Keep the longest suffix matching the start of SECRET_CODE so stray
-			// keys before the code don't block triggering it.
 			while (buf.length > 0 && !SECRET_CODE.startsWith(buf)) {
 				buf = buf.slice(1);
 			}
@@ -208,9 +698,7 @@ function DebugOverlayInner() {
 				cheatResetTimerRef.current = null;
 			}, 3000);
 		};
-		const onBlur = () => {
-			clearCheatBuffer();
-		};
+		const onBlur = () => clearCheatBuffer();
 		window.addEventListener("keydown", onKeyDown);
 		window.addEventListener("blur", onBlur);
 		return () => {
@@ -274,30 +762,6 @@ function DebugOverlayInner() {
 		};
 	}, [debug.enabled]);
 
-	// Lightweight FPS + JS Heap sampler (only active when HUD or Drawer is visible).
-	useEffect(() => {
-		if (!debug.enabled || (!debug.showHud && !debug.drawerOpen)) return;
-		let raf = 0;
-		let frames = 0;
-		let last = performance.now();
-		const tick = (now: number) => {
-			frames += 1;
-			const elapsed = now - last;
-			if (elapsed >= 500) {
-				setFps(Math.round((frames * 1000) / elapsed));
-				const mem = (performance as PerformanceWithMemory).memory;
-				if (mem && Number.isFinite(mem.usedJSHeapSize)) {
-					setJsHeapMb(Math.round(mem.usedJSHeapSize / (1024 * 1024)));
-				}
-				frames = 0;
-				last = now;
-			}
-			raf = window.requestAnimationFrame(tick);
-		};
-		raf = window.requestAnimationFrame(tick);
-		return () => window.cancelAnimationFrame(raf);
-	}, [debug.enabled, debug.showHud, debug.drawerOpen]);
-
 	const refreshMetrics = useCallback(async () => {
 		try {
 			setMetrics(await fetchDebugMetrics());
@@ -314,7 +778,6 @@ function DebugOverlayInner() {
 		}
 	}, []);
 
-	// Poll metrics lightly when HUD or System tab is open.
 	useEffect(() => {
 		if (!debug.enabled) return;
 		if (!debug.showHud && !(debug.drawerOpen && tab === "system")) return;
@@ -373,10 +836,29 @@ function DebugOverlayInner() {
 		}
 	};
 
+	const buildFullReport = async () => {
+		const backend = await fetchDebugReport();
+		return {
+			...backend,
+			frontendPerf: {
+				fps: perf.fps,
+				avgFps: perf.avgFps,
+				minFps: perf.minFps,
+				baselineFps: perf.baselineFps,
+				worstFrameMs: perf.worstFrameMs,
+				droppedFrames: perf.droppedFrames,
+				jsHeapMb: perf.jsHeapMb,
+				drops: perf.drops,
+				routeTimings: perf.routeTimings,
+				longTasks: perf.longTasks,
+			},
+		};
+	};
+
 	const handleCopyReport = async () => {
 		setBusyAction("copy-report");
 		try {
-			const report = await fetchDebugReport();
+			const report = await buildFullReport();
 			await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
 			setCopied(true);
 			toast.success("Diagnóstico sanitizado copiado");
@@ -391,7 +873,7 @@ function DebugOverlayInner() {
 	const handleExportReport = async () => {
 		setBusyAction("export-report");
 		try {
-			const report = await fetchDebugReport();
+			const report = await buildFullReport();
 			const blob = new Blob([JSON.stringify(report, null, 2)], {
 				type: "application/json",
 			});
@@ -417,7 +899,7 @@ function DebugOverlayInner() {
 		try {
 			await clearDebugLogs();
 		} catch {
-			// keep UI cleared even if backend call fails
+			// keep UI cleared
 		}
 	};
 
@@ -425,56 +907,36 @@ function DebugOverlayInner() {
 		await openStoragePathFn({ data: { kind } });
 	};
 
-	if (!debug.enabled) return null;
+	const queryCacheStats = useMemo(() => {
+		if (!debug.drawerOpen || tab !== "system") return null;
+		const all = queryClient.getQueryCache().getAll();
+		return {
+			total: all.length,
+			fetching: all.filter((q) => q.state.fetchStatus === "fetching").length,
+			stale: all.filter((q) => q.isStale()).length,
+		};
+	}, [debug.drawerOpen, tab, queryClient]);
 
-	const rustRamMb =
-		metrics && metrics.memoryBytes > 0
-			? Math.round(metrics.memoryBytes / (1024 * 1024))
-			: null;
+	if (!debug.enabled) return null;
 
 	return (
 		<>
 			{debug.showHud && (
-				<div
-					className="fixed bottom-4 left-4 z-[9990] flex items-center gap-2.5 rounded-full bg-zinc-950/90 px-3 py-1.5 font-mono text-[11px] text-zinc-300 shadow-lg ring-1 ring-white/[0.08]"
-					style={{ transform: "translate3d(0,0,0)" }}
-				>
-					<span
-						className={cn(
-							"size-1.5 shrink-0 rounded-full",
-							wsStatus === "connected" ? "bg-emerald-400" : "bg-amber-400",
-						)}
-						title={`WebSocket: ${wsStatus}`}
-					/>
-					<span className="tabular-nums text-zinc-100">{fps} FPS</span>
-					{jsHeapMb != null && (
-						<span className="tabular-nums text-zinc-400">JS {jsHeapMb}M</span>
-					)}
-					{rustRamMb != null && (
-						<span className="tabular-nums text-zinc-400">RS {rustRamMb}M</span>
-					)}
-					{wsPingMs != null && (
-						<span className="tabular-nums text-zinc-400">{wsPingMs}ms</span>
-					)}
-					<span className="max-w-[120px] truncate text-zinc-500">
-						{pathname}
-					</span>
-					<button
-						type="button"
-						onClick={() => setDebugDrawerOpen(!debug.drawerOpen)}
-						className="inline-flex h-5 items-center gap-1 rounded-full bg-white/[0.08] px-2 text-[10px] font-sans font-medium text-zinc-100 transition-colors hover:bg-white/[0.14]"
-						title="Abrir Drawer de Debug (Ctrl+Shift+D)"
-					>
-						<Bug className="size-3" />
-						<span>Debug</span>
-					</button>
-				</div>
+				<DebugHud
+					perf={perf}
+					metrics={metrics}
+					wsStatus={wsStatus}
+					wsPingMs={wsPingMs}
+					pathname={pathname}
+					drawerOpen={debug.drawerOpen}
+					onToggleDrawer={() => setDebugDrawerOpen(!debug.drawerOpen)}
+				/>
 			)}
 
 			<div
 				aria-hidden={!debug.drawerOpen}
 				className={cn(
-					"fixed inset-y-0 right-0 z-[9995] flex w-full max-w-[540px] flex-col bg-[#0c0c0f]/95 text-zinc-100 shadow-2xl ring-1 ring-white/[0.07] transition-transform duration-200 ease-out",
+					"fixed inset-y-0 right-0 z-[9995] flex w-full max-w-[560px] flex-col bg-[#0c0c0f]/96 text-zinc-100 shadow-2xl ring-1 ring-white/[0.07] transition-transform duration-200 ease-out",
 					debug.drawerOpen
 						? "pointer-events-auto translate-x-0"
 						: "pointer-events-none translate-x-full",
@@ -526,12 +988,13 @@ function DebugOverlayInner() {
 				</div>
 
 				<div className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2">
-					<div className="flex items-center gap-1">
+					<div className="flex items-center gap-1 overflow-x-auto">
 						{(
 							[
+								["perf", "Perf", Gauge],
 								["logs", "Logs", Bug],
 								["profiler", "Profiler", Activity],
-								["system", "Sistema & Cache", RefreshCw],
+								["system", "Sistema", RefreshCw],
 								["actions", "Ações", Wrench],
 							] as const
 						).map(([id, label, Icon]) => {
@@ -542,7 +1005,7 @@ function DebugOverlayInner() {
 									type="button"
 									onClick={() => setTab(id)}
 									className={cn(
-										"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+										"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
 										active
 											? "bg-white/[0.12] text-zinc-100"
 											: "text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-200",
@@ -554,7 +1017,7 @@ function DebugOverlayInner() {
 							);
 						})}
 					</div>
-					<label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+					<label className="flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-400">
 						<span>HUD</span>
 						<Switch
 							aria-label="Mostrar HUD de FPS e sistema"
@@ -565,6 +1028,144 @@ function DebugOverlayInner() {
 				</div>
 
 				<div className="min-h-0 flex-1 overflow-y-auto p-4">
+					{tab === "perf" && (
+						<div className="space-y-4">
+							<div className="flex items-center justify-between">
+								<span className="text-xs text-zinc-400">
+									Monitoramento em tempo real · {perf.baselineFps}Hz
+								</span>
+								<button
+									type="button"
+									onClick={resetPerf}
+									className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 text-xs text-zinc-300 hover:bg-white/[0.12]"
+								>
+									<Trash2 className="size-3" />
+									<span>Zerar</span>
+								</button>
+							</div>
+
+							<div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+								<MetricCard label="FPS" value={`${perf.fps}`} />
+								<MetricCard label="Média" value={`${perf.avgFps}`} />
+								<MetricCard label="Mín" value={`${perf.minFps}`} />
+								<MetricCard label="Pior" value={`${perf.worstFrameMs}ms`} />
+								<MetricCard label="Drops" value={`${perf.droppedFrames}f`} />
+							</div>
+
+							<div className="rounded-xl bg-black/45 p-3">
+								<FpsSparkline
+									samples={perf.samples}
+									baseline={perf.baselineFps}
+									width={490}
+									height={56}
+								/>
+							</div>
+
+							<div className="space-y-2">
+								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+									Quedas de FPS ({perf.drops.length})
+								</p>
+								<div className="max-h-44 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
+									{perf.drops.length === 0 ? (
+										<p className="py-5 text-center font-sans text-xs text-zinc-500">
+											Nenhuma queda brusca detectada.
+										</p>
+									) : (
+										perf.drops.map((d) => (
+											<div
+												key={d.id}
+												className="flex items-center justify-between gap-2 rounded-md px-2 py-1 hover:bg-white/[0.04]"
+											>
+												<div className="flex min-w-0 items-center gap-2">
+													<span className="shrink-0 text-zinc-600 tabular-nums">
+														{formatTime(d.timestamp)}
+													</span>
+													<span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] uppercase text-amber-300">
+														{d.cause}
+													</span>
+													<span className="truncate text-zinc-400">
+														{d.route}
+													</span>
+												</div>
+												<div className="shrink-0 tabular-nums">
+													<span className="text-zinc-500">{d.fromFps}</span>
+													<span className="mx-1 text-zinc-600">→</span>
+													<span className="text-red-400">{d.toFps}</span>
+													<span className="ml-2 text-zinc-500">
+														{d.worstFrameMs}ms
+													</span>
+												</div>
+											</div>
+										))
+									)}
+								</div>
+							</div>
+
+							<div className="space-y-2">
+								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+									Trocas de página ({perf.routeTimings.length})
+								</p>
+								<div className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
+									{perf.routeTimings.length === 0 ? (
+										<p className="py-4 text-center font-sans text-xs text-zinc-500">
+											Troque de rota para medir.
+										</p>
+									) : (
+										perf.routeTimings.map((rt) => (
+											<div
+												key={rt.id}
+												className="flex items-center justify-between gap-2 rounded-md px-2 py-1 hover:bg-white/[0.04]"
+											>
+												<span className="truncate text-zinc-300">
+													{rt.from} → {rt.to}
+												</span>
+												<span className="shrink-0 tabular-nums text-zinc-400">
+													<span
+														className={
+															rt.durationMs > 250
+																? "text-amber-300"
+																: "text-zinc-200"
+														}
+													>
+														{rt.durationMs}ms
+													</span>
+													{rt.minFps > 0 && (
+														<span className="ml-2 text-zinc-500">
+															min {rt.minFps}
+														</span>
+													)}
+												</span>
+											</div>
+										))
+									)}
+								</div>
+							</div>
+
+							{perf.longTasks.length > 0 && (
+								<div className="space-y-2">
+									<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+										Long Tasks JS &gt; 50ms ({perf.longTasks.length})
+									</p>
+									<div className="max-h-32 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
+										{perf.longTasks.map((lt) => (
+											<div
+												key={lt.id}
+												className="flex items-center justify-between gap-2 rounded-md px-2 py-1"
+											>
+												<span className="truncate text-zinc-400">
+													{lt.route} ({lt.name})
+												</span>
+												<span className="shrink-0 tabular-nums text-red-400">
+													{lt.durationMs}ms
+												</span>
+											</div>
+										))}
+									</div>
+								</div>
+							)}
+						</div>
+					)}
+
 					{tab === "logs" && (
 						<div className="flex h-full flex-col gap-3">
 							<div className="flex flex-wrap items-center gap-2">
@@ -795,6 +1396,32 @@ function DebugOverlayInner() {
 										/>
 									</div>
 
+									{queryCacheStats && (
+										<div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3.5 text-xs">
+											<div>
+												<p className="font-medium text-zinc-200">
+													React Query Cache
+												</p>
+												<p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
+													{queryCacheStats.total} queries ·{" "}
+													{queryCacheStats.fetching} ativos ·{" "}
+													{queryCacheStats.stale} stale
+												</p>
+											</div>
+											<button
+												type="button"
+												onClick={() => {
+													void queryClient.invalidateQueries();
+													toast.success("Queries invalidadas");
+												}}
+												className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/[0.07] px-3 text-xs font-medium text-zinc-200 hover:bg-white/[0.13]"
+											>
+												<RefreshCw className="size-3" />
+												<span>Invalidar</span>
+											</button>
+										</div>
+									)}
+
 									<div className="rounded-xl bg-white/[0.03] p-3.5">
 										<div className="flex items-center justify-between text-xs">
 											<span className="font-medium text-zinc-200">
@@ -848,107 +1475,161 @@ function DebugOverlayInner() {
 					)}
 
 					{tab === "actions" && (
-						<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-							<ActionTile
-								icon={RefreshCw}
-								label="Recarregar Sources"
-								busy={busyAction === "reload-sources"}
-								onClick={() =>
-									void runAction(
-										"reload-sources",
-										reloadSourcesDebug,
-										"Sources recarregadas",
-									)
-								}
-							/>
-							<ActionTile
-								icon={RefreshCw}
-								label="Recarregar Plugins"
-								busy={busyAction === "reload-plugins"}
-								onClick={() =>
-									void runAction(
-										"reload-plugins",
-										reloadPluginsDebug,
-										"Plugins recarregados",
-									)
-								}
-							/>
-							<ActionTile
-								icon={FolderOpen}
-								label="Abrir pasta de dados"
-								busy={busyAction === "open-data"}
-								onClick={() =>
-									void runAction(
-										"open-data",
-										() => handleOpenDir("data"),
-										"Pasta aberta",
-									)
-								}
-							/>
-							<ActionTile
-								icon={FolderOpen}
-								label="Abrir pasta de logs"
-								busy={busyAction === "open-logs"}
-								onClick={() =>
-									void runAction(
-										"open-logs",
-										() => handleOpenDir("logs"),
-										"Pasta de logs aberta",
-									)
-								}
-							/>
-							<ActionTile
-								icon={Wrench}
-								label="Reabrir Setup Wizard"
-								busy={false}
-								onClick={() => {
-									openSetupWizard();
-									setDebugDrawerOpen(false);
-								}}
-							/>
-							<ActionTile
-								icon={Activity}
-								label="Preview Tela de Update"
-								busy={false}
-								onClick={() => {
-									openPreviewUpdatePrompt();
-									setDebugDrawerOpen(false);
-								}}
-							/>
-							<ActionTile
-								icon={RefreshCw}
-								label="Disparar Sync AniList"
-								busy={busyAction === "sync-anilist"}
-								onClick={() =>
-									void runAction(
-										"sync-anilist",
-										() => triggerAnilistSyncDebug(getActiveProfileIdSafe()),
-										"Sync AniList disparado",
-									)
-								}
-							/>
-							<ActionTile
-								icon={Bug}
-								label="Testar waluna.browser"
-								busy={busyAction === "test-browser"}
-								onClick={() =>
-									void runAction(
-										"test-browser",
-										async () => {
-											const res = await rustFetch(`${getApiUrl()}/debug/metrics`);
-											if (!res.ok) throw new Error(`HTTP ${res.status}`);
-											const json = (await res.json()) as {
-												data?: DebugMetrics;
-											};
-											const browser = json.data?.browser;
-											toast.message(
-												`Browser: ${browser?.backend ?? "none"} (${browser?.available ? "disponível" : "indisponível"})`,
-											);
-										},
-										"Status do browser verificado",
-									)
-								}
-							/>
+						<div className="space-y-4">
+							<div className="space-y-2 rounded-xl bg-white/[0.03] p-3.5">
+								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+									Teste A/B de GPU
+								</p>
+								<div className="flex items-center justify-between text-xs">
+									<span className="text-zinc-200">Animações da interface</span>
+									<Switch
+										aria-label="Alternar animações"
+										checked={animationsEnabled}
+										onCheckedChange={(checked) => {
+											setAnimationsEnabled(checked);
+											updateAppearancePreferences({ animations: checked });
+										}}
+									/>
+								</div>
+								<div className="flex items-center justify-between text-xs">
+									<span className="text-zinc-200">Desativar backdrop-blur</span>
+									<Switch
+										aria-label="Desativar backdrop-blur"
+										checked={backdropOff}
+										onCheckedChange={(checked) => {
+											setBackdropOff(checked);
+											document.documentElement.dataset.walunaBackdrop = checked
+												? "off"
+												: "on";
+										}}
+									/>
+								</div>
+							</div>
+
+							<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+								<ActionTile
+									icon={RefreshCw}
+									label="Recarregar Sources"
+									busy={busyAction === "reload-sources"}
+									onClick={() =>
+										void runAction(
+											"reload-sources",
+											reloadSourcesDebug,
+											"Sources recarregadas",
+										)
+									}
+								/>
+								<ActionTile
+									icon={RefreshCw}
+									label="Recarregar Plugins"
+									busy={busyAction === "reload-plugins"}
+									onClick={() =>
+										void runAction(
+											"reload-plugins",
+											reloadPluginsDebug,
+											"Plugins recarregados",
+										)
+									}
+								/>
+								<ActionTile
+									icon={FolderOpen}
+									label="Abrir pasta de dados"
+									busy={busyAction === "open-data"}
+									onClick={() =>
+										void runAction(
+											"open-data",
+											() => handleOpenDir("data"),
+											"Pasta aberta",
+										)
+									}
+								/>
+								<ActionTile
+									icon={FolderOpen}
+									label="Abrir pasta de logs"
+									busy={busyAction === "open-logs"}
+									onClick={() =>
+										void runAction(
+											"open-logs",
+											() => handleOpenDir("logs"),
+											"Pasta de logs aberta",
+										)
+									}
+								/>
+								<ActionTile
+									icon={Wrench}
+									label="Reabrir Setup Wizard"
+									busy={false}
+									onClick={() => {
+										openSetupWizard();
+										setDebugDrawerOpen(false);
+									}}
+								/>
+								<ActionTile
+									icon={Activity}
+									label="Preview Tela de Update"
+									busy={false}
+									onClick={() => {
+										openPreviewUpdatePrompt();
+										setDebugDrawerOpen(false);
+									}}
+								/>
+								<ActionTile
+									icon={RefreshCw}
+									label="Disparar Sync AniList"
+									busy={busyAction === "sync-anilist"}
+									onClick={() =>
+										void runAction(
+											"sync-anilist",
+											() => triggerAnilistSyncDebug(getActiveProfileIdSafe()),
+											"Sync AniList disparado",
+										)
+									}
+								/>
+								<ActionTile
+									icon={Bug}
+									label="Testar waluna.browser"
+									busy={busyAction === "test-browser"}
+									onClick={() =>
+										void runAction(
+											"test-browser",
+											async () => {
+												const res = await rustFetch(
+													`${getApiUrl()}/debug/metrics`,
+												);
+												if (!res.ok) throw new Error(`HTTP ${res.status}`);
+												const json = (await res.json()) as {
+													data?: DebugMetrics;
+												};
+												const browser = json.data?.browser;
+												toast.message(
+													`Browser: ${browser?.backend ?? "none"} (${browser?.available ? "disponível" : "indisponível"})`,
+												);
+											},
+											"Status do browser verificado",
+										)
+									}
+								/>
+								<ActionTile
+									icon={RefreshCw}
+									label="Invalidar React Query"
+									busy={false}
+									onClick={() => {
+										void queryClient.invalidateQueries();
+										toast.success("Queries invalidadas");
+									}}
+								/>
+								<ActionTile
+									icon={Trash2}
+									label="Resetar Miniplayer Pos"
+									busy={false}
+									onClick={() => {
+										window.localStorage.removeItem(
+											"waluna:miniplayer-position",
+										);
+										toast.success("Posição do miniplayer resetada");
+									}}
+								/>
+							</div>
 						</div>
 					)}
 				</div>
@@ -959,7 +1640,7 @@ function DebugOverlayInner() {
 
 function MetricCard({ label, value }: { label: string; value: string }) {
 	return (
-		<div className="rounded-xl bg-white/[0.03] px-3.5 py-2.5">
+		<div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
 			<p className="text-[10px] uppercase tracking-wider text-zinc-500">
 				{label}
 			</p>
@@ -988,7 +1669,9 @@ function ActionTile({
 			onClick={onClick}
 			className="flex items-center gap-2.5 rounded-xl bg-white/[0.04] px-3.5 py-3 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
 		>
-			<Icon className={cn("size-4 shrink-0 text-zinc-400", busy && "animate-spin")} />
+			<Icon
+				className={cn("size-4 shrink-0 text-zinc-400", busy && "animate-spin")}
+			/>
 			<span className="truncate">{label}</span>
 		</button>
 	);

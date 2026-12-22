@@ -123,6 +123,27 @@ export function BottomBar() {
 		return () => document.removeEventListener("keydown", down);
 	}, []);
 
+	// Warm main route chunks during browser idle time so switching tabs never
+	// stalls on a Suspense boundary or triggers a mid-transition frame drop.
+	useEffect(() => {
+		if (!pluginUiReady) return;
+		const run = () => {
+			void Promise.allSettled([
+				import("@/features/home/components/DesktopHomeScreen"),
+				import("@/features/catalog/components/DesktopCatalogScreen"),
+				import("@/features/library/components/DesktopLibraryScreen"),
+				import("@/features/calendar/components/EpisodeCalendar"),
+				import("@/features/profiles/components/profile-experience"),
+			]);
+		};
+		if (typeof window.requestIdleCallback === "function") {
+			const id = window.requestIdleCallback(run, { timeout: 2500 });
+			return () => window.cancelIdleCallback(id);
+		}
+		const timer = window.setTimeout(run, 1200);
+		return () => window.clearTimeout(timer);
+	}, [pluginUiReady]);
+
 	return (
 		<>
 			<div className="waluna-bottom-dock">
@@ -415,7 +436,7 @@ function DockLink({ active, item }: { active: boolean; item: SidebarItem }) {
 		<Link
 			to={item.path}
 			preload="intent"
-			preloadDelay={250}
+			preloadDelay={40}
 			aria-current={active ? "page" : undefined}
 			aria-label={item.label}
 			className={dockItemClass(active)}

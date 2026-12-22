@@ -1333,18 +1333,18 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
 }
 
 .desktop-route-enter {
-  animation: desktop-route-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: desktop-route-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes desktop-route-enter {
   from {
     opacity: 0;
-    transform: translateY(7px) scale(0.997);
+    transform: translate3d(0, 5px, 0);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1840,17 +1840,16 @@ html[data-waluna-fullscreen="on"] .waluna-desktop-chrome {
 @keyframes waluna-settings-panel-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.992);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .waluna-settings-panel {
-  animation: waluna-settings-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: waluna-settings-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
   backface-visibility: hidden;
 }
 
@@ -1890,8 +1889,7 @@ html[data-waluna-animations="off"] .waluna-settings-tab-pill {
 }
 
 .waluna-catalog-card {
-  animation: waluna-catalog-card-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: waluna-catalog-card-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   backface-visibility: hidden;
   contain: layout paint style;
 }

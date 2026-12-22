@@ -8,7 +8,6 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { getClientApiUrl } from "@/server/utils";
-import { Skeleton } from "./skeleton";
 
 export type OptimizedImageVariant =
 	| "poster"
@@ -184,11 +183,9 @@ export const OptimizedImage = memo(function OptimizedImage({
 				/>
 			)}
 			{showPlaceholder && !loaded && (
-				<Skeleton
-					enableAnimation={nearViewport}
-					className={cn(
-						"waluna-image-placeholder pointer-events-none absolute inset-0 rounded-none",
-					)}
+				<div
+					aria-hidden="true"
+					className="waluna-image-placeholder pointer-events-none absolute inset-0 bg-[#121215]"
 				/>
 			)}
 			{children}

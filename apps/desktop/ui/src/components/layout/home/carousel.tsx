@@ -329,7 +329,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 						{(score || year || format || genres.length > 0) && (
 							<div className="mt-3.5 flex min-h-6 flex-wrap items-center gap-2 text-xs font-medium leading-none tabular-nums text-zinc-300">
 								{score && (
-									<span className="inline-flex h-6 items-center gap-1 rounded-lg bg-white/[0.09] px-2 font-semibold text-white backdrop-blur-sm">
+									<span className="inline-flex h-6 items-center gap-1 rounded-lg bg-black/45 px-2 font-semibold text-white">
 										<Star className="size-3 fill-current" aria-hidden="true" />
 										<span className="sr-only">Nota </span>
 										{score}
@@ -337,7 +337,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 								)}
 								{year && (
 									<span
-										className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2 text-zinc-200 backdrop-blur-sm"
+										className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-black/40 px-2 text-zinc-200"
 										title={`Ano de lançamento: ${year}`}
 									>
 										<CalendarDays className="size-3.5 text-zinc-400" aria-hidden="true" />
@@ -347,7 +347,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 								)}
 								{format && (
 									<span
-										className="inline-flex size-6 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 backdrop-blur-sm"
+										className="inline-flex size-6 items-center justify-center rounded-lg bg-black/40 text-zinc-300"
 										role="img"
 										aria-label={`Formato: ${format}`}
 										title={`Formato: ${format}`}
@@ -360,7 +360,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 									return (
 										<span
 											key={genre}
-											className="inline-flex size-6 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 backdrop-blur-sm"
+											className="inline-flex size-6 items-center justify-center rounded-lg bg-black/40 text-zinc-300"
 											role="img"
 											aria-label={genre}
 											title={genre}
