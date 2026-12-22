@@ -22,15 +22,9 @@ import { toast } from "sonner";
 import { ApiKeysSettings } from "@/components/settings/ApiKeysSettings";
 import { MarketplaceSecuritySettings } from "@/components/settings/MarketplaceSecuritySettings";
 import { TorrentProviderSettings } from "@/components/settings/TorrentProviderSettings";
+import { UpdatesSettings } from "@/components/settings/UpdatesSettings";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import {
 	Dialog,
 	DialogContent,
@@ -40,13 +34,6 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRecordsTab } from "@/features/settings/components/SettingsRecordsTab";
 import {
@@ -176,73 +163,75 @@ export function Settings() {
 
 	return (
 		<div className="min-h-screen overflow-x-hidden text-zinc-100">
-			<div className="waluna-page-gutter mx-auto flex w-full max-w-[1040px] flex-col gap-6 py-8">
-				<header className="sources-reveal">
-					<p className="text-xs font-bold uppercase tracking-[0.28em] text-zinc-600">
-						Waluna
-					</p>
-					<h1 className="mt-2 text-2xl font-bold tracking-tight text-zinc-100">
-						Configurações
-					</h1>
-					<p className="mt-1 text-sm text-zinc-500">
-						Somente preferências conectadas ao comportamento real do aplicativo.
-					</p>
+			<div className="waluna-page-gutter mx-auto flex w-full max-w-[1060px] flex-col gap-5 pb-24 pt-9">
+				<header className="sources-reveal flex flex-col items-center">
+					<h1 className="sr-only">Configurações</h1>
+					<img
+						src="/brand/logo.svg"
+						alt="Waluna"
+						draggable={false}
+						className="h-8 w-auto object-contain opacity-95"
+					/>
 				</header>
 
 				<SettingsTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
-				<div className="grid min-w-0 grid-cols-1 gap-5">
+				<div
+					key={activeTab}
+					className="waluna-settings-panel grid min-w-0 grid-cols-1 gap-4"
+				>
 					{activeTab === "appearance" && (
-						<div className="grid min-w-0 grid-cols-1 gap-5">
-							<SettingsSection
-								icon={Palette}
-								title="Aparência"
-								description="Preferências visuais locais desta instalação."
-							>
-								<SelectRow
-									label="Tema"
-									description="Segue o sistema ou força o tema claro/escuro."
-									value={appearance.theme}
-									onChange={(value) => {
-										const theme = toThemePreference(value);
-										setTheme(theme);
-										setAppearance((current) => ({ ...current, theme }));
-									}}
-									options={[
-										["system", "Sistema"],
-										["dark", "Escuro"],
-										["light", "Claro"],
-									]}
-								/>
-								<SwitchRow
-									label="Animações"
-									description="Ativa transições e movimentos da interface."
-									checked={appearance.animations}
-									onChange={(animations) => patchAppearance({ animations })}
-								/>
-								<SwitchRow
-									label="Mostrar barra de rolagem"
-									description="Exibe a scrollbar da janela para permitir arraste manual."
-									checked={appearance.showScrollbars}
-									onChange={(showScrollbars) =>
-										patchAppearance({ showScrollbars })
-									}
-								/>
-								<SelectRow
-									label="Tamanho do texto"
-									description="Ajusta a escala tipográfica global."
-									value={String(appearance.fontScale)}
-									onChange={(fontScale) =>
-										patchAppearance({ fontScale: Number(fontScale) })
-									}
-									options={[
-										["0.95", "95%"],
-										["1", "100%"],
-										["1.05", "105%"],
-										["1.1", "110%"],
-									]}
-								/>
-							</SettingsSection>
+						<div className="grid min-w-0 grid-cols-1 gap-4">
+							<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
+								<UpdatesSettings />
+								<SettingsSection
+									icon={Palette}
+									title="Aparência"
+									description="Preferências visuais locais."
+								>
+									<SelectRow
+										label="Tema"
+										value={appearance.theme}
+										onChange={(value) => {
+											const theme = toThemePreference(value);
+											setTheme(theme);
+											setAppearance((current) => ({ ...current, theme }));
+										}}
+										options={[
+											["system", "Sistema"],
+											["dark", "Escuro"],
+											["light", "Claro"],
+										]}
+									/>
+									<SwitchRow
+										label="Animações"
+										description="Transições e movimentos da interface."
+										checked={appearance.animations}
+										onChange={(animations) => patchAppearance({ animations })}
+									/>
+									<SwitchRow
+										label="Mostrar barra de rolagem"
+										description="Exibe a scrollbar da janela."
+										checked={appearance.showScrollbars}
+										onChange={(showScrollbars) =>
+											patchAppearance({ showScrollbars })
+										}
+									/>
+									<SelectRow
+										label="Tamanho do texto"
+										value={String(appearance.fontScale)}
+										onChange={(fontScale) =>
+											patchAppearance({ fontScale: Number(fontScale) })
+										}
+										options={[
+											["0.95", "95%"],
+											["1", "100%"],
+											["1.05", "105%"],
+											["1.1", "110%"],
+										]}
+									/>
+								</SettingsSection>
+							</div>
 
 							<SettingsSection
 								icon={PanelTop}
@@ -773,27 +762,23 @@ function SettingsSection({
 	children: ReactNode;
 }) {
 	return (
-		<Card className="sources-reveal rounded-xl border-zinc-900 bg-zinc-950/70 py-0 shadow-none">
-			<CardHeader className="border-b border-zinc-900/70 px-5 py-4">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="flex items-center gap-3">
-						<div className="flex size-9 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300">
-							<Icon className="size-4" />
-						</div>
-						<div>
-							<CardTitle className="text-base text-zinc-100">{title}</CardTitle>
-							<CardDescription className="mt-1 text-xs text-zinc-500">
-								{description}
-							</CardDescription>
-						</div>
+		<section className="group/section waluna-settings-section overflow-hidden rounded-2xl bg-white/[0.025]">
+			<div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-5 py-4">
+				<div className="flex items-center gap-3">
+					<div className="flex size-8 items-center justify-center rounded-lg bg-white/[0.05] text-zinc-300 transition-transform duration-200 ease-out group-hover/section:scale-105">
+						<Icon className="size-4" />
 					</div>
-					{headerAction}
+					<div>
+						<h2 className="text-sm font-semibold leading-tight text-zinc-100">
+							{title}
+						</h2>
+						<p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+					</div>
 				</div>
-			</CardHeader>
-			<CardContent className="divide-y divide-zinc-900/70 px-5 py-1">
-				{children}
-			</CardContent>
-		</Card>
+				{headerAction}
+			</div>
+			<div className="divide-y divide-white/[0.05] px-5">{children}</div>
+		</section>
 	);
 }
 
@@ -815,16 +800,14 @@ function CompactToggleCard({
 	return (
 		<div
 			className={cn(
-				"flex items-center justify-between gap-3 rounded-lg border border-zinc-900 bg-zinc-900/35 px-3.5 py-2.5 transition-opacity",
+				"flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3.5 py-2.5 transition-opacity",
 				disabled && "opacity-45",
 			)}
 		>
 			<div className="flex min-w-0 items-center gap-2.5">
 				<Icon className="size-4 shrink-0 text-zinc-400" />
 				<div className="min-w-0">
-					<p className="truncate text-xs font-semibold text-zinc-200">
-						{label}
-					</p>
+					<p className="truncate text-xs font-medium text-zinc-200">{label}</p>
 					<p className="truncate text-[11px] text-zinc-500">{hint}</p>
 				</div>
 			</div>
@@ -880,23 +863,35 @@ function SelectRow({
 	onChange: (value: string) => void;
 }) {
 	return (
-		<div className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+		<div className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
 			<SettingText label={label} description={description} />
-			<Select value={value} disabled={disabled} onValueChange={onChange}>
-				<SelectTrigger
-					aria-label={label}
-					className="h-9 w-full rounded-md border-zinc-800 bg-zinc-950 text-zinc-200 sm:w-[180px]"
-				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent className="border-zinc-800 bg-zinc-950 text-zinc-100">
-					{options.map(([optionValue, optionLabel]) => (
-						<SelectItem key={optionValue} value={optionValue}>
+			<div
+				role="radiogroup"
+				aria-label={label}
+				className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl bg-white/[0.04] p-1"
+			>
+				{options.map(([optionValue, optionLabel]) => {
+					const active = value === optionValue;
+					return (
+						<button
+							key={optionValue}
+							type="button"
+							role="radio"
+							aria-checked={active}
+							disabled={disabled}
+							onClick={() => onChange(optionValue)}
+							className={cn(
+								"h-7 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 disabled:opacity-40",
+								active
+									? "bg-zinc-300 text-zinc-950 font-semibold"
+									: "bg-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100",
+							)}
+						>
 							{optionLabel}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+						</button>
+					);
+				})}
+			</div>
 		</div>
 	);
 }
@@ -910,9 +905,9 @@ function SettingText({
 }) {
 	return (
 		<div className="min-w-0">
-			<Label className="text-sm font-semibold text-zinc-200">{label}</Label>
+			<Label className="text-[13px] font-medium text-zinc-100">{label}</Label>
 			{description && (
-				<p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
+				<p className="mt-0.5 max-w-lg text-xs leading-relaxed text-zinc-500">
 					{description}
 				</p>
 			)}
@@ -930,18 +925,20 @@ function PathRow({
 	onOpen: () => void;
 }) {
 	return (
-		<div className="flex items-center justify-between gap-4 py-4">
+		<div className="flex items-center justify-between gap-4 py-3.5">
 			<div className="min-w-0">
-				<p className="text-sm font-semibold text-zinc-200">{label}</p>
-				<p className="mt-1 truncate font-mono text-xs text-zinc-500">{value}</p>
+				<p className="text-[13px] font-medium text-zinc-100">{label}</p>
+				<p className="mt-0.5 truncate font-mono text-xs text-zinc-500">
+					{value}
+				</p>
 			</div>
 			<Button
 				variant="ghost"
 				size="sm"
-				className="shrink-0 rounded-md bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+				className="shrink-0 rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-200 hover:bg-white/[0.11] hover:text-white"
 				onClick={onOpen}
 			>
-				<FolderOpen className="size-4" />
+				<FolderOpen className="size-3.5" />
 				Abrir
 			</Button>
 		</div>
@@ -964,23 +961,19 @@ function ActionRow({
 	onClick: () => void;
 }) {
 	return (
-		<div className="flex items-center justify-between gap-4 py-4">
+		<div className="flex items-center justify-between gap-4 py-3.5">
 			<SettingText label={label} description={description} />
 			<Button
 				variant="ghost"
 				size="sm"
 				disabled={disabled}
-				className={
-					danger
-						? "shrink-0 rounded-md bg-red-950/35 text-red-100 hover:bg-red-900/50"
-						: "shrink-0 rounded-md bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-				}
+				className="shrink-0 rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-200 hover:bg-white/[0.11] hover:text-white"
 				onClick={onClick}
 			>
 				{danger ? (
-					<Trash2 className="size-4" />
+					<Trash2 className="size-3.5" />
 				) : (
-					<RotateCcw className="size-4" />
+					<RotateCcw className="size-3.5" />
 				)}
 				{actionLabel}
 			</Button>
@@ -1036,8 +1029,8 @@ function ConfirmDialog({
 						Cancelar
 					</Button>
 					<Button
-						variant="destructive"
 						disabled={!canConfirm}
+						className="rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
 						onClick={async () => {
 							await confirm.action();
 							onOpenChange(false);

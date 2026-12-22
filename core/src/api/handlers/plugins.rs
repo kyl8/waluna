@@ -34,6 +34,7 @@ pub fn plugins_router(manager: PluginManager) -> Router {
         .route("/context/update", post(context_update))
         .route("/playback/prepare", post(playback_prepare))
         .route("/:id/avatars/*path", get(get_plugin_avatar_asset))
+        .route("/:id/banners/*path", get(get_plugin_banner_asset))
         .route("/:id/assets/*path", get(get_plugin_asset))
         .route("/:id/view/*path", get(get_plugin_view_asset))
         .route("/:id/trigger", post(trigger_plugin_action))
@@ -136,6 +137,14 @@ async fn get_plugin_avatar_asset(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     get_plugin_file_asset(manager, id, "avatars", path, headers).await
+}
+
+async fn get_plugin_banner_asset(
+    State(manager): State<PluginManager>,
+    Path((id, path)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    get_plugin_file_asset(manager, id, "banners", path, headers).await
 }
 
 async fn get_plugin_asset(

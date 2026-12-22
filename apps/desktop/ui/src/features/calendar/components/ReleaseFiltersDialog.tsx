@@ -165,7 +165,7 @@ export function ReleaseFiltersDialog({
 					</Button>
 					<Button
 						type="button"
-						className="h-9 rounded-lg bg-zinc-100 px-4 font-medium text-zinc-950 hover:bg-white"
+						className="h-9 rounded-lg bg-zinc-300 px-4 font-medium text-zinc-950 hover:bg-zinc-200"
 						onClick={() => {
 							onApply(draft);
 							onOpenChange(false);

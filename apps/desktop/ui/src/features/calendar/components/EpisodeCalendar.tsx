@@ -343,7 +343,7 @@ export function EpisodeCalendar({
 						<button
 							type="button"
 							onClick={() => calendar.refetch()}
-							className="inline-flex h-9 items-center gap-2 rounded-lg bg-zinc-100 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-white"
+							className="inline-flex h-9 items-center gap-2 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
 							<RefreshCw className="size-3.5" aria-hidden="true" />
 							Tentar novamente
@@ -644,7 +644,7 @@ function EpisodeStateBadge({
 				watched
 					? "bg-emerald-950/90 text-emerald-300"
 					: state === "today"
-						? "bg-zinc-100 text-zinc-950"
+						? "bg-zinc-300 text-zinc-950"
 						: "bg-zinc-950/85 text-zinc-300",
 			)}
 		>

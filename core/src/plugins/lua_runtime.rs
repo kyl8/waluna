@@ -32,7 +32,10 @@ use super::{
     config::{defaults as cfg_defaults, PluginConfig},
     manager::{append_bounded_log_line, LoadedPlugin},
     permissions::{permission_for_api, PermissionSet},
-    services::{discord::DiscordActivityInput, PluginRuntimeServices, ProfileAvatarGroup},
+    services::{
+        discord::DiscordActivityInput, PluginRuntimeServices, ProfileAvatarGroup,
+        ProfileBannerGroup,
+    },
     types::host_matches_domain_allowlist,
     PluginContext,
 };
@@ -2852,6 +2855,22 @@ fn parse_avatar_groups_value(value: Value) -> Result<Vec<ProfileAvatarGroup>, St
     serde_json::from_value::<ProfileAvatarGroup>(value)
         .map(|group| vec![group])
         .map_err(|err| format!("invalid avatar group: {}", err))
+}
+
+fn parse_banner_groups_value(value: Value) -> Result<Vec<ProfileBannerGroup>, String> {
+    if value.is_array() {
+        return serde_json::from_value::<Vec<ProfileBannerGroup>>(value)
+            .map_err(|err| format!("invalid banner groups: {}", err));
+    }
+
+    if let Some(groups) = value.get("groups") {
+        return serde_json::from_value::<Vec<ProfileBannerGroup>>(groups.clone())
+            .map_err(|err| format!("invalid banner groups: {}", err));
+    }
+
+    serde_json::from_value::<ProfileBannerGroup>(value)
+        .map(|group| vec![group])
+        .map_err(|err| format!("invalid banner group: {}", err))
 }
 
 fn storage_file_path(root: &Path, key: &str) -> Result<PathBuf, String> {

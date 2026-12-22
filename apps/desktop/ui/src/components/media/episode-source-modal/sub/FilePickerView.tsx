@@ -182,7 +182,7 @@ export function FilePickerView({
 							type="button"
 							disabled={busy}
 							onClick={() => onDownloadFiles(Array.from(selectedIndices))}
-							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{busy ? (
 								<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -237,7 +237,7 @@ function FilePickerRow({
 					className={cn(
 						"flex size-5 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
 						checked
-							? "bg-zinc-100 text-zinc-950"
+							? "bg-zinc-300 text-zinc-950"
 							: "bg-zinc-800/90 text-transparent hover:bg-zinc-700",
 					)}
 				>
@@ -279,7 +279,7 @@ function FilePickerRow({
 					type="button"
 					disabled={disabled}
 					onClick={onWatch}
-					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-800 px-3 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50"
+					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-800 px-3 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-300 hover:text-zinc-950 disabled:opacity-50"
 				>
 					<Play className="size-3" aria-hidden="true" />
 					Assistir

@@ -107,7 +107,7 @@ export const EpisodeCard = memo(
 						<div className="h-full w-[15%] origin-left scale-x-0 bg-primary/40 transition-transform duration-1000 group-hover:scale-x-100" />
 					</div>
 					<div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-						<div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-2xl scale-90 group-hover:scale-100 transition-transform">
+						<div className="flex h-10 w-10 scale-90 items-center justify-center rounded-full bg-zinc-300 text-zinc-950 shadow-2xl transition-transform group-hover:scale-100">
 							<Play size={18} className="ml-0.5 fill-current" />
 						</div>
 					</div>

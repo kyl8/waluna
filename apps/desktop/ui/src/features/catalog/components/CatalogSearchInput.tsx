@@ -1,20 +1,21 @@
-import { Search, X } from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 interface CatalogSearchInputProps {
 	value: string;
 	onChange: (value: string) => void;
+	isFetching?: boolean;
 }
 
-/** Debounced search field synced to the URL `search` param. */
+/** Centered debounced search field synced to the URL `search` param. */
 export function CatalogSearchInput({
 	value,
 	onChange,
+	isFetching = false,
 }: CatalogSearchInputProps) {
 	const [local, setLocal] = useState(value);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-	// Keep local state in sync when the URL changes externally (back/forward, clear).
 	useEffect(() => {
 		if (timer.current) {
 			clearTimeout(timer.current);
@@ -32,18 +33,22 @@ export function CatalogSearchInput({
 	const commit = (next: string) => {
 		setLocal(next);
 		if (timer.current) clearTimeout(timer.current);
-		timer.current = setTimeout(() => onChange(next.trim()), 400);
+		timer.current = setTimeout(() => onChange(next.trim()), 360);
 	};
 
 	return (
-		<div className="relative w-full">
-			<Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+		<div className="relative flex-1">
+			{isFetching ? (
+				<Loader2 className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 animate-spin text-zinc-400" />
+			) : (
+				<Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+			)}
 			<input
 				type="text"
 				value={local}
 				onChange={(e) => commit(e.target.value)}
-				placeholder="Buscar anime..."
-				className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-10 pr-9 text-sm font-medium text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/70 focus:border-zinc-700 focus:outline-none focus:ring-0"
+				placeholder="Buscar animes..."
+				className="h-11 w-full rounded-xl bg-zinc-900/90 pl-11 pr-10 text-sm text-zinc-100 placeholder:text-zinc-500 transition-[background-color,box-shadow] duration-150 hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-white/15"
 			/>
 			{local && (
 				<button
@@ -54,9 +59,9 @@ export function CatalogSearchInput({
 						if (timer.current) clearTimeout(timer.current);
 						onChange("");
 					}}
-					className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+					className="absolute right-2.5 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 				>
-					<X className="size-4" />
+					<X className="size-3.5" />
 				</button>
 			)}
 		</div>

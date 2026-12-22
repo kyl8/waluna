@@ -25,7 +25,10 @@ pub use discord::DiscordRpcService;
 pub use events::{PluginEvent, PluginEventBus};
 pub use player_state::{PlayerContextSnapshot, PlayerStateProvider, PluginCommand, SkipSegment};
 pub use plugin_db::PluginDbManager;
-pub use profiles::{ProfileAvatar, ProfileAvatarGroup, ProfileAvatarRegistry};
+pub use profiles::{
+    PackSyncProgress, ProfileAvatar, ProfileAvatarGroup, ProfileAvatarRegistry, ProfileBanner,
+    ProfileBannerGroup, ProfileBannerRegistry, ProfilePackSyncService,
+};
 pub use scheduler::{PluginScheduleDue, PluginScheduleStatus, PluginScheduler};
 pub use settings::PluginSettingsService;
 pub use ui::{
@@ -44,6 +47,7 @@ pub struct PluginRuntimeServices {
     pub player_state: Option<PlayerStateProvider>,
     pub profiles: Option<ProfileManager>,
     pub profile_avatars: Option<ProfileAvatarRegistry>,
+    pub profile_banners: Option<ProfileBannerRegistry>,
     pub library: Option<LibraryManager>,
     pub sources: Option<SourceManager>,
     pub settings: Option<PluginSettingsService>,
@@ -79,6 +83,11 @@ impl PluginRuntimeServices {
 
     pub fn with_profile_avatars(mut self, profile_avatars: ProfileAvatarRegistry) -> Self {
         self.profile_avatars = Some(profile_avatars);
+        self
+    }
+
+    pub fn with_profile_banners(mut self, profile_banners: ProfileBannerRegistry) -> Self {
+        self.profile_banners = Some(profile_banners);
         self
     }
 

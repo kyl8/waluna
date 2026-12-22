@@ -12,6 +12,16 @@ pub struct UserProfile {
     pub avatar: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub has_pin: bool,
+    #[serde(default)]
+    pub top_favorites: Vec<String>,
+    #[serde(default)]
+    pub pinned_badges: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
     #[serde(default)]
@@ -27,6 +37,11 @@ impl UserProfile {
             name: "Default".to_string(),
             avatar: Some("waluna://avatar/default".to_string()),
             accent_color: Some("oklch(0.72 0.14 32)".to_string()),
+            bio: None,
+            banner: None,
+            has_pin: false,
+            top_favorites: Vec::new(),
+            pinned_badges: Vec::new(),
             created_at: now,
             updated_at: now,
             preferences: ProfilePreferences::default(),
@@ -35,28 +50,62 @@ impl UserProfile {
     }
 }
 
+fn default_language() -> String {
+    "pt-BR".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_blur_action() -> String {
+    "pip".to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfilePreferences {
+    #[serde(default = "default_language")]
     pub language: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle_language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_language: Option<String>,
+    #[serde(default = "default_true")]
     pub autoplay: bool,
+    #[serde(default = "default_true")]
     pub skip_intro: bool,
+    #[serde(default)]
     pub mature_content: bool,
+    #[serde(default)]
+    pub skip_fillers: bool,
+    #[serde(default)]
+    pub skip_outro: bool,
+    #[serde(default)]
+    pub exponential_volume: bool,
+    #[serde(default = "default_blur_action")]
+    pub on_window_blur_action: String,
+    #[serde(default)]
+    pub auto_resume_on_focus: bool,
+    #[serde(default)]
+    pub subtitle_delay: f64,
 }
 
 impl Default for ProfilePreferences {
     fn default() -> Self {
         Self {
-            language: "pt-BR".to_string(),
+            language: default_language(),
             subtitle_language: Some("pt-BR".to_string()),
             audio_language: Some("ja-JP".to_string()),
             autoplay: true,
             skip_intro: true,
             mature_content: false,
+            skip_fillers: false,
+            skip_outro: false,
+            exponential_volume: false,
+            on_window_blur_action: default_blur_action(),
+            auto_resume_on_focus: false,
+            subtitle_delay: 0.0,
         }
     }
 }
@@ -70,6 +119,18 @@ pub struct ProfilePlayback {
     pub preferred_player: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle_style: Option<HashMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_fillers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_outro: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exponential_volume: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_window_blur_action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_resume_on_focus: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle_delay: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -80,6 +141,10 @@ pub struct CreateProfileRequest {
     pub avatar: Option<String>,
     #[serde(default)]
     pub accent_color: Option<String>,
+    #[serde(default)]
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub banner: Option<String>,
     #[serde(default)]
     pub preferences: Option<ProfilePreferences>,
     #[serde(default)]
@@ -96,9 +161,70 @@ pub struct UpdateProfileRequest {
     #[serde(default)]
     pub accent_color: Option<Option<String>>,
     #[serde(default)]
+    pub bio: Option<Option<String>>,
+    #[serde(default)]
+    pub banner: Option<Option<String>>,
+    #[serde(default)]
+    pub top_favorites: Option<Vec<String>>,
+    #[serde(default)]
+    pub pinned_badges: Option<Vec<String>>,
+    #[serde(default)]
     pub preferences: Option<ProfilePreferences>,
     #[serde(default)]
     pub playback: Option<ProfilePlayback>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPinRequest {
+    pub pin: String,
+    #[serde(default)]
+    pub current_pin: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyPinRequest {
+    pub pin: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadMediaBase64Request {
+    #[serde(default)]
+    pub data_base64: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileTrackerSummary {
+    pub profile_id: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    pub has_token: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    #[serde(default)]
+    pub config: Value,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertProfileTrackerRequest {
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub access_token: Option<String>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    #[serde(default)]
+    pub config: Option<Value>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

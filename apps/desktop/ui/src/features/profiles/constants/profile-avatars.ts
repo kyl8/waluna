@@ -1,11 +1,11 @@
-type ProfileAvatar = {
+export type ProfileAvatar = {
 	id: string;
 	name: string;
 	accent: string;
 	sourcePlugin?: string;
 };
 
-type ProfileAvatarGroup = {
+export type ProfileAvatarGroup = {
 	title: string;
 	avatars: ProfileAvatar[];
 	sourcePlugin?: string;
@@ -24,10 +24,36 @@ export const PROFILE_ACCENTS = [
 
 export const DEFAULT_PROFILE_AVATAR = "waluna://avatar/default";
 
+function isBrandLogoGroup(title: string) {
+	return title.trim().toLowerCase() === "crunchyroll";
+}
+
+export function getFallbackAvatarSelection(
+	index: number,
+	groups: ProfileAvatarGroup[] = [],
+): { avatar: string; accentColor: string } {
+	const animeGroups = groups.filter(
+		(group) => !isBrandLogoGroup(group.title) && group.avatars.length > 0,
+	);
+	const pool = (animeGroups.length > 0 ? animeGroups : groups).flatMap(
+		(group) => group.avatars,
+	);
+	if (pool.length === 0) {
+		return {
+			avatar: DEFAULT_PROFILE_AVATAR,
+			accentColor: PROFILE_ACCENTS[index % PROFILE_ACCENTS.length],
+		};
+	}
+	const picked = pool[Math.abs(index) % pool.length];
+	return {
+		avatar: picked.id,
+		accentColor: picked.accent || PROFILE_ACCENTS[index % PROFILE_ACCENTS.length],
+	};
+}
+
 export function getFallbackAvatar(
 	index: number,
 	groups: ProfileAvatarGroup[] = [],
 ) {
-	const all = groups.flatMap((group) => group.avatars);
-	return all[index % all.length]?.id || DEFAULT_PROFILE_AVATAR;
+	return getFallbackAvatarSelection(index, groups).avatar;
 }

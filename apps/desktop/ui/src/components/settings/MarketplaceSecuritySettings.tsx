@@ -147,7 +147,7 @@ export function AutoUpdateConfirmDialog({
 								type="button"
 								disabled={!acknowledged || saving}
 								onClick={() => void onConfirm()}
-								className="h-8 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-40"
+								className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
 							>
 								Sim, ativar
 							</button>

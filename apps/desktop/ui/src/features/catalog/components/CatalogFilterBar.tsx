@@ -1,18 +1,19 @@
-import { Loader2, SlidersHorizontal, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import {
+	countryOptions,
 	formatOptions,
 	seasonOptions,
+	sortOptions,
+	sourceOptions,
 	statusOptions,
-	yearOptions,
 } from "../constants/catalog.constants";
 import type { CatalogFilters } from "../types/catalog.types";
 import type { CatalogTag } from "../utils/catalog-utils";
 import { AdvancedPanel } from "./AdvancedPanel";
 import { CatalogSearchInput } from "./CatalogSearchInput";
-import { FilterSelect } from "./FilterSelect";
-import { GenreTagPicker } from "./GenreTagPicker";
 
 interface LoadedCatalogFilterBarProps {
 	filters: CatalogFilters;
@@ -29,38 +30,131 @@ interface LoadedCatalogFilterBarProps {
 
 type CatalogFilterBarProps = LoadedCatalogFilterBarProps | { loading: true };
 
-const yearSelectOptions = yearOptions.map((y) => ({
-	value: String(y),
-	label: String(y),
-}));
+interface ActivePill {
+	key: string;
+	label: string;
+	onRemove: () => void;
+}
 
 export function CatalogFilterBar(props: CatalogFilterBarProps) {
 	const [showAdvanced, setShowAdvanced] = useState(false);
 	const advBtnRef = useRef<HTMLButtonElement>(null);
 
-	// Equal-height (h-10) controls in a single wrapping row keep everything on
-	// the same baseline at every width — no staggered rows.
-	const cell = "w-[calc(50%-0.3125rem)] sm:w-[150px] lg:w-[160px]";
+	const activePills = useMemo<ActivePill[]>(() => {
+		if ("loading" in props) return [];
+		const { filters, onPatch, onToggleGenre, onToggleTag } = props;
+		const pills: ActivePill[] = [];
+
+		if (filters.year) {
+			pills.push({
+				key: "year",
+				label: String(filters.year),
+				onRemove: () => onPatch({ year: undefined }),
+			});
+		}
+		if (filters.season) {
+			const label =
+				seasonOptions.find((o) => o.value === filters.season)?.label ||
+				filters.season;
+			pills.push({
+				key: "season",
+				label,
+				onRemove: () => onPatch({ season: undefined }),
+			});
+		}
+		if (filters.format) {
+			const label =
+				formatOptions.find((o) => o.value === filters.format)?.label ||
+				filters.format;
+			pills.push({
+				key: "format",
+				label,
+				onRemove: () => onPatch({ format: undefined }),
+			});
+		}
+		if (filters.status) {
+			const label =
+				statusOptions.find((o) => o.value === filters.status)?.label ||
+				filters.status;
+			pills.push({
+				key: "status",
+				label,
+				onRemove: () => onPatch({ status: undefined }),
+			});
+		}
+		if (filters.country) {
+			const label =
+				countryOptions.find((o) => o.value === filters.country)?.label ||
+				filters.country;
+			pills.push({
+				key: "country",
+				label,
+				onRemove: () => onPatch({ country: undefined }),
+			});
+		}
+		if (filters.source) {
+			const label =
+				sourceOptions.find((o) => o.value === filters.source)?.label ||
+				filters.source;
+			pills.push({
+				key: "source",
+				label,
+				onRemove: () => onPatch({ source: undefined }),
+			});
+		}
+		if (filters.sort && filters.sort !== "POPULARITY_DESC") {
+			const label =
+				sortOptions.find((o) => o.value === filters.sort)?.label ||
+				filters.sort;
+			pills.push({
+				key: "sort",
+				label,
+				onRemove: () => onPatch({ sort: undefined }),
+			});
+		}
+		if (filters.epMin != null || filters.epMax != null) {
+			pills.push({
+				key: "ep",
+				label: `Ep ${filters.epMin ?? "0"}–${filters.epMax ?? "∞"}`,
+				onRemove: () => onPatch({ epMin: undefined, epMax: undefined }),
+			});
+		}
+		if (filters.durMin != null || filters.durMax != null) {
+			pills.push({
+				key: "dur",
+				label: `${filters.durMin ?? "0"}–${filters.durMax ?? "∞"} min`,
+				onRemove: () => onPatch({ durMin: undefined, durMax: undefined }),
+			});
+		}
+		for (const genre of filters.genres) {
+			pills.push({
+				key: `g:${genre}`,
+				label: genre,
+				onRemove: () => onToggleGenre(genre),
+			});
+		}
+		for (const tag of filters.tags) {
+			pills.push({
+				key: `t:${tag}`,
+				label: tag,
+				onRemove: () => onToggleTag(tag),
+			});
+		}
+		return pills;
+	}, [props]);
 
 	if ("loading" in props) {
 		return (
-			<div className="relative" aria-busy="true">
-				<div className="flex flex-wrap items-center gap-2.5">
-					<Skeleton
-						containerClassName="w-full leading-none sm:min-w-[220px] sm:flex-1"
-						height={40}
-						borderRadius={8}
-					/>
-					{["genres", "year", "season", "format", "status"].map((slot) => (
-						<Skeleton
-							key={slot}
-							containerClassName={cell}
-							height={40}
-							borderRadius={8}
-						/>
-					))}
-					<Skeleton width={40} height={40} borderRadius={8} />
-				</div>
+			<div
+				className="mx-auto flex w-full max-w-[540px] items-center gap-2"
+				aria-busy="true"
+			>
+				<Skeleton
+					containerClassName="flex-1 leading-none"
+					height={44}
+					borderRadius={12}
+				/>
+				<Skeleton width={44} height={44} borderRadius={12} />
 			</div>
 		);
 	}
@@ -76,94 +170,61 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 		onToggleTag,
 		onClearAll,
 	} = props;
-	const tagNames = tags.map((t) => t.name);
+	const advancedCount = activePills.length;
 
 	return (
-		<div className="relative">
-			<div className="flex flex-wrap items-center gap-2.5">
-				<div className="w-full sm:flex-1 sm:min-w-[220px]">
-					<CatalogSearchInput
-						value={filters.search}
-						onChange={(search) => onPatch({ search: search || undefined })}
-					/>
-				</div>
-
-				<div className={cell}>
-					<GenreTagPicker
-						genres={genres}
-						tags={tagNames}
-						selectedGenres={filters.genres}
-						selectedTags={filters.tags}
-						onToggleGenre={onToggleGenre}
-						onToggleTag={onToggleTag}
-						onClear={() => onPatch({ genres: undefined, tags: undefined })}
-					/>
-				</div>
-				<div className={cell}>
-					<FilterSelect
-						value={filters.year ? String(filters.year) : undefined}
-						placeholder="Ano"
-						options={yearSelectOptions}
-						onChange={(v) => onPatch({ year: v ? Number(v) : undefined })}
-					/>
-				</div>
-				<div className={cell}>
-					<FilterSelect
-						value={filters.season}
-						placeholder="Temporada"
-						options={seasonOptions}
-						onChange={(v) => onPatch({ season: v })}
-					/>
-				</div>
-				<div className={cell}>
-					<FilterSelect
-						value={filters.format}
-						placeholder="Formato"
-						options={formatOptions}
-						onChange={(v) => onPatch({ format: v })}
-					/>
-				</div>
-				<div className={cell}>
-					<FilterSelect
-						value={filters.status}
-						placeholder="Status"
-						options={statusOptions}
-						onChange={(v) => onPatch({ status: v })}
-					/>
-				</div>
+		<div className="relative mx-auto w-full max-w-[540px]">
+			<div className="flex items-center gap-2">
+				<CatalogSearchInput
+					value={filters.search}
+					onChange={(search) => onPatch({ search: search || undefined })}
+					isFetching={isFetching}
+				/>
 
 				<button
 					type="button"
 					ref={advBtnRef}
-					aria-label="Filtros avançados"
-					title="Filtros avançados"
+					aria-label="Pesquisa avançada"
+					aria-expanded={showAdvanced}
+					title="Pesquisa avançada"
 					onClick={() => setShowAdvanced((s) => !s)}
-					data-active={
-						showAdvanced || activeFilterCount > 0 ? "true" : undefined
-					}
-					className="grid size-10 shrink-0 place-items-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-600 data-[active=true]:border-zinc-100/30 data-[active=true]:text-zinc-100"
+					className={cn(
+						"relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20",
+						showAdvanced || advancedCount > 0
+							? "bg-zinc-300 text-zinc-950 hover:bg-zinc-200"
+							: "bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800/90 hover:text-white",
+					)}
 				>
 					<SlidersHorizontal className="size-4" />
+					{advancedCount > 0 && !showAdvanced && (
+						<span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-zinc-950 text-[10px] font-bold tabular-nums text-white ring-1 ring-white/25">
+							{advancedCount}
+						</span>
+					)}
 				</button>
 			</div>
 
-			{(activeFilterCount > 0 || isFetching) && (
-				<div className="mt-2.5 flex items-center gap-2 text-xs text-zinc-500">
-					{isFetching && <Loader2 className="size-3.5 animate-spin" />}
-					{activeFilterCount > 0 && (
-						<>
-							<span>
-								{activeFilterCount} filtro{activeFilterCount > 1 ? "s" : ""}
-							</span>
-							<button
-								type="button"
-								onClick={onClearAll}
-								className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-							>
-								<X className="size-3.5" />
-								Limpar
-							</button>
-						</>
+			{activePills.length > 0 && (
+				<div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+					{activePills.map((pill) => (
+						<button
+							key={pill.key}
+							type="button"
+							onClick={pill.onRemove}
+							className="inline-flex h-6 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-white"
+						>
+							<span>{pill.label}</span>
+							<X className="size-3 text-zinc-500" />
+						</button>
+					))}
+					{activePills.length > 1 && (
+						<button
+							type="button"
+							onClick={onClearAll}
+							className="inline-flex h-6 items-center rounded-full px-2 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+						>
+							Limpar
+						</button>
 					)}
 				</div>
 			)}
@@ -173,9 +234,11 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 					filters={filters}
 					genres={genres}
 					tags={tags}
+					activeFilterCount={activeFilterCount}
 					onToggleGenre={onToggleGenre}
 					onToggleTag={onToggleTag}
 					onPatch={onPatch}
+					onClearAll={onClearAll}
 					onClose={() => setShowAdvanced(false)}
 					triggerRef={advBtnRef}
 				/>

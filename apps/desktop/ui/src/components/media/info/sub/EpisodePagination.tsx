@@ -67,7 +67,7 @@ export function EpisodePagination({
 							aria-current={entry === currentPage ? "page" : undefined}
 							className={`h-8 min-w-8 px-2.5 text-xs font-bold tabular-nums ${
 								entry === currentPage
-									? "bg-white text-zinc-950 hover:bg-zinc-200"
+									? "bg-zinc-300 text-zinc-950 hover:bg-zinc-200"
 									: "text-muted-foreground hover:text-foreground"
 							}`}
 						>

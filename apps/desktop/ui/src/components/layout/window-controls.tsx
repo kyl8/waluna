@@ -700,7 +700,7 @@ export function WindowControls() {
 		<div
 			ref={barRef}
 			data-waluna-window-drag-bar="true"
-			className="waluna-desktop-chrome fixed inset-x-0 top-0 z-[210] flex h-9 items-center bg-transparent px-2 select-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]"
+			className="waluna-desktop-chrome fixed inset-x-0 top-0 z-[300] flex h-9 items-center bg-transparent px-2 select-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]"
 		>
 			{/* Drop zones, center marker and guide only while dragging */}
 			{dragState && (

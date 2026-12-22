@@ -13,7 +13,7 @@ export function EmptyLibrary({ title, copy }: { title: string; copy: string }) {
 			</p>
 			<Link
 				to="/catalog"
-				className="mt-5 inline-flex h-9 transform-gpu items-center justify-center rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
+				className="mt-5 inline-flex h-9 transform-gpu items-center justify-center rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-[0.98]"
 			>
 				Explorar catálogo
 			</Link>

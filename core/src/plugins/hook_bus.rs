@@ -158,6 +158,7 @@ impl HookBus {
         let mut current = payload;
 
         for entry in matching {
+            let started_at = std::time::Instant::now();
             let fut = (entry.callback)(
                 hook.to_string(),
                 ctx.clone(),
@@ -166,9 +167,24 @@ impl HookBus {
             );
             match tokio::time::timeout(timeout, fut).await {
                 Ok(Ok(Value::Null)) => {
-                    // nil passthrough keeps previous payload unchanged
+                    crate::debug_telemetry::record_profiler(
+                        "plugin",
+                        &entry.plugin_id,
+                        hook,
+                        started_at.elapsed().as_millis() as u64,
+                        "ok",
+                        None,
+                    );
                 }
                 Ok(Ok(next)) => {
+                    crate::debug_telemetry::record_profiler(
+                        "plugin",
+                        &entry.plugin_id,
+                        hook,
+                        started_at.elapsed().as_millis() as u64,
+                        "ok",
+                        None,
+                    );
                     if next
                         .as_object()
                         .and_then(|o| o.get("__cancel"))
@@ -180,6 +196,14 @@ impl HookBus {
                     current = next;
                 }
                 Ok(Err(err)) => {
+                    crate::debug_telemetry::record_profiler(
+                        "plugin",
+                        &entry.plugin_id,
+                        hook,
+                        started_at.elapsed().as_millis() as u64,
+                        "error",
+                        Some(err.clone()),
+                    );
                     global_extension_logs().push(
                         "plugin",
                         &entry.plugin_id,
@@ -189,14 +213,23 @@ impl HookBus {
                     );
                 }
                 Err(_) => {
+                    let msg = format!(
+                        "interceptor {hook} timed out after {}ms",
+                        timeout.as_millis()
+                    );
+                    crate::debug_telemetry::record_profiler(
+                        "plugin",
+                        &entry.plugin_id,
+                        hook,
+                        started_at.elapsed().as_millis() as u64,
+                        "timeout",
+                        Some(msg.clone()),
+                    );
                     global_extension_logs().push(
                         "plugin",
                         &entry.plugin_id,
                         "error",
-                        format!(
-                            "interceptor {hook} timed out after {}ms",
-                            timeout.as_millis()
-                        ),
+                        msg,
                         None,
                     );
                 }

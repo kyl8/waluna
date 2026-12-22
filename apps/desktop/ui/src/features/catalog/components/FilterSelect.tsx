@@ -21,11 +21,6 @@ interface FilterSelectProps {
 	className?: string;
 }
 
-/**
- * Single-value filter dropdown built on DropdownMenu (same primitive as the
- * working genre picker). Radix `Select` was not committing onValueChange here,
- * so this uses an explicit open-state + plain option buttons instead.
- */
 export function FilterSelect({
 	value,
 	placeholder,
@@ -58,34 +53,34 @@ export function FilterSelect({
 					type="button"
 					data-active={value ? "true" : undefined}
 					className={cn(
-						"flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-600 data-[active=true]:border-zinc-100/30 data-[active=true]:text-zinc-100",
+						"flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-xl bg-zinc-900/90 px-3 text-xs font-medium text-zinc-400 transition-[background-color,color] duration-150 hover:bg-zinc-800/90 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20 data-[active=true]:bg-white/[0.1] data-[active=true]:text-zinc-100",
 						className,
 					)}
 				>
 					<span className="truncate">
 						{selected ? selected.label : placeholder}
 					</span>
-					<ChevronDown className="size-4 shrink-0 opacity-50" />
+					<ChevronDown className="size-3.5 shrink-0 opacity-50" />
 				</button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="start"
-				className="w-[--radix-dropdown-menu-trigger-width] min-w-[180px] rounded-lg border-zinc-800 bg-zinc-950 p-2 text-zinc-100 shadow-2xl"
+				className="w-[--radix-dropdown-menu-trigger-width] min-w-[176px] rounded-xl border-0 bg-[#121215] p-1.5 text-zinc-100 shadow-[0_20px_50px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.06]"
 			>
 				{searchable && (
-					<div className="relative mb-2">
-						<Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+					<div className="relative mb-1.5">
+						<Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
 						<input
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
 							onKeyDown={(e) => e.stopPropagation()}
 							placeholder="Buscar..."
-							className="h-9 w-full rounded-md border border-zinc-800 bg-zinc-900 pl-8 pr-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none"
+							className="h-8 w-full rounded-lg bg-white/[0.05] pl-8 pr-2 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:bg-white/[0.09]"
 						/>
 					</div>
 				)}
 
-				<div className="ep-scrollbar max-h-64 overflow-y-auto pr-1">
+				<div className="player-settings-scrollbar max-h-60 space-y-0.5 overflow-y-auto pr-0.5">
 					<Option
 						label={anyLabel}
 						active={!value}
@@ -126,17 +121,17 @@ function Option({
 		<button
 			type="button"
 			onClick={onClick}
-			className={[
-				"flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
+			className={cn(
+				"flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-colors",
 				active
-					? "bg-zinc-100 text-zinc-950"
+					? "bg-zinc-300 font-semibold text-zinc-950"
 					: muted
-						? "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
-						: "text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100",
-			].join(" ")}
+						? "text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+						: "text-zinc-300 hover:bg-white/[0.06] hover:text-white",
+			)}
 		>
 			<span className="truncate">{label}</span>
-			{active && <Check className="size-4 shrink-0" />}
+			{active && <Check className="size-3.5 shrink-0" />}
 		</button>
 	);
 }

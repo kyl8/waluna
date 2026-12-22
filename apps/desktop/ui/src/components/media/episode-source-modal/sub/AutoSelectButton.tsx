@@ -18,7 +18,7 @@ export function AutoSelectButton({
 			disabled={disabled}
 			className={cn(
 				"h-10 w-full rounded-xl px-4 text-xs font-semibold transition-colors",
-				"bg-zinc-100 text-zinc-950 hover:bg-white",
+				"bg-zinc-300 text-zinc-950 hover:bg-zinc-200",
 				"disabled:cursor-not-allowed disabled:opacity-40",
 			)}
 		>

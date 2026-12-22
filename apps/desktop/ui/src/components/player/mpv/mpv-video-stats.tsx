@@ -247,7 +247,7 @@ export function MpvScrobbleOverlay({
 					<div
 						className={cn(
 							"h-full rounded-full transition-[width,background-color] duration-300 ease-out",
-							isScrobbled ? "bg-emerald-400" : "bg-zinc-100",
+							isScrobbled ? "bg-emerald-400" : "bg-zinc-300",
 						)}
 						style={{ width: `${Math.max(0, Math.min(100, barFill))}%` }}
 					/>
@@ -286,7 +286,7 @@ export function MpvScrobbleOverlay({
 							"flex h-8 w-full items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-40",
 							isScrobbled
 								? "bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-								: "bg-zinc-100 text-zinc-950 hover:bg-white",
+								: "bg-zinc-300 text-zinc-950 hover:bg-zinc-200",
 						)}
 					>
 						{isSaving ? (

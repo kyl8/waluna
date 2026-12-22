@@ -123,7 +123,7 @@ export function WatchSourceAuthPanel({
 						type="button"
 						onClick={auth.focusWindow}
 						disabled={busy}
-						className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-60"
+						className="inline-flex items-center gap-2 rounded-lg bg-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-60"
 					>
 						<AppWindow className="w-4 h-4" />
 						Focar janela de login
@@ -133,7 +133,7 @@ export function WatchSourceAuthPanel({
 						type="button"
 						onClick={auth.start}
 						disabled={busy}
-						className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-60"
+						className="inline-flex items-center gap-2 rounded-lg bg-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-60"
 					>
 						<LogIn className="w-4 h-4" />
 						{auth.starting
@@ -210,7 +210,7 @@ export function ResumePromptState({ prompt }: { prompt: ResumePrompt }) {
 					<button
 						type="button"
 						onClick={prompt.onResume}
-						className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+						className="rounded-lg bg-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200"
 					>
 						Continuar
 					</button>

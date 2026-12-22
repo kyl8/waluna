@@ -100,7 +100,7 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 								</Button>
 								<Button
 									type="button"
-									className="h-9 rounded-lg bg-zinc-100 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
+									className="h-9 rounded-lg bg-zinc-300 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
 									disabled={
 										!modal.hasSelection ||
 										(modal.isMultiFile && modal.selectedFiles.length === 0) ||

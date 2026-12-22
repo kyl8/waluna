@@ -16,7 +16,7 @@ export function DismissedSourceMatchState({
 			/>
 
 			<Button
-				className="rounded-md bg-white text-black hover:bg-white/90"
+				className="rounded-md bg-zinc-300 text-zinc-950 hover:bg-zinc-200"
 				onClick={onChoose}
 			>
 				Escolher match

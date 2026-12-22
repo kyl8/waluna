@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import { ArrowUpRight, Bell, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Bell, Download, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
 	clearAllNotifications,
@@ -13,6 +13,12 @@ import {
 	useNotifications,
 } from "@/lib/notifications";
 import type { TopBarSlot } from "@/lib/settings";
+import {
+	APP_UPDATE_NOTIFICATION_DEDUPE_KEY,
+	installAvailableUpdate,
+	openUpdatePrompt,
+	useAppUpdater,
+} from "@/lib/updater";
 import { cn } from "@/lib/utils";
 
 interface TopBarNotificationsProps {
@@ -36,10 +42,19 @@ export function TopBarNotifications({
 	suppressClickRef,
 }: TopBarNotificationsProps) {
 	const { items, unreadCount } = useNotifications();
+	const { availableUpdate, status: updaterStatus } = useAppUpdater();
 	const [open, setOpen] = useState(false);
 	const [ringTick, setRingTick] = useState(0);
 	const rootRef = useRef<HTMLDivElement>(null);
-	const hasNotifications = items.length > 0;
+	const visibleItems = availableUpdate
+		? items.filter(
+				(item) => item.dedupeKey !== APP_UPDATE_NOTIFICATION_DEDUPE_KEY,
+			)
+		: items;
+	const totalCount = visibleItems.length + (availableUpdate ? 1 : 0);
+	const hasNotifications = totalCount > 0;
+	const updaterBusy =
+		updaterStatus === "downloading" || updaterStatus === "installing";
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
@@ -111,7 +126,7 @@ export function TopBarNotifications({
 					});
 				}}
 				aria-label={
-					hasNotifications ? `Notificações (${items.length})` : "Notificações"
+					hasNotifications ? `Notificações (${totalCount})` : "Notificações"
 				}
 				aria-expanded={open}
 				aria-haspopup="dialog"
@@ -163,7 +178,7 @@ export function TopBarNotifications({
 							<h2 className="text-[13px] font-semibold text-zinc-100">
 								Notificações
 							</h2>
-							{hasNotifications && (
+							{visibleItems.length > 0 && (
 								<button
 									type="button"
 									onClick={() => clearAllNotifications()}
@@ -181,7 +196,61 @@ export function TopBarNotifications({
 							</p>
 						) : (
 							<ul className="player-settings-scrollbar max-h-[340px] space-y-1 overflow-y-auto">
-								{items.map((item) => {
+								{availableUpdate && (
+									<li className="group relative rounded-xl bg-white/[0.05] transition-colors hover:bg-white/[0.08]">
+										<div className="flex items-start gap-2.5 px-3 py-2.5">
+											<Download className="mt-0.5 size-3.5 shrink-0 text-zinc-200" />
+											<div className="min-w-0 flex-1">
+												<button
+													type="button"
+													onClick={() => {
+														setOpen(false);
+														openUpdatePrompt();
+													}}
+													className="block w-full text-left"
+												>
+													<div className="flex items-center justify-between gap-2">
+														<span className="truncate text-xs font-semibold text-white">
+															{availableUpdate.mandatory
+																? "Atualização obrigatória"
+																: "Atualização disponível"}
+														</span>
+														<span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+															v{availableUpdate.version}
+														</span>
+													</div>
+													<p className="mt-0.5 text-[11.5px] leading-snug text-zinc-400">
+														Waluna v{availableUpdate.version} pronta para instalar.
+													</p>
+												</button>
+												<div className="mt-2 flex items-center gap-2">
+													<button
+														type="button"
+														disabled={updaterBusy}
+														onClick={() => {
+															setOpen(false);
+															void installAvailableUpdate();
+														}}
+														className="inline-flex h-6 items-center rounded-md bg-zinc-300 px-2.5 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
+													>
+														{updaterBusy ? "Atualizando..." : "Atualizar agora"}
+													</button>
+													<button
+														type="button"
+														onClick={() => {
+															setOpen(false);
+															openUpdatePrompt();
+														}}
+														className="inline-flex h-6 items-center rounded-md px-2 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+													>
+														Detalhes
+													</button>
+												</div>
+											</div>
+										</div>
+									</li>
+								)}
+								{visibleItems.map((item) => {
 									const Icon = NOTIFICATION_KIND_ICON[item.kind];
 									return (
 										<li

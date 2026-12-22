@@ -58,7 +58,86 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
         .await?;
     let m008 = "ALTER TABLE marketplace_repos ADD COLUMN auto_update INTEGER NOT NULL DEFAULT 0";
     let _ = sqlx::query(m008).execute(pool).await; // ignore if column already exists
+    for alter_profile in [
+        "ALTER TABLE profiles ADD COLUMN bio TEXT",
+        "ALTER TABLE profiles ADD COLUMN banner TEXT",
+        "ALTER TABLE profiles ADD COLUMN pin_hash TEXT",
+        "ALTER TABLE profiles ADD COLUMN top_favorites_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE profiles ADD COLUMN pinned_badges_json TEXT NOT NULL DEFAULT '[]'",
+    ] {
+        let _ = sqlx::query(alter_profile).execute(pool).await;
+    }
+    sqlx::raw_sql(include_str!(
+        "../../migrations/008_profiles_v2_and_anilist_sync.sql"
+    ))
+    .execute(pool)
+    .await?;
+    migrate_global_trackers_to_default_profile(pool).await?;
     migrate_legacy_library_to_v2(pool).await?;
+    Ok(())
+}
+
+/// Retrocompatibly copies any legacy global tracker/scrobbler credentials stored in `settings`
+/// into `profile_trackers` for the `default` profile without disconnecting existing users.
+async fn migrate_global_trackers_to_default_profile(pool: &SqlitePool) -> Result<()> {
+    let legacy_keys = [
+        ("anilist_tracker_config", "anilist"),
+        ("mal_tracker_config", "mal"),
+        ("auto_scrobbler_config", "scrobbler"),
+    ];
+    let default_exists: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM profiles WHERE id = 'default'")
+            .fetch_one(pool)
+            .await
+            .unwrap_or(0);
+    if default_exists == 0 {
+        return Ok(());
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    for (settings_key, provider) in legacy_keys {
+        let raw: Option<String> =
+            sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+                .bind(settings_key)
+                .fetch_optional(pool)
+                .await
+                .unwrap_or(None);
+        let Some(value) = raw.filter(|v| !v.trim().is_empty()) else {
+            continue;
+        };
+        let parsed = serde_json::from_str::<serde_json::Value>(&value).unwrap_or_default();
+        let username = parsed
+            .get("username")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let access_token = parsed
+            .get("accessToken")
+            .or_else(|| parsed.get("access_token"))
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let refresh_token = parsed
+            .get("refreshToken")
+            .or_else(|| parsed.get("refresh_token"))
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let expires_at = parsed
+            .get("expiresAt")
+            .or_else(|| parsed.get("expires_at"))
+            .and_then(|v| v.as_i64());
+        let _ = sqlx::query(
+            "INSERT OR IGNORE INTO profile_trackers
+             (profile_id, provider, username, access_token, refresh_token, expires_at, config_json, updated_at)
+             VALUES ('default', ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(provider)
+        .bind(username)
+        .bind(access_token)
+        .bind(refresh_token)
+        .bind(expires_at)
+        .bind(&value)
+        .bind(now)
+        .execute(pool)
+        .await;
+    }
     Ok(())
 }
 

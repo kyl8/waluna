@@ -38,7 +38,7 @@ export function PreviewActions({
 					stop(event);
 					onWatch(anime);
 				}}
-				className="col-span-3 row-start-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-950 transition-[background-color,transform] hover:bg-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+				className="col-span-3 row-start-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-[background-color,transform] hover:bg-zinc-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 				aria-label={`Assistir ${normalized.title} agora`}
 			>
 				<Play className="size-3 fill-current" />

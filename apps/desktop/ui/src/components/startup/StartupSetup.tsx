@@ -98,7 +98,7 @@ export function StartupSetup({ onComplete }: { onComplete: () => void }) {
 						type="button"
 						onClick={() => finish(keys)}
 						disabled={saving}
-						className="h-10 rounded-lg bg-zinc-100 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+						className="h-10 rounded-lg bg-zinc-300 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 					>
 						{saving ? "Salvando..." : "Salvar e continuar"}
 					</button>

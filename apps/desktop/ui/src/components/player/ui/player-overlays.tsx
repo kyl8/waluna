@@ -174,7 +174,7 @@ export function PlayerSkipIntroButton({
 			type="button"
 			onClick={onSkip}
 			className={cn(
-				"absolute right-6 z-40 bg-white text-black text-sm font-semibold px-5 py-2.5 rounded transition-[background-color,transform] active:scale-95 shadow-lg hover:bg-white/90",
+				"absolute right-6 z-40 rounded bg-zinc-300 px-5 py-2.5 text-sm font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] hover:bg-zinc-200 active:scale-95",
 				controlsVisible ? "bottom-36" : "bottom-8",
 				className,
 			)}
@@ -255,7 +255,7 @@ export function PlayerNextEpisodeOverlay({
 				<button
 					type="button"
 					onClick={onWatchNow}
-					className="h-7 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98]"
+					className="h-7 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98]"
 				>
 					Assistir agora
 				</button>

@@ -118,6 +118,7 @@ async fn open_path(
     let path = match payload.kind.as_str() {
         "cache" => state.paths.cache_dir.clone(),
         "data" => state.paths.data_dir.clone(),
+        "logs" => state.paths.plugin_log_dir.clone(),
         _ => return Json(json!({ "ok": false, "error": "Pasta desconhecida" })).into_response(),
     };
     match open_path_on_host(&path) {

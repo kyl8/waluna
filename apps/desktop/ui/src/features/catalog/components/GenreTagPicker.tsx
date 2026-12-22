@@ -156,7 +156,7 @@ function Row({
 			className={[
 				"flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
 				active
-					? "bg-zinc-100 text-zinc-950"
+					? "bg-zinc-300 text-zinc-950"
 					: "text-zinc-300 hover:bg-zinc-800",
 			].join(" ")}
 		>

@@ -67,7 +67,7 @@ export function MagnetInputForm({
 				</Button>
 				<Button
 					type="submit"
-					className="h-9 rounded-lg bg-zinc-100 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
+					className="h-9 rounded-lg bg-zinc-300 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
 					disabled={!magnetLink.trim() || isPending}
 				>
 					{isPending ? (

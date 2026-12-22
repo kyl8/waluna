@@ -38,6 +38,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	onIncrement,
 	onToggleFavorite,
 	onEdit,
+	onFocusIndex,
 	preferWatchLink = false,
 	viewMode,
 }: LibraryAnimeCardProps) {
@@ -123,6 +124,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	if (viewMode === "grid") {
 		return (
 			<article
+				onMouseEnter={() => onFocusIndex?.(index)}
+				onFocus={() => onFocusIndex?.(index)}
 				className={cn(
 					"library-stagger-item waluna-card-hover group relative overflow-hidden rounded-lg bg-zinc-900/40 text-zinc-100 outline-none [contain:layout_style_paint] hover:bg-zinc-800/55 focus-within:bg-zinc-900/80",
 					"w-full",
@@ -214,7 +217,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								e.stopPropagation();
 								onIncrement(item);
 							}}
-							className="absolute bottom-2.5 right-2 inline-flex h-6 transform-gpu items-center justify-center gap-0.5 rounded-md bg-zinc-100 px-2 text-[10px] font-bold text-zinc-950 transition-[opacity,transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-95 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100"
+							className="absolute bottom-2.5 right-2 inline-flex h-6 transform-gpu items-center justify-center gap-0.5 rounded-md bg-zinc-300 px-2 text-[10px] font-bold text-zinc-950 transition-[opacity,transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-95 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100"
 							aria-label="Incrementar episódio assistido"
 							title="+1 episódio"
 						>
@@ -248,6 +251,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 
 	return (
 		<article
+			onMouseEnter={() => onFocusIndex?.(index)}
+			onFocus={() => onFocusIndex?.(index)}
 			className="library-stagger-item waluna-card-hover group overflow-hidden rounded-lg text-zinc-100 [contain:layout_style_paint] hover:bg-zinc-800/35"
 			style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
 		>
@@ -315,7 +320,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 						<button
 							type="button"
 							onClick={() => onIncrement(item)}
-							className="inline-flex h-8 items-center justify-center gap-0.5 rounded-md bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
+							className="inline-flex h-8 items-center justify-center gap-0.5 rounded-md bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-300 hover:text-zinc-950"
 							aria-label="Incrementar episódio"
 							title="+1 episódio"
 						>

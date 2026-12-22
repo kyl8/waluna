@@ -11,6 +11,9 @@ describe("native desktop transport policy", () => {
 		);
 		expect(isNativeControlRequest("/torrent/search")).toBe(true);
 		expect(isNativeControlRequest("/torrents/download-id/files")).toBe(true);
+		expect(isNativeControlRequest("/setup/status")).toBe(true);
+		expect(isNativeControlRequest("/setup/complete", "POST")).toBe(true);
+		expect(isNativeControlRequest("/system/disk-space?path=C:/")).toBe(true);
 	});
 
 	it("keeps binary and streaming responses outside JSON IPC", () => {

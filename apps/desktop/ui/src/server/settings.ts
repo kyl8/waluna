@@ -68,7 +68,7 @@ export const clearCacheFn = createServerFn({ method: "POST" }).handler(
 );
 
 export const openStoragePathFn = createServerFn({ method: "POST" })
-	.inputValidator((params: { kind: "cache" | "data" }) => params)
+	.inputValidator((params: { kind: "cache" | "data" | "logs" }) => params)
 	.handler(async ({ data }) => {
 		const res = await fetch(`${getApiUrl()}/app/storage/open`, {
 			method: "POST",

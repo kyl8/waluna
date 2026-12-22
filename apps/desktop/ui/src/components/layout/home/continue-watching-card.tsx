@@ -29,9 +29,10 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 		<>
 			<div className="relative aspect-video overflow-hidden rounded-lg bg-zinc-900 shadow-lg ring-1 ring-white/[0.06]">
 				<OptimizedImage
-					src={item.poster || item.banner}
+					src={item.banner || item.poster}
 					alt={item.title}
 					variant="backdrop"
+					sizes="520px"
 					className="absolute inset-0 size-full"
 					imgClassName="opacity-95 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
 				/>
@@ -44,7 +45,7 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 				{progress > 0 && (
 					<div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
 						<div
-							className="h-full w-full origin-left bg-zinc-100 transition-transform duration-500"
+							className="h-full w-full origin-left bg-white/55 transition-transform duration-500"
 							style={{
 								transform: `scaleX(${Math.min(100, Math.max(0, progress)) / 100})`,
 							}}

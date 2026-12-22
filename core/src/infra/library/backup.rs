@@ -164,14 +164,33 @@ pub struct PreviewAnilistRequest {
     pub username: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnilistUserSummary {
     pub id: Option<i64>,
     pub name: String,
     pub avatar_url: Option<String>,
     pub banner_url: Option<String>,
+    #[serde(default)]
+    pub site_url: Option<String>,
 }
+
+#[derive(Debug)]
+pub enum AnilistFetchError {
+    RateLimited { retry_after_secs: u64, message: String },
+    Other(anyhow::Error),
+}
+
+impl std::fmt::Display for AnilistFetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::RateLimited { message, .. } => write!(f, "{message}"),
+            Self::Other(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for AnilistFetchError {}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -727,6 +746,7 @@ query ($userName: String!) {
     user {
       id
       name
+      siteUrl
       avatar {
         large
         medium
@@ -774,6 +794,21 @@ query ($userName: String!) {
 }
 "#;
 
+const ANILIST_USER_PROFILE_QUERY: &str = r#"
+query ($userName: String!) {
+  User(name: $userName) {
+    id
+    name
+    siteUrl
+    avatar {
+      large
+      medium
+    }
+    bannerImage
+  }
+}
+"#;
+
 const ANILIST_FAVOURITES_PAGE_QUERY: &str = r#"
 query ($userName: String!, $page: Int!) {
   User(name: $userName) {
@@ -802,16 +837,111 @@ struct AnilistCollectionData {
     entries: Vec<AnilistRichEntry>,
 }
 
-async fn fetch_anilist_collection(username: &str) -> Result<AnilistCollectionData> {
+fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap) -> u64 {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|s| s.clamp(60, 3600))
+        .unwrap_or(180)
+}
+
+pub async fn fetch_anilist_user_profile(
+    username: &str,
+) -> std::result::Result<AnilistUserSummary, AnilistFetchError> {
     let trimmed = username.trim();
     if trimmed.is_empty() || trimmed.len() > 64 {
-        return Err(anyhow!("Nome de usuário AniList inválido"));
+        return Err(AnilistFetchError::Other(anyhow!(
+            "Nome de usuário AniList inválido"
+        )));
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("Waluna/1.0")
+        .build()
+        .map_err(|e| AnilistFetchError::Other(e.into()))?;
+
+    let response = client
+        .post(ANILIST_GRAPHQL_URL)
+        .json(&json!({
+            "query": ANILIST_USER_PROFILE_QUERY,
+            "variables": { "userName": trimmed }
+        }))
+        .send()
+        .await
+        .map_err(|e| {
+            AnilistFetchError::Other(anyhow!("Falha ao conectar na API pública do AniList: {e}"))
+        })?;
+
+    let status = response.status();
+    if status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(response.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (tente novamente em {retry_after_secs}s)"),
+        });
+    }
+
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Resposta inválida da API do AniList: {e}")))?;
+
+    if !status.is_success() || payload.get("errors").is_some() {
+        let message = payload
+            .pointer("/errors/0/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Usuário não encontrado no AniList");
+        return Err(AnilistFetchError::Other(anyhow!("{message}")));
+    }
+
+    let Some(user) = payload.pointer("/data/User") else {
+        return Err(AnilistFetchError::Other(anyhow!(
+            "Usuário não encontrado no AniList"
+        )));
+    };
+
+    let name = user
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(trimmed)
+        .to_string();
+    Ok(AnilistUserSummary {
+        id: user.get("id").and_then(Value::as_i64),
+        site_url: user
+            .get("siteUrl")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| Some(format!("https://anilist.co/user/{name}"))),
+        name,
+        avatar_url: user
+            .pointer("/avatar/large")
+            .or_else(|| user.pointer("/avatar/medium"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        banner_url: user
+            .get("bannerImage")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+async fn fetch_anilist_collection_checked(
+    username: &str,
+) -> std::result::Result<AnilistCollectionData, AnilistFetchError> {
+    let trimmed = username.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(AnilistFetchError::Other(anyhow!(
+            "Nome de usuário AniList inválido"
+        )));
     }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(25))
         .user_agent("Waluna/1.0")
-        .build()?;
+        .build()
+        .map_err(|e| AnilistFetchError::Other(e.into()))?;
 
     let response = client
         .post(ANILIST_GRAPHQL_URL)
@@ -821,33 +951,51 @@ async fn fetch_anilist_collection(username: &str) -> Result<AnilistCollectionDat
         }))
         .send()
         .await
-        .context("Falha ao conectar na API pública do AniList")?;
+        .map_err(|e| {
+            AnilistFetchError::Other(anyhow!("Falha ao conectar na API pública do AniList: {e}"))
+        })?;
 
     let status = response.status();
+    if status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(response.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (aguarde {retry_after_secs}s)"),
+        });
+    }
+
     let payload: Value = response
         .json()
         .await
-        .context("Resposta inválida da API do AniList")?;
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Resposta inválida da API do AniList: {e}")))?;
 
     if !status.is_success() || payload.get("errors").is_some() {
         let message = payload
             .pointer("/errors/0/message")
             .and_then(Value::as_str)
             .unwrap_or("Usuário não encontrado ou lista privada no AniList");
-        return Err(anyhow!("{message}"));
+        return Err(AnilistFetchError::Other(anyhow!("{message}")));
     }
 
     let Some(collection) = payload.pointer("/data/MediaListCollection") else {
-        return Err(anyhow!("Coleção de animes não encontrada no AniList"));
+        return Err(AnilistFetchError::Other(anyhow!(
+            "Coleção de animes não encontrada no AniList"
+        )));
     };
 
+    let resolved_name = collection
+        .pointer("/user/name")
+        .and_then(Value::as_str)
+        .unwrap_or(trimmed)
+        .to_string();
     let user = AnilistUserSummary {
         id: collection.pointer("/user/id").and_then(Value::as_i64),
-        name: collection
-            .pointer("/user/name")
+        site_url: collection
+            .pointer("/user/siteUrl")
             .and_then(Value::as_str)
-            .unwrap_or(trimmed)
-            .to_string(),
+            .map(str::to_string)
+            .or_else(|| Some(format!("https://anilist.co/user/{resolved_name}"))),
+        name: resolved_name,
         avatar_url: collection
             .pointer("/user/avatar/large")
             .or_else(|| collection.pointer("/user/avatar/medium"))
@@ -981,6 +1129,25 @@ async fn fetch_anilist_collection(username: &str) -> Result<AnilistCollectionDat
     }
 
     Ok(AnilistCollectionData { user, entries })
+}
+
+async fn fetch_anilist_collection(username: &str) -> Result<AnilistCollectionData> {
+    fetch_anilist_collection_checked(username)
+        .await
+        .map_err(|err| anyhow!("{err}"))
+}
+
+pub async fn fetch_anilist_user_list_for_sync(
+    username: &str,
+) -> std::result::Result<(AnilistUserSummary, ParsedImportBundle), AnilistFetchError> {
+    let collection = fetch_anilist_collection_checked(username).await?;
+    let user = collection.user;
+    let bundle = ParsedImportBundle {
+        source_label: format!("anilist:{}", user.name),
+        entries: collection.entries.into_iter().map(|r| r.entry).collect(),
+        history: Vec::new(),
+    };
+    Ok((user, bundle))
 }
 
 fn status_display_label(status: &str) -> &'static str {

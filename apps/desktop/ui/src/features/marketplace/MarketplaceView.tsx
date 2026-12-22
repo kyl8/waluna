@@ -230,7 +230,7 @@ const CatalogRow = memo(function CatalogRow({
 					<button
 						type="button"
 						onClick={() => onInstall(item)}
-						className="h-8 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+						className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
 					>
 						Instalar
 					</button>
@@ -993,7 +993,7 @@ export function MarketplaceView({
 										className={cn(
 											"waluna-market-count rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
 											active
-												? "bg-zinc-100 text-zinc-950"
+												? "bg-zinc-300 text-zinc-950"
 												: "bg-zinc-900 text-zinc-400",
 										)}
 									>
@@ -1051,7 +1051,7 @@ export function MarketplaceView({
 								const first = availableUpdates[0];
 								if (first) void handleOpenUpdate(first.kind, first.id);
 							}}
-							className="h-7 shrink-0 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white"
+							className="h-7 shrink-0 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
 							Atualizar
 						</button>
@@ -1159,7 +1159,7 @@ export function MarketplaceView({
 									className={cn(
 										"waluna-market-count rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
 										installedKind === "plugins"
-											? "bg-zinc-100 text-zinc-950"
+											? "bg-zinc-300 text-zinc-950"
 											: "bg-zinc-900 text-zinc-400",
 									)}
 								>
@@ -1184,7 +1184,7 @@ export function MarketplaceView({
 									className={cn(
 										"waluna-market-count rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
 										installedKind === "sources"
-											? "bg-zinc-100 text-zinc-950"
+											? "bg-zinc-300 text-zinc-950"
 											: "bg-zinc-900 text-zinc-400",
 									)}
 								>
@@ -1349,7 +1349,7 @@ export function MarketplaceView({
 								type="button"
 								disabled={addingRepo || !repoUrl.trim()}
 								onClick={() => void handleAddRepo()}
-								className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+								className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 							>
 								<Plus className="size-3.5" />
 								Adicionar

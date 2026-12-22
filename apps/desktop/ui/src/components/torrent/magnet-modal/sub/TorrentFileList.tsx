@@ -65,7 +65,7 @@ export function TorrentFileList({
 									className={cn(
 										"flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
 										selected
-											? "border-zinc-100 bg-zinc-100 text-zinc-950"
+											? "border-zinc-300 bg-zinc-300 text-zinc-950"
 											: "border-zinc-700 text-transparent",
 									)}
 								>

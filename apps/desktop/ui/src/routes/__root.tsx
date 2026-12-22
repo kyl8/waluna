@@ -16,11 +16,17 @@ import { RouteLoadingFallback } from "@/components/layout/RouteLoadingFallback";
 import { WalunaBootSplash } from "@/components/layout/WalunaBootSplash";
 import { WindowControls } from "@/components/layout/window-controls";
 import { Toaster } from "@/components/ui/sonner";
+import { UpdatePromptOverlay } from "@/components/updater/UpdatePromptOverlay";
 import {
 	deleteLegacyApiKeyStorage,
 	hasCompletedApiSetup,
+	setApiSetupCompleted,
 } from "@/config/apiKeys";
-import { PROFILE_SELECTION_SESSION_KEY } from "@/features/profiles/constants/profile-session";
+import {
+	getAskProfileOnStart,
+	PROFILE_SELECTION_PERSIST_KEY,
+	PROFILE_SELECTION_SESSION_KEY,
+} from "@/features/profiles/constants/profile-session";
 import {
 	PersistentWatchHost,
 	PlayerSessionProvider,
@@ -29,6 +35,11 @@ import {
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
 import { loadSettings } from "@/lib/settings";
+import {
+	closeSetupWizard,
+	getSetupStatus,
+	useManualSetupWizardOpen,
+} from "@/server/setup";
 import { ensureDevApiPort } from "@/server/utils";
 import { ThemeProvider } from "../components/theme-provider";
 
@@ -40,9 +51,17 @@ import "../styles.css";
 const WalunaDevtools = import.meta.env.DEV
 	? React.lazy(() => import("@/components/dev/waluna-devtools"))
 	: null;
+const DebugOverlay = import.meta.env.DEV
+	? React.lazy(() => import("@/components/dev/DebugOverlay"))
+	: null;
 const ProfileExperience = React.lazy(() =>
 	import("@/features/profiles/components/profile-experience").then((res) => ({
 		default: res.ProfileExperience,
+	})),
+);
+const SetupWizard = React.lazy(() =>
+	import("@/components/startup/SetupWizard").then((module) => ({
+		default: module.SetupWizard,
 	})),
 );
 const StartupSetup = React.lazy(() =>
@@ -103,6 +122,9 @@ function RootComponent() {
 	const [apiSetupComplete, setApiSetupComplete] = useState(() =>
 		hasCompletedApiSetup(),
 	);
+	const [firstRunSetupComplete, setFirstRunSetupComplete] = useState<
+		boolean | null
+	>(null);
 	const [settingsReady, setSettingsReady] = useState(false);
 	const [startupForceReady, setStartupForceReady] = useState(false);
 	const [startupRevealed, setStartupRevealed] = useState(false);
@@ -121,11 +143,23 @@ function RootComponent() {
 		let active = true;
 		setMounted(true);
 		deleteLegacyApiKeyStorage();
-		void loadSettings()
-			.catch(() => undefined)
-			.finally(() => {
-				if (active) setSettingsReady(true);
-			});
+		void Promise.allSettled([
+			loadSettings(),
+			getSetupStatus()
+				.then((res) => {
+					if (!active) return;
+					if (res.ok && res.data) {
+						setFirstRunSetupComplete(Boolean(res.data.setupCompleted));
+					} else {
+						setFirstRunSetupComplete(true);
+					}
+				})
+				.catch(() => {
+					if (active) setFirstRunSetupComplete(true);
+				}),
+		]).finally(() => {
+			if (active) setSettingsReady(true);
+		});
 		const selectedProfile = getInitialProfileId();
 		setProfileReady(Boolean(selectedProfile));
 		const nextSetupComplete = hasCompletedApiSetup();
@@ -374,6 +408,12 @@ function RootComponent() {
 									startupRevealed={startupRevealed}
 									isDesktopTauri={isDesktopTauri}
 									startupExiting={startupExiting}
+									firstRunSetupComplete={firstRunSetupComplete}
+									onFirstRunSetupComplete={() => {
+										setFirstRunSetupComplete(true);
+										setApiSetupCompleted(true);
+										setApiSetupComplete(true);
+									}}
 									apiSetupComplete={apiSetupComplete}
 									setApiSetupComplete={setApiSetupComplete}
 									profileGateChecked={profileGateChecked}
@@ -399,6 +439,8 @@ function RootShellChrome({
 	startupRevealed,
 	isDesktopTauri,
 	startupExiting,
+	firstRunSetupComplete,
+	onFirstRunSetupComplete,
 	apiSetupComplete,
 	setApiSetupComplete,
 	profileGateChecked,
@@ -412,6 +454,8 @@ function RootShellChrome({
 	startupRevealed: boolean;
 	isDesktopTauri: boolean;
 	startupExiting: boolean;
+	firstRunSetupComplete: boolean | null;
+	onFirstRunSetupComplete: () => void;
 	apiSetupComplete: boolean;
 	setApiSetupComplete: (value: boolean) => void;
 	profileGateChecked: boolean;
@@ -421,6 +465,7 @@ function RootShellChrome({
 	runtimeReady: boolean;
 }) {
 	const playerSession = usePlayerSession();
+	const manualSetupWizardOpen = useManualSetupWizardOpen();
 	const hideChrome = immersivePlayer || playerSession?.mode === "pip";
 
 	return (
@@ -432,6 +477,13 @@ function RootShellChrome({
 
 			{!mounted ? (
 				<ProfileHydrationScreen />
+			) : firstRunSetupComplete === false ? (
+				<Suspense fallback={<ProfileHydrationScreen />}>
+					<SetupWizard
+						mode="first-run"
+						onComplete={onFirstRunSetupComplete}
+					/>
+				</Suspense>
 			) : !apiSetupComplete ? (
 				<Suspense fallback={<ProfileHydrationScreen />}>
 					<StartupSetup onComplete={() => setApiSetupComplete(true)} />
@@ -469,6 +521,24 @@ function RootShellChrome({
 				</Suspense>
 			)}
 
+			{import.meta.env.DEV && mounted && DebugOverlay && (
+				<Suspense fallback={null}>
+					<DebugOverlay />
+				</Suspense>
+			)}
+
+			{manualSetupWizardOpen && (
+				<Suspense fallback={null}>
+					<SetupWizard
+						mode="reopen"
+						onComplete={() => closeSetupWizard()}
+						onClose={() => closeSetupWizard()}
+					/>
+				</Suspense>
+			)}
+
+			<UpdatePromptOverlay />
+
 			<Toaster
 				position="top-right"
 				offset={{
@@ -490,7 +560,14 @@ function getInitialProfileId() {
 	const sessionProfile = window.sessionStorage.getItem(
 		PROFILE_SELECTION_SESSION_KEY,
 	);
-	return sessionProfile;
+	if (sessionProfile) return sessionProfile;
+	if (!getAskProfileOnStart()) {
+		const persisted = window.localStorage.getItem(
+			PROFILE_SELECTION_PERSIST_KEY,
+		);
+		if (persisted) return persisted;
+	}
+	return null;
 }
 
 function getInitialProfileReady() {

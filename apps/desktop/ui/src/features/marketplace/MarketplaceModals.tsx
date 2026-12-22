@@ -135,7 +135,7 @@ export function InstallPermissionsModal({
 							type="button"
 							disabled={installing}
 							onClick={() => onConfirm(item, autoUpdate)}
-							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{installing && <Loader2 className="size-3.5 animate-spin" />}
 							{installing ? "Instalando..." : "Instalar"}
@@ -315,7 +315,7 @@ export function UpdateDiffModal({
 							type="button"
 							disabled={applying || (securityChanged && !accepted)}
 							onClick={() => onApply(preview, accepted)}
-							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-40"
+							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
 						>
 							{applying && <Loader2 className="size-3.5 animate-spin" />}
 							{applying ? "Atualizando..." : "Atualizar"}
@@ -380,7 +380,7 @@ export function BackupPreviewModal({
 							type="button"
 							disabled={restoring}
 							onClick={onConfirm}
-							className="h-8 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+							className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{restoring ? "Restaurando..." : "Restaurar"}
 						</button>

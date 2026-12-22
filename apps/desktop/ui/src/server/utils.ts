@@ -234,6 +234,7 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 		path.includes("/proxy/") ||
 		path.includes("/assets/") ||
 		path.includes("/avatars/") ||
+		path.includes("/banners/") ||
 		path.includes("/view/")
 	) {
 		return false;
@@ -255,8 +256,10 @@ export function isNativeControlRequest(path: string, _method = "GET") {
 		"/marketplace",
 		"/extensions",
 		"/playground",
+		"/debug",
 		"/app/",
 		"/config",
+		"/setup",
 		"/system/",
 		"/nyaa",
 	].some((prefix) =>

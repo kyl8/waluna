@@ -746,7 +746,9 @@ export function MpvPlayer(props: PlayerProps) {
 
 		const onNativeFocus = (event: Event) => {
 			clearBlurTimer();
-			const detail = (event as CustomEvent<{ viaClick?: boolean }>).detail;
+			const detail = (
+				event as CustomEvent<{ viaClick?: boolean; intentional?: boolean }>
+			).detail;
 			const current = stateRef.current;
 			const transition = reduceWindowFocus(
 				windowFocusRef.current,
@@ -755,6 +757,7 @@ export function MpvPlayer(props: PlayerProps) {
 					isPaused: current.paused,
 					isPipActive: isPipMode,
 					viaClick: Boolean(detail?.viaClick),
+					intentional: detail?.intentional,
 				},
 				prefs,
 			);

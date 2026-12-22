@@ -1,7 +1,9 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	BookOpen,
 	CalendarDays,
+	Check,
+	ChevronRight,
 	Download,
 	Ellipsis,
 	Globe,
@@ -14,13 +16,20 @@ import {
 	Search,
 	Settings,
 	UserRound,
+	Users,
+	X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
+import { ProfileAvatarView } from "@/features/profiles/components/profile-avatar-view";
+import { prefetchProfileChunk } from "@/features/profiles/hooks/usePreloadProfile";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
-import { useActiveProfile } from "@/hooks/useProfiles";
+import {
+	useActiveProfile,
+	useProfileAnilistSync,
+} from "@/hooks/useProfiles";
 import { cn } from "@/lib/utils";
 
 const MagnetModal = lazy(() =>
@@ -50,13 +59,31 @@ const mainNavItems: SidebarItem[] = [
 ];
 
 const menuItemClass =
-	"relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-accent aria-[current=page]:font-semibold";
+	"group/menu relative flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-300 outline-none transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-white aria-[current=page]:bg-white/[0.09] aria-[current=page]:font-semibold aria-[current=page]:text-white";
+
+function AniListMiniIcon({ className }: { className?: string }) {
+	return (
+		<svg
+			viewBox="0 0 24 24"
+			fill="currentColor"
+			className={className}
+			aria-hidden="true"
+		>
+			<path d="M6.361 2.943 0 21.056h4.942l1.077-3.133H11.4l1.052 3.133H22.9c.71 0 1.1-.392 1.1-1.101V17.53c0-.71-.39-1.101-1.1-1.101h-6.483V4.045c0-.71-.392-1.102-1.101-1.102h-2.422c-.71 0-1.101.392-1.101 1.102v1.064l-.758-2.166zm2.324 5.948 1.688 5.018H7.144z" />
+		</svg>
+	);
+}
 
 export function BottomBar() {
+	const navigate = useNavigate();
 	const [openSearch, setOpenSearch] = useState(false);
 	const [openMagnet, setOpenMagnet] = useState(false);
 	const { data: activeProfile } = useActiveProfile();
 	const pluginUiReady = useIdleReady();
+	const { data: anilistSync } = useProfileAnilistSync(
+		activeProfile?.id,
+		pluginUiReady,
+	);
 	const { data: pluginUiSlots } = usePluginUiSlots(pluginUiReady);
 
 	const currentPath = useRouterState({
@@ -64,20 +91,22 @@ export function BottomBar() {
 	});
 	const pluginSidebarItems =
 		pluginUiSlots?.data.filter((slot) => slot.kind === "sidebar.item") ?? [];
-	const moreItems = [
-		...mainNavItems.slice(3),
-		{
-			icon: UserRound,
-			label: activeProfile?.name || "Perfis",
-			path: "/profiles",
-		},
-		{ icon: Settings, label: "Ajustes", path: "/settings" },
-	];
+	const navMoreItems = mainNavItems.slice(3);
 	const moreActive =
-		moreItems.some((item) => isActivePath(currentPath, item.path)) ||
+		navMoreItems.some((item) => isActivePath(currentPath, item.path)) ||
+		isActivePath(currentPath, "/profiles") ||
+		isActivePath(currentPath, "/settings") ||
 		pluginSidebarItems.some(
 			(item) => item.route && isActivePath(currentPath, item.route),
 		);
+
+	const activeDockSlot = (() => {
+		for (let i = 0; i < 3; i += 1) {
+			if (isActivePath(currentPath, mainNavItems[i].path)) return i;
+		}
+		if (moreActive) return 4;
+		return -1;
+	})();
 
 	useEffect(() => {
 		const down = (event: KeyboardEvent) => {
@@ -100,8 +129,18 @@ export function BottomBar() {
 				<div className="waluna-bottom-dock-handle" aria-hidden="true" />
 				<nav
 					aria-label="Navegação principal"
-					className="waluna-bottom-bar grid w-full grid-cols-5 gap-0.5 rounded-full border border-border/70 bg-popover p-0.5 text-popover-foreground"
+					className="waluna-bottom-bar relative grid w-full grid-cols-5 items-center gap-1 rounded-[10px] bg-[#09090b] p-1.5 text-zinc-100 shadow-[0_14px_36px_rgba(0,0,0,0.88)] ring-1 ring-white/[0.07]"
 				>
+					{activeDockSlot >= 0 && (
+						<span
+							aria-hidden="true"
+							className="waluna-dock-active-pill pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 rounded-[7px] bg-white/[0.11]"
+							style={{
+								width: "calc((100% - 0.75rem - 1rem) / 5)",
+								transform: `translate3d(calc(${activeDockSlot} * (100% + 0.25rem)), 0, 0)`,
+							}}
+						/>
+					)}
 					{mainNavItems.slice(0, 3).map((item) => (
 						<DockLink
 							key={item.path}
@@ -116,7 +155,11 @@ export function BottomBar() {
 						aria-label="Buscar"
 						title="Buscar (Ctrl+K)"
 					>
-						<Search className="size-[18px]" aria-hidden="true" />
+						<Search
+							className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
+							aria-hidden="true"
+						/>
+						<DockTooltip label="Buscar" />
 					</button>
 					<DropdownMenu.Root modal={false}>
 						<DropdownMenu.Trigger
@@ -124,45 +167,166 @@ export function BottomBar() {
 							aria-label="Mais"
 							title="Mais"
 						>
-							<Ellipsis className="size-[18px]" aria-hidden="true" />
+							<Ellipsis
+								className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
+								aria-hidden="true"
+							/>
+							<DockTooltip label="Mais" />
 						</DropdownMenu.Trigger>
 						<DropdownMenuContent
 							side="top"
 							align="end"
 							sideOffset={14}
-							className="w-56 rounded-xl p-1.5"
+							className="waluna-dock-menu w-64 rounded-xl border-0 bg-[#09090b] p-2 text-zinc-100 shadow-[0_24px_56px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.07]"
 						>
-							{moreItems.map((item) => (
-								<DropdownMenu.Item key={item.path} asChild>
+							<div className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] p-1">
+								<DropdownMenu.Item asChild>
 									<Link
-										to={item.path}
+										to="/profiles"
+										onMouseEnter={prefetchProfileChunk}
+										onFocus={prefetchProfileChunk}
 										aria-current={
-											isActivePath(currentPath, item.path) ? "page" : undefined
+											isActivePath(currentPath, "/profiles")
+												? "page"
+												: undefined
+										}
+										className="group/profile flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 outline-none transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] data-[highlighted]:bg-white/[0.07] aria-[current=page]:bg-white/[0.08]"
+									>
+										<ProfileAvatarView
+											name={activeProfile?.name || "Perfil"}
+											avatar={activeProfile?.avatar}
+											accentColor={activeProfile?.accentColor}
+											size="xs"
+											className="border-white/15"
+										/>
+										<div className="min-w-0 flex-1">
+											<p className="truncate text-xs font-semibold text-zinc-100">
+												{activeProfile?.name || "Perfis"}
+											</p>
+											<p className="mt-0.5 text-[10.5px] text-zinc-500">
+												Meu perfil
+											</p>
+										</div>
+										<ChevronRight
+											className="size-3.5 shrink-0 text-zinc-600 transition-transform duration-150 group-data-[highlighted]/profile:translate-x-0.5 group-data-[highlighted]/profile:text-zinc-300"
+											aria-hidden="true"
+										/>
+									</Link>
+								</DropdownMenu.Item>
+
+								<DropdownMenu.Item asChild>
+									<button
+										type="button"
+										onClick={() =>
+											void navigate({
+												to: "/library",
+												search: { transfer: true },
+											})
+										}
+										title={
+											anilistSync?.linked
+												? `AniList sincronizado (${anilistSync.anilistUsername})`
+												: "Sincronizar com AniList na biblioteca"
+										}
+										aria-label={
+											anilistSync?.linked
+												? "AniList sincronizado"
+												: "Sincronizar com AniList"
+										}
+										className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-white/[0.03] px-2 text-zinc-300 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"
+									>
+										<AniListMiniIcon className="size-3.5 text-zinc-300" />
+										{anilistSync?.linked ? (
+											<Check className="size-3 text-zinc-100" strokeWidth={2.5} />
+										) : (
+											<X className="size-3 text-zinc-500" strokeWidth={2.5} />
+										)}
+									</button>
+								</DropdownMenu.Item>
+
+								<DropdownMenu.Item asChild>
+									<Link
+										to="/profiles"
+										search={{ view: "switch" }}
+										onMouseEnter={prefetchProfileChunk}
+										onFocus={prefetchProfileChunk}
+										title="Trocar perfil"
+										aria-label="Trocar perfil"
+										className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md bg-white/[0.03] text-zinc-400 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"
+									>
+										<Users className="size-3.5" aria-hidden="true" />
+									</Link>
+								</DropdownMenu.Item>
+							</div>
+
+							<div className="my-2 h-px bg-white/[0.06]" />
+
+							<div className="space-y-1">
+								{navMoreItems.map((item) => (
+									<DropdownMenu.Item key={item.path} asChild>
+										<Link
+											to={item.path}
+											aria-current={
+												isActivePath(currentPath, item.path)
+													? "page"
+													: undefined
+											}
+											className={menuItemClass}
+										>
+											<item.icon
+												className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:translate-x-0.5 group-data-[highlighted]/menu:text-zinc-100"
+												aria-hidden="true"
+											/>
+											<span className="truncate">{item.label}</span>
+										</Link>
+									</DropdownMenu.Item>
+								))}
+								{pluginSidebarItems.map((item) => (
+									<PluginSidebarLink
+										key={`${item.pluginId}:${item.id}`}
+										item={item}
+										active={Boolean(
+											item.route && isActivePath(currentPath, item.route),
+										)}
+									/>
+								))}
+							</div>
+
+							<div className="my-2 h-px bg-white/[0.06]" />
+
+							<div className="space-y-1">
+								<DropdownMenu.Item
+									onSelect={() => setOpenMagnet(true)}
+									className={menuItemClass}
+									title="Magnet (Ctrl+M)"
+								>
+									<Magnet
+										className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:translate-x-0.5 group-data-[highlighted]/menu:text-zinc-100"
+										aria-hidden="true"
+									/>
+									<span className="flex-1 truncate">Abrir link magnet</span>
+									<kbd className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+										Ctrl+M
+									</kbd>
+								</DropdownMenu.Item>
+								<DropdownMenu.Item asChild>
+									<Link
+										to="/settings"
+										aria-current={
+											isActivePath(currentPath, "/settings")
+												? "page"
+												: undefined
 										}
 										className={menuItemClass}
 									>
-										<item.icon className="size-4 shrink-0" aria-hidden="true" />
-										<span className="truncate">{item.label}</span>
+										<Settings
+											className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:rotate-45 group-data-[highlighted]/menu:text-zinc-100"
+											aria-hidden="true"
+										/>
+										<span className="truncate">Ajustes</span>
 									</Link>
 								</DropdownMenu.Item>
-							))}
-							{pluginSidebarItems.map((item) => (
-								<PluginSidebarLink
-									key={`${item.pluginId}:${item.id}`}
-									item={item}
-									active={Boolean(
-										item.route && isActivePath(currentPath, item.route),
-									)}
-								/>
-							))}
-							<DropdownMenu.Item
-								onSelect={() => setOpenMagnet(true)}
-								className={menuItemClass}
-								title="Magnet (Ctrl+M)"
-							>
-								<Magnet className="size-4" aria-hidden="true" />
-								Abrir link magnet
-							</DropdownMenu.Item>
+							</div>
 						</DropdownMenuContent>
 					</DropdownMenu.Root>
 				</nav>
@@ -257,17 +421,32 @@ function DockLink({ active, item }: { active: boolean; item: SidebarItem }) {
 			className={dockItemClass(active)}
 			title={item.label}
 		>
-			<Icon className="size-[18px]" aria-hidden="true" />
+			<Icon
+				className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
+				aria-hidden="true"
+			/>
+			<DockTooltip label={item.label} />
 		</Link>
+	);
+}
+
+function DockTooltip({ label }: { label: string }) {
+	return (
+		<span
+			aria-hidden="true"
+			className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-[#121215] px-2 py-0.5 text-[10.5px] font-medium tracking-tight text-zinc-200 opacity-0 shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-150 ease-out group-hover/dock:translate-y-0 group-hover/dock:opacity-100"
+		>
+			{label}
+		</span>
 	);
 }
 
 function dockItemClass(active: boolean) {
 	return cn(
-		"relative flex min-h-9 min-w-0 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
+		"group/dock relative z-10 flex h-10 min-w-0 items-center justify-center rounded-[7px] outline-none transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.94] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/35 [@media(pointer:coarse)]:h-11",
 		active
-			? "text-foreground after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:size-0.5 after:-translate-x-1/2 after:rounded-full after:bg-current"
-			: "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+			? "text-white after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:h-[2px] after:w-3.5 after:-translate-x-1/2 after:rounded-full after:bg-white"
+			: "text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-100",
 	);
 }
 

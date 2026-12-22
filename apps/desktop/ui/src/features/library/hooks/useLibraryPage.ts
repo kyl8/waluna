@@ -33,11 +33,10 @@ export function useLibraryPage(activeTab: LibraryTab) {
 	const statsQuery = useLibraryStats();
 
 	const isHistoryTab = activeTab === "history";
-	const isStatsTab = activeTab === "stats";
 	const animePageQuery = useLibraryPageWindow<LibraryAnime>(
-		isHistoryTab || isStatsTab ? "continue" : activeTab,
+		isHistoryTab ? "continue" : activeTab,
 		deferredSearch,
-		!isHistoryTab && !isStatsTab,
+		!isHistoryTab,
 		sort,
 	);
 	const historyPageQuery = useLibraryPageWindow<LibraryHistoryEntry>(
@@ -185,17 +184,16 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		dropped: counts?.dropped ?? 0,
 		favorites: counts?.favorites ?? 0,
 		history: counts?.history ?? 0,
-		stats: statsQuery.data?.totalAnime ?? 0,
 	};
 
-	const activeTotal = isStatsTab
-		? tabCounts.stats
-		: (activePageQuery.data?.pages[0]?.total ?? tabCounts[activeTab]);
+	const activeTotal =
+		activePageQuery.data?.pages[0]?.total ?? tabCounts[activeTab];
 	const knownEmptyTab =
-		Boolean(counts) &&
-		!deferredSearch &&
-		!isStatsTab &&
-		tabCounts[activeTab] === 0;
+		Boolean(counts) && !deferredSearch && tabCounts[activeTab] === 0;
+	const resolvedHeroItem =
+		knownEmptyTab || activePageQuery.isPlaceholderData || !activePageQuery.data
+			? null
+			: heroItem;
 
 	return {
 		activeItems: knownEmptyTab ? [] : activeItems,
@@ -204,9 +202,11 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		activeCount: deferredSearch ? activeItems.length : activeTotal,
 		activeTabCopy,
 		heroGoesToWatch,
-		heroItem: knownEmptyTab ? null : heroItem,
+		heroItem: resolvedHeroItem,
 		heroPrimaryLabel,
-		heroWatchSearch: !knownEmptyTab && heroItem ? buildWatchSearch(heroItem) : undefined,
+		heroWatchSearch: resolvedHeroItem
+			? buildWatchSearch(resolvedHeroItem)
+			: undefined,
 		isLoading:
 			countsQuery.isLoading || (!knownEmptyTab && activePageQuery.isLoading),
 		isSavingEdit: patchAnime.isPending,

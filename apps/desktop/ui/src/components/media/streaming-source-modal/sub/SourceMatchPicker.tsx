@@ -94,7 +94,7 @@ export function SourceMatchPicker({
 
 								<Button
 									size="sm"
-									className="h-8 min-w-[82px] shrink-0 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98]"
+									className="h-8 min-w-[82px] shrink-0 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98]"
 									disabled={saving}
 									onClick={() => onChoose(candidate)}
 								>

@@ -280,7 +280,7 @@ function PlayerToggleRow({
 				aria-hidden="true"
 				className={cn(
 					"relative ml-3 inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors",
-					checked ? "bg-zinc-100" : "bg-zinc-700",
+					checked ? "bg-zinc-300" : "bg-zinc-700",
 				)}
 			>
 				<span

@@ -131,6 +131,57 @@ impl FanartTvClient {
         artwork_from_payload_for_season_locale(kind, &payload, season, locale)
     }
 
+    pub async fn fetch_clean_backgrounds(
+        &self,
+        tvdb_id: Option<i32>,
+        tmdb_id: Option<&str>,
+        anime_type_hint: &str,
+        count: usize,
+    ) -> Vec<String> {
+        let mut attempts = Vec::new();
+        if anime_type_hint.eq_ignore_ascii_case("movie") {
+            if let Some(id) = tmdb_id.and_then(parse_numeric_id) {
+                attempts.push((FanartTvKind::Movie, id));
+            }
+            if let Some(id) = tvdb_id {
+                attempts.push((FanartTvKind::Tv, id.to_string()));
+            }
+        } else {
+            if let Some(id) = tvdb_id {
+                attempts.push((FanartTvKind::Tv, id.to_string()));
+            }
+            if let Some(id) = tmdb_id.and_then(parse_numeric_id) {
+                attempts.push((FanartTvKind::Movie, id));
+            }
+        }
+
+        let mut urls = Vec::new();
+        for (kind, id) in attempts {
+            let payload = if self.is_enabled() {
+                self.fetch_payload(kind, &id).await
+            } else {
+                stale_payload(&format!("{}_{}", kind.cache_label(), id)).await
+            };
+            let Some(payload) = payload else {
+                continue;
+            };
+            let fields: &[&str] = match kind {
+                FanartTvKind::Tv => &["show4kbackground", "showbackground"],
+                FanartTvKind::Movie => &["movie4kbackground", "moviebackground"],
+            };
+            for url in best_textless_urls(&payload, fields, count) {
+                if !urls.contains(&url) {
+                    urls.push(url);
+                }
+            }
+            if urls.len() >= count {
+                urls.truncate(count);
+                break;
+            }
+        }
+        urls
+    }
+
     async fn fetch_cached_artwork(
         &self,
         kind: FanartTvKind,

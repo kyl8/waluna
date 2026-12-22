@@ -445,7 +445,7 @@ function SettingsFieldControl({
 										className={cn(
 											"rounded-md px-2 py-0.5 font-mono text-[11px] tabular-nums transition",
 											active
-												? "bg-white text-zinc-950 font-semibold"
+												? "bg-zinc-300 text-zinc-950 font-semibold"
 												: "bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200",
 										)}
 									>
@@ -460,13 +460,13 @@ function SettingsFieldControl({
 				<div className="relative flex h-5 items-center select-none">
 					<div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.09]">
 						<div
-							className="h-full rounded-full bg-white transition-[width] duration-75"
+							className="h-full rounded-full bg-zinc-300 transition-[width] duration-75"
 							style={{ width: `${progressPct}%` }}
 						/>
 					</div>
 					<div
 						aria-hidden="true"
-						className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_2px_#0a0a0c,0_2px_6px_rgba(0,0,0,0.65)] transition-[left] duration-75"
+						className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-300 shadow-[0_0_0_2px_#0a0a0c,0_2px_6px_rgba(0,0,0,0.65)] transition-[left] duration-75"
 						style={{ left: `${progressPct}%` }}
 					/>
 					<input
@@ -575,7 +575,7 @@ function PreviewOptionCard({
 					className={cn(
 						"flex size-4 shrink-0 items-center justify-center rounded-full border transition",
 						selected
-							? "border-white bg-white text-zinc-950"
+							? "border-zinc-300 bg-zinc-300 text-zinc-950"
 							: "border-zinc-600 bg-transparent text-transparent",
 					)}
 				>

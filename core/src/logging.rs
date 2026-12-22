@@ -141,18 +141,22 @@ where
 {
     fn on_event(&self, event: &Event<'_>, _context: tracing_subscriber::layer::Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() != tracing::Level::ERROR && *metadata.level() != tracing::Level::WARN {
-            return;
-        }
+        let level = *metadata.level();
         let mut visitor = ObservabilityEventVisitor::default();
         event.record(&mut visitor);
         let message = visitor
             .message
             .or(visitor.error.clone())
             .unwrap_or_else(|| metadata.name().to_string());
+
+        crate::debug_telemetry::push_log(level.as_str(), metadata.target(), &message);
+
+        if level != tracing::Level::ERROR && level != tracing::Level::WARN {
+            return;
+        }
         crate::observability::manager().record_error(crate::observability::ErrorRecord {
             timestamp: chrono::Utc::now(),
-            severity: metadata.level().as_str().to_ascii_lowercase(),
+            severity: level.as_str().to_ascii_lowercase(),
             subsystem: metadata.target().to_string(),
             operation: metadata.name().to_string(),
             message,

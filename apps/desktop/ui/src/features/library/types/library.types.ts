@@ -14,7 +14,6 @@ export const libraryTabValues = [
 	"dropped",
 	"favorites",
 	"history",
-	"stats",
 ] as const;
 
 export type LibraryTab = (typeof libraryTabValues)[number];

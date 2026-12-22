@@ -172,6 +172,8 @@ pub struct CoreState {
     pub plugin_manager: PluginManager,
     pub plugin_ui_registry: crate::plugins::services::PluginUiRegistry,
     pub profile_avatar_registry: crate::plugins::services::ProfileAvatarRegistry,
+    pub profile_banner_registry: crate::plugins::services::ProfileBannerRegistry,
+    pub profile_pack_sync: crate::plugins::services::ProfilePackSyncService,
     pub observability: std::sync::Arc<crate::observability::ObservabilityManager>,
     pub marketplace: crate::infra::marketplace::MarketplaceService,
 }
@@ -265,7 +267,26 @@ fn local_connect_url(addr: SocketAddr) -> String {
     format!("http://{host}:{}", addr.port())
 }
 
+async fn apply_saved_setup_overrides(options: &mut CoreOptions) {
+    let Some(saved) = handlers::setup::read_saved_setup_state(&options.paths.database_path).await
+    else {
+        return;
+    };
+    if saved.port >= 1024 {
+        options.config.server.port = saved.port;
+    }
+    options.config.server.host = if saved.lan_access {
+        "0.0.0.0".to_string()
+    } else {
+        "127.0.0.1".to_string()
+    };
+    if !saved.download_dir.trim().is_empty() {
+        options.config.cache.downloads_dir = saved.download_dir;
+    }
+}
+
 pub async fn serve_integrated_http(mut options: CoreOptions) -> anyhow::Result<()> {
+    apply_saved_setup_overrides(&mut options).await;
     let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
     let api_url = local_connect_url(addr);
@@ -291,6 +312,7 @@ pub async fn serve_integrated_http(mut options: CoreOptions) -> anyhow::Result<(
 
 pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<CoreServerHandle> {
     crate::observability::manager().set_desktop(options.desktop);
+    apply_saved_setup_overrides(&mut options).await;
     let listener = bind_listener(&options).await?;
     let addr = listener.local_addr()?;
     let api_url = local_connect_url(addr);
@@ -334,6 +356,8 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         || path.contains("/proxy/")
         || path.contains("/assets/")
         || path.contains("/avatars/")
+        || path.contains("/banners/")
+        || path.contains("/media/")
         || path.contains("/view/")
     {
         return false;
@@ -356,8 +380,10 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         "/marketplace",
         "/extensions",
         "/playground",
+        "/debug",
         "/app/",
         "/config",
+        "/setup",
         "/system/",
         "/nyaa",
     ]
@@ -444,7 +470,10 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     }
     crate::observability::start_persistence(db_pool.clone());
 
-    let profile_manager = ProfileManager::new_with_pool(db_pool.clone());
+    let profile_manager = ProfileManager::new_with_pool_and_data_dir(
+        db_pool.clone(),
+        options.paths.data_dir.clone(),
+    );
     {
         let _task = crate::perf::TaskSpan::from_spec(
             crate::observability::TaskSpec::new("startup.profiles", "Carregar perfis")
@@ -522,6 +551,8 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         }
     });
 
+    crate::infra::library::anilist_sync::spawn_anilist_sync_worker(db_pool.clone());
+
     let maintenance_startup_id = startup_id.clone();
     tokio::spawn(async move {
         {
@@ -544,6 +575,11 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     let plugin_event_bus = PluginEventBus::from_config(&plugin_config);
     let player_state_provider = PlayerStateProvider::new();
     let profile_avatar_registry = crate::plugins::services::ProfileAvatarRegistry::new();
+    let profile_banner_registry = crate::plugins::services::ProfileBannerRegistry::new();
+    let profile_pack_sync = crate::plugins::services::ProfilePackSyncService::new(
+        profile_avatar_registry.clone(),
+        profile_banner_registry.clone(),
+    );
     let plugin_ui_registry = crate::plugins::services::PluginUiRegistry::new();
     let plugin_scheduler =
         crate::plugins::services::PluginScheduler::new(options.paths.plugin_storage_dir.clone());
@@ -567,6 +603,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         .with_discord(discord_rpc.clone())
         .with_profiles(profile_manager.clone())
         .with_profile_avatars(profile_avatar_registry.clone())
+        .with_profile_banners(profile_banner_registry.clone())
         .with_library(library_manager.clone())
         .with_sources(source_manager.clone())
         .with_settings(plugin_settings)
@@ -588,9 +625,18 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     .with_installed_dir(Some(installed_plugins_dir.clone()))
     .with_local_dir(Some(local_plugins_dir.clone()));
     if options.desktop {
-        spawn_plugin_startup(plugin_manager.clone(), options.desktop);
+        spawn_plugin_startup(
+            plugin_manager.clone(),
+            profile_pack_sync.clone(),
+            options.desktop,
+        );
     } else {
-        start_plugin_runtime(plugin_manager.clone(), options.desktop).await;
+        start_plugin_runtime(
+            plugin_manager.clone(),
+            profile_pack_sync.clone(),
+            options.desktop,
+        )
+        .await;
     }
 
     spawn_extension_hot_reload_watcher(
@@ -635,6 +681,8 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         plugin_manager,
         plugin_ui_registry,
         profile_avatar_registry,
+        profile_banner_registry,
+        profile_pack_sync,
         observability: std::sync::Arc::clone(crate::observability::manager()),
         marketplace,
     })
@@ -733,14 +781,22 @@ fn collect_extension_entries(
     }
 }
 
-fn spawn_plugin_startup(plugin_manager: PluginManager, desktop: bool) {
+fn spawn_plugin_startup(
+    plugin_manager: PluginManager,
+    pack_sync: crate::plugins::services::ProfilePackSyncService,
+    desktop: bool,
+) {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        handle.block_on(start_plugin_runtime(plugin_manager, desktop));
+        handle.block_on(start_plugin_runtime(plugin_manager, pack_sync, desktop));
     });
 }
 
-async fn start_plugin_runtime(plugin_manager: PluginManager, desktop: bool) {
+async fn start_plugin_runtime(
+    plugin_manager: PluginManager,
+    pack_sync: crate::plugins::services::ProfilePackSyncService,
+    desktop: bool,
+) {
     let startup = crate::perf::TaskSpan::from_spec(
         crate::observability::TaskSpec::new("startup.plugins", "Inicializar plugins")
             .criticality(crate::observability::TaskCriticality::Deferred),
@@ -767,6 +823,7 @@ async fn start_plugin_runtime(plugin_manager: PluginManager, desktop: bool) {
         .emit_hook("on_app_start", ctx, json!({}))
         .await;
     plugin_manager.start_scheduler();
+    pack_sync.sync_startup_packs(&plugin_manager).await;
 }
 
 async fn build_router(state: CoreState) -> Router {
@@ -785,6 +842,8 @@ async fn build_router(state: CoreState) -> Router {
     let library_manager = state.library_manager.clone();
     let plugin_manager = state.plugin_manager.clone();
     let profile_avatar_registry = state.profile_avatar_registry.clone();
+    let profile_banner_registry = state.profile_banner_registry.clone();
+    let profile_pack_sync = state.profile_pack_sync.clone();
     let torrent_provider_routes = Router::new()
         .route("/nyaa", get(handlers::torrent_provider::search_nyaa_compat))
         .route("/torrent/search", get(handlers::torrent_provider::search))
@@ -838,6 +897,18 @@ async fn build_router(state: CoreState) -> Router {
         .route("/cache/stats", get(handlers::anime::cache_stats))
         .route("/system/analytics", get(handlers::observability::analytics))
         .route("/system/diagnostics", get(handlers::observability::export))
+        .route(
+            "/system/disk-space",
+            get(handlers::setup::get_disk_space).with_state(state.clone()),
+        )
+        .route(
+            "/setup/status",
+            get(handlers::setup::get_setup_status).with_state(state.clone()),
+        )
+        .route(
+            "/setup/complete",
+            post(handlers::setup::complete_setup).with_state(state.clone()),
+        )
         .route("/anime/search", get(handlers::anime::search_anime))
         .route("/anime/trending", get(handlers::anime::get_trending))
         .route("/anime/upcoming", get(handlers::anime::get_upcoming))
@@ -890,6 +961,9 @@ async fn build_router(state: CoreState) -> Router {
             handlers::profiles::profiles_router(
                 profile_manager.clone(),
                 profile_avatar_registry.clone(),
+                profile_banner_registry.clone(),
+                profile_pack_sync.clone(),
+                plugin_manager.clone(),
             ),
         )
         .nest(
@@ -909,6 +983,7 @@ async fn build_router(state: CoreState) -> Router {
             handlers::extensions::extensions_router(state.marketplace.clone()),
         )
         .nest("/playground", handlers::playground::playground_router(state.clone()))
+        .nest("/debug", handlers::debug::debug_router(state.clone()))
         .nest_service("/cache", ServeDir::new(cache_static_dir))
         .layer(middleware::from_fn(log_http_requests))
         .layer(cors)

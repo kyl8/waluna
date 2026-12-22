@@ -2,26 +2,49 @@ import { createServerFn } from "./client-fn";
 import type { JsonObject } from "./json";
 import { rustFetch as fetch, getApiUrl } from "./utils";
 
+export type ProfileBlurAction = "none" | "pause" | "pip";
+
+export interface ProfilePreferences {
+	language: string;
+	subtitleLanguage?: string;
+	audioLanguage?: string;
+	autoplay: boolean;
+	skipIntro: boolean;
+	skipOutro?: boolean;
+	skipFillers?: boolean;
+	exponentialVolume?: boolean;
+	onWindowBlurAction?: ProfileBlurAction;
+	autoResumeOnFocus?: boolean;
+	subtitleDelay?: number;
+	matureContent: boolean;
+}
+
+export interface ProfilePlayback {
+	preferredQuality?: string;
+	preferredPlayer?: string;
+	subtitleStyle?: JsonObject;
+	skipFillers?: boolean;
+	skipOutro?: boolean;
+	exponentialVolume?: boolean;
+	onWindowBlurAction?: ProfileBlurAction;
+	autoResumeOnFocus?: boolean;
+	subtitleDelay?: number;
+}
+
 export interface UserProfile {
 	id: string;
 	name: string;
 	avatar?: string;
 	accentColor?: string;
+	bio?: string;
+	banner?: string;
+	hasPin?: boolean;
+	topFavorites?: string[];
+	pinnedBadges?: string[];
 	createdAt: number;
 	updatedAt: number;
-	preferences: {
-		language: string;
-		subtitleLanguage?: string;
-		audioLanguage?: string;
-		autoplay: boolean;
-		skipIntro: boolean;
-		matureContent: boolean;
-	};
-	playback: {
-		preferredQuality?: string;
-		preferredPlayer?: string;
-		subtitleStyle?: JsonObject;
-	};
+	preferences: ProfilePreferences;
+	playback: ProfilePlayback;
 }
 
 export interface ProfilesResponse {
@@ -50,10 +73,50 @@ export interface ProfileAvatarsResponse {
 	data: ProfileAvatarGroup[];
 }
 
+export interface ProfileBanner {
+	id: string;
+	name: string;
+}
+
+export interface ProfileBannerGroup {
+	title: string;
+	banners: ProfileBanner[];
+	sourcePlugin?: string;
+}
+
+export interface ProfileBannersResponse {
+	ok: boolean;
+	count: number;
+	data: ProfileBannerGroup[];
+}
+
+export interface PackSyncProgress {
+	pluginId: string;
+	label: string;
+	status: "idle" | "running" | "done" | "error" | string;
+	downloaded: number;
+	skipped: number;
+	failed: number;
+	total: number;
+	completed: number;
+	currentFile?: string | null;
+	currentGroup?: string | null;
+	percent: number;
+	error?: string | null;
+	updatedAt: number;
+}
+
+export interface ProfilePacksStatusResponse {
+	ok: boolean;
+	data: PackSyncProgress[];
+}
+
 export interface CreateProfileInput {
 	name: string;
 	avatar?: string;
 	accentColor?: string;
+	bio?: string;
+	banner?: string;
 }
 
 export interface UpdateProfileInput {
@@ -61,8 +124,190 @@ export interface UpdateProfileInput {
 	name?: string;
 	avatar?: string | null;
 	accentColor?: string | null;
-	preferences?: UserProfile["preferences"];
-	playback?: UserProfile["playback"];
+	bio?: string | null;
+	banner?: string | null;
+	topFavorites?: string[];
+	pinnedBadges?: string[];
+	preferences?: ProfilePreferences;
+	playback?: ProfilePlayback;
+}
+
+export interface ProfileAnimeHighlight {
+	animeId: string;
+	title: string;
+	coverUrl?: string;
+}
+
+export interface ProfileScoreBucket {
+	score: number;
+	count: number;
+	highlights?: ProfileAnimeHighlight[];
+}
+
+export interface ProfileGenreCount {
+	genre: string;
+	count: number;
+	highlights?: ProfileAnimeHighlight[];
+}
+
+export interface ProfileTimeOfDayHighlights {
+	dawn: ProfileAnimeHighlight[];
+	morning: ProfileAnimeHighlight[];
+	afternoon: ProfileAnimeHighlight[];
+	night: ProfileAnimeHighlight[];
+}
+
+export interface ProfileTimeOfDayDistribution {
+	dawn: number;
+	morning: number;
+	afternoon: number;
+	night: number;
+	favoritePeriod: "dawn" | "morning" | "afternoon" | "night" | string;
+	highlights?: ProfileTimeOfDayHighlights;
+}
+
+export interface ProfileHeatmapDay {
+	date: string;
+	count: number;
+}
+
+export interface ProfileBadge {
+	id: string;
+	name: string;
+	description: string;
+	unlocked: boolean;
+	progress: number;
+	target: number;
+}
+
+export interface ProfileStats {
+	profileId: string;
+	totalWatchMinutes: number;
+	episodesWatched: number;
+	completedAnimeCount: number;
+	totalAnimeCount: number;
+	meanScore: number;
+	currentStreakDays: number;
+	longestStreakDays: number;
+	scoreDistribution: ProfileScoreBucket[];
+	topGenres: ProfileGenreCount[];
+	timeOfDayDistribution: ProfileTimeOfDayDistribution;
+	heatmap: ProfileHeatmapDay[];
+	badges: ProfileBadge[];
+}
+
+export interface ProfileTimelineEvent {
+	id: string;
+	kind: "episode" | "review" | "completed" | string;
+	animeId: string;
+	title: string;
+	coverUrl?: string;
+	episode?: number;
+	episodeTitle?: string;
+	score?: number;
+	note?: string;
+	timestamp: number;
+	date: string;
+}
+
+export interface ProfileReview {
+	profileId: string;
+	animeId: string;
+	title?: string;
+	coverUrl?: string;
+	score: number;
+	note: string;
+	updatedAt: number;
+}
+
+export interface ProfileCollectionItem {
+	animeId: string;
+	title?: string;
+	coverUrl?: string;
+	position: number;
+	addedAt: number;
+}
+
+export interface ProfileCollection {
+	id: string;
+	profileId: string;
+	name: string;
+	description?: string;
+	createdAt: number;
+	updatedAt: number;
+	items: ProfileCollectionItem[];
+	coverMosaic: string[];
+}
+
+export interface SharedAnimeSummary {
+	animeId: string;
+	title: string;
+	coverUrl?: string;
+	scoreA?: number;
+	scoreB?: number;
+}
+
+export interface ProfileComparison {
+	profileA: string;
+	profileB: string;
+	affinityPercent: number;
+	sharedCompleted: SharedAnimeSummary[];
+	sharedPlanned: SharedAnimeSummary[];
+	sharedGenres: string[];
+}
+
+export interface AnilistSyncSummary {
+	added: number;
+	updated: number;
+	total: number;
+}
+
+export interface AnilistSyncLogEntry {
+	id: number;
+	syncedAt: number;
+	status: string;
+	added: number;
+	updated: number;
+	total: number;
+	error?: string | null;
+}
+
+export interface AnilistSyncStatus {
+	linked: boolean;
+	profileId: string;
+	anilistUsername?: string | null;
+	anilistUserId?: number | null;
+	anilistAvatarUrl?: string | null;
+	anilistSiteUrl?: string | null;
+	enabled: boolean;
+	intervalHours: number;
+	mergeMode: "merge" | "overwrite" | string;
+	lastSyncedAt?: number | null;
+	nextSyncAt?: number | null;
+	lastStatus: "idle" | "syncing" | "ok" | "error" | "rate_limited" | string;
+	lastError?: string | null;
+	lastSummary?: AnilistSyncSummary | null;
+	cooldownRemainingSecs: number;
+	logs: AnilistSyncLogEntry[];
+}
+
+export interface UpsertAnilistSyncInput {
+	profileId: string;
+	username: string;
+	enabled?: boolean;
+	intervalHours?: number;
+	mergeMode?: "merge" | "overwrite";
+	anilistUserId?: number | null;
+	anilistAvatarUrl?: string | null;
+	anilistSiteUrl?: string | null;
+}
+
+export interface RunAnilistSyncResponse {
+	ran: boolean;
+	rateLimited: boolean;
+	cooldownRemainingSecs: number;
+	summary?: AnilistSyncSummary | null;
+	status: AnilistSyncStatus;
 }
 
 interface ApiResponse<T> {
@@ -112,6 +357,36 @@ export const listProfileAvatarsFn = createServerFn({ method: "GET" }).handler(
 	},
 );
 
+export const listProfileBannersFn = createServerFn({ method: "GET" }).handler(
+	async (): Promise<ProfileBannersResponse> => {
+		const res = await fetch(`${getApiUrl()}/profiles/banners`);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return res.json();
+	},
+);
+
+export const getProfilePacksStatusFn = createServerFn({
+	method: "GET",
+}).handler(async (): Promise<ProfilePacksStatusResponse> => {
+	const res = await fetch(`${getApiUrl()}/profiles/packs/status`);
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	return res.json();
+});
+
+export const triggerProfilePacksSyncFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload?: { pluginId?: string; retryFailed?: boolean }) => payload ?? {},
+	)
+	.handler(async ({ data }): Promise<ProfilePacksStatusResponse> => {
+		const res = await fetch(`${getApiUrl()}/profiles/packs/sync`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(data),
+		});
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return res.json();
+	});
+
 export const createProfileFn = createServerFn({ method: "POST" })
 	.inputValidator((payload: CreateProfileInput) => payload)
 	.handler(
@@ -160,6 +435,364 @@ export const deleteProfileFn = createServerFn({ method: "POST" })
 		} | null;
 		if (!res.ok || payload?.ok === false) {
 			throw new Error(payload?.error || "Failed to delete profile");
+		}
+		return Boolean(payload?.deleted);
+	});
+
+// --- PIN ---
+
+export const setProfilePinFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: { id: string; pin: string; currentPin?: string }) => payload,
+	)
+	.handler(async ({ data }): Promise<UserProfile> =>
+		requestJson<UserProfile>(
+			`/profiles/${encodeURIComponent(data.id)}/pin`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					pin: data.pin,
+					currentPin: data.currentPin,
+				}),
+			},
+		),
+	);
+
+export const clearProfilePinFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: { id: string; currentPin?: string }) => payload)
+	.handler(async ({ data }): Promise<UserProfile> => {
+		const qs = data.currentPin
+			? `?currentPin=${encodeURIComponent(data.currentPin)}`
+			: "";
+		return requestJson<UserProfile>(
+			`/profiles/${encodeURIComponent(data.id)}/pin${qs}`,
+			{ method: "DELETE" },
+		);
+	});
+
+export const verifyProfilePinFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: { id: string; pin: string }) => payload)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(
+			`${getApiUrl()}/profiles/${encodeURIComponent(data.id)}/verify-pin`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ pin: data.pin }),
+			},
+		);
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			valid?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(payload?.error || "Falha ao verificar PIN");
+		}
+		return Boolean(payload?.valid);
+	});
+
+// --- Local Media Upload (Avatar / Banner) ---
+
+export const uploadProfileMediaFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: {
+			id: string;
+			kind: "avatar" | "banner";
+			dataBase64?: string;
+			url?: string;
+		}) => payload,
+	)
+	.handler(async ({ data }): Promise<UserProfile> =>
+		requestJson<UserProfile>(
+			`/profiles/${encodeURIComponent(data.id)}/${data.kind}`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					dataBase64: data.dataBase64,
+					url: data.url,
+				}),
+			},
+		),
+	);
+
+// --- Stats, Timeline, Reviews, Collections & Compare ---
+
+export const getProfileStatsFn = createServerFn({ method: "GET" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data }): Promise<ProfileStats> =>
+		requestJson<ProfileStats>(`/profiles/${encodeURIComponent(data)}/stats`),
+	);
+
+export const getProfileTimelineFn = createServerFn({ method: "GET" })
+	.inputValidator(
+		(payload: { id: string; date?: string; limit?: number }) => payload,
+	)
+	.handler(async ({ data }): Promise<ProfileTimelineEvent[]> => {
+		const params = new URLSearchParams();
+		if (data.date) params.set("date", data.date);
+		if (data.limit) params.set("limit", String(data.limit));
+		const qs = params.toString();
+		return requestJson<ProfileTimelineEvent[]>(
+			`/profiles/${encodeURIComponent(data.id)}/timeline${qs ? `?${qs}` : ""}`,
+		);
+	});
+
+export const listProfileReviewsFn = createServerFn({ method: "GET" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data }): Promise<ProfileReview[]> =>
+		requestJson<ProfileReview[]>(
+			`/profiles/${encodeURIComponent(data)}/reviews`,
+		),
+	);
+
+export const upsertProfileReviewFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: {
+			profileId: string;
+			animeId: string;
+			score: number;
+			note: string;
+			title?: string;
+			coverUrl?: string;
+		}) => payload,
+	)
+	.handler(async ({ data }): Promise<ProfileReview> =>
+		requestJson<ProfileReview>(
+			`/profiles/${encodeURIComponent(data.profileId)}/reviews/${encodeURIComponent(data.animeId)}`,
+			{
+				method: "PUT",
+				body: JSON.stringify({
+					score: data.score,
+					note: data.note,
+					title: data.title,
+					coverUrl: data.coverUrl,
+				}),
+			},
+		),
+	);
+
+export const deleteProfileReviewFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: { profileId: string; animeId: string }) => payload)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(
+			`${getApiUrl()}/profiles/${encodeURIComponent(data.profileId)}/reviews/${encodeURIComponent(data.animeId)}`,
+			{ method: "DELETE" },
+		);
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			deleted?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(payload?.error || "Falha ao remover avaliação");
+		}
+		return Boolean(payload?.deleted);
+	});
+
+export const listProfileCollectionsFn = createServerFn({ method: "GET" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data }): Promise<ProfileCollection[]> =>
+		requestJson<ProfileCollection[]>(
+			`/profiles/${encodeURIComponent(data)}/collections`,
+		),
+	);
+
+export const createProfileCollectionFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: { profileId: string; name: string; description?: string }) =>
+			payload,
+	)
+	.handler(async ({ data }): Promise<ProfileCollection> =>
+		requestJson<ProfileCollection>(
+			`/profiles/${encodeURIComponent(data.profileId)}/collections`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					name: data.name,
+					description: data.description,
+				}),
+			},
+		),
+	);
+
+export const updateProfileCollectionFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: {
+			profileId: string;
+			collectionId: string;
+			name?: string;
+			description?: string | null;
+		}) => payload,
+	)
+	.handler(async ({ data }): Promise<ProfileCollection> =>
+		requestJson<ProfileCollection>(
+			`/profiles/${encodeURIComponent(data.profileId)}/collections/${encodeURIComponent(data.collectionId)}`,
+			{
+				method: "PUT",
+				body: JSON.stringify({
+					name: data.name,
+					description: data.description,
+				}),
+			},
+		),
+	);
+
+export const deleteProfileCollectionFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: { profileId: string; collectionId: string }) => payload,
+	)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(
+			`${getApiUrl()}/profiles/${encodeURIComponent(data.profileId)}/collections/${encodeURIComponent(data.collectionId)}`,
+			{ method: "DELETE" },
+		);
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			deleted?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(payload?.error || "Falha ao remover coleção");
+		}
+		return Boolean(payload?.deleted);
+	});
+
+export const addProfileCollectionItemFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: {
+			profileId: string;
+			collectionId: string;
+			animeId: string;
+			title?: string;
+			coverUrl?: string;
+		}) => payload,
+	)
+	.handler(async ({ data }): Promise<ProfileCollection> =>
+		requestJson<ProfileCollection>(
+			`/profiles/${encodeURIComponent(data.profileId)}/collections/${encodeURIComponent(data.collectionId)}/items`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					animeId: data.animeId,
+					title: data.title,
+					coverUrl: data.coverUrl,
+				}),
+			},
+		),
+	);
+
+export const removeProfileCollectionItemFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(payload: { profileId: string; collectionId: string; animeId: string }) =>
+			payload,
+	)
+	.handler(async ({ data }): Promise<ProfileCollection> =>
+		requestJson<ProfileCollection>(
+			`/profiles/${encodeURIComponent(data.profileId)}/collections/${encodeURIComponent(data.collectionId)}/items/${encodeURIComponent(data.animeId)}`,
+			{ method: "DELETE" },
+		),
+	);
+
+export const reorderProfileCollectionItemsFn = createServerFn({
+	method: "POST",
+})
+	.inputValidator(
+		(payload: {
+			profileId: string;
+			collectionId: string;
+			animeIds: string[];
+		}) => payload,
+	)
+	.handler(async ({ data }): Promise<ProfileCollection> =>
+		requestJson<ProfileCollection>(
+			`/profiles/${encodeURIComponent(data.profileId)}/collections/${encodeURIComponent(data.collectionId)}/reorder`,
+			{
+				method: "PUT",
+				body: JSON.stringify({ animeIds: data.animeIds }),
+			},
+		),
+	);
+
+export const compareProfilesFn = createServerFn({ method: "GET" })
+	.inputValidator((payload: { a: string; b: string }) => payload)
+	.handler(async ({ data }): Promise<ProfileComparison> =>
+		requestJson<ProfileComparison>(
+			`/profiles/compare?a=${encodeURIComponent(data.a)}&b=${encodeURIComponent(data.b)}`,
+		),
+	);
+
+// --- Periodic AniList Sync ---
+
+export const getProfileAnilistSyncFn = createServerFn({ method: "GET" })
+	.inputValidator((id: string) => id)
+	.handler(async ({ data }): Promise<AnilistSyncStatus> =>
+		requestJson<AnilistSyncStatus>(
+			`/profiles/${encodeURIComponent(data)}/anilist-sync`,
+		),
+	);
+
+export const upsertProfileAnilistSyncFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: UpsertAnilistSyncInput) => payload)
+	.handler(async ({ data }): Promise<AnilistSyncStatus> => {
+		const { profileId, ...body } = data;
+		return requestJson<AnilistSyncStatus>(
+			`/profiles/${encodeURIComponent(profileId)}/anilist-sync`,
+			{
+				method: "PUT",
+				body: JSON.stringify(body),
+			},
+		);
+	});
+
+export const runProfileAnilistSyncFn = createServerFn({ method: "POST" })
+	.inputValidator((profileId: string) => profileId)
+	.handler(async ({ data }): Promise<RunAnilistSyncResponse> =>
+		requestJson<RunAnilistSyncResponse>(
+			`/profiles/${encodeURIComponent(data)}/anilist-sync/run`,
+			{ method: "POST" },
+		),
+	);
+
+export interface ProfileBannerSearchResult {
+	url: string;
+	source: "fanarttv" | "tmdb" | string;
+}
+
+export interface ProfileBannerSearchResponse {
+	ok: boolean;
+	query: string;
+	providers: {
+		tmdb: boolean;
+		fanartTv: boolean;
+	};
+	data: ProfileBannerSearchResult[];
+}
+
+export const searchProfileBannersFn = createServerFn({ method: "GET" })
+	.inputValidator((q: string) => q)
+	.handler(async ({ data }): Promise<ProfileBannerSearchResponse> => {
+		const res = await fetch(
+			`${getApiUrl()}/profiles/banners/search?q=${encodeURIComponent(data)}`,
+		);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return res.json();
+	});
+
+export const deleteProfileAnilistSyncFn = createServerFn({ method: "POST" })
+	.inputValidator((profileId: string) => profileId)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(
+			`${getApiUrl()}/profiles/${encodeURIComponent(data)}/anilist-sync`,
+			{ method: "DELETE" },
+		);
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			deleted?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(payload?.error || "Falha ao desvincular AniList");
 		}
 		return Boolean(payload?.deleted);
 	});

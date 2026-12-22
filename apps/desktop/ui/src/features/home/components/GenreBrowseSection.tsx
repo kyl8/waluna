@@ -70,7 +70,7 @@ export function GenreBrowseSection({
 	}
 
 	return (
-		<div ref={visibility.ref} className="waluna-offscreen-section space-y-3">
+		<div ref={visibility.ref} className="waluna-offscreen-section space-y-6 md:space-y-8">
 			{genres.map((genre, index) => {
 				const priorItems = [
 					...excludedItems,

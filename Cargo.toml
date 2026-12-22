@@ -21,7 +21,18 @@ path = "core/src/main.rs"
 required-features = ["server-cli"]
 
 [features]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:libloading", "dep:network-interface", "dep:webview2-com", "dep:windows-core", "dep:windows-sys"]
+desktop = [
+    "dep:tauri",
+    "dep:tauri-build",
+    "dep:tauri-plugin-updater",
+    "dep:tauri-plugin-process",
+    "dep:tauri-plugin-dialog",
+    "dep:libloading",
+    "dep:network-interface",
+    "dep:webview2-com",
+    "dep:windows-core",
+    "dep:windows-sys",
+]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 server-cli = []
 
@@ -74,6 +85,9 @@ tokio-util = "0.7"
 discord-rich-presence = "1.1"
 libloading = { version = "0.8", optional = true }
 tauri = { version = "=2.10.3", features = ["image-ico", "tray-icon"], optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-process = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "0.38", optional = true }
@@ -89,6 +103,7 @@ windows-sys = { version = "0.59", optional = true, features = [
     "Win32_System_Memory",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

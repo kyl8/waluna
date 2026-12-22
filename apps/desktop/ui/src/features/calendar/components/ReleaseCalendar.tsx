@@ -333,7 +333,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					<button
 						type="button"
 						onClick={() => config.refetch()}
-						className="h-9 rounded-lg bg-zinc-100 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-white"
+						className="h-9 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 					>
 						Tentar novamente
 					</button>
@@ -350,7 +350,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 				action={
 					<Link
 						to="/settings"
-						className="inline-flex h-9 items-center rounded-lg bg-zinc-100 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-white"
+						className="inline-flex h-9 items-center rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 					>
 						Abrir configurações
 					</Link>
@@ -403,7 +403,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					<Filter className="size-3.5" aria-hidden="true" />
 					Filtros
 					{activeFilterCount > 0 && (
-						<span className="inline-flex size-4 items-center justify-center rounded-full bg-zinc-100 text-[10px] font-semibold tabular-nums text-zinc-950">
+						<span className="inline-flex size-4 items-center justify-center rounded-full bg-zinc-300 text-[10px] font-semibold tabular-nums text-zinc-950">
 							{activeFilterCount}
 						</span>
 					)}
@@ -487,7 +487,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 						<button
 							type="button"
 							onClick={() => query.refetch()}
-							className="h-9 rounded-lg bg-zinc-100 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-white"
+							className="h-9 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
 							Tentar novamente
 						</button>
@@ -1153,7 +1153,7 @@ function ActionButton({
 			className={cn(
 				"inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100 disabled:opacity-50",
 				primary
-					? "bg-zinc-800 text-zinc-100 hover:bg-zinc-100 hover:text-zinc-950"
+					? "bg-zinc-800 text-zinc-100 hover:bg-zinc-300 hover:text-zinc-950"
 					: "bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100",
 			)}
 		>

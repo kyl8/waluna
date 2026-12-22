@@ -124,7 +124,7 @@ function ActionButton({
 }) {
 	const className =
 		kind === "primary"
-			? "h-8 w-full justify-center gap-1 rounded-md bg-zinc-100 px-3 text-[11px] font-semibold text-zinc-950 shadow-sm hover:bg-white sm:h-7 sm:w-auto"
+			? "h-8 w-full justify-center gap-1 rounded-md bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 shadow-sm hover:bg-zinc-200 sm:h-7 sm:w-auto"
 			: "h-8 w-full justify-center gap-1 rounded-md border-zinc-800/60 bg-zinc-950 px-2.5 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800/60 hover:text-zinc-100 sm:h-7 sm:w-auto";
 	return (
 		<Button

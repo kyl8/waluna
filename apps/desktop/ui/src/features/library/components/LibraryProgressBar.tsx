@@ -4,7 +4,7 @@ export function LibraryProgressBar({ value }: { value: number }) {
 	return (
 		<div className="absolute inset-x-0 bottom-0 h-1 bg-zinc-900/80">
 			<div
-				className="library-progress-fill h-full bg-zinc-100"
+				className="library-progress-fill h-full bg-white/55"
 				style={{ width: `${value}%` }}
 			/>
 		</div>

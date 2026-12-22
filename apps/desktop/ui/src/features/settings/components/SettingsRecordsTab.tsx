@@ -8,6 +8,12 @@ import {
 	Monitor,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Switch } from "@/components/ui/switch";
+import {
+	setDebugHudVisible,
+	setDebugModeEnabled,
+	useDebugModeState,
+} from "@/lib/debug-mode";
 import {
 	type ObservabilitySnapshot,
 	type ObservabilityTask,
@@ -88,6 +94,45 @@ export function SettingsRecordsTab() {
 				{subTab === "tasks" && <TasksView snapshot={snapshot} />}
 				{subTab === "storage" && <CacheDbView snapshot={snapshot} />}
 				{subTab === "system" && <SystemView snapshot={snapshot} />}
+			</div>
+
+			{import.meta.env.DEV && <DevDebugSettingsCard />}
+		</div>
+	);
+}
+
+function DevDebugSettingsCard() {
+	const debug = useDebugModeState();
+	return (
+		<div className="min-w-0 rounded-xl bg-zinc-900/45 p-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h3 className="text-xs font-semibold text-zinc-100">
+						Debug Mode (DEV · F3+M)
+					</h3>
+					<p className="mt-0.5 text-[11px] text-zinc-500">
+						HUD de sistema e drawer de diagnóstico (Ctrl+Shift+D).
+					</p>
+				</div>
+				<div className="flex items-center gap-4">
+					<label className="flex items-center gap-2 text-xs text-zinc-400">
+						<span>HUD</span>
+						<Switch
+							aria-label="Mostrar HUD de FPS e sistema"
+							checked={debug.showHud}
+							disabled={!debug.enabled}
+							onCheckedChange={setDebugHudVisible}
+						/>
+					</label>
+					<label className="flex items-center gap-2 text-xs text-zinc-300">
+						<span>Ativo</span>
+						<Switch
+							aria-label="Ativar Debug Mode"
+							checked={debug.enabled}
+							onCheckedChange={setDebugModeEnabled}
+						/>
+					</label>
+				</div>
 			</div>
 		</div>
 	);

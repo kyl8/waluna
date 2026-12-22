@@ -1,37 +1,65 @@
+import { useQuery } from "@tanstack/react-query";
 import {
+	ArrowLeft,
 	Check,
-	ChevronLeft,
-	ChevronRight,
+	Crop,
 	Edit3,
+	Image as ImageIcon,
 	Link2,
 	Loader2,
+	Lock,
 	Plus,
+	RefreshCw,
 	Search,
-	Shield,
+	Upload,
 	X,
 } from "lucide-react";
 import {
 	type CSSProperties,
 	memo,
-	type RefObject,
 	useCallback,
 	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useProfileAvatars } from "@/hooks/useProfiles";
+import {
+	useProfileAvatars,
+	useProfilePackSyncStatus,
+	useTriggerProfilePackSync,
+} from "@/hooks/useProfiles";
 import { cn } from "@/lib/utils";
-import type { UserProfile } from "@/server/profiles";
+import {
+	searchProfileBannersFn,
+	type UserProfile,
+} from "@/server/profiles";
+import { searchAnimeFn } from "@/server/search";
+import { PROFILE_ACCENTS } from "../constants/profile-avatars";
 import type {
 	AvatarPickerSelection,
 	ProfileExperienceViewModel,
 } from "../hooks/use-profile-experience";
-import { ProfileAvatarView } from "./profile-avatar-view";
-import { ProfileSourceAuthSummary } from "./profile-source-auth-summary";
+import {
+	ProfileAvatarView,
+	resolveProfileMediaUrl,
+} from "./profile-avatar-view";
+import { ProfileBannerPickerOverlay } from "./profile-banner-picker-overlay";
+import { ProfileDashboard } from "./profile-dashboard";
+import {
+	type ProfileImageEditorKind,
+	ProfileImageEditorModal,
+} from "./profile-image-editor-modal";
+import { ProfilePackProgressBar } from "./profile-pack-progress-bar";
+import { useProfilePickerKeyboard } from "./profile-picker-dialog";
+import {
+	ProfileRailArrowButton,
+	useRailScrollState,
+} from "./profile-picker-rail";
+import { ProfilePinModal } from "./profile-pin-modal";
 
 const PROFILE_SKELETONS = [
 	"profile-skeleton-1",
@@ -43,6 +71,8 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 	const {
 		isStartup,
 		isFirstEntry,
+		viewMode,
+		initialTab,
 		profiles,
 		activeProfile,
 		activeProfileId,
@@ -50,118 +80,186 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 		editingId,
 		editingProfile,
 		draftName,
+		draftBio,
+		draftBanner,
 		draftAvatar,
 		draftAccent,
 		customAvatarUrl,
-		sourcePanelOpen,
 		avatarPickerSelection,
+		bannerPickerOpen,
 		activatingProfileId,
 		savingProfile,
 		deletingProfile,
+		uploadingMedia,
+		pinTargetProfile,
+		pinError,
+		verifyingPin,
+		updatingPin,
+		askOnStart,
+		setViewMode,
+		toggleAskOnStart,
 		beginCreate,
 		beginEdit,
 		enterProfile,
+		submitPin,
+		cancelPin,
+		saveProfilePin,
+		removeProfilePin,
+		uploadMediaFile,
 		removeProfile,
 		openAvatarPicker,
 		selectAvatarPicker,
 		cancelAvatarPicker,
 		applyAvatarPicker,
+		openBannerPicker,
+		cancelBannerPicker,
+		applyBannerPicker,
 		applyCustomAvatar,
 		saveDraft,
 		cancelEditing,
-		openSourcePanel,
-		closeSourcePanel,
 		setDraftName,
+		setDraftBio,
+		setDraftBanner,
+		setDraftAccent,
 		setCustomAvatarUrl,
 	} = props;
 
+	const showDashboard =
+		!isStartup && Boolean(activeProfile) && viewMode === "profile";
+
 	return (
-		<div className="profile-screen-enter flex min-h-dvh items-center justify-center overflow-y-auto bg-[oklch(0.105_0.008_270)] px-4 py-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))] text-zinc-100 sm:px-6 sm:py-12">
-			{activatingProfileId && (
-				<div className="profile-selection-dim pointer-events-none fixed inset-0 z-20 bg-[oklch(0.03_0.006_270_/_0.74)]" />
-			)}
-			{activeProfile && !isStartup && (
-				<button
-					type="button"
-					onClick={openSourcePanel}
-					aria-label="Gerenciar sources do perfil"
-					className="profile-floating-action waluna-window-safe-top-right fixed right-4 top-[calc(0.9rem+env(safe-area-inset-top))] z-20 flex h-10 w-10 items-center justify-center rounded-md border border-zinc-900 bg-zinc-950/70 text-zinc-500 transition duration-200 hover:border-zinc-800 hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100/80 active:scale-95 sm:right-6 sm:top-6"
-				>
-					<Shield className="h-5 w-5" />
-				</button>
-			)}
-			<div className="relative z-30 mx-auto flex w-full max-w-5xl flex-col items-center">
-				<header className="profile-title-enter w-full px-10 text-center sm:px-0">
-					<h1 className="font-semibold tracking-normal text-zinc-50 text-3xl md:text-4xl">
-						{isFirstEntry ? "Crie seu perfil" : "Quem está assistindo?"}
-					</h1>
-					{isStartup && !isFirstEntry && (
-						<p className="mt-2 text-sm text-zinc-500">
-							Selecione seu perfil para continuar
-						</p>
+		<>
+			{showDashboard && activeProfile ? (
+				<ProfileDashboard
+					profile={activeProfile}
+					profiles={profiles}
+					initialTab={initialTab}
+					onEdit={() => beginEdit(activeProfile)}
+					onSwitchProfile={() => setViewMode("switch")}
+				/>
+			) : (
+				<div className="profile-screen-enter relative flex min-h-dvh items-center justify-center overflow-y-auto bg-zinc-950 px-5 pt-20 pb-24 text-zinc-100 sm:px-8">
+					{activatingProfileId && (
+						<div className="profile-selection-dim pointer-events-none fixed inset-0 z-20 bg-black/75" />
 					)}
-					{isFirstEntry && (
-						<p className="mt-2 text-sm text-zinc-500">
-							Escolha um nome e avatar para começar
-						</p>
-					)}
-				</header>
 
-				<div className="mt-8 flex w-full flex-wrap justify-center gap-x-6 gap-y-8 sm:gap-8 md:mt-10 md:gap-10">
-					{isLoading ? (
-						PROFILE_SKELETONS.map((id) => (
-							<ProfileChoice key={id} placeholder />
-						))
-					) : (
-						<>
-							{profiles.map((profile, index) => (
-								<ProfileChoice
-									key={profile.id}
-									profile={profile}
-									index={index}
-									active={profile.id === activeProfileId}
-									startup={isStartup}
-									busy={Boolean(activatingProfileId)}
-									loading={activatingProfileId === profile.id}
-									onEnter={() => enterProfile(profile)}
-									onEdit={() => beginEdit(profile)}
-								/>
-							))}
-							<AddProfileChoice
-								index={profiles.length}
-								onClick={beginCreate}
-								startup={isStartup}
-							/>
-						</>
+					{activeProfile && !isStartup && (
+						<button
+							type="button"
+							onClick={() => setViewMode("profile")}
+							className="fixed left-6 top-14 z-30 inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-white/[0.05] px-3.5 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-zinc-100 active:scale-[0.97]"
+						>
+							<ArrowLeft className="size-3.5" />
+							<span>Meu perfil</span>
+						</button>
 					)}
+
+					<div className="relative z-20 mx-auto flex w-full max-w-5xl flex-col items-center">
+						<header className="profile-title-enter w-full text-center">
+							<h1 className="text-3xl font-semibold tracking-tight text-zinc-50 md:text-4xl">
+								{isFirstEntry ? "Crie seu perfil" : "Quem está assistindo?"}
+							</h1>
+						</header>
+
+						<div className="mt-10 flex w-full flex-wrap justify-center gap-x-8 gap-y-9 sm:gap-10 md:mt-12 md:gap-12">
+							{isLoading ? (
+								PROFILE_SKELETONS.map((id) => (
+									<ProfileChoice key={id} placeholder />
+								))
+							) : (
+								<>
+									{profiles.map((profile, index) => (
+										<ProfileChoice
+											key={profile.id}
+											profile={profile}
+											index={index}
+											active={profile.id === activeProfileId}
+											busy={Boolean(activatingProfileId)}
+											loading={activatingProfileId === profile.id}
+											onEnter={() => enterProfile(profile)}
+											onEdit={() => beginEdit(profile)}
+										/>
+									))}
+									<AddProfileChoice
+										index={profiles.length}
+										onClick={beginCreate}
+									/>
+								</>
+							)}
+						</div>
+
+						{profiles.length >= 2 && (
+							<div className="mt-12 flex items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-2.5">
+								<span className="text-xs text-zinc-400">
+									Perguntar ao iniciar
+								</span>
+								<button
+									type="button"
+									role="switch"
+									aria-checked={askOnStart}
+									onClick={toggleAskOnStart}
+									className={cn(
+										"relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+										askOnStart ? "bg-zinc-300" : "bg-zinc-800",
+									)}
+								>
+									<span
+										className={cn(
+											"inline-block size-3.5 rounded-full transition-transform",
+											askOnStart
+												? "translate-x-[18px] bg-zinc-950"
+												: "translate-x-1 bg-zinc-400",
+										)}
+									/>
+								</button>
+							</div>
+						)}
+					</div>
 				</div>
+			)}
 
-				{editingId && (
-					<ProfileEditorModal
-						draftName={draftName}
-						draftAvatar={draftAvatar}
-						draftAccent={draftAccent}
-						customAvatarUrl={customAvatarUrl}
-						editingProfile={editingProfile}
-						onNameChange={setDraftName}
-						onCustomAvatarChange={setCustomAvatarUrl}
-						onApplyCustomAvatar={applyCustomAvatar}
-						onOpenAvatarPicker={openAvatarPicker}
-						onCancel={cancelEditing}
-						onSave={saveDraft}
-						onDelete={
-							editingProfile ? () => removeProfile(editingProfile) : undefined
-						}
-						saving={savingProfile}
-						deleting={deletingProfile}
-					/>
-				)}
-			</div>
+			{editingId && (
+				<ProfileEditorModal
+					draftName={draftName}
+					draftBio={draftBio}
+					draftBanner={draftBanner}
+					draftAvatar={draftAvatar}
+					draftAccent={draftAccent}
+					customAvatarUrl={customAvatarUrl}
+					editingProfile={editingProfile}
+					uploadingMedia={uploadingMedia}
+					updatingPin={updatingPin}
+					onNameChange={setDraftName}
+					onBioChange={setDraftBio}
+					onBannerChange={setDraftBanner}
+					onAccentChange={setDraftAccent}
+					onCustomAvatarChange={setCustomAvatarUrl}
+					onApplyCustomAvatar={applyCustomAvatar}
+					onUploadMedia={uploadMediaFile}
+					onSavePin={saveProfilePin}
+					onRemovePin={removeProfilePin}
+					onOpenAvatarPicker={openAvatarPicker}
+					onOpenBannerPicker={openBannerPicker}
+					pickerOpen={Boolean(avatarPickerSelection) || bannerPickerOpen}
+					onCancel={cancelEditing}
+					onSave={saveDraft}
+					onDelete={
+						editingProfile && editingProfile.id !== "default"
+							? () => removeProfile(editingProfile)
+							: undefined
+					}
+					saving={savingProfile}
+					deleting={deletingProfile}
+				/>
+			)}
 
-			{sourcePanelOpen && (
-				<SourceAuthOverlay
-					activeProfile={activeProfile}
-					onClose={closeSourcePanel}
+			{pinTargetProfile && (
+				<ProfilePinModal
+					profile={pinTargetProfile}
+					verifying={verifyingPin}
+					error={pinError}
+					onSubmit={submitPin}
+					onCancel={cancelPin}
 				/>
 			)}
 
@@ -172,9 +270,25 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					onSelect={selectAvatarPicker}
 					onCancel={cancelAvatarPicker}
 					onSave={applyAvatarPicker}
+					onApplyEditedFile={(file) => {
+						uploadMediaFile("avatar", file);
+						cancelAvatarPicker();
+					}}
 				/>
 			)}
-		</div>
+
+			{bannerPickerOpen && editingId && (
+				<ProfileBannerPickerOverlay
+					profileName={draftName || editingProfile?.name || "Novo perfil"}
+					avatar={draftAvatar}
+					accentColor={draftAccent}
+					currentBanner={draftBanner}
+					onCancel={cancelBannerPicker}
+					onSelect={applyBannerPicker}
+					onApplyEditedFile={(file) => uploadMediaFile("banner", file)}
+				/>
+			)}
+		</>
 	);
 }
 
@@ -182,7 +296,6 @@ function ProfileChoice({
 	profile,
 	index = 0,
 	active = false,
-	startup = true,
 	busy = false,
 	loading = false,
 	placeholder = false,
@@ -192,7 +305,6 @@ function ProfileChoice({
 	profile?: UserProfile;
 	index?: number;
 	active?: boolean;
-	startup?: boolean;
 	busy?: boolean;
 	loading?: boolean;
 	placeholder?: boolean;
@@ -202,7 +314,7 @@ function ProfileChoice({
 	if (placeholder || !profile) {
 		return (
 			<div
-				className="profile-choice-enter flex w-28 flex-col items-center sm:w-36 md:w-40"
+				className="profile-choice-enter flex w-32 flex-col items-center sm:w-40"
 				aria-busy="true"
 			>
 				<Skeleton
@@ -220,13 +332,13 @@ function ProfileChoice({
 	return (
 		<div
 			className={cn(
-				"profile-choice-enter group flex w-28 flex-col items-center text-center transition duration-300 sm:w-36 md:w-40",
+				"profile-choice-enter group flex w-32 flex-col items-center text-center transition duration-300 sm:w-40",
 				busy && !loading && "scale-95 opacity-20",
-				loading && "z-40 scale-[1.075]",
+				loading && "z-40 scale-[1.06]",
 			)}
 			style={
 				{
-					"--profile-choice-delay": `${index * 58}ms`,
+					"--profile-choice-delay": `${index * 55}ms`,
 				} as CSSProperties
 			}
 		>
@@ -237,24 +349,32 @@ function ProfileChoice({
 					onClick={onEnter}
 					aria-label={`Entrar no perfil ${profile.name}`}
 					aria-busy={loading}
-					className="profile-avatar-button block rounded-full outline-none transition duration-300 hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-zinc-100/80 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 active:translate-y-0 disabled:cursor-wait disabled:opacity-70"
+					className="profile-avatar-button block transform-gpu rounded-full outline-none transition-transform duration-200 ease-out hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-zinc-300/80 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 active:translate-y-0 disabled:cursor-wait disabled:opacity-70"
 				>
 					<ProfileAvatarView
 						name={profile.name}
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
-						size={startup ? "xl" : "lg"}
+						size="xl"
 						selected={active || loading}
-						className="group-hover:border-zinc-200"
+						className="group-hover:border-zinc-300"
 					/>
 				</button>
+				{profile.hasPin && (
+					<span
+						title="Protegido por PIN"
+						className="pointer-events-none absolute left-1.5 top-1.5 flex size-7 items-center justify-center rounded-full bg-zinc-950/90 text-zinc-300 ring-1 ring-white/10"
+					>
+						<Lock className="size-3.5" />
+					</span>
+				)}
 				<button
 					type="button"
 					onClick={onEdit}
 					aria-label={`Editar ${profile.name}`}
-					className="absolute bottom-0 right-0 flex h-9 w-9 translate-y-0 scale-100 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950/95 text-zinc-300 opacity-100 transition duration-200 hover:border-zinc-500 hover:text-zinc-50 active:scale-95 sm:bottom-1 sm:right-1 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
+					className="absolute bottom-1 right-1 flex size-9 transform-gpu items-center justify-center rounded-full bg-zinc-900/95 text-zinc-300 opacity-100 ring-1 ring-white/10 transition-[opacity,transform,color] duration-150 hover:text-white active:scale-95 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
 				>
-					<Edit3 className="h-4 w-4" />
+					<Edit3 className="size-4" />
 				</button>
 			</div>
 			<p className="mt-4 max-w-full truncate text-base font-semibold text-zinc-100">
@@ -267,131 +387,52 @@ function ProfileChoice({
 function AddProfileChoice({
 	index,
 	onClick,
-	startup,
 }: {
 	index: number;
 	onClick: () => void;
-	startup: boolean;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onClick}
 			aria-label="Adicionar novo perfil"
-			className="profile-choice-enter group flex w-28 flex-col items-center text-center text-zinc-500 transition duration-300 hover:text-zinc-100 active:scale-[0.985] sm:w-36 md:w-40"
+			className="profile-choice-enter group flex w-32 flex-col items-center text-center text-zinc-500 transition-colors duration-200 hover:text-zinc-100 active:scale-[0.98] sm:w-40"
 			style={
 				{
-					"--profile-choice-delay": `${index * 58}ms`,
+					"--profile-choice-delay": `${index * 55}ms`,
 				} as CSSProperties
 			}
 		>
-			<span
-				className={cn(
-					"flex items-center justify-center rounded-full border border-dashed border-zinc-700 bg-zinc-950/80 transition duration-300 group-hover:scale-[1.04] group-hover:border-zinc-400",
-					startup ? "h-28 w-28 sm:h-40 sm:w-40" : "h-20 w-20 sm:h-24 sm:w-24",
-				)}
-			>
-				<Plus className="h-8 w-8" />
+			<span className="flex h-28 w-28 transform-gpu items-center justify-center rounded-full border border-dashed border-zinc-800 bg-white/[0.02] transition-[transform,border-color,background-color] duration-200 group-hover:-translate-y-1.5 group-hover:border-zinc-500 group-hover:bg-white/[0.04] sm:h-40 sm:w-40">
+				<Plus className="size-8" />
 			</span>
 			<span className="mt-4 text-base font-semibold">Novo perfil</span>
-			<span className="mt-2 text-xs text-zinc-600">Adicionar</span>
 		</button>
-	);
-}
-
-function ProfileEditorIdentity({
-	name,
-	fallbackName,
-	avatar,
-	accentColor,
-	onNameChange,
-	onOpenAvatarPicker,
-	onOpenCustomAvatar,
-}: {
-	name: string;
-	fallbackName: string;
-	avatar: string;
-	accentColor: string;
-	onNameChange: (value: string) => void;
-	onOpenAvatarPicker: () => void;
-	onOpenCustomAvatar: () => void;
-}) {
-	const profileNameId = useId();
-	const displayName = name || fallbackName;
-
-	const [editingName, setEditingName] = useState(false);
-	const nameInputRef = useRef<HTMLInputElement>(null);
-
-	useEffect(() => {
-		if (editingName) nameInputRef.current?.focus();
-	}, [editingName]);
-
-	return (
-		<div className="profile-identity-card flex flex-col items-center gap-6 border-b border-zinc-900 pb-7 text-center">
-			<div className="group/avatar relative rounded-full">
-				<ProfileAvatarView
-					name={displayName}
-					avatar={avatar}
-					accentColor={accentColor}
-					size="xl"
-					className="border-zinc-700"
-				/>
-				<div className="absolute inset-0 flex items-center justify-center gap-2 rounded-full bg-zinc-950/74 opacity-0 transition duration-200 group-hover/avatar:opacity-100 group-focus-within/avatar:opacity-100">
-					<button
-						type="button"
-						aria-label="Escolher avatar"
-						className="profile-action flex h-10 w-10 items-center justify-center rounded-full text-zinc-200 transition hover:bg-zinc-800/80 hover:text-zinc-50 active:scale-95"
-						onClick={onOpenAvatarPicker}
-					>
-						<Search className="h-5 w-5" />
-					</button>
-					<button
-						type="button"
-						aria-label="Usar avatar personalizado"
-						className="profile-action flex h-10 w-10 items-center justify-center rounded-full text-zinc-200 transition hover:bg-zinc-800/80 hover:text-zinc-50 active:scale-95"
-						onClick={onOpenCustomAvatar}
-					>
-						<Link2 className="h-5 w-5" />
-					</button>
-				</div>
-			</div>
-			{editingName ? (
-				<input
-					ref={nameInputRef}
-					id={profileNameId}
-					value={name}
-					onChange={(event) => onNameChange(event.target.value)}
-					onBlur={() => setEditingName(false)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") setEditingName(false);
-					}}
-					placeholder={fallbackName}
-					className="h-10 w-full max-w-64 rounded-md bg-zinc-900 px-3 text-center text-xl font-semibold leading-none text-zinc-100 outline-none placeholder:text-zinc-500"
-				/>
-			) : (
-				<button
-					type="button"
-					onClick={() => setEditingName(true)}
-					className="flex h-10 items-center gap-2 text-xl font-semibold text-zinc-100 hover:text-zinc-300 transition"
-				>
-					<span>{displayName}</span>
-					<Edit3 className="h-4 w-4 text-zinc-500" />
-				</button>
-			)}
-		</div>
 	);
 }
 
 function ProfileEditorModal({
 	draftName,
+	draftBio,
+	draftBanner,
 	draftAvatar,
 	draftAccent,
 	customAvatarUrl,
 	editingProfile,
+	uploadingMedia,
+	updatingPin,
 	onNameChange,
+	onBioChange,
+	onBannerChange,
+	onAccentChange,
 	onCustomAvatarChange,
 	onApplyCustomAvatar,
+	onUploadMedia,
+	onSavePin,
+	onRemovePin,
 	onOpenAvatarPicker,
+	onOpenBannerPicker,
+	pickerOpen,
 	onCancel,
 	onSave,
 	onDelete,
@@ -399,14 +440,26 @@ function ProfileEditorModal({
 	deleting,
 }: {
 	draftName: string;
+	draftBio: string;
+	draftBanner: string;
 	draftAvatar: string;
 	draftAccent: string;
 	customAvatarUrl: string;
 	editingProfile?: UserProfile;
+	uploadingMedia: boolean;
+	updatingPin: boolean;
 	onNameChange: (value: string) => void;
+	onBioChange: (value: string) => void;
+	onBannerChange: (value: string) => void;
+	onAccentChange: (value: string) => void;
 	onCustomAvatarChange: (value: string) => void;
 	onApplyCustomAvatar: () => void;
+	onUploadMedia: (kind: "avatar" | "banner", file: File) => void;
+	onSavePin: (pin: string, currentPin?: string) => Promise<boolean>;
+	onRemovePin: (currentPin?: string) => Promise<boolean>;
 	onOpenAvatarPicker: () => void;
+	onOpenBannerPicker: () => void;
+	pickerOpen: boolean;
 	onCancel: () => void;
 	onSave: () => void;
 	onDelete?: () => void;
@@ -414,60 +467,349 @@ function ProfileEditorModal({
 	deleting: boolean;
 }) {
 	const [customAvatarModalOpen, setCustomAvatarModalOpen] = useState(false);
+	const [imageEditorKind, setImageEditorKind] =
+		useState<ProfileImageEditorKind | null>(null);
+	const [pinValue, setPinValue] = useState("");
+	const [currentPinValue, setCurrentPinValue] = useState("");
+	const avatarFileRef = useRef<HTMLInputElement>(null);
+	const bannerFileRef = useRef<HTMLInputElement>(null);
 	const isNew = !editingProfile;
+	const resolvedBanner = resolveProfileMediaUrl(draftBanner);
 
-	return (
-		<div className="profile-modal-backdrop fixed inset-0 z-40 grid place-items-center bg-[oklch(0.03_0.006_270_/_0.86)] px-5 py-8">
-			<section className="profile-modal-panel profile-scrollbar max-h-[calc(100vh-4rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-zinc-900 bg-zinc-950 p-6">
-				<div className="space-y-5">
-					<div className="text-center">
-						<h2 className="text-xl font-semibold text-zinc-100">
-							{isNew ? "Criar perfil" : "Editar perfil"}
-						</h2>
-					</div>
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !pickerOpen) onCancel();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [onCancel, pickerOpen]);
 
-					<ProfileEditorIdentity
-						name={draftName}
-						fallbackName={editingProfile?.name || "Novo perfil"}
-						avatar={draftAvatar}
-						accentColor={draftAccent}
-						onNameChange={onNameChange}
-						onOpenAvatarPicker={onOpenAvatarPicker}
-						onOpenCustomAvatar={() => setCustomAvatarModalOpen(true)}
-					/>
+	if (typeof document === "undefined") return null;
+
+	return createPortal(
+		<div
+			className="waluna-library-backdrop fixed inset-0 z-[220] flex items-center justify-center bg-black/75 px-4 pt-12 pb-6 backdrop-blur-sm"
+			onClick={onCancel}
+			role="dialog"
+			aria-modal="true"
+			aria-label={isNew ? "Criar perfil" : "Editar perfil"}
+		>
+			<section
+				onClick={(e) => e.stopPropagation()}
+				className="waluna-library-modal flex max-h-[calc(100dvh-5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100 shadow-2xl"
+			>
+				{/* Centered Waluna Modal Header */}
+				<div className="relative flex shrink-0 items-center justify-center px-6 pt-5 pb-3">
+					<h2 className="text-sm font-semibold text-zinc-100">
+						{isNew ? "Criar perfil" : "Editar perfil"}
+					</h2>
+					<button
+						type="button"
+						onClick={onCancel}
+						aria-label="Fechar"
+						className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800/80 hover:text-white"
+					>
+						<X className="size-4" />
+					</button>
 				</div>
 
-				<div className="mt-6 space-y-6">
-					<div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-						{editingProfile && (
-							<Button
-								type="button"
-								variant="ghost"
-								disabled={deleting}
-								className="profile-action mr-auto h-10 rounded-md px-4 text-sm font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 active:scale-[0.98] disabled:text-zinc-700"
-								onClick={onDelete}
-							>
-								{deleting ? "Excluindo..." : "Excluir perfil"}
-							</Button>
-						)}
-						<Button
-							type="button"
-							variant="ghost"
-							className="profile-action h-10 rounded-md px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 active:scale-[0.98]"
-							onClick={onCancel}
-						>
-							Cancelar
-						</Button>
-						<Button
-							type="button"
-							disabled={saving}
-							className="profile-action h-10 gap-2 rounded-md bg-zinc-100 px-5 font-semibold text-zinc-950 hover:bg-zinc-200 active:scale-[0.98]"
-							onClick={onSave}
-						>
-							<Check className="h-4 w-4" />
-							Salvar
-						</Button>
+				{/* Scrollable Body with Waluna scrollbar */}
+				<div className="profile-scrollbar flex-1 space-y-4 overflow-y-auto px-6 pb-5">
+					{/* Banner + Avatar Preview */}
+					<div>
+						<div className="group/banner relative overflow-hidden rounded-xl bg-zinc-900">
+							<div className="h-24 w-full overflow-hidden">
+								{resolvedBanner ? (
+									<img
+										src={resolvedBanner}
+										alt=""
+										className="size-full object-cover opacity-70"
+									/>
+								) : (
+									<div
+										className="size-full opacity-40"
+										style={{
+											background: `radial-gradient(circle at 50% 25%, ${draftAccent}, transparent 70%), linear-gradient(135deg, #18181b, #09090b)`,
+										}}
+									/>
+								)}
+							</div>
+							<div className="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/banner:opacity-100 [@media(hover:none)]:opacity-100">
+								<input
+									ref={bannerFileRef}
+									type="file"
+									accept="image/png,image/jpeg,image/webp"
+									className="hidden"
+									onChange={(e) => {
+										const file = e.target.files?.[0];
+										e.target.value = "";
+										if (file) onUploadMedia("banner", file);
+									}}
+								/>
+								<button
+									type="button"
+									disabled={uploadingMedia}
+									title="Enviar banner"
+									aria-label="Enviar banner"
+									onClick={() => bannerFileRef.current?.click()}
+									className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white disabled:opacity-50"
+								>
+									<Upload className="size-3.5" />
+								</button>
+								<button
+									type="button"
+									title="Buscar banner"
+									aria-label="Buscar banner"
+									onClick={onOpenBannerPicker}
+									className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white"
+								>
+									<ImageIcon className="size-3.5" />
+								</button>
+								{resolvedBanner && (
+									<button
+										type="button"
+										title="Ajustar banner"
+										aria-label="Ajustar banner"
+										onClick={() => setImageEditorKind("banner")}
+										className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white"
+									>
+										<Crop className="size-3.5" />
+									</button>
+								)}
+								{draftBanner && (
+									<button
+										type="button"
+										onClick={() => onBannerChange("")}
+										title="Remover banner"
+										aria-label="Remover banner"
+										className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-300 transition hover:bg-black hover:text-white"
+									>
+										<X className="size-3.5" />
+									</button>
+								)}
+							</div>
+						</div>
+
+						<div className="group/avatar relative -mt-11 flex flex-col items-center">
+							<div className="relative z-10 rounded-full">
+								<button
+									type="button"
+									onClick={onOpenAvatarPicker}
+									title="Escolher avatar"
+									aria-label="Escolher avatar"
+									className="relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
+								>
+									<ProfileAvatarView
+										name={draftName || editingProfile?.name || "Novo perfil"}
+										avatar={draftAvatar}
+										accentColor={draftAccent}
+										size="lg"
+										className="border-0 ring-4 ring-zinc-950"
+									/>
+								</button>
+								<input
+									ref={avatarFileRef}
+									type="file"
+									accept="image/png,image/jpeg,image/webp"
+									className="hidden"
+									onChange={(e) => {
+										const file = e.target.files?.[0];
+										e.target.value = "";
+										if (file) onUploadMedia("avatar", file);
+									}}
+								/>
+							</div>
+
+							<div className="profile-avatar-dock absolute left-1/2 top-full z-20 pt-2">
+								<div className="flex items-center justify-center gap-1 rounded-xl bg-[#141417] p-1 shadow-[0_14px_34px_rgba(0,0,0,0.82)] ring-1 ring-white/[0.08]">
+									<button
+										type="button"
+										title="Avatares"
+										aria-label="Escolher avatar"
+										onClick={onOpenAvatarPicker}
+										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+									>
+										<Search className="size-3.5" />
+									</button>
+									<button
+										type="button"
+										title="Enviar foto"
+										aria-label="Enviar foto"
+										onClick={() => avatarFileRef.current?.click()}
+										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+									>
+										<Upload className="size-3.5" />
+									</button>
+									<button
+										type="button"
+										title="URL da imagem"
+										aria-label="URL da imagem"
+										onClick={() => setCustomAvatarModalOpen(true)}
+										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+									>
+										<Link2 className="size-3.5" />
+									</button>
+									{draftAvatar && !draftAvatar.startsWith("waluna://avatar/") && (
+										<button
+											type="button"
+											title="Ajustar foto"
+											aria-label="Ajustar avatar"
+											onClick={() => setImageEditorKind("avatar")}
+											className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+										>
+											<Crop className="size-3.5" />
+										</button>
+									)}
+								</div>
+							</div>
+						</div>
 					</div>
+
+					<div className="space-y-2.5">
+						<input
+							value={draftName}
+							onChange={(e) => onNameChange(e.target.value)}
+							maxLength={32}
+							placeholder="Nome do perfil"
+							aria-label="Nome do perfil"
+							className="h-10 w-full rounded-lg bg-zinc-900/80 px-3 text-center text-sm font-semibold text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
+						/>
+						<input
+							value={draftBio}
+							onChange={(e) => onBioChange(e.target.value)}
+							maxLength={180}
+							placeholder="Bio curta (opcional)"
+							aria-label="Bio"
+							className="h-9 w-full rounded-lg bg-zinc-900/60 px-3 text-center text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
+						/>
+					</div>
+
+					{/* Centered Accent Swatches */}
+					<div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+						{PROFILE_ACCENTS.map((color) => {
+							const selected = draftAccent === color;
+							return (
+								<button
+									key={color}
+									type="button"
+									onClick={() => onAccentChange(color)}
+									className={cn(
+										"size-6 transform-gpu rounded-full transition-transform duration-150 hover:scale-110",
+										selected &&
+											"scale-110 ring-2 ring-zinc-200 ring-offset-2 ring-offset-zinc-950",
+									)}
+									style={{ backgroundColor: color }}
+									aria-label={`Cor ${color}`}
+								/>
+							);
+						})}
+					</div>
+
+					{/* Compact Optional PIN */}
+					{editingProfile && (
+						<div className="rounded-xl bg-zinc-900/55 p-3">
+							<div className="mb-2 flex items-center justify-between">
+								<span className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+									<Lock className="size-3.5 text-zinc-500" />
+									PIN
+								</span>
+								<span className="text-[11px] text-zinc-500">
+									{editingProfile.hasPin ? "Ativo" : "Desativado"}
+								</span>
+							</div>
+							<div className="flex flex-wrap items-center gap-1.5">
+								{editingProfile.hasPin && (
+									<input
+										type="password"
+										inputMode="numeric"
+										maxLength={4}
+										value={currentPinValue}
+										onChange={(e) =>
+											setCurrentPinValue(e.target.value.replace(/\D/g, ""))
+										}
+										placeholder="Atual"
+										className="h-8 w-20 rounded-lg bg-zinc-950 px-2.5 text-center text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+									/>
+								)}
+								<input
+									type="password"
+									inputMode="numeric"
+									maxLength={4}
+									value={pinValue}
+									onChange={(e) =>
+										setPinValue(e.target.value.replace(/\D/g, ""))
+									}
+									placeholder="4 dígitos"
+									className="h-8 flex-1 rounded-lg bg-zinc-950 px-2.5 text-center text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+								/>
+								<button
+									type="button"
+									disabled={updatingPin || pinValue.length !== 4}
+									onClick={async () => {
+										const ok = await onSavePin(
+											pinValue,
+											editingProfile.hasPin ? currentPinValue : undefined,
+										);
+										if (ok) {
+											setPinValue("");
+											setCurrentPinValue("");
+										}
+									}}
+									className="h-8 rounded-lg bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-40"
+								>
+									{editingProfile.hasPin ? "Alterar" : "Definir"}
+								</button>
+								{editingProfile.hasPin && (
+									<button
+										type="button"
+										disabled={updatingPin}
+										onClick={async () => {
+											const ok = await onRemovePin(
+												currentPinValue || undefined,
+											);
+											if (ok) {
+												setPinValue("");
+												setCurrentPinValue("");
+											}
+										}}
+										className="h-8 rounded-lg bg-zinc-800 px-2.5 text-[11px] text-zinc-300 hover:bg-zinc-700"
+									>
+										Remover
+									</button>
+								)}
+							</div>
+						</div>
+					)}
+				</div>
+
+				{/* Modal Footer */}
+				<div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/[0.06] px-6 py-3.5">
+					{onDelete && (
+						<button
+							type="button"
+							disabled={deleting}
+							onClick={onDelete}
+							className="mr-auto h-9 rounded-lg px-3 text-xs font-medium text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200 disabled:opacity-40"
+						>
+							{deleting ? "Excluindo..." : "Excluir"}
+						</button>
+					)}
+					<button
+						type="button"
+						onClick={onCancel}
+						className="h-9 rounded-lg px-3.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+					>
+						Cancelar
+					</button>
+					<button
+						type="button"
+						disabled={saving}
+						onClick={onSave}
+						className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 active:scale-[0.97] disabled:opacity-50"
+					>
+						<Check className="size-3.5" />
+						<span>Salvar</span>
+					</button>
 				</div>
 			</section>
 
@@ -483,7 +825,34 @@ function ProfileEditorModal({
 					}}
 				/>
 			)}
-		</div>
+
+			{imageEditorKind && (
+				<ProfileImageEditorModal
+					kind={imageEditorKind}
+					src={
+						imageEditorKind === "banner"
+							? resolvedBanner || ""
+							: resolveProfileMediaUrl(draftAvatar) || draftAvatar
+					}
+					onCancel={() => setImageEditorKind(null)}
+					onApply={(dataUrl) => {
+						const targetKind = imageEditorKind;
+						setImageEditorKind(null);
+						// Convert base64 data URL into a File and reuse the standard upload pipeline
+						fetch(dataUrl)
+							.then((r) => r.blob())
+							.then((blob) => {
+								const file = new File([blob], `${targetKind}.png`, {
+									type: "image/png",
+								});
+								onUploadMedia(targetKind, file);
+							})
+							.catch(() => undefined);
+					}}
+				/>
+			)}
+		</div>,
+		document.body,
 	);
 }
 
@@ -502,32 +871,36 @@ function CustomAvatarUrlModal({
 	const canApply = value.trim().length > 0;
 
 	return (
-		<div className="profile-modal-backdrop fixed inset-0 z-[60] grid place-items-center bg-[oklch(0.03_0.006_270_/_0.88)] px-5 py-8">
-			<section className="profile-modal-panel w-full max-w-md rounded-lg border border-zinc-900 bg-zinc-950 p-5">
-				<div className="space-y-4">
-					<h3 className="text-base font-semibold text-zinc-100">
-						Imagem do perfil
+		<div
+			className="fixed inset-0 z-[240] grid place-items-center bg-black/80 px-5 py-8 backdrop-blur-sm"
+			onClick={(event) => {
+				event.stopPropagation();
+				onCancel();
+			}}
+		>
+			<section
+				onClick={(e) => e.stopPropagation()}
+				className="w-full max-w-sm rounded-2xl bg-zinc-950 p-5 shadow-2xl"
+			>
+				<div className="space-y-3">
+					<h3 className="text-center text-sm font-semibold text-zinc-100">
+						URL da imagem
 					</h3>
-					<label className="block space-y-2" htmlFor={customAvatarInputId}>
-						<span className="text-sm font-medium text-zinc-400">
-							Link ou caminho
-						</span>
-						<Input
-							id={customAvatarInputId}
-							value={value}
-							onChange={(event) => onChange(event.target.value)}
-							className="h-11 border-zinc-800 bg-zinc-950 text-zinc-100"
-							placeholder="https://..."
-							autoFocus
-						/>
-					</label>
+					<Input
+						id={customAvatarInputId}
+						value={value}
+						onChange={(event) => onChange(event.target.value)}
+						className="h-10 border-0 bg-zinc-900 text-xs text-zinc-100"
+						placeholder="https://..."
+						autoFocus
+					/>
 				</div>
 
-				<div className="mt-5 flex justify-end gap-2">
+				<div className="mt-4 flex justify-end gap-2">
 					<Button
 						type="button"
 						variant="ghost"
-						className="profile-action h-10 rounded-md px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 active:scale-[0.98]"
+						className="h-9 rounded-lg px-3.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={onCancel}
 					>
 						Cancelar
@@ -535,49 +908,13 @@ function CustomAvatarUrlModal({
 					<Button
 						type="button"
 						disabled={!canApply}
-						className="profile-action h-10 gap-2 rounded-md bg-zinc-100 px-5 font-semibold text-zinc-950 hover:bg-zinc-200 active:scale-[0.98] disabled:bg-zinc-800 disabled:text-zinc-500"
+						className="h-9 gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
 						onClick={onApply}
 					>
-						<Check className="h-4 w-4" />
+						<Check className="size-3.5" />
 						Usar
 					</Button>
 				</div>
-			</section>
-		</div>
-	);
-}
-
-function SourceAuthOverlay({
-	activeProfile,
-	onClose,
-}: {
-	activeProfile?: UserProfile;
-	onClose: () => void;
-}) {
-	return (
-		<div className="profile-modal-backdrop fixed inset-0 z-40 grid place-items-center bg-[oklch(0.03_0.006_270_/_0.86)] px-5 py-8">
-			<section className="profile-modal-panel profile-scrollbar max-h-[calc(100vh-4rem)] w-full max-w-2xl overflow-y-auto rounded-lg border border-zinc-900 bg-zinc-950 p-5">
-				<div className="mb-5 flex items-center justify-between gap-4">
-					<div className="flex items-center gap-3">
-						<span className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400">
-							<Shield className="h-5 w-5" />
-						</span>
-						<div>
-							<h2 className="text-base font-semibold text-zinc-100">Sources</h2>
-							{activeProfile && (
-								<p className="text-xs text-zinc-600">{activeProfile.name}</p>
-							)}
-						</div>
-					</div>
-					<button
-						type="button"
-						onClick={onClose}
-						className="profile-action rounded-md p-2 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-100 active:scale-95"
-					>
-						<X className="h-4 w-4" />
-					</button>
-				</div>
-				<ProfileSourceAuthSummary activeProfile={activeProfile} compact />
 			</section>
 		</div>
 	);
@@ -589,15 +926,27 @@ function AvatarPickerOverlay({
 	onSelect,
 	onCancel,
 	onSave,
+	onApplyEditedFile,
 }: {
 	profileName: string;
 	selection: AvatarPickerSelection;
 	onSelect: (selection: AvatarPickerSelection) => void;
 	onCancel: () => void;
 	onSave: () => void;
+	onApplyEditedFile: (file: File) => void;
 }) {
+	const [tab, setTab] = useState<"packs" | "search">("packs");
 	const [search, setSearch] = useState("");
-	const { data, isLoading, error } = useProfileAvatars();
+	const [submittedQuery, setSubmittedQuery] = useState("");
+	const [editingUrl, setEditingUrl] = useState<string | null>(null);
+	const rootRef = useRef<HTMLDivElement>(null);
+	const searchInputRef = useRef<HTMLInputElement>(null);
+	const { data, isLoading, error } = useProfileAvatars(tab === "packs");
+	const packsStatusQuery = useProfilePackSyncStatus(true);
+	const triggerSync = useTriggerProfilePackSync();
+	const avatarSyncProgress = packsStatusQuery.data?.data?.find(
+		(item) => item.pluginId === "cr_avatars",
+	);
 	const avatarGroups = data?.data || [];
 	const normalizedSearch = search.trim().toLowerCase();
 	const filteredGroups = normalizedSearch
@@ -618,90 +967,362 @@ function AvatarPickerOverlay({
 				.filter((group) => group.avatars.length > 0)
 		: avatarGroups;
 
-	return (
-		<div className="profile-picker-screen fixed inset-0 z-50 flex flex-col bg-[oklch(0.075_0.008_270)] text-zinc-100">
-			<header className="profile-picker-header grid shrink-0 grid-cols-1 items-center gap-3 px-5 py-4 md:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)_minmax(0,1fr)]">
-				<div className="flex min-w-0 items-center gap-2 lg:justify-self-start">
-					<span className="max-w-40 truncate text-sm font-semibold text-zinc-300">
-						{profileName}
-					</span>
-					<ProfileAvatarView
-						name={profileName}
-						avatar={selection.avatar}
-						accentColor={selection.accentColor}
-						size="xs"
-					/>
+	useEffect(() => {
+		if (tab !== "search") return;
+		const trimmed = search.trim();
+		if (trimmed.length < 2) {
+			setSubmittedQuery("");
+			return;
+		}
+		const timer = window.setTimeout(() => setSubmittedQuery(trimmed), 420);
+		return () => window.clearTimeout(timer);
+	}, [search, tab]);
+
+	const animeCoversQuery = useQuery({
+		queryKey: ["profile", "icon-search-covers", submittedQuery.toLowerCase()],
+		queryFn: () =>
+			searchAnimeFn({
+				data: { name: submittedQuery, source: "anilist", locale: "pt-BR" },
+			}),
+		enabled: tab === "search" && submittedQuery.length >= 2,
+		staleTime: 1000 * 60 * 10,
+	});
+
+	const backdropsQuery = useQuery({
+		queryKey: ["profile", "banner-search", submittedQuery.toLowerCase()],
+		queryFn: () => searchProfileBannersFn({ data: submittedQuery }),
+		enabled: tab === "search" && submittedQuery.length >= 2,
+		staleTime: 1000 * 60 * 10,
+	});
+
+	const searchImages: string[] = [];
+	const seenSearch = new Set<string>();
+	for (const anime of animeCoversQuery.data?.data ?? []) {
+		if (anime.isAdult) continue;
+		const url =
+			anime.artwork?.coverLarge ||
+			anime.artwork?.coverMedium ||
+			anime.coverImage?.extraLarge ||
+			anime.coverImage?.large;
+		if (url && !seenSearch.has(url)) {
+			seenSearch.add(url);
+			searchImages.push(url);
+		}
+	}
+	for (const item of backdropsQuery.data?.data ?? []) {
+		if (item.url && !seenSearch.has(item.url)) {
+			seenSearch.add(item.url);
+			searchImages.push(item.url);
+		}
+	}
+
+	const isSearchingRemote =
+		animeCoversQuery.isFetching || backdropsQuery.isFetching;
+	const searchCentered = tab === "search" && search.trim().length === 0;
+
+	const handleTabChange = (nextTab: "packs" | "search") => {
+		setTab(nextTab);
+		if (nextTab === "search") {
+			window.requestAnimationFrame(() => searchInputRef.current?.focus());
+		}
+	};
+
+	useProfilePickerKeyboard(rootRef, () => {
+		if (editingUrl) return;
+		onCancel();
+	});
+
+	// Lock background scroll so wheel/pointer events never bleed to the screen behind
+	useEffect(() => {
+		const prevBody = document.body.style.overflow;
+		const prevHtml = document.documentElement.style.overflow;
+		document.body.style.overflow = "hidden";
+		document.documentElement.style.overflow = "hidden";
+		return () => {
+			document.body.style.overflow = prevBody;
+			document.documentElement.style.overflow = prevHtml;
+		};
+	}, []);
+
+	if (typeof document === "undefined") return null;
+
+	return createPortal(
+		<div
+			ref={rootRef}
+			role="dialog"
+			aria-modal="true"
+			aria-label="Escolher avatar"
+			tabIndex={-1}
+			onPointerDown={(e) => e.stopPropagation()}
+			onWheel={(e) => e.stopPropagation()}
+			className="profile-picker-screen fixed inset-0 z-[260] flex flex-col bg-zinc-950 text-zinc-100 outline-none"
+		>
+			<header className="profile-picker-header relative z-20 grid shrink-0 grid-cols-1 items-center gap-3 px-5 pb-4 pt-[calc(var(--waluna-titlebar-height,0px)+1rem)] md:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)_minmax(0,1fr)]">
+				<div className="flex min-w-0 items-center gap-3 lg:justify-self-start">
+					<div className="flex min-w-0 items-center gap-2">
+						<span className="max-w-36 truncate text-sm font-semibold text-zinc-300">
+							{profileName}
+						</span>
+						<ProfileAvatarView
+							name={profileName}
+							avatar={selection.avatar}
+							accentColor={selection.accentColor}
+							size="xs"
+						/>
+					</div>
+
+					<div className="flex items-center gap-1 rounded-lg bg-zinc-900/90 p-0.5">
+						<button
+							type="button"
+							onClick={() => handleTabChange("packs")}
+							className={cn(
+								"rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
+								tab === "packs"
+									? "bg-zinc-200 text-zinc-950"
+									: "text-zinc-400 hover:text-zinc-100",
+							)}
+						>
+							Pacotes
+						</button>
+						<button
+							type="button"
+							onClick={() => handleTabChange("search")}
+							className={cn(
+								"rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
+								tab === "search"
+									? "bg-zinc-200 text-zinc-950"
+									: "text-zinc-400 hover:text-zinc-100",
+							)}
+						>
+							Buscar
+						</button>
+					</div>
 				</div>
-				<div className="relative w-full max-w-sm lg:max-w-none">
-					<Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+
+				{/* GPU-animated floating search bar: centers on empty "Buscar", glides up on input */}
+				<form
+					onSubmit={(e) => {
+						e.preventDefault();
+						const trimmed = search.trim();
+						if (tab === "search" && trimmed.length >= 2) {
+							setSubmittedQuery(trimmed);
+						}
+					}}
+					style={{
+						transform: searchCentered
+							? "translate3d(0, calc(42dvh - 50%), 0) scale3d(1.06, 1.06, 1)"
+							: "translate3d(0, 0, 0) scale3d(1, 1, 1)",
+					}}
+					className="relative z-30 w-full max-w-md transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:max-w-none"
+				>
+					<Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
 					<input
+						ref={searchInputRef}
 						type="text"
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
 						placeholder="Buscar anime..."
-						className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-950 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+						aria-label="Buscar avatar"
+						autoFocus
+						className={cn(
+							"h-10 w-full rounded-xl bg-zinc-900 pl-10 pr-9 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none transition-shadow duration-200",
+							searchCentered
+								? "shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
+								: "focus:bg-zinc-900/90",
+						)}
 					/>
-				</div>
-				<div className="waluna-window-safe-titlebar-actions flex shrink-0 items-center gap-2 sm:gap-3 lg:justify-self-end">
+					{search && (
+						<button
+							type="button"
+							onClick={() => {
+								setSearch("");
+								setSubmittedQuery("");
+								searchInputRef.current?.focus();
+							}}
+							aria-label="Limpar busca"
+							className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+						>
+							<X className="size-3.5" />
+						</button>
+					)}
+				</form>
+
+				<div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:justify-self-end">
+					{tab === "packs" && avatarSyncProgress?.status !== "running" && (
+						<button
+							type="button"
+							onClick={() =>
+								triggerSync.mutate({
+									pluginId: "cr_avatars",
+									retryFailed: true,
+								})
+							}
+							disabled={triggerSync.isPending}
+							title="Sincronizar pacote de avatares"
+							aria-label="Sincronizar pacote de avatares"
+							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-40"
+						>
+							<RefreshCw
+								className={cn(
+									"size-3.5",
+									triggerSync.isPending && "animate-spin",
+								)}
+							/>
+						</button>
+					)}
+					{selection.avatar && !selection.avatar.startsWith("waluna://avatar/") && (
+						<button
+							type="button"
+							onClick={() =>
+								setEditingUrl(
+									resolveProfileMediaUrl(selection.avatar) || selection.avatar,
+								)
+							}
+							title="Ajustar foto"
+							aria-label="Ajustar foto"
+							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+						>
+							<Crop className="size-3.5" />
+						</button>
+					)}
 					<Button
 						type="button"
 						variant="ghost"
-						className="profile-action h-10 rounded-md px-3 text-sm font-semibold text-zinc-500 transition hover:bg-transparent hover:text-zinc-100 active:scale-[0.98]"
+						className="h-9 rounded-lg px-3 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={onCancel}
 					>
 						Cancelar
 					</Button>
 					<Button
 						type="button"
-						className="profile-action h-10 gap-2 rounded-md bg-zinc-100 px-5 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 active:scale-[0.98]"
+						className="h-9 gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
 						onClick={onSave}
 					>
-						<Check className="h-4 w-4" />
+						<Check className="size-3.5" />
 						Selecionar
 					</Button>
 				</div>
 			</header>
 
 			<main className="profile-scrollbar min-h-0 flex-1 overflow-y-auto">
-				<div className="space-y-12 pb-14 pl-5 pt-8 md:pl-8">
-					{isLoading && (
-						<div className="flex min-h-[40vh] items-center justify-center gap-3 pr-5 text-sm font-medium text-zinc-500">
-							<Loader2 className="h-4 w-4 animate-spin" />
-							Carregando avatars...
+				{tab === "packs" ? (
+					<div className="space-y-12 pb-14 pl-5 pt-4 md:pl-8">
+						<div className="pr-5 md:pr-8">
+							<ProfilePackProgressBar
+								progress={avatarSyncProgress}
+								isTriggering={triggerSync.isPending}
+								onRetry={() =>
+									triggerSync.mutate({
+										pluginId: "cr_avatars",
+										retryFailed: true,
+									})
+								}
+							/>
 						</div>
-					)}
 
-					{error && (
-						<div className="pr-5 text-sm text-red-300">
-							Falha ao carregar avatars: {String(error)}
-						</div>
-					)}
+						{isLoading && avatarGroups.length === 0 && (
+							<div className="flex min-h-[40vh] items-center justify-center gap-3 pr-5 text-sm font-medium text-zinc-500">
+								<Loader2 className="h-4 w-4 animate-spin" />
+								Carregando avatares...
+							</div>
+						)}
 
-					{!isLoading && !error && filteredGroups.length === 0 && (
-						<div className="pr-5 text-sm text-zinc-500">
-							Nenhum pacote de avatars ativo. Ative o plugin CR Avatars para
-							usar a coleção.
-						</div>
-					)}
+						{error && (
+							<div className="pr-5 text-sm text-zinc-400">
+								Falha ao carregar avatares: {String(error)}
+							</div>
+						)}
 
-					{!isLoading &&
-						!error &&
-						filteredGroups.map((group, groupIndex) => (
-							<section key={group.title} className="space-y-5">
-								<h3 className="text-xl font-semibold text-zinc-100 md:text-2xl">
-									{group.title}
-								</h3>
-								<AvatarRailRow
-									groupIndex={groupIndex}
-									avatars={group.avatars}
-									selection={selection}
-									onSelect={onSelect}
-								/>
-							</section>
-						))}
-				</div>
+						{!isLoading && !error && filteredGroups.length === 0 && (
+							<div className="flex min-h-[40vh] items-center justify-center pr-5 text-sm text-zinc-500">
+								{avatarSyncProgress?.status === "running"
+									? "Baixando..."
+									: "Nenhum resultado."}
+							</div>
+						)}
+
+						{!isLoading &&
+							!error &&
+							filteredGroups.map((group, groupIndex) => (
+								<section key={group.title} className="space-y-5">
+									<h3 className="text-xl font-semibold text-zinc-100 md:text-2xl">
+										{group.title}
+									</h3>
+									<AvatarRailRow
+										groupIndex={groupIndex}
+										avatars={group.avatars}
+										selection={selection}
+										onSelect={onSelect}
+									/>
+								</section>
+							))}
+					</div>
+				) : (
+					<div className="px-5 pb-14 pt-4 md:px-8">
+						{submittedQuery && isSearchingRemote && searchImages.length === 0 && (
+							<div className="flex min-h-[45vh] items-center justify-center gap-2.5 text-sm font-medium text-zinc-500">
+								<Loader2 className="h-4 w-4 animate-spin" />
+								Buscando...
+							</div>
+						)}
+
+						{submittedQuery && !isSearchingRemote && searchImages.length === 0 && (
+							<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
+								Nenhum resultado.
+							</div>
+						)}
+
+						{submittedQuery && searchImages.length > 0 && (
+							<div className="waluna-profile-tab-panel mx-auto max-w-6xl">
+								<div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+									{searchImages.map((url) => (
+										<button
+											key={url}
+											type="button"
+											aria-label="Criar ícone com esta foto"
+											onClick={() => setEditingUrl(url)}
+											className="group relative aspect-square w-full transform-gpu overflow-hidden rounded-2xl bg-zinc-900 ring-1 ring-white/[0.06] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:ring-white/30 focus-visible:ring-2 focus-visible:ring-zinc-100"
+										>
+											<img
+												src={url}
+												alt=""
+												loading="lazy"
+												decoding="async"
+												className="size-full transform-gpu object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+											/>
+											<span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+												<Crop className="size-5 text-white" />
+											</span>
+										</button>
+									))}
+								</div>
+							</div>
+						)}
+					</div>
+				)}
 			</main>
-		</div>
+
+			{editingUrl && (
+				<ProfileImageEditorModal
+					kind="avatar"
+					src={editingUrl}
+					onCancel={() => setEditingUrl(null)}
+					onApply={(dataUrl) => {
+						setEditingUrl(null);
+						fetch(dataUrl)
+							.then((r) => r.blob())
+							.then((blob) => {
+								const file = new File([blob], "avatar.png", {
+									type: "image/png",
+								});
+								onApplyEditedFile(file);
+							})
+							.catch(() => undefined);
+					}}
+				/>
+			)}
+		</div>,
+		document.body,
 	);
 }
 
@@ -720,13 +1341,12 @@ const AvatarRailRow = memo(function AvatarRailRow({
 	const sentinelRef = useRef<HTMLDivElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const { canScrollLeft, canScrollRight, update } =
-		useAvatarRowScrollState(scrollRef);
+		useRailScrollState(scrollRef);
 
 	const scrollRow = useCallback(
 		(direction: -1 | 1) => {
 			const node = scrollRef.current;
 			if (!node) return;
-
 			node.scrollBy({
 				left: direction * Math.max(420, node.clientWidth * 0.72),
 				behavior: "smooth",
@@ -759,14 +1379,15 @@ const AvatarRailRow = memo(function AvatarRailRow({
 
 	return (
 		<div className="relative">
-			<ProfileAvatarArrowButton
+			<ProfileRailArrowButton
 				direction="left"
 				visible={canScrollLeft}
+				ariaLabel="Avatares anteriores"
 				onClick={() => scrollRow(-1)}
 			/>
 			<div
 				ref={scrollRef}
-				className="home-row-scroll flex gap-10 overflow-x-auto scroll-smooth pl-0.5 pb-6 pt-2 md:gap-14"
+				className="home-row-scroll flex gap-8 overflow-x-auto scroll-smooth pb-3 pl-0.5 pr-8 pt-2 md:gap-12"
 			>
 				{avatars.map((avatar) => (
 					<button
@@ -776,7 +1397,7 @@ const AvatarRailRow = memo(function AvatarRailRow({
 							onSelect({ avatar: avatar.id, accentColor: avatar.accent })
 						}
 						className={cn(
-							"profile-avatar-choice group relative shrink-0 rounded-full p-1 outline-none transition duration-200 focus-visible:ring-2 focus-visible:ring-zinc-100/80",
+							"profile-avatar-choice group relative shrink-0 transform-gpu rounded-full p-1 outline-none transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-zinc-100/80",
 							selection.avatar === avatar.id
 								? "ring-2 ring-zinc-100"
 								: "hover:-translate-y-1",
@@ -796,100 +1417,12 @@ const AvatarRailRow = memo(function AvatarRailRow({
 					</button>
 				))}
 			</div>
-			<ProfileAvatarArrowButton
+			<ProfileRailArrowButton
 				direction="right"
 				visible={canScrollRight}
+				ariaLabel="Próximos avatares"
 				onClick={() => scrollRow(1)}
 			/>
 		</div>
 	);
 });
-
-function ProfileAvatarArrowButton({
-	direction,
-	visible,
-	onClick,
-}: {
-	direction: "left" | "right";
-	visible: boolean;
-	onClick: () => void;
-}) {
-	const Icon = direction === "left" ? ChevronLeft : ChevronRight;
-
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			aria-label={
-				direction === "left" ? "Avatares anteriores" : "Próximos avatares"
-			}
-			aria-hidden={!visible}
-			tabIndex={visible ? 0 : -1}
-			className={cn(
-				"absolute top-2 z-20 flex h-[calc(100%-2rem)] w-16 items-center text-zinc-500 transition duration-200 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100/80 active:scale-[0.98] sm:w-20",
-				direction === "left" ? "left-0 justify-start" : "right-0 justify-end",
-				visible ? "opacity-100" : "pointer-events-none opacity-0",
-			)}
-		>
-			<Icon
-				className={cn(
-					"size-6 transition duration-200",
-					direction === "left" ? "translate-x-1" : "-translate-x-2",
-				)}
-				aria-hidden="true"
-			/>
-		</button>
-	);
-}
-
-function useAvatarRowScrollState(scrollRef: RefObject<HTMLDivElement | null>) {
-	const [state, setState] = useState({
-		canScrollLeft: false,
-		canScrollRight: false,
-	});
-
-	const update = useCallback(() => {
-		const node = scrollRef.current;
-		if (!node) return;
-
-		const maxScroll = node.scrollWidth - node.clientWidth;
-		setState((current) => {
-			const next = {
-				canScrollLeft: node.scrollLeft > 4,
-				canScrollRight: node.scrollLeft < maxScroll - 4,
-			};
-			if (
-				current.canScrollLeft === next.canScrollLeft &&
-				current.canScrollRight === next.canScrollRight
-			) {
-				return current;
-			}
-			return next;
-		});
-	}, [scrollRef]);
-
-	useEffect(() => {
-		update();
-	});
-
-	useEffect(() => {
-		const node = scrollRef.current;
-		if (!node) return;
-
-		update();
-		node.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
-
-		const observer =
-			"ResizeObserver" in window ? new ResizeObserver(update) : undefined;
-		observer?.observe(node);
-
-		return () => {
-			node.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-			observer?.disconnect();
-		};
-	}, [scrollRef, update]);
-
-	return { ...state, update };
-}

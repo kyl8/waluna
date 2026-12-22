@@ -90,6 +90,10 @@ userkeys.json
 !/core/bundled/plugins/cr_avatars/plugin.lua
 !/core/bundled/plugins/cr_avatars/original-avatar.json
 !/core/bundled/plugins/cr_avatars/source-config.example.json
+!/core/bundled/plugins/cr_banners/
+!/core/bundled/plugins/cr_banners/plugin.json
+!/core/bundled/plugins/cr_banners/plugin.lua
+!/core/bundled/plugins/cr_banners/original-banner.json
 !/core/bundled/plugins/custom-cursors/
 !/core/bundled/plugins/custom-cursors/plugin.json
 !/core/bundled/plugins/custom-cursors/plugin.lua

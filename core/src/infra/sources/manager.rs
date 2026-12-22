@@ -624,11 +624,38 @@ impl SourceManager {
         }
 
         let _ = super::quickjs_runtime::take_source_http_429(&source_id);
+        let started_at = Instant::now();
         let res = self
             .inner
             .runtime
             .call(source, method, args, context, timeout)
             .await;
+        let duration_ms = started_at.elapsed().as_millis() as u64;
+        match &res {
+            Ok(_) => crate::debug_telemetry::record_profiler(
+                "source",
+                &source_id,
+                method,
+                duration_ms,
+                "ok",
+                None,
+            ),
+            Err(err) => {
+                let status = if err.code == SourceErrorCode::Timeout {
+                    "timeout"
+                } else {
+                    "error"
+                };
+                crate::debug_telemetry::record_profiler(
+                    "source",
+                    &source_id,
+                    method,
+                    duration_ms,
+                    status,
+                    Some(err.message.clone()),
+                );
+            }
+        }
         let saw_429 = super::quickjs_runtime::take_source_http_429(&source_id);
 
         let mut guard = self.inner.cooldowns.write().await;

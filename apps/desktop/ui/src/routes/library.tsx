@@ -20,10 +20,17 @@ const DesktopLibraryScreen = lazy(() =>
 function validateLibrarySearch(search: Record<string, unknown>): {
 	tab?: LibraryTab;
 	view?: ViewMode;
+	transfer?: boolean;
 } {
+	const rawTransfer = search.transfer;
+	const transfer =
+		rawTransfer === true || rawTransfer === "1" || rawTransfer === 1
+			? true
+			: undefined;
 	return {
 		tab: parseEnumWithFallback(search.tab, libraryTabValues, "continue"),
 		view: parseEnumWithFallback(search.view, libraryViewModeValues, "grid"),
+		transfer,
 	};
 }
 
@@ -34,7 +41,7 @@ export const Route = createFileRoute("/library")({
 
 function Library() {
 	const navigate = useNavigate({ from: Route.fullPath });
-	const { tab: searchTab, view: searchViewMode } = Route.useSearch();
+	const { tab: searchTab, view: searchViewMode, transfer } = Route.useSearch();
 	const activeTab: LibraryTab = searchTab ?? "continue";
 	const viewMode: ViewMode = searchViewMode ?? "grid";
 	const library = useLibraryPage(activeTab);
@@ -53,12 +60,22 @@ function Library() {
 		});
 	};
 
+	const handleClearTransferParam = () => {
+		if (!transfer) return;
+		navigate({
+			search: (prev) => ({ tab: prev.tab, view: prev.view }),
+			replace: true,
+		});
+	};
+
 	return (
 		<Suspense fallback={<div className="min-h-dvh bg-zinc-950" />}>
 			<DesktopLibraryScreen
 				activeTab={activeTab}
 				viewMode={viewMode}
 				library={library}
+				initialTransferOpen={Boolean(transfer)}
+				onTransferClose={handleClearTransferParam}
 				onTabChange={handleTabChange}
 				onViewModeChange={handleViewModeChange}
 			/>

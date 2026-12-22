@@ -125,20 +125,27 @@ export async function loadCatalogRoute({ context: { queryClient } }: any) {
 export function CatalogPending() {
 	return (
 		<output
-			className="block min-h-screen bg-zinc-950 pb-10 text-zinc-100"
+			className="block min-h-screen bg-zinc-950 pb-24 text-zinc-100"
 			aria-busy="true"
 		>
-			<div className="waluna-page-gutter mx-auto max-w-[1920px] py-6 sm:py-8">
-				<header className="mb-5">
-					<p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500">
-						Explorar
-					</p>
-					<h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100 sm:text-3xl">
-						Catálogo
+			<div className="mx-auto max-w-[1080px] px-6 pt-12 sm:px-10 sm:pt-16 lg:px-14">
+				<header className="flex flex-col items-center text-center">
+					<h1
+						style={{
+							fontFamily: '"Poppins", "Segoe UI", system-ui, sans-serif',
+						}}
+						className="text-2xl font-semibold tracking-[-0.03em] text-white sm:text-[30px]"
+					>
+						O que vamos assistir?
 					</h1>
+					<div className="mt-5 w-full">
+						<CatalogFilterBar loading />
+					</div>
 				</header>
-				<CatalogFilterBar loading />
-				<section className="mt-6">
+				<section className="mt-10 sm:mt-12">
+					<p className="mb-5 text-center text-xs font-medium tracking-wide text-zinc-500">
+						Em alta agora
+					</p>
 					<CatalogGrid animes={[]} loading />
 				</section>
 			</div>

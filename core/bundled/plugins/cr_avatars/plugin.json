@@ -1,7 +1,7 @@
 {
   "id": "cr_avatars",
   "name": "CR Avatars",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": "plugin.lua",
   "description": "Adiciona o pacote de avatars estilo Crunchyroll ao seletor de perfis do Waluna.",
   "author": "Waluna",

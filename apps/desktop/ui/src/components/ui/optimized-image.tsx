@@ -324,13 +324,13 @@ function variantWidths(variant: OptimizedImageVariant) {
 		case "avatar":
 			return [92, 185, 342];
 		case "poster":
-			return [185, 342, 500, 780];
+			return [342, 500, 780];
 		case "logo":
 			return [300, 500, 780];
 		case "episode":
-			return [300, 500, 780];
+			return [500, 780];
 		case "backdrop":
-			return [780, 1280, 1920];
+			return [1280, 1920];
 		default:
 			return [];
 	}
@@ -339,15 +339,15 @@ function variantWidths(variant: OptimizedImageVariant) {
 function defaultSizes(variant: OptimizedImageVariant) {
 	switch (variant) {
 		case "poster":
-			return "(max-width: 640px) 110px, 180px";
+			return "(max-width: 640px) 342px, 500px";
 		case "avatar":
 			return "96px";
 		case "episode":
-			return "(max-width: 640px) 45vw, 320px";
+			return "(max-width: 640px) 45vw, 500px";
 		case "logo":
-			return "(max-width: 640px) 65vw, 520px";
+			return "(max-width: 640px) 65vw, 600px";
 		case "backdrop":
-			return "100vw";
+			return "1920px";
 		default:
 			return undefined;
 	}

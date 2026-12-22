@@ -26,7 +26,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 					description:
 						"group-[.toast]:text-zinc-400 group-[.toast]:text-[11.5px]",
 					actionButton:
-						"group-[.toast]:bg-zinc-100 group-[.toast]:text-zinc-950 font-semibold font-sans group-[.toast]:rounded-lg group-[.toast]:text-xs group-[.toast]:px-2.5 group-[.toast]:py-1",
+						"group-[.toast]:bg-zinc-300 group-[.toast]:text-zinc-950 font-semibold font-sans group-[.toast]:rounded-lg group-[.toast]:text-xs group-[.toast]:px-2.5 group-[.toast]:py-1",
 					cancelButton:
 						"group-[.toast]:bg-zinc-900 group-[.toast]:text-zinc-400 font-sans group-[.toast]:rounded-lg",
 					closeButton:

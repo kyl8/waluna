@@ -495,7 +495,7 @@ function AuthGroupCard({
 								onClick={() =>
 									canOpenLogin ? onConnect() : setShowAdvanced(true)
 								}
-								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 							>
 								{starting ? (
 									<Loader2 className="size-3.5 animate-spin" />
@@ -516,7 +516,7 @@ function AuthGroupCard({
 									<button
 										type="button"
 										onClick={onFocusWindow}
-										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
 									>
 										<AppWindow className="size-3.5" />
 										Focar janela
@@ -526,7 +526,7 @@ function AuthGroupCard({
 										type="button"
 										disabled={isBusy}
 										onClick={onVerifyExternal}
-										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 									>
 										{testing ? (
 											<Loader2 className="size-3.5 animate-spin" />

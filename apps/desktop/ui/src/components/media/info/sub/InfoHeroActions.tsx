@@ -55,7 +55,7 @@ export function InfoHeroActions(props: InfoHeroActionsProps) {
 				onClick={onPlay}
 				disabled={!canPlay}
 				size="lg"
-				className="h-12 min-w-32 gap-2 rounded-lg bg-white px-7 text-base font-bold text-zinc-950 shadow-lg shadow-black/20 transition-colors hover:bg-zinc-200"
+				className="h-12 min-w-32 gap-2 rounded-lg bg-zinc-300 px-7 text-base font-bold text-zinc-950 shadow-lg shadow-black/25 transition-colors hover:bg-zinc-200"
 			>
 				<Play className="size-5 fill-current" aria-hidden="true" />
 				{t("common.play")}

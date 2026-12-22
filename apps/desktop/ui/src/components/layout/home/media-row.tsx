@@ -87,19 +87,19 @@ export function MediaRow({
 						}
 			}
 		>
-			<div className="relative mb-2 flex min-h-7 items-center justify-start px-5 sm:px-7">
-				<h2 className="text-lg font-semibold tracking-tight text-[oklch(0.72_0.008_270)] md:text-xl">
+			<div className="relative mb-3 flex min-h-7 items-center justify-between px-5 sm:px-7">
+				<h2 className="text-base font-semibold tracking-tight text-zinc-100 md:text-lg">
 					{title}
 				</h2>
 				{showArrow && (
 					<Link
 						to="/catalog"
-						className="absolute right-5 inline-flex items-center gap-1 text-xs font-medium text-[oklch(0.64_0.008_270)] transition duration-200 hover:text-[oklch(0.9_0.012_270)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[oklch(0.72_0.08_285)] sm:right-7"
+						className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors duration-150 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25"
 					>
-						View More
+						Ver mais
 						<ArrowRight
-							size={14}
-							className="transition-transform group-hover/row:translate-x-0.5"
+							size={13}
+							className="transition-transform duration-150 group-hover/row:translate-x-0.5"
 						/>
 					</Link>
 				)}
@@ -197,7 +197,7 @@ export function RowArrowButton({
 			aria-hidden={!visible}
 			tabIndex={visible ? 0 : -1}
 			className={cn(
-				"absolute top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center bg-transparent text-[oklch(0.72_0.008_270)] opacity-0 transition-[color,opacity,transform] duration-200 hover:text-[oklch(0.96_0.006_270)] group-hover/scroll:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[oklch(0.72_0.08_285)] active:scale-95",
+				"absolute top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center bg-transparent text-zinc-400 opacity-0 transition-[color,opacity,transform] duration-200 hover:text-white group-hover/scroll:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25 active:scale-95",
 				direction === "left" ? "-left-2" : "-right-2",
 				!visible && "!opacity-0 pointer-events-none",
 				visible ? "opacity-100" : "pointer-events-none opacity-0",

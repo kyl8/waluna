@@ -47,12 +47,19 @@ pub fn permission_for_api(module: &str, method: &str) -> Option<&'static str> {
         ("episode", "get_current") => Some("episode:read"),
         ("stream", "get_current") => Some("stream:read"),
         ("page", "get_current") => Some("page:read"),
-        ("profiles", "list" | "get_active" | "list_avatar_groups") => Some("profiles:read"),
+        (
+            "profiles",
+            "list" | "get_active" | "list_avatar_groups" | "list_banner_groups",
+        ) => Some("profiles:read"),
         ("profiles", "create" | "update" | "activate" | "delete") => Some("profiles:write"),
         (
             "profiles",
             "register_avatar_manifest" | "register_avatar_pack" | "register_avatar_groups",
         ) => Some("profiles:avatars"),
+        (
+            "profiles",
+            "register_banner_manifest" | "register_banner_pack" | "register_banner_groups",
+        ) => Some("profiles:banners"),
         (
             "library",
             "snapshot" | "list" | "continue_watching" | "history" | "favorites" | "planned" | "get",

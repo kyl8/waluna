@@ -617,6 +617,13 @@ static PIP_WINDOW_STATE: Mutex<Option<SavedPipWindowState>> = Mutex::new(None);
 static PIP_LAST_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 static PIP_TRANSITION_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static PIP_GEN: AtomicU64 = AtomicU64::new(0);
+static PIP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static LAST_INTENTIONAL_SWITCH_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_OTHER_MINIMIZE_MS: AtomicU64 = AtomicU64::new(0);
+#[cfg(windows)]
+static PIP_MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static PIP_EVENT_HOOK: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -627,6 +634,219 @@ fn now_epoch_ms() -> u64 {
 
 fn mark_pip_transition(duration_ms: u64) {
     PIP_TRANSITION_UNTIL_MS.store(now_epoch_ms().saturating_add(duration_ms), Ordering::Release);
+}
+
+fn mark_intentional_pip_focus() {
+    LAST_INTENTIONAL_SWITCH_MS.store(now_epoch_ms(), Ordering::Release);
+}
+
+#[cfg(windows)]
+fn is_shell_switcher_or_taskbar_class(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 96];
+    // SAFETY: valid buffer passed to GetClassNameW.
+    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 0 {
+        return false;
+    }
+    let class = String::from_utf16_lossy(&buf[..len as usize]);
+    matches!(
+        class.as_str(),
+        "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "TaskSwitcherWnd"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TaskListThumbnailWnd"
+            | "MSTaskListWClass"
+            | "MSTaskSwWClass"
+            | "NotifyIconOverflowWindow"
+    )
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn pip_win_event_proc(
+    _hook: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _event_thread: u32,
+    _event_time: u32,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_SWITCHEND,
+        EVENT_SYSTEM_SWITCHSTART,
+    };
+    match event {
+        EVENT_SYSTEM_SWITCHSTART | EVENT_SYSTEM_SWITCHEND => {
+            LAST_INTENTIONAL_SWITCH_MS.store(now_epoch_ms(), Ordering::Release);
+        }
+        EVENT_SYSTEM_MINIMIZESTART => {
+            let main_hwnd =
+                PIP_MAIN_HWND.load(Ordering::Acquire) as windows_sys::Win32::Foundation::HWND;
+            if !hwnd.is_null() && hwnd != main_hwnd {
+                LAST_OTHER_MINIMIZE_MS.store(now_epoch_ms(), Ordering::Release);
+            }
+        }
+        EVENT_SYSTEM_FOREGROUND => {
+            if is_shell_switcher_or_taskbar_class(hwnd) {
+                LAST_INTENTIONAL_SWITCH_MS.store(now_epoch_ms(), Ordering::Release);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn install_pip_event_hook(main_hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::{
+        Accessibility::{SetWinEventHook, UnhookWinEvent},
+        WindowsAndMessaging::{
+            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, WINEVENT_OUTOFCONTEXT,
+        },
+    };
+    PIP_MAIN_HWND.store(main_hwnd as isize, Ordering::Release);
+    let prev = PIP_EVENT_HOOK.swap(0, Ordering::AcqRel);
+    if prev != 0 {
+        // SAFETY: prev is a valid HWINEVENTHOOK installed on this UI thread.
+        unsafe {
+            let _ = UnhookWinEvent(prev as _);
+        }
+    }
+    // SAFETY: runs on the UI thread; WINEVENT_OUTOFCONTEXT requires no DLL injection.
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_MINIMIZESTART,
+            std::ptr::null_mut(),
+            Some(pip_win_event_proc),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    PIP_EVENT_HOOK.store(hook as isize, Ordering::Release);
+}
+
+#[cfg(windows)]
+fn uninstall_pip_event_hook() {
+    use windows_sys::Win32::UI::Accessibility::UnhookWinEvent;
+    let prev = PIP_EVENT_HOOK.swap(0, Ordering::AcqRel);
+    if prev != 0 {
+        // SAFETY: prev is a valid HWINEVENTHOOK installed on this UI thread.
+        unsafe {
+            let _ = UnhookWinEvent(prev as _);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn cursor_is_over_taskbar() -> bool {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, WindowFromPoint, GA_ROOT},
+    };
+    let mut pt = POINT { x: 0, y: 0 };
+    // SAFETY: valid POINT struct passed to Win32 APIs.
+    unsafe {
+        if GetCursorPos(&mut pt) == 0 {
+            return false;
+        }
+        let hit = WindowFromPoint(pt);
+        if hit.is_null() {
+            return false;
+        }
+        if is_shell_switcher_or_taskbar_class(hit) {
+            return true;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        is_shell_switcher_or_taskbar_class(root)
+    }
+}
+
+#[cfg(windows)]
+fn is_intentional_pip_focus() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU, VK_TAB};
+    let now = now_epoch_ms();
+    // If another app was just minimized, Windows automatically activates the topmost PiP window
+    // by Z-order fallback — never treat that as an intentional switch back to Waluna.
+    if now.saturating_sub(LAST_OTHER_MINIMIZE_MS.load(Ordering::Acquire)) < 700 {
+        return false;
+    }
+    if now.saturating_sub(LAST_INTENTIONAL_SWITCH_MS.load(Ordering::Acquire)) < 800 {
+        return true;
+    }
+    if cursor_is_over_taskbar() {
+        return true;
+    }
+    // SAFETY: GetAsyncKeyState is safe to query at any time.
+    unsafe {
+        if (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(VK_TAB as i32) as u16 & 0x8000) != 0
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn hand_focus_to_window_underneath(main_hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+        UI::WindowsAndMessaging::{
+            GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+            IsWindowVisible, SetForegroundWindow, GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        },
+    };
+    let self_pid = std::process::id();
+    // SAFETY: read-only window enumeration + SetForegroundWindow on UI thread.
+    unsafe {
+        let mut cursor = GetWindow(main_hwnd, GW_HWNDNEXT);
+        let mut steps = 0usize;
+        while !cursor.is_null() && steps < 128 {
+            steps += 1;
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(cursor, &mut pid);
+            if pid != 0 && pid != self_pid && IsWindowVisible(cursor) != 0 && IsIconic(cursor) == 0
+            {
+                let ex_style = GetWindowLongPtrW(cursor, GWL_EXSTYLE) as u32;
+                let skip_style = (ex_style & WS_EX_TOOLWINDOW) != 0
+                    || (ex_style & WS_EX_NOACTIVATE) != 0
+                    || (ex_style & WS_EX_TOPMOST) != 0;
+                if !skip_style && !is_shell_switcher_or_taskbar_class(cursor) {
+                    let mut cloaked: u32 = 0;
+                    let _ = DwmGetWindowAttribute(
+                        cursor,
+                        DWMWA_CLOAKED as u32,
+                        (&mut cloaked as *mut u32).cast(),
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                    let mut rect = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    let has_area = GetWindowRect(cursor, &mut rect) != 0
+                        && (rect.right - rect.left) > 80
+                        && (rect.bottom - rect.top) > 80;
+                    if cloaked == 0 && has_area {
+                        mark_pip_transition(260);
+                        let _ = SetForegroundWindow(cursor);
+                        return;
+                    }
+                }
+            }
+            cursor = GetWindow(cursor, GW_HWNDNEXT);
+        }
+    }
 }
 
 #[tauri::command]
@@ -686,6 +906,7 @@ fn waluna_window_set_pip<R: Runtime>(
     let no_activate = no_activate.unwrap_or(false);
     let gen = PIP_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     if enabled {
+        PIP_ACTIVE.store(true, Ordering::Release);
         mark_pip_transition(500);
         let mut slot = PIP_WINDOW_STATE
             .lock()
@@ -759,6 +980,7 @@ fn waluna_window_set_pip<R: Runtime>(
                 mark_pip_transition(450);
                 if let Ok(raw) = win_clone.hwnd() {
                     let hwnd = raw.0 as HWND;
+                    install_pip_event_hook(hwnd);
                     // SAFETY: runs on the UI thread owning `main`. When `no_activate` is set
                     // (Alt+Tab auto-PiP), SW_SHOWNOACTIVATE + SWP_NOACTIVATE transition to PiP
                     // without ever stealing foreground focus from the newly focused application.
@@ -824,6 +1046,7 @@ fn waluna_window_set_pip<R: Runtime>(
         }
     }
 
+    PIP_ACTIVE.store(false, Ordering::Release);
     mark_pip_transition(500);
     // Remember the user's last resized PiP dimensions before restoring the main window.
     if let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
@@ -856,6 +1079,7 @@ fn waluna_window_set_pip<R: Runtime>(
                 return;
             }
             mark_pip_transition(450);
+            uninstall_pip_event_hook();
             if let Ok(raw) = win_clone.hwnd() {
                 let hwnd = raw.0 as HWND;
                 // SAFETY: runs on the UI thread owning `main`; explicitly clears WS_EX_TOPMOST
@@ -937,6 +1161,9 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 match event {
@@ -951,8 +1178,21 @@ fn main() {
                         if let Some(webview) = window.app_handle().get_webview_window("main") {
                             if *focused {
                                 let via_click = mpv::last_activation_was_click();
+                                #[cfg(windows)]
+                                if PIP_ACTIVE.load(Ordering::Acquire)
+                                    && !via_click
+                                    && !is_intentional_pip_focus()
+                                {
+                                    // Accidental OS Z-order fallback activation (e.g., user minimized or
+                                    // closed a window behind/above PiP). Keep PiP intact and pass focus
+                                    // cleanly to the next visible app window underneath.
+                                    if let Ok(raw) = webview.hwnd() {
+                                        hand_focus_to_window_underneath(raw.0 as _);
+                                    }
+                                    return;
+                                }
                                 let _ = webview.eval(&format!(
-                                    "window.dispatchEvent(new CustomEvent('waluna:window-focus', {{ detail: {{ viaClick: {via_click} }} }}));"
+                                    "window.dispatchEvent(new CustomEvent('waluna:window-focus', {{ detail: {{ viaClick: {via_click}, intentional: true }} }}));"
                                 ));
                             } else {
                                 let minimized = window.is_minimized().unwrap_or(false);
@@ -967,8 +1207,14 @@ fn main() {
                     }
                     WindowEvent::Resized(size) => {
                         mpv::resize_surface(window.app_handle(), size.width, size.height);
+                        #[cfg(windows)]
+                        if let Some(webview) = window.app_handle().get_webview_window("main") {
+                            apply_windows_window_corners(&webview);
+                        }
                     }
                     WindowEvent::Destroyed => {
+                        #[cfg(windows)]
+                        uninstall_pip_event_hook();
                         native_cursors::restore_system_cursors();
                         mpv::destroy_surface(window.app_handle());
                     }
@@ -1109,6 +1355,42 @@ fn main() {
 }
 
 #[cfg(windows)]
+fn apply_windows_window_corners<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWA_BORDER_COLOR,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+    };
+
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let flush =
+        window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false);
+    let preference: u32 = if flush {
+        DWMWCP_DONOTROUND as u32
+    } else {
+        DWMWCP_ROUND as u32
+    };
+    // DWMWA_COLOR_NONE (0xFFFFFFFE) hides the bright default Win11 frame line on dark surfaces.
+    let border_none: u32 = 0xFFFF_FFFE;
+    // SAFETY: `hwnd.0` is a valid HWND owned by Tauri and both attributes point to stack `u32`s.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd.0 as _,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&preference as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd.0 as _,
+            DWMWA_BORDER_COLOR as u32,
+            (&border_none as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn set_webview_low_memory<R: Runtime>(window: &tauri::WebviewWindow<R>, low: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
@@ -1193,6 +1475,7 @@ fn show_startup_error<R: Runtime>(app: &AppHandle<R>, error: &str) {
 }
 
 fn reveal_main_and_close_splash<R: Runtime>(app: &AppHandle<R>) {
+    mark_intentional_pip_focus();
     MAIN_WINDOW_REVEALED.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("main") {
         set_webview_low_memory(&window, false);
@@ -1662,6 +1945,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         native_cursors::set_main_hwnd(hwnd.0 as isize);
+        apply_windows_window_corners(&window);
     }
 
     let handle = app.app_handle().clone();

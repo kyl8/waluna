@@ -1,5 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowLeft, Home, RefreshCw } from "lucide-react";
+import {
+	ArrowLeft,
+	Check,
+	ChevronDown,
+	Copy,
+	Home,
+	RefreshCw,
+} from "lucide-react";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
 
 export function ErrorView({
 	error,
@@ -9,48 +18,65 @@ export function ErrorView({
 	reset?: () => void;
 }) {
 	const message = getErrorMessage(error);
+	const [detailsOpen, setDetailsOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
+	const [mascotSrc, setMascotSrc] = useState("/brand/emotes/sad.webp");
+
+	async function handleCopy() {
+		if (!message) return;
+		try {
+			await navigator.clipboard.writeText(message);
+			setCopied(true);
+			window.setTimeout(() => setCopied(false), 1800);
+		} catch {
+			// Ignore clipboard failures in restricted contexts
+		}
+	}
 
 	return (
-		<div className="waluna-page-gutter flex min-h-dvh items-center bg-background text-foreground">
-			<section className="w-full max-w-2xl py-16">
-				<div className="flex items-center gap-3 text-muted-foreground">
-					<div className="flex size-10 items-center justify-center rounded-lg border border-border bg-card">
-						<AlertTriangle className="size-5" />
-					</div>
-					<span className="text-xs font-bold uppercase tracking-[0.24em]">
-						Erro
-					</span>
+		<div className="relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden bg-[#050506] px-6 py-12 text-center text-zinc-100 select-none">
+			<div
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-0"
+				style={{
+					backgroundImage:
+						"radial-gradient(circle at 50% 42%, rgba(255,255,255,0.045), transparent 52%)",
+				}}
+			/>
+
+			<section className="relative z-10 flex w-full max-w-md flex-col items-center">
+				<div className="relative mb-5 flex items-center justify-center">
+					<img
+						src={mascotSrc}
+						alt="Mascote do Waluna"
+						width={168}
+						height={168}
+						draggable={false}
+						onError={() => {
+							if (mascotSrc !== "/brand/emotes/uneasy.webp") {
+								setMascotSrc("/brand/emotes/uneasy.webp");
+							}
+						}}
+						className="size-36 object-contain drop-shadow-[0_18px_36px_rgba(0,0,0,0.85)] sm:size-44"
+					/>
 				</div>
 
-				<div className="mt-8 space-y-3">
-					<h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-						Algo deu errado
-					</h1>
-					<p className="max-w-xl text-sm leading-6 text-muted-foreground">
-						A tela atual falhou ao carregar. Tente novamente ou volte para um
-						ponto estável.
-					</p>
-				</div>
+				<h1 className="text-2xl font-semibold tracking-tight text-white sm:text-[28px]">
+					Algo deu errado
+				</h1>
 
-				{message && (
-					<details className="mt-6 rounded-lg border border-border bg-muted/55 p-4 text-left">
-						<summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-							Detalhes técnicos
-						</summary>
-						<pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-foreground/80">
-							{message}
-						</pre>
-					</details>
-				)}
+				<p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400 sm:text-sm">
+					A tela não pôde ser carregada. Tente novamente ou volte para o início.
+				</p>
 
-				<div className="mt-8 flex flex-wrap items-center gap-3">
+				<div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
 					{reset ? (
 						<button
 							type="button"
 							onClick={() => reset()}
-							className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
+							className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 active:scale-[0.98]"
 						>
-							<RefreshCw className="size-4" />
+							<RefreshCw className="size-3.5" />
 							Tentar novamente
 						</button>
 					) : null}
@@ -58,20 +84,64 @@ export function ErrorView({
 					<button
 						type="button"
 						onClick={() => window.history.back()}
-						className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground transition hover:bg-accent active:scale-[0.98]"
+						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
-						<ArrowLeft className="size-4" />
+						<ArrowLeft className="size-3.5" />
 						Voltar
 					</button>
 
 					<Link
 						to="/"
-						className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground transition hover:bg-accent active:scale-[0.98]"
+						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
-						<Home className="size-4" />
+						<Home className="size-3.5" />
 						Início
 					</Link>
 				</div>
+
+				{message && (
+					<div className="mt-7 w-full">
+						<button
+							type="button"
+							onClick={() => setDetailsOpen((prev) => !prev)}
+							aria-expanded={detailsOpen}
+							className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-white/[0.04] hover:text-zinc-300"
+						>
+							<span>Detalhes técnicos</span>
+							<ChevronDown
+								className={cn(
+									"size-3.5 transition-transform duration-150",
+									detailsOpen && "rotate-180",
+								)}
+							/>
+						</button>
+
+						{detailsOpen && (
+							<div className="mt-2.5 overflow-hidden rounded-xl bg-white/[0.03] p-3.5 text-left select-text">
+								<div className="mb-2 flex items-center justify-between gap-2">
+									<span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+										Log do erro
+									</span>
+									<button
+										type="button"
+										onClick={() => void handleCopy()}
+										className="inline-flex h-6 items-center gap-1 rounded-md bg-white/[0.06] px-2 text-[10.5px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-white"
+									>
+										{copied ? (
+											<Check className="size-3 text-zinc-100" />
+										) : (
+											<Copy className="size-3" />
+										)}
+										{copied ? "Copiado" : "Copiar"}
+									</button>
+								</div>
+								<pre className="player-settings-scrollbar max-h-36 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-400">
+									{message}
+								</pre>
+							</div>
+						)}
+					</div>
+				)}
 			</section>
 		</div>
 	);
@@ -79,7 +149,11 @@ export function ErrorView({
 
 function getErrorMessage(error: unknown) {
 	if (!error) return "";
-	if (error instanceof globalThis.Error) return error.message;
+	if (error instanceof globalThis.Error) {
+		return error.stack && error.stack !== error.message
+			? `${error.message}\n\n${error.stack}`
+			: error.message;
+	}
 	if (typeof error === "string") return error;
-	return "Unknown error captured.";
+	return "Erro desconhecido.";
 }

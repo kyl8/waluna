@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { isStartupUpdateNotifyEnabled } from "@/components/settings/MarketplaceSecuritySettings";
 import { usePreloadLibraryHero } from "@/features/library/hooks/usePreloadLibraryHero";
+import { usePreloadProfile } from "@/features/profiles/hooks/usePreloadProfile";
 import { usePluginCommandBridge } from "@/hooks/usePluginCommandBridge";
 import { usePluginEvents } from "@/hooks/usePluginEvents";
 import { usePluginPageBridge } from "@/hooks/usePluginPageBridge";
@@ -17,8 +18,14 @@ import {
 	dismissNotificationsWhere,
 	isMarketplacePendingNotification,
 	pushNotification,
+	registerNotificationActionHandler,
 	registerNotificationNavigator,
 } from "@/lib/notifications";
+import {
+	APP_UPDATE_ACTION_ROUTE,
+	checkForAppUpdate,
+	openUpdatePrompt,
+} from "@/lib/updater";
 import {
 	type WalunaSocketMessage,
 	walunaSocket,
@@ -27,7 +34,13 @@ import {
 	listMarketplaceUpdates,
 	type PendingUpdateSummary,
 } from "@/server/marketplace";
-import { PluginRuntimeOverlays } from "./PluginRuntimeOverlays";
+import { useActiveProfile } from "@/hooks/useProfiles";
+import {
+	getSettings,
+	type WalunaSettings,
+	updateSettings,
+} from "@/lib/settings";
+import { updateProfileFn } from "@/server/profiles";
 
 function useNotificationNavigatorBridge() {
 	const navigate = useNavigate();
@@ -151,14 +164,126 @@ function useMarketplaceUpdateNotifications() {
 	}, [queryClient]);
 }
 
+function useAppUpdateStartupCheck() {
+	useEffect(() => {
+		registerNotificationActionHandler(APP_UPDATE_ACTION_ROUTE, () => {
+			openUpdatePrompt();
+		});
+		const timer = window.setTimeout(() => {
+			void checkForAppUpdate({ manual: false });
+		}, 1800);
+		return () => {
+			window.clearTimeout(timer);
+			registerNotificationActionHandler(APP_UPDATE_ACTION_ROUTE, null);
+		};
+	}, []);
+}
+
+import { PluginRuntimeOverlays } from "./PluginRuntimeOverlays";
+
+function useProfilePlaybackSync() {
+	const { data: activeProfile } = useActiveProfile();
+	const lastSyncedProfileIdRef = useRef<string | null>(null);
+	const applyingFromProfileRef = useRef(false);
+
+	// Load profile playback prefs into local settings when switching profiles
+	useEffect(() => {
+		if (!activeProfile) return;
+		if (lastSyncedProfileIdRef.current === activeProfile.id) return;
+		lastSyncedProfileIdRef.current = activeProfile.id;
+
+		const prefs = activeProfile.preferences;
+		const pb = activeProfile.playback;
+		const current = getSettings().playback;
+		const nextSkipFillers = pb.skipFillers ?? prefs.skipFillers ?? current.skipFillers;
+		const nextExpVol =
+			pb.exponentialVolume ?? prefs.exponentialVolume ?? current.exponentialVolume;
+		const nextBlur =
+			pb.onWindowBlurAction ??
+			prefs.onWindowBlurAction ??
+			current.onWindowBlurAction;
+		const nextResume =
+			pb.autoResumeOnFocus ?? prefs.autoResumeOnFocus ?? current.autoResumeOnFocus;
+
+		if (
+			nextSkipFillers !== current.skipFillers ||
+			nextExpVol !== current.exponentialVolume ||
+			nextBlur !== current.onWindowBlurAction ||
+			nextResume !== current.autoResumeOnFocus
+		) {
+			applyingFromProfileRef.current = true;
+			void updateSettings({
+				playback: {
+					skipFillers: nextSkipFillers,
+					exponentialVolume: nextExpVol,
+					onWindowBlurAction: nextBlur,
+					autoResumeOnFocus: nextResume,
+				},
+			})
+				.catch(() => {})
+				.finally(() => {
+					applyingFromProfileRef.current = false;
+				});
+		}
+	}, [activeProfile]);
+
+	// Mirror playback setting changes back to the active profile on the server
+	useEffect(() => {
+		if (!activeProfile) return;
+		const onSettingsChanged = (event: Event) => {
+			if (applyingFromProfileRef.current) return;
+			const next = (event as CustomEvent<WalunaSettings>).detail;
+			if (!next?.playback) return;
+			const prefs = activeProfile.preferences;
+			const pb = activeProfile.playback;
+			const changed =
+				next.playback.skipFillers !== (pb.skipFillers ?? prefs.skipFillers ?? false) ||
+				next.playback.exponentialVolume !==
+					(pb.exponentialVolume ?? prefs.exponentialVolume ?? false) ||
+				next.playback.onWindowBlurAction !==
+					(pb.onWindowBlurAction ?? prefs.onWindowBlurAction ?? "pip") ||
+				next.playback.autoResumeOnFocus !==
+					(pb.autoResumeOnFocus ?? prefs.autoResumeOnFocus ?? false);
+			if (!changed) return;
+
+			void updateProfileFn({
+				data: {
+					id: activeProfile.id,
+					preferences: {
+						...prefs,
+						skipFillers: next.playback.skipFillers,
+						exponentialVolume: next.playback.exponentialVolume,
+						onWindowBlurAction: next.playback.onWindowBlurAction,
+						autoResumeOnFocus: next.playback.autoResumeOnFocus,
+					},
+					playback: {
+						...pb,
+						skipFillers: next.playback.skipFillers,
+						exponentialVolume: next.playback.exponentialVolume,
+						onWindowBlurAction: next.playback.onWindowBlurAction,
+						autoResumeOnFocus: next.playback.autoResumeOnFocus,
+					},
+				},
+			}).catch(() => {});
+		};
+
+		window.addEventListener("waluna-settings-changed", onSettingsChanged);
+		return () =>
+			window.removeEventListener("waluna-settings-changed", onSettingsChanged);
+	}, [activeProfile]);
+}
+
 export function AppRuntimeBridges() {
 	useNotificationNavigatorBridge();
+	useAppUpdateStartupCheck();
+	useProfilePlaybackSync();
 	usePluginEvents();
 	usePluginCommandBridge();
 	usePluginPageBridge();
 	usePluginStyleBridge();
 	useWalunaRealtimeQueries();
 	usePreloadLibraryHero();
+	usePreloadProfile();
 	useMarketplaceUpdateNotifications();
 	const walunaSocket = useWalunaSocket();
 

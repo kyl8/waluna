@@ -8,7 +8,7 @@ describe("SettingsTabs", () => {
 	it("shows only audited settings sections", () => {
 		render(<SettingsTabs activeTab="appearance" onTabChange={vi.fn()} />);
 
-		expect(screen.getAllByRole("button")).toHaveLength(6);
+		expect(screen.getAllByRole("button")).toHaveLength(7);
 		for (const label of [
 			"Aparência",
 			"Conteúdo",
@@ -16,6 +16,7 @@ describe("SettingsTabs", () => {
 			"Armazenamento",
 			"Integrações",
 			"Dados",
+			"Registros",
 		]) {
 			expect(screen.getByRole("button", { name: label })).toBeTruthy();
 		}

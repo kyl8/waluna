@@ -71,13 +71,4 @@ export const tabCopy: Record<LibraryTab, LibraryTabCopy> = {
 			"Episódios assistidos e scrobbled são registrados aqui automaticamente.",
 		heroAction: "Reassistir",
 	},
-	stats: {
-		badge: "Estatísticas",
-		title: "Resumo da sua biblioteca.",
-		copy: "Visão geral das obras, episódios assistidos e tempo acumulado.",
-		emptyTitle: "Sem estatísticas ainda",
-		emptyCopy:
-			"Os gráficos e métricas detalhadas da sua biblioteca aparecerão aqui.",
-		heroAction: "Explorar catálogo",
-	},
 };

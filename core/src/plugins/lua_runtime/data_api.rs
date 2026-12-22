@@ -669,6 +669,7 @@ pub(super) fn install_profiles_api(
     let can_read = permissions.allows("profiles:read");
     let can_write = permissions.allows("profiles:write");
     let can_avatar = permissions.allows("profiles:avatars");
+    let can_banner = permissions.allows("profiles:banners");
 
     let manager_for_list = services.profiles.clone();
     let list = lua
@@ -830,6 +831,65 @@ pub(super) fn install_profiles_api(
         .map_err(|err| err.to_string())?;
     profiles
         .set("list_avatar_groups", list_avatar_groups)
+        .map_err(|err| err.to_string())?;
+
+    let banner_registry_for_manifest = services.profile_banners.clone();
+    let plugin_id = plugin.manifest.id.clone();
+    let plugin_dir = plugin.plugin_dir.clone();
+    let register_banner_manifest = lua
+        .create_function(move |_, manifest_file: Option<String>| {
+            require_permission(can_banner, "profiles:banners")?;
+            let registry = banner_registry_for_manifest.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("profile banner registry unavailable".to_string())
+            })?;
+            let manifest_file = manifest_file.unwrap_or_else(|| "banners.json".to_string());
+            registry
+                .register_manifest_blocking(&plugin_id, &plugin_dir, &manifest_file)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("register_banner_manifest", register_banner_manifest.clone())
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("register_banner_pack", register_banner_manifest)
+        .map_err(|err| err.to_string())?;
+
+    let banner_registry_for_groups = services.profile_banners.clone();
+    let plugin_id = plugin.manifest.id.clone();
+    let register_banner_groups = lua
+        .create_function(move |lua, payload: LuaValue| {
+            require_permission(can_banner, "profiles:banners")?;
+            let registry = banner_registry_for_groups.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("profile banner registry unavailable".to_string())
+            })?;
+            let raw: Value = lua.from_value(payload).map_err(|err| {
+                mlua::Error::RuntimeError(format!("invalid banner group payload: {}", err))
+            })?;
+            let groups = parse_banner_groups_value(raw).map_err(mlua::Error::RuntimeError)?;
+            registry
+                .register_groups_blocking(&plugin_id, groups)
+                .map_err(mlua::Error::RuntimeError)
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("register_banner_groups", register_banner_groups)
+        .map_err(|err| err.to_string())?;
+
+    let banner_registry_for_list = services.profile_banners.clone();
+    let list_banner_groups = lua
+        .create_function(move |lua, ()| {
+            require_permission(can_read || can_banner, "profiles:read")?;
+            let registry = banner_registry_for_list.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("profile banner registry unavailable".to_string())
+            })?;
+            let groups =
+                block_on_async(registry.list_groups()).map_err(mlua::Error::RuntimeError)?;
+            lua.to_value(&groups)
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("list_banner_groups", list_banner_groups)
         .map_err(|err| err.to_string())?;
 
     waluna

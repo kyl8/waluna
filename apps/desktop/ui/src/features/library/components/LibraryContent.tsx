@@ -1,10 +1,5 @@
-import { BarChart3 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type {
-	LibraryAnime,
-	LibraryHistoryEntry,
-	LibraryStats,
-} from "@/server/library";
+import type { LibraryAnime, LibraryHistoryEntry } from "@/server/library";
 import { tabCopy } from "../constants/library.constants";
 import type { LibraryTab, ViewMode } from "../types/library.types";
 import { AnimeRail } from "./AnimeRail";
@@ -18,7 +13,6 @@ interface LibraryContentProps {
 	activeTab: LibraryTab;
 	animeItems: LibraryAnime[];
 	historyItems: LibraryHistoryEntry[];
-	stats?: LibraryStats;
 	isLoading: boolean;
 	onRemoveAnime: (item: LibraryAnime) => void;
 	onRemoveHistory: (item: LibraryHistoryEntry) => void;
@@ -36,7 +30,6 @@ export function LibraryContent({
 	activeTab,
 	animeItems,
 	historyItems,
-	stats,
 	isLoading,
 	onRemoveAnime,
 	onRemoveHistory,
@@ -68,54 +61,6 @@ export function LibraryContent({
 						<LibraryAnimeCard key={slot} viewMode={viewMode} loading />
 					),
 				)}
-			</div>
-		);
-	}
-
-	if (activeTab === "stats") {
-		const days = stats?.daysWatched ?? 0;
-		const avg =
-			stats && stats.meanScore > 0 ? stats.meanScore.toFixed(1) : "—";
-		return (
-			<div key="stats" className="waluna-panel-enter">
-				<div className="flex flex-col items-center justify-center rounded-xl bg-zinc-900/40 px-6 py-16 text-center">
-					<div className="mb-4 flex size-11 items-center justify-center rounded-full bg-zinc-900 text-zinc-400">
-						<BarChart3 className="size-5" />
-					</div>
-					<h3 className="text-sm font-semibold text-zinc-100">Estatísticas</h3>
-					<p className="mt-1 max-w-sm text-xs text-zinc-500">
-						Gráficos e análises detalhadas da sua biblioteca serão exibidos
-						aqui.
-					</p>
-					{stats && stats.totalAnime > 0 && (
-						<div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-zinc-400 tabular-nums">
-							<div>
-								<span className="block text-base font-semibold text-zinc-100">
-									{stats.totalAnime}
-								</span>
-								<span>obras</span>
-							</div>
-							<div>
-								<span className="block text-base font-semibold text-zinc-100">
-									{stats.totalEpisodes}
-								</span>
-								<span>episódios</span>
-							</div>
-							<div>
-								<span className="block text-base font-semibold text-zinc-100">
-									{days.toFixed(1)}
-								</span>
-								<span>dias</span>
-							</div>
-							<div>
-								<span className="block text-base font-semibold text-zinc-100">
-									{avg}
-								</span>
-								<span>média</span>
-							</div>
-						</div>
-					)}
-				</div>
 			</div>
 		);
 	}

@@ -2,6 +2,7 @@ pub mod api;
 pub mod config;
 pub mod core;
 pub mod db;
+pub mod debug_telemetry;
 pub mod domain;
 pub mod error;
 pub mod infra;

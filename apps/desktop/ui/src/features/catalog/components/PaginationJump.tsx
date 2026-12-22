@@ -36,7 +36,7 @@ export function PaginationJump({
 				type="button"
 				onClick={onCommit}
 				disabled={!jumpValue || disabled}
-				className="h-9 rounded-lg bg-zinc-100 px-3.5 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:cursor-not-allowed disabled:opacity-35"
+				className="h-9 rounded-lg bg-zinc-300 px-3.5 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:cursor-not-allowed disabled:opacity-35"
 			>
 				Ir
 			</button>

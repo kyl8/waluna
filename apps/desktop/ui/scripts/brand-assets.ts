@@ -7,6 +7,8 @@ const assets = {
 	"/brand/startup.webp": ["splash/poster.webp", "image/webp"],
 	"/brand/startup.webm": ["splash/welcome.webm", "video/webm"],
 	"/brand/loading.webp": ["loading/sleepy.webp", "image/webp"],
+	"/brand/emotes/sad.webp": ["emotes/sad.webp", "image/webp"],
+	"/brand/emotes/confused.webp": ["emotes/confused.webp", "image/webp"],
 } as const;
 
 const source = (file: string) =>
@@ -38,11 +40,10 @@ export function brandAssetsPlugin(): Plugin {
 					return;
 				}
 
-				const emote = emoteFile.exec(path)?.[1];
-				const asset = emote
-					? [emotesDir + emote, "image/webp"]
-					: Object.hasOwn(assets, path)
-						? assets[path as keyof typeof assets]
+				const asset = Object.hasOwn(assets, path)
+					? assets[path as keyof typeof assets]
+					: emoteFile.exec(path)?.[1]
+						? [emotesDir + emoteFile.exec(path)?.[1], "image/webp"]
 						: undefined;
 				if (!asset) return next();
 				const [file, type] = asset;

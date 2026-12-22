@@ -342,7 +342,7 @@ export function LibraryDatePicker({
 											className={cn(
 												"flex h-7 w-full items-center justify-center rounded-md text-[11px] tabular-nums transition-colors",
 												selected
-													? "bg-zinc-100 font-semibold text-zinc-950"
+													? "bg-zinc-300 font-semibold text-zinc-950"
 													: isToday
 														? "bg-zinc-800/80 font-semibold text-zinc-100 hover:bg-zinc-700"
 														: cell.inMonth
@@ -375,7 +375,7 @@ export function LibraryDatePicker({
 										className={cn(
 											"flex h-9 items-center justify-center rounded-lg text-xs font-medium transition-colors",
 											selected
-												? "bg-zinc-100 font-semibold text-zinc-950"
+												? "bg-zinc-300 font-semibold text-zinc-950"
 												: isCurrent
 													? "bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700"
 													: "text-zinc-300 hover:bg-zinc-800/70 hover:text-white",
@@ -404,7 +404,7 @@ export function LibraryDatePicker({
 										className={cn(
 											"flex h-9 items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-colors",
 											selected
-												? "bg-zinc-100 font-semibold text-zinc-950"
+												? "bg-zinc-300 font-semibold text-zinc-950"
 												: isCurrent
 													? "bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700"
 													: "text-zinc-300 hover:bg-zinc-800/70 hover:text-white",

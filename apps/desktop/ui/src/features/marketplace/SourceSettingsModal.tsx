@@ -222,7 +222,7 @@ export function SourceSettingsModal({
 							type="button"
 							disabled={saving || loading}
 							onClick={() => void handleSave()}
-							className="h-8 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+							className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{saving ? "Salvando..." : "Salvar"}
 						</button>

@@ -8,11 +8,6 @@ interface RangeFieldProps {
 	onChange: (next: { min?: number; max?: number }) => void;
 }
 
-/**
- * Compact min–max numeric range. Empty / boundary values map to `undefined`
- * (no constraint). Avoids native range inputs since the app globally restyles
- * them into tiny volume-slider thumbs.
- */
 export function RangeField({
 	label,
 	min,
@@ -25,26 +20,25 @@ export function RangeField({
 	const clamp = (n: number) => Math.min(max, Math.max(min, n));
 
 	const inputClass =
-		"h-9 w-full min-w-0 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
+		"h-9 w-full min-w-0 rounded-xl bg-zinc-900/90 px-3 text-center font-mono text-xs tabular-nums text-zinc-100 placeholder:font-sans placeholder:text-zinc-600 transition-colors hover:bg-zinc-800/90 focus:bg-zinc-800/90 focus:outline-none";
 
 	const parse = (raw: string): number | undefined => {
-		if (raw.trim() === "") return undefined;
-		const n = Number(raw);
+		const digits = raw.replace(/\D/g, "");
+		if (digits === "") return undefined;
+		const n = Number(digits);
 		return Number.isFinite(n) ? clamp(Math.round(n)) : undefined;
 	};
 
 	return (
-		<div>
-			<p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+		<div className="text-left">
+			<p className="mb-1.5 text-[11px] font-medium text-zinc-500">
 				{label}
 				{unit ? ` (${unit})` : ""}
 			</p>
 			<div className="flex items-center gap-2">
 				<input
-					type="number"
+					type="text"
 					inputMode="numeric"
-					min={min}
-					max={max}
 					placeholder="Mín"
 					value={valueMin ?? ""}
 					onChange={(e) =>
@@ -52,12 +46,10 @@ export function RangeField({
 					}
 					className={inputClass}
 				/>
-				<span className="text-zinc-600">–</span>
+				<span className="text-xs text-zinc-600">–</span>
 				<input
-					type="number"
+					type="text"
 					inputMode="numeric"
-					min={min}
-					max={max}
 					placeholder="Máx"
 					value={valueMax ?? ""}
 					onChange={(e) =>

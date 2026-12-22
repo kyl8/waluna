@@ -208,7 +208,7 @@ function MpvResumeScreen({
 							ref={continueButton}
 							type="button"
 							onClick={resumePrompt.onResume}
-							className="h-12 transform-gpu rounded-lg bg-zinc-100 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+							className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 						>
 							<Play aria-hidden="true" className="size-4 fill-current" />
 							Continuar de onde parei
@@ -345,7 +345,7 @@ export function PlayerEndedScreen({
 									ref={primaryButton}
 									type="button"
 									onClick={onNextEpisode}
-									className="h-12 transform-gpu rounded-lg bg-zinc-100 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+									className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 								>
 									<Play aria-hidden="true" className="size-4 fill-current" />
 									Próximo episódio
@@ -355,7 +355,7 @@ export function PlayerEndedScreen({
 									ref={primaryButton}
 									type="button"
 									onClick={onReplay}
-									className="h-12 transform-gpu rounded-lg bg-zinc-100 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+									className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 								>
 									<RotateCcw aria-hidden="true" className="size-4" />
 									Assistir novamente

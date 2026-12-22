@@ -1,9 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2 } from "lucide-react";
+import {
+	Check,
+	KeyRound,
+	Loader2,
+	Pencil,
+	Trash2,
+	Wifi,
+	X,
+} from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { torrentProviderConfigKey } from "@/hooks/useTorrentProviderConfig";
 import { cn } from "@/lib/utils";
 import {
@@ -21,6 +29,8 @@ export function TorrentProviderSettings() {
 	const [provider, setProvider] = useState<TorrentProviderId>("nekobt");
 	const [fallbackEnabled, setFallbackEnabled] = useState(true);
 	const [apiKey, setApiKey] = useState("");
+	const [editingKey, setEditingKey] = useState(false);
+	const [testState, setTestState] = useState<"idle" | "ok" | "error">("idle");
 	const [busy, setBusy] = useState<"load" | "save" | "test" | null>("load");
 
 	useEffect(() => {
@@ -37,12 +47,15 @@ export function TorrentProviderSettings() {
 			.finally(() => setBusy(null));
 	}, [queryClient]);
 
+	const configured = Boolean(config?.nekobt.apiKeyConfigured);
+	const showInput = !configured || editingKey;
+
 	async function save(clearApiKey = false) {
 		if (
 			!clearApiKey &&
 			provider === "nekobt" &&
 			!apiKey.trim() &&
-			!config?.nekobt.apiKeyConfigured
+			!configured
 		) {
 			toast.error("Informe a API key do nekoBT.");
 			return;
@@ -60,7 +73,11 @@ export function TorrentProviderSettings() {
 			setConfig(next);
 			queryClient.setQueryData(torrentProviderConfigKey, next);
 			setApiKey("");
-			toast.success("Fonte de torrents salva.");
+			setEditingKey(false);
+			setTestState("idle");
+			toast.success(
+				clearApiKey ? "Chave removida." : "Fonte de torrents salva.",
+			);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : String(error));
 		} finally {
@@ -70,13 +87,20 @@ export function TorrentProviderSettings() {
 
 	async function testConnection() {
 		setBusy("test");
+		setTestState("idle");
 		try {
 			const result = await testNekoBtConnectionFn({
 				data: { apiKey: apiKey.trim() || undefined },
 			});
-			if (result.ok) toast.success(result.message);
-			else toast.error(result.message);
+			if (result.ok) {
+				setTestState("ok");
+				toast.success(result.message);
+			} else {
+				setTestState("error");
+				toast.error(result.message);
+			}
 		} catch (error) {
+			setTestState("error");
 			toast.error(error instanceof Error ? error.message : String(error));
 		} finally {
 			setBusy(null);
@@ -84,124 +108,219 @@ export function TorrentProviderSettings() {
 	}
 
 	return (
-		<div className="rounded-lg border border-zinc-900 bg-zinc-950/70 p-5">
-			<div className="mb-5 flex items-center gap-3">
-				<div className="flex size-10 items-center justify-center rounded-lg bg-red-950/35 text-red-200 ring-1 ring-red-500/20">
-					<KeyRound className="size-5" />
-				</div>
-				<div>
-					<h3 className="text-base font-bold text-zinc-100">
-						Fonte de torrents
-					</h3>
-					<p className="mt-1 text-sm text-zinc-500">
-						nekoBT completo; Nyaa.si como fallback simples.
-					</p>
-				</div>
-			</div>
-
-			<div className="grid gap-3 sm:grid-cols-2">
-				{(
-					[
-						[
-							"nekobt",
-							"nekoBT",
-							"Filtros e metadados avançados. Requer API key.",
-						],
-						["nyaa", "Nyaa.si", "Fonte simples, sem API key."],
-					] as const
-				).map(([value, label, description]) => (
-					<label
-						key={value}
-						className={cn(
-							"cursor-pointer rounded-lg border p-4",
-							provider === value
-								? "border-red-500/50 bg-red-950/20"
-								: "border-zinc-800 bg-black/20",
-						)}
-					>
-						<div className="flex gap-3">
-							<input
-								type="radio"
-								name="torrent-provider"
-								value={value}
-								checked={provider === value}
-								onChange={() => setProvider(value)}
-								className="accent-red-600"
-							/>
-							<div>
-								<p className="text-sm font-semibold text-zinc-100">{label}</p>
-								<p className="mt-1 text-xs text-zinc-500">{description}</p>
-							</div>
-						</div>
-					</label>
-				))}
-			</div>
-
-			{provider === "nekobt" && (
-				<div className="mt-4 rounded-lg border border-zinc-800 bg-black/20 p-4">
-					<label
-						className="text-xs font-semibold text-zinc-400"
-						htmlFor={apiKeyId}
-					>
-						API Key
-					</label>
-					<div className="mt-2 flex flex-col gap-2 sm:flex-row">
-						<Input
-							id={apiKeyId}
-							type="password"
-							autoComplete="off"
-							value={apiKey}
-							onChange={(event) => setApiKey(event.target.value)}
-							placeholder={
-								config?.nekobt.apiKeyConfigured
-									? "Configurada — informe apenas para substituir"
-									: "API key do nekoBT"
-							}
-							className="border-zinc-800 bg-zinc-950"
-						/>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={testConnection}
-							disabled={busy !== null}
-							className="border-zinc-800 bg-zinc-950"
-						>
-							{busy === "test" && <Loader2 className="size-4 animate-spin" />}{" "}
-							Testar conexão
-						</Button>
+		<section className="overflow-hidden rounded-2xl bg-white/[0.025]">
+			<div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-5 py-4">
+				<div className="flex items-center gap-3">
+					<div className="flex size-8 items-center justify-center rounded-lg bg-white/[0.05] text-zinc-300">
+						<KeyRound className="size-4" />
 					</div>
-					<label className="mt-4 flex items-center gap-2 text-xs font-semibold text-zinc-300">
-						<input
-							type="checkbox"
-							checked={fallbackEnabled}
-							onChange={(event) => setFallbackEnabled(event.target.checked)}
-							className="accent-red-600"
-						/>
-						Usar Nyaa.si quando o nekoBT estiver indisponível
-					</label>
+					<div>
+						<h3 className="text-sm font-semibold leading-tight text-zinc-100">
+							Fonte de torrents
+						</h3>
+						<p className="mt-0.5 text-xs text-zinc-500">
+							nekoBT completo ou Nyaa.si como alternativa simples.
+						</p>
+					</div>
 				</div>
-			)}
-
-			<div className="mt-5 flex justify-end gap-2">
-				{config?.nekobt.apiKeyConfigured && provider === "nekobt" && (
-					<Button
-						type="button"
-						variant="ghost"
-						disabled={busy !== null}
-						onClick={() => save(true)}
-					>
-						Remover chave
-					</Button>
-				)}
 				<Button
 					type="button"
+					size="sm"
 					disabled={busy !== null}
-					onClick={() => save(false)}
-					className="bg-red-600 text-white hover:bg-red-500"
+					onClick={() => void save(false)}
+					className="rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
 				>
 					{busy === "save" ? "Salvando..." : "Salvar"}
 				</Button>
 			</div>
-		</div>
+
+			<div className="space-y-3.5 p-5">
+				<div className="grid gap-2.5 sm:grid-cols-2">
+					{(
+						[
+							["nekobt", "nekoBT", "Filtros e metadados avançados"],
+							["nyaa", "Nyaa.si", "Busca direta sem API key"],
+						] as const
+					).map(([value, label, description]) => {
+						const active = provider === value;
+						return (
+							<button
+								key={value}
+								type="button"
+								role="radio"
+								aria-checked={active}
+								onClick={() => setProvider(value)}
+								className={cn(
+									"flex items-start gap-3 rounded-xl p-3.5 text-left transition-colors",
+									active
+										? "bg-white/[0.09] ring-1 ring-white/15"
+										: "bg-white/[0.03] hover:bg-white/[0.05]",
+								)}
+							>
+								<span
+									className={cn(
+										"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full transition-colors",
+										active ? "bg-zinc-300" : "bg-white/[0.1]",
+									)}
+								>
+									{active && (
+										<span className="size-1.5 rounded-full bg-zinc-950" />
+									)}
+								</span>
+								<div className="min-w-0">
+									<p className="text-[13px] font-semibold text-zinc-100">
+										{label}
+									</p>
+									<p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+								</div>
+							</button>
+						);
+					})}
+				</div>
+
+				{provider === "nekobt" && (
+					<div className="divide-y divide-white/[0.05] rounded-xl bg-white/[0.03] px-4">
+						<div className="py-3.5">
+							<div className="flex items-center justify-between gap-2">
+								<label
+									className="text-xs font-medium text-zinc-300"
+									htmlFor={apiKeyId}
+								>
+									API Key do nekoBT
+								</label>
+								<span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+									<span
+										className={cn(
+											"size-1.5 rounded-full",
+											configured ? "bg-zinc-400" : "bg-zinc-700",
+										)}
+									/>
+									{configured ? "Ativa" : "Não configurada"}
+								</span>
+							</div>
+
+							{!showInput ? (
+								<div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/45 px-3 py-2">
+									<span className="font-mono text-xs tracking-widest text-zinc-500">
+										••••••••••••••••
+									</span>
+									<div className="flex items-center gap-1.5">
+										<button
+											type="button"
+											onClick={() => void testConnection()}
+											disabled={busy !== null}
+											className={cn(
+												"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+												testState === "ok"
+													? "bg-white/[0.12] text-white"
+													: "bg-white/[0.06] text-zinc-200 hover:bg-white/[0.11] hover:text-white",
+											)}
+										>
+											{busy === "test" ? (
+												<Loader2 className="size-3 animate-spin" />
+											) : testState === "ok" ? (
+												<Check className="size-3" />
+											) : (
+												<Wifi className="size-3" />
+											)}
+											{testState === "ok" ? "Conectado" : "Testar"}
+										</button>
+										<button
+											type="button"
+											onClick={() => {
+												setEditingKey(true);
+												setTestState("idle");
+											}}
+											disabled={busy !== null}
+											className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-45"
+										>
+											<Pencil className="size-3" />
+											Trocar
+										</button>
+										<button
+											type="button"
+											onClick={() => void save(true)}
+											disabled={busy !== null}
+											aria-label="Remover chave"
+											title="Remover chave"
+											className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-500 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-45"
+										>
+											<Trash2 className="size-3.5" />
+										</button>
+									</div>
+								</div>
+							) : (
+								<div className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-black/55 p-1.5">
+									<input
+										id={apiKeyId}
+										type="password"
+										autoComplete="off"
+										value={apiKey}
+										onChange={(event) => {
+											setApiKey(event.target.value);
+											setTestState("idle");
+										}}
+										placeholder={
+											configured ? "Cole a nova chave" : "Cole a API key"
+										}
+										className="h-8 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none"
+									/>
+									<button
+										type="button"
+										onClick={() => void testConnection()}
+										disabled={busy !== null || (!apiKey.trim() && !configured)}
+										className={cn(
+											"inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-40",
+											testState === "ok"
+												? "bg-white/[0.14] text-white"
+												: "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12] hover:text-white",
+										)}
+									>
+										{busy === "test" ? (
+											<Loader2 className="size-3.5 animate-spin" />
+										) : testState === "ok" ? (
+											<Check className="size-3.5" />
+										) : (
+											<Wifi className="size-3.5" />
+										)}
+										{testState === "ok" ? "OK" : "Testar"}
+									</button>
+									{configured && (
+										<button
+											type="button"
+											onClick={() => {
+												setEditingKey(false);
+												setApiKey("");
+												setTestState("idle");
+											}}
+											aria-label="Cancelar"
+											className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+										>
+											<X className="size-3.5" />
+										</button>
+									)}
+								</div>
+							)}
+						</div>
+
+						<div className="flex items-center justify-between gap-4 py-3">
+							<div className="min-w-0">
+								<p className="text-xs font-medium text-zinc-200">
+									Fallback para Nyaa.si
+								</p>
+								<p className="mt-0.5 text-[11px] text-zinc-500">
+									Usa o Nyaa.si se o nekoBT estiver indisponível.
+								</p>
+							</div>
+							<Switch
+								aria-label="Fallback para Nyaa.si"
+								checked={fallbackEnabled}
+								onCheckedChange={setFallbackEnabled}
+							/>
+						</div>
+					</div>
+				)}
+			</div>
+		</section>
 	);
 }

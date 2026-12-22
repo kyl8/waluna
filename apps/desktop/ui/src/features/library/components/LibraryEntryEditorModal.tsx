@@ -384,7 +384,7 @@ export function LibraryEntryEditorModal({
 						<button
 							type="submit"
 							disabled={isSaving}
-							className="inline-flex h-9 items-center justify-center rounded-lg bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+							className="inline-flex h-9 items-center justify-center rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{isSaving ? "Salvando..." : "Salvar"}
 						</button>

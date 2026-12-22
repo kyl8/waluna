@@ -33,9 +33,9 @@ const AUTOPLAY_DELAY = 8000;
 const HERO_CONTENT_LAYOUT =
 	"waluna-home-gutter waluna-home-hero-height relative flex w-full items-end pb-16 pt-20 sm:pb-20 2xl:pb-24";
 const HERO_TITLE_STYLE =
-	"text-balance text-3xl font-bold leading-tight tracking-tight sm:text-4xl 2xl:text-5xl";
+	"text-balance text-3xl font-semibold leading-tight tracking-[-0.025em] sm:text-4xl 2xl:text-5xl";
 const HERO_ARROW_STYLE =
-	"flex size-8 items-center justify-center rounded-full text-foreground/65 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+	"flex size-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40";
 
 function getHeroImage(anime: UnifiedAnimeItem) {
 	return (
@@ -271,9 +271,10 @@ export const HeroCarousel = memo(function HeroCarousel({
 							src={heroImage}
 							alt=""
 							variant="backdrop"
+							sizes="1920px"
 							priority
 							className="size-full bg-background"
-							imgClassName="object-top opacity-65 transition duration-700 ease-out lg:opacity-85 group-hover:scale-[1.015]"
+							imgClassName="object-top opacity-75 transition duration-700 ease-out lg:opacity-90 group-hover:scale-[1.015]"
 						/>
 					</div>
 				)}
@@ -298,14 +299,17 @@ export const HeroCarousel = memo(function HeroCarousel({
 					className="absolute inset-0"
 					style={{
 						background:
-							"radial-gradient(circle at 72% 24%, hsl(var(--background) / 0.08), transparent 34%), linear-gradient(0deg, hsl(var(--background)) 0%, hsl(var(--background) / 0.72) 22%, transparent 58%)",
+							"linear-gradient(180deg, hsl(var(--background) / 0.78) 0%, hsl(var(--background) / 0.25) 13%, transparent 28%), linear-gradient(0deg, hsl(var(--background)) 0%, hsl(var(--background) / 0.78) 22%, transparent 58%)",
 					}}
 				/>
 			</div>
 
 			<div className={HERO_CONTENT_LAYOUT}>
 				<div className="w-full px-5 sm:px-7">
-					<div className="max-w-[34rem] motion-safe:animate-in motion-safe:fade-in duration-300">
+					<div
+						key={enrichedCurrent.id}
+						className="max-w-[34rem] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 duration-300"
+					>
 						<h2 className={HERO_TITLE_STYLE}>
 							{heroLogo ? (
 								<OptimizedImage
@@ -313,8 +317,8 @@ export const HeroCarousel = memo(function HeroCarousel({
 									alt={enrichedCurrent.title}
 									variant="logo"
 									priority
-									className="flex h-20 w-full max-w-[28rem] items-end bg-transparent sm:h-28 2xl:h-36 2xl:max-w-[34rem]"
-									imgClassName="object-contain object-left-bottom"
+									className="flex h-20 w-full max-w-[26rem] items-end bg-transparent sm:h-28 2xl:h-36 2xl:max-w-[32rem]"
+									imgClassName="object-contain object-left-bottom drop-shadow-[0_8px_24px_rgba(0,0,0,0.85)]"
 									fallback={<span>{enrichedCurrent.title}</span>}
 								/>
 							) : (
@@ -323,32 +327,32 @@ export const HeroCarousel = memo(function HeroCarousel({
 						</h2>
 
 						{(score || year || format || genres.length > 0) && (
-							<div className="mt-3 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-none tabular-nums text-foreground/75">
+							<div className="mt-3.5 flex min-h-6 flex-wrap items-center gap-2 text-xs font-medium leading-none tabular-nums text-zinc-300">
 								{score && (
-									<span className="inline-flex h-5 items-center gap-1.5 font-semibold text-foreground">
-										<Star className="size-4 fill-current" aria-hidden="true" />
+									<span className="inline-flex h-6 items-center gap-1 rounded-lg bg-white/[0.09] px-2 font-semibold text-white backdrop-blur-sm">
+										<Star className="size-3 fill-current" aria-hidden="true" />
 										<span className="sr-only">Nota </span>
 										{score}
 									</span>
 								)}
 								{year && (
 									<span
-										className="inline-flex h-5 items-center gap-1.5"
+										className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2 text-zinc-200 backdrop-blur-sm"
 										title={`Ano de lançamento: ${year}`}
 									>
-										<CalendarDays className="size-4" aria-hidden="true" />
+										<CalendarDays className="size-3.5 text-zinc-400" aria-hidden="true" />
 										<span className="sr-only">Ano de lançamento </span>
 										{year}
 									</span>
 								)}
 								{format && (
 									<span
-										className="inline-flex h-5 items-center"
+										className="inline-flex size-6 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 backdrop-blur-sm"
 										role="img"
 										aria-label={`Formato: ${format}`}
 										title={`Formato: ${format}`}
 									>
-										<FormatIcon className="size-4" aria-hidden="true" />
+										<FormatIcon className="size-3.5" aria-hidden="true" />
 									</span>
 								)}
 								{genres.map((genre) => {
@@ -356,12 +360,12 @@ export const HeroCarousel = memo(function HeroCarousel({
 									return (
 										<span
 											key={genre}
-											className="inline-flex h-5 items-center"
+											className="inline-flex size-6 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 backdrop-blur-sm"
 											role="img"
 											aria-label={genre}
 											title={genre}
 										>
-											<GenreIcon className="size-4" aria-hidden="true" />
+											<GenreIcon className="size-3.5" aria-hidden="true" />
 										</span>
 									);
 								})}
@@ -369,7 +373,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 						)}
 
 						{enrichedCurrent.description && (
-							<p className="mt-4 line-clamp-3 max-w-[56ch] text-sm leading-6 text-foreground/85 sm:text-base sm:leading-7">
+							<p className="mt-3.5 line-clamp-3 max-w-[52ch] text-xs leading-6 text-zinc-300/90 sm:text-sm sm:leading-6">
 								{enrichedCurrent.description}
 							</p>
 						)}
@@ -377,13 +381,13 @@ export const HeroCarousel = memo(function HeroCarousel({
 						<Button
 							asChild
 							size="lg"
-							className="mt-5 h-11 gap-2 rounded-full px-5 text-sm font-semibold shadow-none transition-colors"
+							className="mt-5 h-10 gap-2 rounded-xl bg-zinc-300 px-5 text-xs font-semibold text-zinc-950 shadow-none transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98]"
 						>
 							<Link
 								to="/info/$id"
 								params={{ id: enrichedCurrent.id.toString() }}
 							>
-								<Play className="size-4 fill-current" aria-hidden="true" />
+								<Play className="size-3.5 fill-current" aria-hidden="true" />
 								Assistir agora
 							</Link>
 						</Button>
@@ -394,7 +398,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 			{total > 1 && (
 				<nav
 					aria-label="Navegação dos destaques"
-					className="absolute inset-x-0 bottom-5 z-20 mx-auto flex w-fit items-center"
+					className="absolute inset-x-0 bottom-5 z-20 mx-auto flex w-fit items-center gap-0.5"
 				>
 					<button
 						type="button"
@@ -402,30 +406,39 @@ export const HeroCarousel = memo(function HeroCarousel({
 						className={HERO_ARROW_STYLE}
 						aria-label="Destaque anterior"
 					>
-						<ChevronLeft className="size-4" aria-hidden="true" />
+						<ChevronLeft className="size-3.5" aria-hidden="true" />
 					</button>
-					{animes.map((anime, slideIndex) => (
-						<button
-							key={`${anime.id}-${slideIndex}`}
-							type="button"
-							onClick={() => go(slideIndex)}
-							className="group/indicator flex h-8 w-5 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-							aria-current={slideIndex === index ? "true" : undefined}
-							aria-label={`Ir para o destaque ${slideIndex + 1}`}
-						>
-							<span
-								aria-hidden="true"
-								className="size-1 rounded-full bg-foreground/40 transition-colors group-hover/indicator:bg-foreground group-aria-[current=true]/indicator:bg-foreground motion-reduce:transition-none"
-							/>
-						</button>
-					))}
+					<div className="flex items-center gap-1 px-1">
+						{animes.map((anime, slideIndex) => {
+							const active = slideIndex === index;
+							return (
+								<button
+									key={`${anime.id}-${slideIndex}`}
+									type="button"
+									onClick={() => go(slideIndex)}
+									className="group/indicator flex h-6 items-center justify-center px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-full"
+									aria-current={active ? "true" : undefined}
+									aria-label={`Ir para o destaque ${slideIndex + 1}`}
+								>
+									<span
+										aria-hidden="true"
+										className={
+											active
+												? "h-1.5 w-5 rounded-full bg-zinc-300/85 transition-[width,background-color] duration-300 ease-out motion-reduce:transition-none"
+												: "size-1.5 rounded-full bg-white/25 transition-[width,background-color] duration-200 ease-out group-hover/indicator:bg-white/55 motion-reduce:transition-none"
+										}
+									/>
+								</button>
+							);
+						})}
+					</div>
 					<button
 						type="button"
 						onClick={next}
 						className={HERO_ARROW_STYLE}
 						aria-label="Próximo destaque"
 					>
-						<ChevronRight className="size-4" aria-hidden="true" />
+						<ChevronRight className="size-3.5" aria-hidden="true" />
 					</button>
 				</nav>
 			)}
@@ -508,10 +521,13 @@ function HeroCarouselEmpty() {
 			<div className="waluna-home-gutter waluna-home-hero-height relative flex items-end pb-20 pt-24 2xl:pb-24">
 				<div className="w-full px-5 sm:px-7">
 					<div className="max-w-[34rem] space-y-4">
-						<p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-							Waluna
-						</p>
-						<h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+						<img
+							src="/brand/logo.svg"
+							alt="Waluna"
+							draggable={false}
+							className="h-7 w-auto object-contain opacity-90"
+						/>
+						<h2 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
 							Não foi possível carregar destaques.
 						</h2>
 						<p className="text-sm text-muted-foreground">

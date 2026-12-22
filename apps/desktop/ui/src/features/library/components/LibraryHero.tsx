@@ -38,19 +38,19 @@ export function LibraryHero({
 	const anime = details?.data;
 	const animeMatchesHero = doesAnimeMatchHeroId(anime, heroId);
 
-	const detailBackground = animeMatchesHero
-		? getLibraryHeroBackground(anime)
-		: "";
+	const detailBackground =
+		heroId && animeMatchesHero ? getLibraryHeroBackground(anime) : "";
 	const bgImage = detailBackground;
 	return (
-		<section className="relative h-[clamp(228px,34dvh,360px)]">
+		<section className="relative h-[clamp(228px,34dvh,360px)] bg-zinc-950">
 			{bgImage ? (
 				<div
+					key={`${activeTab}-${heroId}`}
 					aria-hidden="true"
-					className="pointer-events-none absolute inset-x-0 top-0 h-[185%] overflow-hidden [contain:layout_paint] transform-gpu"
+					className="pointer-events-none absolute inset-x-0 top-0 h-[185%] overflow-hidden bg-zinc-950 transform-gpu"
 				>
 					<OptimizedImage
-						key={`${activeTab}-${heroItem?.anilistId ?? "empty"}`}
+						key={`${activeTab}-${heroId}-${bgImage}`}
 						src={bgImage}
 						alt=""
 						variant="backdrop"
@@ -62,7 +62,11 @@ export function LibraryHero({
 					<div className="absolute inset-x-0 bottom-0 h-[115%] bg-gradient-to-t from-zinc-950 via-zinc-950/65 to-transparent" />
 				</div>
 			) : (
-				<div className="absolute inset-0 bg-zinc-950" />
+				<div
+					key={`empty-${activeTab}`}
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 bg-zinc-950"
+				/>
 			)}
 			<div className="waluna-page-gutter relative z-10 mx-auto flex h-full max-w-[1920px] flex-col justify-end pb-5 pt-[calc(var(--waluna-titlebar-height,2.25rem)+1rem)] sm:pb-6">
 				<div

@@ -173,7 +173,7 @@ export function StreamingEpisodeList({
 						<Button
 							type="button"
 							onClick={() => onPlayEpisode(selected.number, selected)}
-							className="h-10 w-full gap-2 rounded-lg bg-zinc-100 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.99]"
+							className="h-10 w-full gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.99]"
 						>
 							<Play aria-hidden="true" className="size-3.5 fill-current" />
 							Assistir episódio {selected.number}
@@ -356,7 +356,7 @@ function SourceAuthLoginState({
 				{isDesktop && started ? (
 					<Button
 						type="button"
-						className="h-10 rounded-md bg-white px-5 font-bold text-black hover:bg-white/90"
+						className="h-10 rounded-md bg-zinc-300 px-5 font-bold text-zinc-950 hover:bg-zinc-200"
 						onClick={onFocusWindow}
 						disabled={busy}
 					>
@@ -366,7 +366,7 @@ function SourceAuthLoginState({
 				) : (
 					<Button
 						type="button"
-						className="h-10 rounded-md bg-white px-5 font-bold text-black hover:bg-white/90"
+						className="h-10 rounded-md bg-zinc-300 px-5 font-bold text-zinc-950 hover:bg-zinc-200"
 						onClick={onStart}
 						disabled={busy}
 					>
@@ -383,7 +383,7 @@ function SourceAuthLoginState({
 				{canCapture && (
 					<Button
 						type="button"
-						className="h-10 rounded-md bg-white px-5 font-bold text-black hover:bg-white/90"
+						className="h-10 rounded-md bg-zinc-300 px-5 font-bold text-zinc-950 hover:bg-zinc-200"
 						onClick={onCapture}
 						disabled={busy}
 					>

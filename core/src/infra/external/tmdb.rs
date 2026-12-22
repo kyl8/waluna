@@ -489,6 +489,65 @@ impl TmdbClient {
         Vec::new()
     }
 
+    pub async fn fetch_clean_backdrops(
+        &self,
+        tmdb_mapping_id: &str,
+        anime_type_hint: &str,
+        count: usize,
+    ) -> Vec<String> {
+        if !self.is_enabled() {
+            return Vec::new();
+        }
+
+        let Some((primary_type, tmdb_id, explicit_type)) =
+            parse_tmdb_mapping_id(tmdb_mapping_id, anime_type_hint)
+        else {
+            return Vec::new();
+        };
+
+        let mut attempts = vec![primary_type];
+        if !explicit_type {
+            attempts.push(primary_type.opposite());
+        }
+
+        for media_type in attempts {
+            let endpoint = format!(
+                "{}/{}/{}/images",
+                TMDB_API_BASE,
+                media_type.as_str(),
+                tmdb_id
+            );
+            let payload = match &self.auth {
+                TmdbAuth::Bearer(token) => {
+                    self.send_images_request(&endpoint, media_type, &tmdb_id, None, Some(token))
+                        .await
+                }
+                TmdbAuth::ApiKeys(keys) => {
+                    let mut found = None;
+                    for key in keys.iter().take(3) {
+                        if let Some(res) = self
+                            .send_images_request(&endpoint, media_type, &tmdb_id, Some(key), None)
+                            .await
+                        {
+                            found = Some(res);
+                            break;
+                        }
+                    }
+                    found
+                }
+                TmdbAuth::None => None,
+            };
+            if let Some(payload) = payload {
+                let urls = select_best_backdrop_urls(&payload, count);
+                if !urls.is_empty() {
+                    return urls;
+                }
+            }
+        }
+
+        Vec::new()
+    }
+
     pub async fn fetch_best_poster(
         &self,
         tmdb_mapping_id: Option<&str>,

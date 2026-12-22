@@ -82,6 +82,33 @@ describe("window-focus-machine", () => {
 		expect(focused.state.pipByBlur).toBe(false);
 	});
 
+	it("stays in PiP when focus is an accidental OS fallback (intentional: false)", () => {
+		const prefs = {
+			onWindowBlurAction: "pip" as const,
+			autoResumeOnFocus: false,
+		};
+		const blurred = reduceWindowFocus(
+			INITIAL_WINDOW_FOCUS_STATE,
+			{ type: "blur", isPlaying: true, isPipActive: false },
+			prefs,
+		);
+		expect(blurred.effect).toBe("enter-pip");
+
+		const fallbackFocus = reduceWindowFocus(
+			blurred.state,
+			{
+				type: "focus",
+				isPaused: false,
+				isPipActive: true,
+				viaClick: false,
+				intentional: false,
+			},
+			prefs,
+		);
+		expect(fallbackFocus.effect).toBe("none");
+		expect(fallbackFocus.state.pipByBlur).toBe(true);
+	});
+
 	it("does not exit PiP on focus if the user entered PiP manually", () => {
 		const prefs = {
 			onWindowBlurAction: "pip" as const,

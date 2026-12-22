@@ -30,12 +30,12 @@ html.dark,
 html.dark * {
   color-scheme: dark;
   --background: 240 10% 3.9% !important;
-  --foreground: 0 0% 98% !important;
+  --foreground: 240 5% 92% !important;
   --card: 240 10% 3.9% !important;
-  --card-foreground: 0 0% 98% !important;
+  --card-foreground: 240 5% 92% !important;
   --popover: 240 10% 3.9% !important;
-  --popover-foreground: 0 0% 98% !important;
-  --primary: 0 0% 98% !important;
+  --popover-foreground: 240 5% 92% !important;
+  --primary: 240 5% 84% !important;
   --primary-foreground: 240 5.9% 10% !important;
   --secondary: 240 3.7% 15.9% !important;
   --secondary-foreground: 0 0% 98% !important;
@@ -192,6 +192,202 @@ html:not([data-waluna-scrollbars="on"]) body::-webkit-scrollbar {
   height: 0;
 }
 
+/* Inner scrollable panels & modals always use Waluna's thin dark scrollbar (never native Windows arrows) */
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  background-clip: padding-box;
+}
+
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+  background-clip: padding-box;
+}
+
+/* GPU-accelerated profile transitions */
+@keyframes waluna-profile-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes waluna-profile-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes waluna-profile-preview-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale3d(0.96, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.waluna-profile-preview {
+  animation: waluna-profile-preview-in 160ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.waluna-profile-enter {
+  animation: waluna-profile-fade-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.waluna-profile-tab-panel {
+  animation: waluna-profile-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.waluna-profile-card {
+  animation: waluna-profile-fade-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--profile-stagger, 0ms);
+  contain: layout style;
+}
+
+html[data-waluna-animations="off"] .waluna-profile-enter,
+html[data-waluna-animations="off"] .waluna-profile-tab-panel,
+html[data-waluna-animations="off"] .waluna-profile-card,
+html[data-waluna-animations="off"] .waluna-profile-preview,
+html[data-waluna-animations="off"] .waluna-favorite-picker-backdrop,
+html[data-waluna-animations="off"] .waluna-favorite-picker-modal,
+html[data-waluna-animations="off"] .waluna-favorite-picker-reveal {
+  animation: none !important;
+  will-change: auto;
+}
+
+/* Favorite picker modal: enter/exit with GPU-only transform + opacity */
+@keyframes waluna-favorite-picker-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes waluna-favorite-picker-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes waluna-favorite-picker-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes waluna-favorite-picker-modal-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+}
+
+@keyframes waluna-favorite-picker-reveal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.waluna-favorite-picker-backdrop {
+  animation: waluna-favorite-picker-backdrop-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity;
+}
+
+.waluna-favorite-picker-backdrop[data-state="closing"] {
+  animation: waluna-favorite-picker-backdrop-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.waluna-favorite-picker-modal {
+  animation: waluna-favorite-picker-modal-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.waluna-favorite-picker-backdrop[data-state="closing"] .waluna-favorite-picker-modal {
+  animation: waluna-favorite-picker-modal-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.waluna-favorite-picker-modal > .waluna-favorite-picker-reveal {
+  animation: waluna-favorite-picker-reveal-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.waluna-favorite-picker-modal > .waluna-favorite-picker-reveal:nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.waluna-favorite-picker-modal > .waluna-favorite-picker-reveal:nth-child(2) {
+  animation-delay: 75ms;
+}
+
+.waluna-favorite-picker-modal > .waluna-favorite-picker-reveal:nth-child(3) {
+  animation-delay: 110ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waluna-favorite-picker-backdrop,
+  .waluna-favorite-picker-modal,
+  .waluna-favorite-picker-reveal {
+    animation: none;
+    will-change: auto;
+  }
+}
+
 html[data-waluna-scrollbars="on"],
 html[data-waluna-scrollbars="on"] body,
 html[data-waluna-scrollbars="on"] * {
@@ -266,7 +462,7 @@ html[data-waluna-window-controls="on"] .waluna-window-safe-titlebar-actions {
   inset-inline: 0;
   bottom: env(safe-area-inset-bottom, 0px);
   z-index: 40;
-  width: min(calc(100% - 1.5rem), 16rem);
+  width: min(calc(100% - 1.5rem), 17rem);
   margin-inline: auto;
   padding-bottom: 0.75rem;
   pointer-events: none;
@@ -287,29 +483,57 @@ html[data-waluna-window-controls="on"] .waluna-window-safe-titlebar-actions {
   position: absolute;
   inset-inline: 0;
   bottom: 0.625rem;
-  width: 5rem;
-  height: 0.25rem;
+  width: 3.5rem;
+  height: 3px;
   margin-inline: auto;
   border-radius: 999px;
-  background: var(--color-zinc-400);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
-  transition: opacity 140ms ease-out;
+  background: rgb(255 255 255 / 32%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 50%);
+  transition: opacity 150ms ease-out, width 180ms ease-out;
 }
 
 .waluna-bottom-bar {
   position: relative;
   opacity: 0;
-  transform: translateY(0.875rem) scale(0.97);
+  transform: translate3d(0, 14px, 0) scale(0.95);
   transform-origin: bottom center;
-  transition: opacity 150ms ease-out 100ms, transform 210ms cubic-bezier(0.2, 0.7, 0.3, 1) 100ms;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style;
+  transition: opacity 140ms ease-out 60ms, transform 180ms cubic-bezier(0.4, 0, 0.2, 1) 60ms;
 }
 
 .waluna-bottom-dock:is(:hover, :has(:focus-visible, [data-state="open"])) .waluna-bottom-bar {
   opacity: 1;
-  transform: none;
+  transform: translate3d(0, 0, 0) scale(1);
   pointer-events: auto;
   transition-delay: 0ms;
-  transition-duration: 180ms, 260ms;
+  transition-duration: 160ms, 230ms;
+  transition-timing-function: ease-out, cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.waluna-dock-active-pill {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+@keyframes waluna-dock-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-dock-menu[data-state="open"] {
+  animation: waluna-dock-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: bottom right;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
 }
 
 .waluna-bottom-dock:is(:hover, :has(:focus-visible, [data-state="open"])) .waluna-bottom-dock-handle::after {
@@ -735,14 +959,40 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
   transform: translateZ(0);
 }
 
+.profile-avatar-dock {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-50%, -16px, 0) scale3d(0.92, 0.92, 1);
+  transition:
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.group\/avatar:hover .profile-avatar-dock,
+.group\/avatar:focus-within .profile-avatar-dock {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale3d(1, 1, 1);
+}
+
+@media (hover: none) {
+  .profile-avatar-dock {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate3d(-50%, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
 .profile-avatar-image {
-  transform: scale(1.01);
+  transform: scale(1.03);
   transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .profile-avatar-button:hover .profile-avatar-image,
 .profile-avatar-choice:hover .profile-avatar-image {
-  transform: scale(1.06);
+  transform: scale(1.08);
 }
 
 .profile-identity-card {
@@ -777,71 +1027,73 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
 }
 
 .home-row-scroll {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
 .home-row-scroll::-webkit-scrollbar {
-  display: none;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 @keyframes profile-screen-enter {
   from {
     opacity: 0;
-    transform: scale(0.992);
+    transform: translate3d(0, 0, 0) scale3d(0.992, 0.992, 1);
   }
 
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes profile-title-enter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translate3d(0, 10px, 0);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes profile-choice-enter {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.965);
+    transform: translate3d(0, 14px, 0) scale3d(0.965, 0.965, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes profile-floating-action {
   from {
     opacity: 0;
-    transform: translateY(-8px) scale(0.96);
+    transform: translate3d(0, -8px, 0) scale3d(0.96, 0.96, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes profile-identity-card {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.99);
+    transform: translate3d(0, 10px, 0) scale3d(0.99, 0.99, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
@@ -858,48 +1110,48 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
 @keyframes profile-modal-panel {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translate3d(0, 14px, 0) scale3d(0.985, 0.985, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes profile-picker-header {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translate3d(0, -8px, 0);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes profile-source-row {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translate3d(0, 8px, 0) scale3d(0.985, 0.985, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes profile-avatar-choice {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translate3d(0, 8px, 0) scale3d(0.97, 0.97, 1);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
@@ -1499,6 +1751,7 @@ html[data-waluna-window-hidden="true"] *::after {
   .waluna-library-modal,
   .waluna-library-popover,
   .waluna-library-popover .waluna-popup-item,
+  .waluna-profile-preview,
   .waluna-calendar-view-enter,
   .waluna-panel-enter,
   .waluna-list-item,
@@ -1582,4 +1835,112 @@ html[data-waluna-window-hidden="true"] *::after {
 
 html[data-waluna-fullscreen="on"] .waluna-desktop-chrome {
 	display: none !important;
+}
+
+@keyframes waluna-settings-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-settings-panel {
+  animation: waluna-settings-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.waluna-settings-section {
+  transition: background-color 180ms ease-out;
+}
+
+.waluna-settings-tab-pill {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, width;
+  backface-visibility: hidden;
+}
+
+html[data-waluna-animations="off"] .waluna-settings-panel,
+html[data-waluna-animations="off"] .waluna-settings-tab-pill {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waluna-settings-panel,
+  .waluna-settings-tab-pill {
+    animation: none;
+    transition: none;
+  }
+}
+
+@keyframes waluna-catalog-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-catalog-card {
+  animation: waluna-catalog-card-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout paint style;
+}
+
+@keyframes waluna-catalog-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-catalog-panel {
+  animation: waluna-catalog-panel-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+@keyframes waluna-wizard-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-wizard-card {
+  animation: waluna-wizard-card-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+html[data-waluna-animations="off"] .waluna-catalog-card,
+html[data-waluna-animations="off"] .waluna-catalog-panel,
+html[data-waluna-animations="off"] .waluna-wizard-card {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waluna-catalog-card,
+  .waluna-catalog-panel,
+  .waluna-wizard-card {
+    animation: none;
+  }
 }

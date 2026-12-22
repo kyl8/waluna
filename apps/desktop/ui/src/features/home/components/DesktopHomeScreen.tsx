@@ -6,6 +6,7 @@ import {
 	DeferredComingSoonRow,
 } from "@/components/layout/home/deferred-home-rows";
 import { MediaRow } from "@/components/layout/home/media-row";
+import { RandomAnimeCta } from "@/components/layout/home/random-anime-cta";
 import { SectionErrorBoundary } from "@/components/runtime/SectionErrorBoundary";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 import { useHomePage } from "../hooks/useHomePage";
@@ -57,13 +58,16 @@ export function DesktopHomeScreen() {
 	);
 
 	return (
-		<div className="min-h-screen bg-background pb-24 text-foreground transition-colors duration-500 animate-in fade-in font-sans selection:bg-primary/20">
+		<div className="min-h-screen bg-zinc-950 pb-28 text-zinc-100 transition-colors duration-500 animate-in fade-in font-sans selection:bg-white/15">
 			<HeroCarousel
 				animes={home.carouselAnimes}
 				isLoading={home.trendingIsLoading || home.seasonIsLoading}
 			/>
 
-			<div className="waluna-home-gutter relative z-20 space-y-2 pt-4 md:pt-6">
+			<div className="waluna-home-gutter relative z-20 space-y-6 pt-6 md:space-y-8 md:pt-8">
+				<SectionErrorBoundary>
+					<ContinueWatching items={home.continueWatching} />
+				</SectionErrorBoundary>
 				<SectionErrorBoundary>
 					<MediaRow
 						title="Populares nesta temporada"
@@ -80,9 +84,6 @@ export function DesktopHomeScreen() {
 					/>
 				</SectionErrorBoundary>
 				<SectionErrorBoundary>
-					<ContinueWatching items={home.continueWatching} />
-				</SectionErrorBoundary>
-				<SectionErrorBoundary>
 					<DeferredAllTimePopularRow
 						excludedItems={topRowExclusions}
 						onItemsChange={handleAllTimeChange}
@@ -96,6 +97,9 @@ export function DesktopHomeScreen() {
 				</SectionErrorBoundary>
 				<SectionErrorBoundary>
 					<GenreBrowseSection excludedItems={genreExclusions} />
+				</SectionErrorBoundary>
+				<SectionErrorBoundary>
+					<RandomAnimeCta />
 				</SectionErrorBoundary>
 			</div>
 		</div>

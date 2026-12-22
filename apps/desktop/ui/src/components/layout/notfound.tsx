@@ -1,46 +1,67 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Home, SearchX } from "lucide-react";
+import { ArrowLeft, Home } from "lucide-react";
+import { useState } from "react";
 
 export function NotFound() {
+	const [mascotSrc, setMascotSrc] = useState("/brand/emotes/confused.webp");
+
 	return (
-		<div className="waluna-page-gutter flex min-h-dvh items-center bg-background text-foreground">
-			<section className="w-full max-w-2xl py-16">
-				<div className="flex items-center gap-3 text-muted-foreground">
-					<div className="flex size-10 items-center justify-center rounded-lg border border-border bg-card">
-						<SearchX className="size-5" />
-					</div>
-					<span className="text-xs font-bold uppercase tracking-[0.24em]">
-						404
-					</span>
+		<div className="relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden bg-[#050506] px-6 py-12 text-center text-zinc-100 select-none">
+			<div
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-0"
+				style={{
+					backgroundImage:
+						"radial-gradient(circle at 50% 42%, rgba(255,255,255,0.045), transparent 52%)",
+				}}
+			/>
+
+			<section className="relative z-10 flex w-full max-w-md flex-col items-center">
+				<div className="relative mb-5 flex items-center justify-center">
+					<img
+						src={mascotSrc}
+						alt="Mascote do Waluna"
+						width={168}
+						height={168}
+						draggable={false}
+						onError={() => {
+							if (mascotSrc !== "/brand/emotes/distant.webp") {
+								setMascotSrc("/brand/emotes/distant.webp");
+							}
+						}}
+						className="size-36 object-contain drop-shadow-[0_18px_36px_rgba(0,0,0,0.85)] sm:size-44"
+					/>
 				</div>
 
-				<div className="mt-8 space-y-3">
-					<h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-						Página não encontrada
-					</h1>
-					<p className="max-w-xl text-sm leading-6 text-muted-foreground">
-						Este endereço não existe ou foi movido. Volte para a tela anterior
-						ou vá para o início.
-					</p>
-				</div>
+				<p className="text-xs font-medium tabular-nums tracking-[0.22em] text-zinc-500">
+					404
+				</p>
 
-				<div className="mt-8 flex flex-wrap items-center gap-3">
+				<h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-white sm:text-[28px]">
+					Página não encontrada
+				</h1>
+
+				<p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400 sm:text-sm">
+					Este endereço não existe ou foi movido.
+				</p>
+
+				<div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+					<Link
+						to="/"
+						className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 active:scale-[0.98]"
+					>
+						<Home className="size-3.5" />
+						Ir para o início
+					</Link>
+
 					<button
 						type="button"
 						onClick={() => window.history.back()}
-						className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground transition hover:bg-accent active:scale-[0.98]"
+						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
-						<ArrowLeft className="size-4" />
+						<ArrowLeft className="size-3.5" />
 						Voltar
 					</button>
-
-					<Link
-						to="/"
-						className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
-					>
-						<Home className="size-4" />
-						Ir para o início
-					</Link>
 				</div>
 			</section>
 		</div>

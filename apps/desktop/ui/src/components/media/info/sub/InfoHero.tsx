@@ -129,7 +129,7 @@ export function InfoHero(props: InfoHeroProps) {
 									imgClassName="object-contain object-center drop-shadow-lg"
 								/>
 								{seasonSubtitle && (
-									<span className="mt-1 inline-flex items-center rounded-full border border-white/15 bg-black/45 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/85 backdrop-blur-sm">
+									<span className="mt-2 inline-flex items-center rounded-md bg-white/[0.07] px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-zinc-200/90">
 										{seasonSubtitle}
 									</span>
 								)}
@@ -217,5 +217,11 @@ function extractSeasonSubtitle(title: string): string {
 	const seasonMatch = value.match(
 		/(?:[:\-–—]\s*)?((?:Season|Part|Cour|Temporada)\s+\d+(?:\s+Part\s+\d+)?|\d+(?:st|nd|rd|th)\s+Season|Final\s+Season(?:\s+Part\s+\d+)?|The\s+Next\s+Passage(?:\s+Part\s+\d+)?|Zoku\s+Shou(?:\s+\d+)?|Brotherhood|Shippuden|x2\s*(?:Shou|Ten|Ketsu)?)$/i,
 	);
-	return seasonMatch?.[1]?.trim() || "";
+	const raw = seasonMatch?.[1]?.trim() || "";
+	if (!raw) return "";
+	return raw
+		.replace(/^Final\s+Season\b/i, "Temporada Final")
+		.replace(/^Season\s+(\d+)\b/i, "Temporada $1")
+		.replace(/^(\d+)(?:st|nd|rd|th)\s+Season\b/i, "$1ª Temporada")
+		.replace(/\bPart\s+(\d+)\b/gi, "Parte $1");
 }

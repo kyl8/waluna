@@ -409,6 +409,9 @@ impl PluginManager {
         if let Some(registry) = self.services.profile_avatars.as_ref() {
             registry.clear_plugin(plugin_id).await;
         }
+        if let Some(registry) = self.services.profile_banners.as_ref() {
+            registry.clear_plugin(plugin_id).await;
+        }
         if let Some(registry) = self.services.ui_registry.as_ref() {
             registry.clear_plugin(plugin_id).await;
         }

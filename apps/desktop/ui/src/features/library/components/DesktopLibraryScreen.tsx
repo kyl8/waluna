@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LibraryAnime } from "@/server/library";
 import type { useLibraryPage } from "../hooks/useLibraryPage";
 import type { LibraryTab, ViewMode } from "../types/library.types";
 import {
 	clearLibraryLogoCache,
+	LIBRARY_LOGO_SLIDE_MARGIN,
+	LIBRARY_LOGO_WINDOW_SIZE,
 	prefetchAnimeLogo,
+	syncLibraryLogoWindow,
 } from "../utils/logo-preload";
 import { LibraryContent } from "./LibraryContent";
 import { LibraryEntryEditorModal } from "./LibraryEntryEditorModal";
@@ -17,6 +20,8 @@ interface DesktopLibraryScreenProps {
 	activeTab: LibraryTab;
 	viewMode: ViewMode;
 	library: ReturnType<typeof useLibraryPage>;
+	initialTransferOpen?: boolean;
+	onTransferClose?: () => void;
 	onTabChange: (tab: LibraryTab) => void;
 	onViewModeChange: (view: ViewMode) => void;
 }
@@ -25,12 +30,44 @@ export function DesktopLibraryScreen({
 	activeTab,
 	viewMode,
 	library,
+	initialTransferOpen = false,
+	onTransferClose,
 	onTabChange,
 	onViewModeChange,
 }: DesktopLibraryScreenProps) {
 	const queryClient = useQueryClient();
 	const [editingItem, setEditingItem] = useState<LibraryAnime | null>(null);
-	const [transferOpen, setTransferOpen] = useState(false);
+	const [transferOpen, setTransferOpen] = useState(initialTransferOpen);
+	const [focusIndex, setFocusIndex] = useState(0);
+
+	useEffect(() => {
+		if (initialTransferOpen) setTransferOpen(true);
+	}, [initialTransferOpen]);
+
+	useEffect(() => {
+		setFocusIndex(0);
+	}, [activeTab]);
+
+	// Keep a sliding RAM window of decoded anime clear logos ready for instant Editor Modal opens
+	const logoWindowIds = useMemo(() => {
+		if (activeTab === "history" || library.animeItems.length === 0) return [];
+		const total = library.animeItems.length;
+		const start = Math.max(
+			0,
+			Math.min(
+				focusIndex - LIBRARY_LOGO_SLIDE_MARGIN,
+				total - LIBRARY_LOGO_WINDOW_SIZE,
+			),
+		);
+		return library.animeItems
+			.slice(start, start + LIBRARY_LOGO_WINDOW_SIZE)
+			.map((entry) => entry.anilistId);
+	}, [activeTab, focusIndex, library.animeItems]);
+
+	useEffect(() => {
+		if (logoWindowIds.length === 0) return;
+		return syncLibraryLogoWindow(queryClient, logoWindowIds);
+	}, [logoWindowIds, queryClient]);
 
 	// Free any on-demand logos when leaving the Library screen
 	useEffect(() => {
@@ -38,6 +75,17 @@ export function DesktopLibraryScreen({
 			clearLibraryLogoCache();
 		};
 	}, []);
+
+	const handleCardFocusIndex = useCallback(
+		(idx: number) => {
+			setFocusIndex((prev) => (prev === idx ? prev : idx));
+			const target = library.animeItems[idx];
+			if (target?.anilistId) {
+				void prefetchAnimeLogo(queryClient, target.anilistId);
+			}
+		},
+		[library.animeItems, queryClient],
+	);
 
 	const handleEditItem = useCallback(
 		(item: LibraryAnime) => {
@@ -76,13 +124,13 @@ export function DesktopLibraryScreen({
 					activeTab={activeTab}
 					animeItems={library.animeItems}
 					historyItems={library.historyItems}
-					stats={library.stats}
 					isLoading={library.isLoading}
 					onRemoveAnime={library.removeAnime}
 					onRemoveHistory={library.removeHistoryEntry}
 					onIncrement={library.incrementEpisode}
 					onToggleFavorite={library.toggleFavorite}
 					onEdit={handleEditItem}
+					onCardFocusIndex={handleCardFocusIndex}
 					hasMore={library.hasMore}
 					isLoadingMore={library.isLoadingMore}
 					onLoadMore={library.loadMore}
@@ -107,7 +155,10 @@ export function DesktopLibraryScreen({
 					library.tabCounts.history > 0 ||
 					library.animeItems.length > 0
 				}
-				onClose={() => setTransferOpen(false)}
+				onClose={() => {
+					setTransferOpen(false);
+					onTransferClose?.();
+				}}
 			/>
 		</div>
 	);

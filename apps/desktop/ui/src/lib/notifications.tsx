@@ -140,6 +140,7 @@ interface NotificationSnapshot {
 type NavigatorFn = (route: string) => void;
 
 let navigatorCallback: NavigatorFn | null = null;
+const routeActionHandlers = new Map<string, () => void>();
 const listeners = new Set<() => void>();
 let snapshot: NotificationSnapshot = createInitialSnapshot();
 
@@ -225,6 +226,19 @@ export function registerNotificationNavigator(fn: NavigatorFn | null) {
 	navigatorCallback = fn;
 }
 
+export function registerNotificationActionHandler(
+	route: string,
+	handler: (() => void) | null,
+) {
+	const safe = normalizeInternalRoute(route);
+	if (!safe) return;
+	if (handler) {
+		routeActionHandlers.set(safe, handler);
+	} else {
+		routeActionHandlers.delete(safe);
+	}
+}
+
 export function normalizeInternalRoute(raw?: string | null): string | null {
 	if (typeof raw !== "string") return null;
 	const trimmed = raw.trim();
@@ -245,6 +259,11 @@ export function normalizeInternalRoute(raw?: string | null): string | null {
 export function navigateToAppRoute(rawRoute?: string | null): boolean {
 	const safe = normalizeInternalRoute(rawRoute);
 	if (!safe) return false;
+	const actionHandler = routeActionHandlers.get(safe);
+	if (actionHandler) {
+		actionHandler();
+		return true;
+	}
 	if (navigatorCallback) {
 		navigatorCallback(safe);
 		return true;

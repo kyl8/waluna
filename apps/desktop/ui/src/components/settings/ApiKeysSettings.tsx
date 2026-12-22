@@ -1,8 +1,6 @@
-import { KeyRound } from "lucide-react";
+import { Check, KeyRound, Loader2, Pencil, Trash2, Wifi, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
 	API_KEY_DEFINITIONS,
 	type ApiKeyName,
@@ -17,8 +15,14 @@ import { cn } from "@/lib/utils";
 export function ApiKeysSettings() {
 	const [keys, setKeysState] = useState<ApiKeys>({});
 	const [persistedStatus, setPersistedStatus] = useState<ApiKeyStatus>({});
+	const [editing, setEditing] = useState<Partial<Record<ApiKeyName, boolean>>>(
+		{},
+	);
+	const [testResult, setTestResult] = useState<
+		Partial<Record<ApiKeyName, "ok" | "error">>
+	>({});
 	const [statusLoaded, setStatusLoaded] = useState(false);
-	const [saving, setSaving] = useState(false);
+	const [savingKey, setSavingKey] = useState<ApiKeyName | null>(null);
 	const [testing, setTesting] = useState<ApiKeyName | null>(null);
 
 	useEffect(() => {
@@ -38,46 +42,49 @@ export function ApiKeysSettings() {
 		};
 	}, []);
 
-	async function save() {
-		const pending = Object.fromEntries(
-			Object.entries(keys).filter(([, value]) => value?.trim()),
-		) as ApiKeys;
-		if (Object.keys(pending).length === 0) {
-			toast.info("Informe uma nova chave para salvar");
+	async function saveOne(name: ApiKeyName) {
+		const value = keys[name]?.trim();
+		if (!value) {
+			toast.info("Informe a nova chave para salvar.");
 			return;
 		}
-
-		setSaving(true);
+		setSavingKey(name);
 		try {
-			setPersistedStatus(await setApiKeys(pending));
-			setKeysState({});
-			toast.success("API keys salvas no backend nativo");
+			setPersistedStatus(await setApiKeys({ [name]: value }));
+			setKeysState((current) => ({ ...current, [name]: "" }));
+			setEditing((current) => ({ ...current, [name]: false }));
+			setTestResult((current) => ({ ...current, [name]: undefined }));
+			toast.success("Chave salva.");
 		} catch (error) {
 			toast.error(errorMessage(error));
 		} finally {
-			setSaving(false);
+			setSavingKey(null);
 		}
 	}
 
 	async function remove(name: ApiKeyName) {
 		if (!persistedStatus[name]) {
 			setKeysState((current) => ({ ...current, [name]: "" }));
+			setEditing((current) => ({ ...current, [name]: false }));
 			return;
 		}
-		setSaving(true);
+		setSavingKey(name);
 		try {
 			setPersistedStatus(await removeApiKey(name));
 			setKeysState((current) => ({ ...current, [name]: "" }));
-			toast.success("Chave removida do backend");
+			setEditing((current) => ({ ...current, [name]: false }));
+			setTestResult((current) => ({ ...current, [name]: undefined }));
+			toast.success("Chave removida.");
 		} catch (error) {
 			toast.error(errorMessage(error));
 		} finally {
-			setSaving(false);
+			setSavingKey(null);
 		}
 	}
 
 	async function test(name: ApiKeyName) {
 		setTesting(name);
+		setTestResult((current) => ({ ...current, [name]: undefined }));
 		try {
 			const { invoke } = await import("@tauri-apps/api/core");
 			const result = await invoke<{
@@ -93,8 +100,10 @@ export function ApiKeysSettings() {
 					result.error || `Resposta HTTP ${result.status ?? "inválida"}`,
 				);
 			}
-			toast.success("Conexão realizada com sucesso");
+			setTestResult((current) => ({ ...current, [name]: "ok" }));
+			toast.success("Conexão validada.");
 		} catch (error) {
+			setTestResult((current) => ({ ...current, [name]: "error" }));
 			toast.error(errorMessage(error));
 		} finally {
 			setTesting(null);
@@ -102,100 +111,189 @@ export function ApiKeysSettings() {
 	}
 
 	return (
-		<section className="rounded-xl border border-zinc-900 bg-zinc-950/70 p-5">
-			<div className="mb-5 flex items-center gap-3">
-				<div className="flex size-10 items-center justify-center rounded-lg bg-red-950/35 text-red-200 ring-1 ring-red-500/20">
-					<KeyRound className="size-5" />
+		<section className="overflow-hidden rounded-2xl bg-white/[0.025]">
+			<div className="flex items-center gap-3 border-b border-white/[0.05] px-5 py-4">
+				<div className="flex size-8 items-center justify-center rounded-lg bg-white/[0.05] text-zinc-300">
+					<KeyRound className="size-4" />
 				</div>
 				<div>
-					<h2 className="text-base font-bold text-zinc-100">Metadados</h2>
-					<p className="mt-1 text-sm text-zinc-500">
-						As chaves ficam somente no backend nativo e nunca são exibidas.
+					<h2 className="text-sm font-semibold leading-tight text-zinc-100">
+						Metadados
+					</h2>
+					<p className="mt-0.5 text-xs text-zinc-500">
+						Chaves armazenadas apenas no backend nativo.
 					</p>
 				</div>
 			</div>
 
-			<div className="grid gap-3">
+			<div className="divide-y divide-white/[0.05] px-5">
 				{API_KEY_DEFINITIONS.map((definition) => {
 					const configured = Boolean(persistedStatus[definition.name]);
+					const isEditing = !configured || Boolean(editing[definition.name]);
+					const isSaving = savingKey === definition.name;
+					const isTesting = testing === definition.name;
+					const draft = keys[definition.name] || "";
+					const result = testResult[definition.name];
+
 					return (
-						<div
-							key={definition.name}
-							className="rounded-lg border border-white/8 bg-black/20 p-4"
-						>
-							<div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-								<div>
-									<p className="text-sm font-semibold text-zinc-100">
+						<div key={definition.name} className="py-4">
+							<div className="flex items-center justify-between gap-3">
+								<div className="min-w-0">
+									<p className="text-[13px] font-semibold text-zinc-100">
 										{definition.label}
 									</p>
-									<p className="mt-1 text-xs leading-5 text-zinc-500">
+									<p className="mt-0.5 text-xs text-zinc-500">
 										{definition.description}
 									</p>
 								</div>
-								<span
-									className={cn(
-										"rounded-full px-2.5 py-1 text-[11px] font-bold",
-										configured
-											? "bg-red-500/15 text-red-100"
-											: "bg-zinc-900 text-zinc-400",
-									)}
-								>
-									{configured ? "Configurada" : "Não configurada"}
+								<span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400">
+									<span
+										className={cn(
+											"size-1.5 rounded-full",
+											configured ? "bg-zinc-400" : "bg-zinc-700",
+										)}
+									/>
+									{configured ? "Ativa" : "Opcional"}
 								</span>
 							</div>
-							<div className="flex flex-col gap-2 sm:flex-row">
-								<Input
-									type="password"
-									autoComplete="off"
-									value={keys[definition.name] || ""}
-									onChange={(event) =>
-										setKeysState((current) => ({
-											...current,
-											[definition.name]: event.target.value,
-										}))
-									}
-									placeholder={
-										configured
-											? "Configurada — informe apenas para substituir"
-											: "Não configurada"
-									}
-									className="border-zinc-800 bg-zinc-950 text-zinc-100"
-								/>
-								<Button
-									type="button"
-									variant="ghost"
-									onClick={() => void remove(definition.name)}
-									disabled={saving || (!configured && !keys[definition.name])}
-									className="rounded-md border border-zinc-800 bg-zinc-950 text-zinc-400 hover:bg-zinc-900 hover:text-white"
-								>
-									Remover
-								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => void test(definition.name)}
-									disabled={
-										testing !== null || (!configured && !keys[definition.name])
-									}
-									className="rounded-md border-zinc-800 bg-zinc-950 text-zinc-100 hover:bg-zinc-900 hover:text-white"
-								>
-									{testing === definition.name ? "Testando…" : "Testar"}
-								</Button>
-							</div>
+
+							{!isEditing ? (
+								<div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/45 px-3 py-2">
+									<span className="font-mono text-xs tracking-widest text-zinc-500">
+										••••••••••••••••
+									</span>
+									<div className="flex items-center gap-1.5">
+										<button
+											type="button"
+											onClick={() => void test(definition.name)}
+											disabled={isTesting || isSaving}
+											className={cn(
+												"inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+												result === "ok"
+													? "bg-white/[0.14] text-white"
+													: "bg-white/[0.06] text-zinc-200 hover:bg-white/[0.11] hover:text-white",
+											)}
+										>
+											{isTesting ? (
+												<Loader2 className="size-3 animate-spin" />
+											) : result === "ok" ? (
+												<Check className="size-3" />
+											) : (
+												<Wifi className="size-3" />
+											)}
+											{result === "ok" ? "Conectado" : "Testar"}
+										</button>
+										<button
+											type="button"
+											onClick={() => {
+												setEditing((current) => ({
+													...current,
+													[definition.name]: true,
+												}));
+												setTestResult((current) => ({
+													...current,
+													[definition.name]: undefined,
+												}));
+											}}
+											disabled={isSaving}
+											className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-45"
+										>
+											<Pencil className="size-3" />
+											Trocar
+										</button>
+										<button
+											type="button"
+											onClick={() => void remove(definition.name)}
+											disabled={isSaving}
+											aria-label={`Remover chave ${definition.label}`}
+											title="Remover chave"
+											className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-500 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-45"
+										>
+											<Trash2 className="size-3.5" />
+										</button>
+									</div>
+								</div>
+							) : (
+								<div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-black/55 p-1.5">
+									<input
+										type="password"
+										autoComplete="off"
+										value={draft}
+										onChange={(event) => {
+											setKeysState((current) => ({
+												...current,
+												[definition.name]: event.target.value,
+											}));
+											setTestResult((current) => ({
+												...current,
+												[definition.name]: undefined,
+											}));
+										}}
+										onKeyDown={(event) => {
+											if (event.key === "Enter" && draft.trim()) {
+												event.preventDefault();
+												void saveOne(definition.name);
+											}
+										}}
+										placeholder={
+											configured ? "Cole a nova chave" : "Cole sua API key"
+										}
+										className="h-8 min-w-[180px] flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none"
+									/>
+									<button
+										type="button"
+										onClick={() => void test(definition.name)}
+										disabled={
+											isTesting || (!configured && !draft.trim())
+										}
+										className={cn(
+											"inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors disabled:opacity-40",
+											result === "ok"
+												? "bg-white/[0.14] text-white"
+												: "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12] hover:text-white",
+										)}
+									>
+										{isTesting ? (
+											<Loader2 className="size-3.5 animate-spin" />
+										) : result === "ok" ? (
+											<Check className="size-3.5" />
+										) : (
+											<Wifi className="size-3.5" />
+										)}
+										{result === "ok" ? "OK" : "Testar"}
+									</button>
+									<button
+										type="button"
+										onClick={() => void saveOne(definition.name)}
+										disabled={isSaving || !statusLoaded || !draft.trim()}
+										className="inline-flex h-8 shrink-0 items-center rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
+									>
+										{isSaving ? "Salvando..." : "Salvar"}
+									</button>
+									{configured && (
+										<button
+											type="button"
+											onClick={() => {
+												setEditing((current) => ({
+													...current,
+													[definition.name]: false,
+												}));
+												setKeysState((current) => ({
+													...current,
+													[definition.name]: "",
+												}));
+											}}
+											aria-label="Cancelar"
+											className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+										>
+											<X className="size-3.5" />
+										</button>
+									)}
+								</div>
+							)}
 						</div>
 					);
 				})}
-			</div>
-
-			<div className="mt-5 flex justify-end">
-				<Button
-					type="button"
-					onClick={save}
-					disabled={saving || !statusLoaded}
-					className="rounded-md bg-red-600 text-white hover:bg-red-500"
-				>
-					{saving ? "Salvando…" : "Salvar novas chaves"}
-				</Button>
 			</div>
 		</section>
 	);

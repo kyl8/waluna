@@ -1,5 +1,5 @@
 import { UserRound } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { resolveClientApiUrl } from "@/server/utils";
 
@@ -23,119 +23,115 @@ const sizeClass = {
 };
 
 const loadedAvatarSources = new Set<string>();
-const MAX_AVATAR_CACHE_KEYS = 128;
+const MAX_AVATAR_CACHE_KEYS = 256;
+
+export function isProfileAvatarLoaded(src?: string | null): boolean {
+	return Boolean(src && loadedAvatarSources.has(src));
+}
+
+export function markProfileAvatarLoaded(src?: string | null) {
+	if (!src) return;
+	loadedAvatarSources.add(src);
+	if (loadedAvatarSources.size > MAX_AVATAR_CACHE_KEYS) {
+		const oldest = loadedAvatarSources.values().next().value;
+		if (oldest) loadedAvatarSources.delete(oldest);
+	}
+}
 
 export function ProfileAvatarView({
-	name,
 	avatar,
-	accentColor,
 	size = "lg",
 	selected = false,
 	className,
 	hideImagePlaceholder = false,
 }: ProfileAvatarViewProps) {
-	const isImage = avatar && !avatar.startsWith("waluna://avatar/");
-	const imageSrc = isImage ? resolveAvatarSource(avatar) : undefined;
+	const imgRef = useRef<HTMLImageElement | null>(null);
+	const isImage = Boolean(avatar && !avatar.startsWith("waluna://avatar/"));
+	const imageSrc = isImage ? resolveAvatarSource(avatar!) : undefined;
 	const [imageLoaded, setImageLoaded] = useState(() =>
 		Boolean(imageSrc && loadedAvatarSources.has(imageSrc)),
 	);
-	const initials = getInitials(name || "Waluna");
-	const accent = accentColor || "oklch(0.74 0.13 32)";
-	const avatarStyle = {
-		"--profile-accent": accent,
-		background:
-			hideImagePlaceholder && isImage && !imageLoaded
-				? "transparent"
-				: `radial-gradient(circle at 28% 23%, oklch(0.96 0.012 270 / 0.88) 0 7%, transparent 8%), ` +
-					`radial-gradient(circle at 62% 35%, ${accent} 0 17%, transparent 18%), ` +
-					`radial-gradient(circle at 50% 78%, oklch(0.1 0.012 270 / 0.78) 0 34%, transparent 35%), ` +
-					`linear-gradient(140deg, ${accent}, oklch(0.12 0.012 270) 72%)`,
-	} as CSSProperties;
 
 	useEffect(() => {
 		if (!imageSrc) {
 			setImageLoaded(false);
 			return;
 		}
-		setImageLoaded(loadedAvatarSources.has(imageSrc));
+		if (loadedAvatarSources.has(imageSrc)) {
+			setImageLoaded(true);
+			return;
+		}
+		const node = imgRef.current;
+		if (node && node.complete && node.naturalWidth > 0) {
+			markProfileAvatarLoaded(imageSrc);
+			setImageLoaded(true);
+			return;
+		}
+		setImageLoaded(false);
 	}, [imageSrc]);
 
 	return (
 		<span
 			className={cn(
-				"profile-avatar-surface relative flex shrink-0 items-center justify-center rounded-full border text-zinc-50 transition duration-300",
+				"profile-avatar-surface relative flex shrink-0 items-center justify-center rounded-full border text-zinc-400 transition duration-300",
 				sizeClass[size],
 				selected
 					? "border-zinc-100 ring-2 ring-zinc-100/90"
-					: "border-zinc-700/80",
+					: "border-zinc-800",
 				className,
 			)}
 		>
 			<span
-				className="profile-avatar-clip absolute inset-px flex items-center justify-center overflow-hidden rounded-full"
-				style={avatarStyle}
+				className={cn(
+					"profile-avatar-clip absolute inset-0 flex items-center justify-center overflow-hidden rounded-full",
+					hideImagePlaceholder && isImage && !imageLoaded
+						? "bg-transparent"
+						: "bg-zinc-900",
+				)}
 			>
 				{isImage ? (
 					<img
+						ref={imgRef}
 						src={imageSrc}
 						alt=""
-						loading={size === "xs" ? "eager" : "lazy"}
+						loading={size === "picker" ? "lazy" : "eager"}
 						decoding="async"
 						onLoad={() => {
-							if (imageSrc) {
-								loadedAvatarSources.add(imageSrc);
-								if (loadedAvatarSources.size > MAX_AVATAR_CACHE_KEYS) {
-									const oldest = loadedAvatarSources.values().next().value;
-									if (oldest) loadedAvatarSources.delete(oldest);
-								}
-							}
+							markProfileAvatarLoaded(imageSrc);
 							setImageLoaded(true);
 						}}
 						className={cn(
-							"profile-avatar-image h-full w-full object-cover transition-opacity duration-200",
+							"profile-avatar-image h-full w-full transform-gpu object-cover transition-opacity duration-200",
 							imageLoaded ? "opacity-100" : "opacity-0",
 						)}
 					/>
 				) : (
-					<>
-						<span className="absolute left-[18%] top-[18%] h-[21%] w-[21%] rounded-full bg-zinc-50/74" />
-						<span className="absolute right-[22%] top-[29%] h-[12%] w-[12%] rounded-full bg-zinc-50/72" />
-						<span
-							className="absolute inset-x-[27%] top-[38%] h-[18%] rounded-full opacity-[0.45]"
-							style={{ background: "var(--profile-accent)" }}
-						/>
-						<span className="absolute bottom-[12%] h-[48%] w-[58%] rounded-t-full bg-[oklch(0.08_0.01_270_/_0.72)]" />
-						<span className="absolute inset-x-[18%] bottom-[2%] h-px bg-zinc-50/12" />
-						<UserRound className="absolute h-2/3 w-2/3 text-zinc-950/20" />
-						<span className="absolute bottom-[20%] rounded-md border border-zinc-50/10 bg-[oklch(0.08_0.01_270_/_0.72)] px-[0.62em] py-[0.22em] font-semibold leading-none tracking-normal text-zinc-50">
-							{initials}
-						</span>
-					</>
+					<UserRound className="h-[46%] w-[46%] text-zinc-600" strokeWidth={1.6} />
 				)}
 			</span>
 		</span>
 	);
 }
 
-function resolveAvatarSource(avatar: string) {
-	if (avatar.startsWith("/avatars/")) {
-		return resolveClientApiUrl(`/plugins/cr_avatars${avatar}`);
+export function resolveProfileMediaUrl(
+	source?: string | null,
+): string | undefined {
+	if (!source) return undefined;
+	if (source.startsWith("/avatars/")) {
+		return resolveClientApiUrl(`/plugins/cr_avatars${source}`);
 	}
-	if (avatar.startsWith("/plugins/")) {
-		return resolveClientApiUrl(avatar);
+	if (source.startsWith("/banners/")) {
+		return resolveClientApiUrl(`/plugins/cr_banners${source}`);
 	}
-	if (/^https?:\/\//i.test(avatar)) {
-		return resolveClientApiUrl(avatar);
+	if (source.startsWith("/plugins/") || source.startsWith("/profiles/")) {
+		return resolveClientApiUrl(source);
 	}
-	return avatar;
+	if (/^https?:\/\//i.test(source)) {
+		return resolveClientApiUrl(source);
+	}
+	return source;
 }
 
-function getInitials(name: string) {
-	const initials = name
-		.split(/\s+/)
-		.filter(Boolean)
-		.slice(0, 2)
-		.map((part) => part[0]?.toUpperCase())
-		.join("");
-	return initials || "W";
+function resolveAvatarSource(avatar: string) {
+	return resolveProfileMediaUrl(avatar) ?? avatar;
 }

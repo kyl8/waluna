@@ -37,7 +37,7 @@ export function LibraryHeroActions({
 			) : (
 				<Link
 					to="/catalog"
-					className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
+					className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-300 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-[0.98]"
 				>
 					Explorar catálogo
 				</Link>
@@ -72,7 +72,7 @@ function HeroPrimaryLink({
 			<Link
 				to="/info/$id"
 				params={{ id: String(heroItem.anilistId) }}
-				className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
+				className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-300 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-[0.98]"
 			>
 				{heroPrimaryLabel}
 			</Link>
@@ -84,7 +84,7 @@ function HeroPrimaryLink({
 			to="/watch/$id"
 			params={{ id: String(heroItem.anilistId) }}
 			search={heroWatchSearch}
-			className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-100 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
+			className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-300 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-[0.98]"
 		>
 			<Play className="mr-2 size-4 fill-current" />
 			{heroPrimaryLabel}

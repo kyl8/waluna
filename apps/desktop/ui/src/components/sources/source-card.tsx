@@ -142,7 +142,7 @@ export function SourceCard({
 					className={cn(
 						"h-9 justify-center rounded-md px-3 text-[11px] font-semibold tracking-wide",
 						source.enabled
-							? "bg-white text-black hover:bg-white/90"
+							? "bg-zinc-300 text-zinc-950 hover:bg-zinc-200"
 							: "bg-white/10 text-zinc-300 hover:bg-white/20 hover:text-white",
 					)}
 					onClick={() => onToggle?.(source.id, !source.enabled)}

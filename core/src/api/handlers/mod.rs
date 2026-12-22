@@ -1,5 +1,6 @@
 pub mod anime;
 pub mod config;
+pub mod debug;
 pub mod extensions;
 pub mod images;
 pub mod library;
@@ -11,6 +12,7 @@ pub mod plugins;
 pub mod profiles;
 pub mod recommendations;
 pub mod settings;
+pub mod setup;
 pub mod sources;
 pub mod stream;
 pub mod torrent;

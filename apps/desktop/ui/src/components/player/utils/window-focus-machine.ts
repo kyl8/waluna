@@ -13,6 +13,7 @@ export type WindowFocusEvent =
 			isPaused: boolean;
 			isPipActive: boolean;
 			viaClick?: boolean;
+			intentional?: boolean;
 	  }
 	| { type: "manual-pause" }
 	| { type: "manual-play" }
@@ -74,8 +75,9 @@ export function reduceWindowFocus(
 		case "focus": {
 			if (state.pipByBlur && event.isPipActive) {
 				// Clicking inside the PiP window (play/pause, seekbar, volume, drag, resize)
-				// must keep PiP active; only non-click activation (Alt+Tab / taskbar) restores.
-				if (event.viaClick) {
+				// or receiving an OS Z-order fallback activation (e.g., minimizing another app)
+				// must keep PiP active; only intentional switches (Alt+Tab / taskbar / expand) restore.
+				if (event.viaClick || event.intentional === false) {
 					return { state, effect: "none" };
 				}
 				return {

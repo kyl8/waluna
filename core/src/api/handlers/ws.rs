@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -25,12 +25,13 @@ static EVENT_COUNTER: AtomicU64 = AtomicU64::new(1);
 static SOCKET_HUB: OnceLock<WalunaSocketHub> = OnceLock::new();
 
 const DEFAULT_TOPICS: &[&str] = &["downloads", "plugins"];
-const VALID_TOPICS: &[&str] = &["downloads", "plugins", "observability"];
+const VALID_TOPICS: &[&str] = &["downloads", "plugins", "observability", "debug"];
 
 const CLIENT_MESSAGE_TYPES: &[&str] = &[
     "client.subscribe",
     "client.unsubscribe",
     "client.heartbeat",
+    "debug.ping",
     "observability.player.open",
     "observability.player.milestone",
     "observability.player.failed",
@@ -54,6 +55,7 @@ pub struct WalunaSocketMessage {
 pub struct WalunaSocketHub {
     sender: broadcast::Sender<WalunaSocketMessage>,
     latest_downloads: Arc<Mutex<HashMap<String, Value>>>,
+    debug_subscribers: Arc<AtomicUsize>,
 }
 
 impl WalunaSocketHub {
@@ -62,6 +64,23 @@ impl WalunaSocketHub {
         Self {
             sender,
             latest_downloads: Arc::new(Mutex::new(HashMap::new())),
+            debug_subscribers: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    pub fn has_debug_subscribers(&self) -> bool {
+        self.debug_subscribers.load(Ordering::Relaxed) > 0
+    }
+
+    fn adjust_debug_subscribers(&self, delta: isize) {
+        if delta > 0 {
+            self.debug_subscribers.fetch_add(delta as usize, Ordering::Relaxed);
+        } else if delta < 0 {
+            let _ = self
+                .debug_subscribers
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                    Some(cur.saturating_sub((-delta) as usize))
+                });
         }
     }
 
@@ -140,6 +159,22 @@ async fn socket_task(mut socket: WebSocket, addr: SocketAddr) {
     let hub = socket_hub().clone();
     let mut receiver = hub.subscribe();
     let mut subscriptions = default_subscriptions();
+    let mut debug_subscribed = false;
+    struct DebugSubGuard {
+        hub: WalunaSocketHub,
+        active: bool,
+    }
+    impl Drop for DebugSubGuard {
+        fn drop(&mut self) {
+            if self.active {
+                self.hub.adjust_debug_subscribers(-1);
+            }
+        }
+    }
+    let mut debug_guard = DebugSubGuard {
+        hub: hub.clone(),
+        active: false,
+    };
     let mut heartbeat = time::interval(HEARTBEAT_INTERVAL);
     heartbeat.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut last_client_message = Instant::now();
@@ -159,7 +194,14 @@ async fn socket_task(mut socket: WebSocket, addr: SocketAddr) {
                             return;
                         }
                         match handle_client_text(&mut socket, &mut subscriptions, &text).await {
-                            Ok(()) => {}
+                            Ok(()) => {
+                                let now_debug = subscriptions.contains("debug");
+                                if now_debug != debug_subscribed {
+                                    hub.adjust_debug_subscribers(if now_debug { 1 } else { -1 });
+                                    debug_subscribed = now_debug;
+                                    debug_guard.active = now_debug;
+                                }
+                            }
                             Err(err) => {
                                 let _ = send_json(&mut socket, socket_message(
                                     "source.error",
@@ -272,6 +314,18 @@ async fn handle_client_text(
             )
             .await
             .map_err(|_| "Falha ao responder heartbeat".to_string())?;
+        }
+        "debug.ping" => {
+            send_json(
+                socket,
+                socket_message(
+                    "debug.pong",
+                    message.correlation_id,
+                    json!({ "ok": true, "t": chrono::Utc::now().timestamp_millis() }),
+                ),
+            )
+            .await
+            .map_err(|_| "Falha ao responder debug.ping".to_string())?;
         }
         "observability.player.open" => {
             let operation_id = required_string_field(&message.payload, "operation_id")?;
@@ -597,7 +651,8 @@ fn default_subscriptions() -> HashSet<String> {
 fn topic_for_event(message_type: &str) -> &str {
     let prefix = message_type.split('.').next().unwrap_or_default();
     match prefix {
-        "plugin" | "marketplace" | "source" | "extensions" => "plugins",
+        "plugin" | "marketplace" | "source" | "extensions" | "anilist_sync_updated"
+        | "profile" | "library" => "plugins",
         "download" => "downloads",
         _ => prefix,
     }

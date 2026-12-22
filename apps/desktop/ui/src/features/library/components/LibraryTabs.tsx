@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
 	ArrowDownUp,
-	BarChart3,
 	CheckCircle2,
 	ChevronDown,
 	Download,
@@ -46,7 +45,6 @@ const overflowTabs: Array<{
 	{ id: "paused", label: "Pausados", icon: PauseCircle },
 	{ id: "dropped", label: "Dropados", icon: XCircle },
 	{ id: "favorites", label: "Favoritos", icon: Heart },
-	{ id: "stats", label: "Estatísticas", icon: BarChart3, hideCount: true },
 ];
 
 const sortOptions: Array<{ value: LibrarySort; label: string }> = [
@@ -103,7 +101,7 @@ export function LibraryTabs({
 	}, [menuOpen]);
 
 	const activeOverflow = overflowTabs.find((tab) => tab.id === activeTab);
-	const showCatalogControls = activeTab !== "history" && activeTab !== "stats";
+	const showCatalogControls = activeTab !== "history";
 
 	return (
 		<div className="flex flex-wrap items-center gap-2 text-zinc-100">
@@ -134,7 +132,7 @@ export function LibraryTabs({
 							className={cn(
 								"rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors duration-150",
 								active
-									? "bg-zinc-100 text-zinc-950"
+									? "bg-zinc-300 text-zinc-950"
 									: "bg-zinc-900 text-zinc-400",
 							)}
 						>
@@ -163,7 +161,7 @@ export function LibraryTabs({
 							<activeOverflow.icon className="size-4 shrink-0" />
 							<span>{activeOverflow.label}</span>
 							{!activeOverflow.hideCount && (
-								<span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-950">
+								<span className="rounded-full bg-zinc-300 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-950">
 									{counts[activeOverflow.id]}
 								</span>
 							)}
@@ -182,15 +180,11 @@ export function LibraryTabs({
 						role="menu"
 						className="waluna-library-popover absolute left-0 top-full z-[260] mt-2 flex w-52 flex-col gap-1 rounded-xl bg-zinc-950 p-2 shadow-2xl"
 					>
-						{overflowTabs.map((tab, idx) => {
+						{overflowTabs.map((tab) => {
 							const Icon = tab.icon;
 							const active = activeTab === tab.id;
-							const isStats = tab.id === "stats";
 							return (
 								<div key={tab.id} className="waluna-popup-item">
-									{isStats && idx > 0 && (
-										<div className="mx-1.5 my-1.5 h-px bg-zinc-800/70" />
-									)}
 									<button
 										type="button"
 										role="menuitem"
@@ -214,7 +208,7 @@ export function LibraryTabs({
 												className={cn(
 													"rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
 													active
-														? "bg-zinc-100 text-zinc-950"
+														? "bg-zinc-300 text-zinc-950"
 														: "bg-zinc-900 text-zinc-400",
 												)}
 											>
@@ -230,29 +224,27 @@ export function LibraryTabs({
 			</div>
 
 			<div className="ml-auto flex flex-wrap items-center gap-2">
-				{activeTab !== "stats" && (
-					<div className="relative w-44 sm:w-52">
-						<Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
-						<input
-							type="text"
-							value={search}
-							onChange={(event) => onSearchChange(event.target.value)}
-							placeholder="Buscar..."
-							aria-label="Filtrar biblioteca por título"
-							className="h-10 w-full rounded-lg bg-zinc-950 pl-8 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-900/70 focus:bg-zinc-900 focus:outline-none"
-						/>
-						{search && (
-							<button
-								type="button"
-								onClick={() => onSearchChange("")}
-								className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-100"
-								aria-label="Limpar busca"
-							>
-								<X className="size-3.5" />
-							</button>
-						)}
-					</div>
-				)}
+				<div className="relative w-44 sm:w-52">
+					<Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
+					<input
+						type="text"
+						value={search}
+						onChange={(event) => onSearchChange(event.target.value)}
+						placeholder="Buscar..."
+						aria-label="Filtrar biblioteca por título"
+						className="h-10 w-full rounded-lg bg-zinc-950 pl-8 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-900/70 focus:bg-zinc-900 focus:outline-none"
+					/>
+					{search && (
+						<button
+							type="button"
+							onClick={() => onSearchChange("")}
+							className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-100"
+							aria-label="Limpar busca"
+						>
+							<X className="size-3.5" />
+						</button>
+					)}
+				</div>
 
 				{showCatalogControls && (
 					<Select
