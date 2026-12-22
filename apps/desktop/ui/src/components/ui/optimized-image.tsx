@@ -42,6 +42,46 @@ const MAX_IMAGE_CACHE_KEYS = 600;
 const MAX_FAILED_IMAGE_KEYS = 200;
 const IMAGE_PRELOAD_TIMEOUT_MS = 15_000;
 
+// Shared IntersectionObserver pool so mounting 50+ cards on route switches
+// never allocates dozens of individual native observers synchronously.
+const sharedObservers = new Map<string, IntersectionObserver>();
+const observerCallbacks = new WeakMap<Element, () => void>();
+
+function observeNearViewport(
+	node: Element,
+	rootMargin: string,
+	onVisible: () => void,
+): () => void {
+	if (typeof IntersectionObserver === "undefined") {
+		onVisible();
+		return () => {};
+	}
+	let observer = sharedObservers.get(rootMargin);
+	if (!observer) {
+		observer = new IntersectionObserver(
+			(entries, obs) => {
+				for (const entry of entries) {
+					if (!entry.isIntersecting) continue;
+					const cb = observerCallbacks.get(entry.target);
+					if (cb) {
+						observerCallbacks.delete(entry.target);
+						obs.unobserve(entry.target);
+						cb();
+					}
+				}
+			},
+			{ rootMargin },
+		);
+		sharedObservers.set(rootMargin, observer);
+	}
+	observerCallbacks.set(node, onVisible);
+	observer.observe(node);
+	return () => {
+		observerCallbacks.delete(node);
+		observer?.unobserve(node);
+	};
+}
+
 export const OptimizedImage = memo(function OptimizedImage({
 	src,
 	alt,
@@ -104,21 +144,14 @@ export const OptimizedImage = memo(function OptimizedImage({
 		}
 
 		const node = containerRef.current;
-		if (!node || typeof IntersectionObserver === "undefined") {
+		if (!node) {
 			setNearViewport(true);
 			return;
 		}
 
-		const observer = new IntersectionObserver(
-			([entry]) => {
-				if (!entry?.isIntersecting) return;
-				setNearViewport(true);
-				observer.disconnect();
-			},
-			{ rootMargin },
-		);
-		observer.observe(node);
-		return () => observer.disconnect();
+		return observeNearViewport(node, rootMargin, () => {
+			setNearViewport(true);
+		});
 	}, [loading, nearViewport, priority, rootMargin]);
 
 	if (!normalizedSrc || failed) {

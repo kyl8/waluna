@@ -3,13 +3,13 @@ import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import {
 	createRootRouteWithContext,
 	HeadContent,
-	Outlet,
 	Scripts,
 	useRouterState,
 } from "@tanstack/react-router";
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { SkeletonTheme } from "react-loading-skeleton";
 import { ErrorView } from "@/components/layout/error";
+import { AnimatedOutlet, KeepAliveTabs } from "@/components/layout/KeepAliveTabs";
 import { NotFound } from "@/components/layout/notfound";
 import { PageBackButton } from "@/components/layout/PageBackButton";
 import { RouteLoadingFallback } from "@/components/layout/RouteLoadingFallback";
@@ -106,12 +106,6 @@ function RootComponent() {
 		focusManager.setFocused(performanceLifecycle.uiActive);
 		return () => focusManager.setFocused(undefined);
 	}, [performanceLifecycle.uiActive]);
-	const desktopRouteKey = useRouterState({
-		select: (state) => state.location.pathname,
-	});
-	const routerStatus = useRouterState({
-		select: (state) => state.status,
-	});
 	const [mounted, setMounted] = useState(false);
 	const [profileGateChecked, setProfileGateChecked] = useState(
 		() => typeof window !== "undefined",
@@ -136,6 +130,21 @@ function RootComponent() {
 	});
 	const [, setStartupQueryTick] = useState(0);
 	const enteringProfileRef = useRef(false);
+
+	// Only subscribe to route changes at the root while startup splash is still
+	// active or when entering/leaving /watch/* fullscreen mode. Otherwise the
+	// entire root tree would re-render twice (pending + idle) on every tab switch.
+	const startupNeedsRouter = !startupRevealed && !startupForceReady;
+	const startupRouteKey = useRouterState({
+		select: (state) => (startupNeedsRouter ? state.location.pathname : ""),
+	});
+	const startupRouterPending = useRouterState({
+		select: (state) =>
+			startupNeedsRouter ? state.status === "pending" : false,
+	});
+	const isWatchRoute = useRouterState({
+		select: (state) => state.location.pathname.startsWith("/watch/"),
+	});
 
 	const runtimeReady = useIdleReady(profileReady);
 
@@ -273,8 +282,8 @@ function RootComponent() {
 					profilesState.status !== "pending",
 			);
 		}
-		if (!startupUiChunks.shell || routerStatus === "pending") return false;
-		if (desktopRouteKey === "/") {
+		if (!startupUiChunks.shell || startupRouterPending) return false;
+		if (startupRouteKey === "/") {
 			const trendingState = queryClient.getQueryState([
 				"anime",
 				"home",
@@ -352,8 +361,7 @@ function RootComponent() {
 		mounted &&
 		import.meta.env.DEV &&
 		import.meta.env.VITE_WALUNA_DEVTOOLS === "1";
-	const immersivePlayer =
-		desktopRouteKey.startsWith("/watch/") && performanceLifecycle.fullscreen;
+	const immersivePlayer = isWatchRoute && performanceLifecycle.fullscreen;
 
 	return (
 		<html lang="pt-BR" suppressHydrationWarning>
@@ -507,7 +515,8 @@ function RootShellChrome({
 						{!hideChrome && <PageBackButton />}
 						<main className="flex h-full min-w-0 flex-1 flex-col">
 							<div className="desktop-route-enter flex min-h-0 min-w-0 flex-1 flex-col">
-								<Outlet />
+								<KeepAliveTabs />
+								<AnimatedOutlet />
 							</div>
 						</main>
 					</div>

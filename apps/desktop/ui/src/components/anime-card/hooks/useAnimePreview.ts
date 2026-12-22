@@ -137,8 +137,11 @@ export function useAnimePreview() {
 				closePreview();
 			}
 		};
-		window.addEventListener("resize", handleResize);
-		window.addEventListener("scroll", handleScroll, true);
+		window.addEventListener("resize", handleResize, { passive: true });
+		window.addEventListener("scroll", handleScroll, {
+			capture: true,
+			passive: true,
+		});
 		return () => {
 			window.removeEventListener("resize", handleResize);
 			window.removeEventListener("scroll", handleScroll, true);

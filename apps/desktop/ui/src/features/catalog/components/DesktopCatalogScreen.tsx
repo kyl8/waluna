@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useIsRouteActive } from "@/components/layout/KeepAliveTabs";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { animeDetailsOptions } from "@/hooks/useAnimeDetails";
 import {
@@ -40,6 +41,7 @@ export function DesktopCatalogScreen({
 	onPageChange,
 }: DesktopCatalogScreenProps) {
 	const queryClient = useQueryClient();
+	const isRouteActive = useIsRouteActive();
 	const [ambientPool, setAmbientPool] = useState<string[]>(() =>
 		getCachedAnimeBackdrops(),
 	);
@@ -74,12 +76,12 @@ export function DesktopCatalogScreen({
 
 	// Gently cycle ambient backdrop when idle and not hovering a specific card
 	useEffect(() => {
-		if (ambientPool.length <= 1 || hoveredBackdrop) return;
+		if (!isRouteActive || ambientPool.length <= 1 || hoveredBackdrop) return;
 		const timer = window.setTimeout(() => {
 			setAmbientIndex((prev) => (prev + 1) % ambientPool.length);
 		}, 12000);
 		return () => window.clearTimeout(timer);
-	}, [ambientPool.length, ambientIndex, hoveredBackdrop]);
+	}, [ambientPool.length, ambientIndex, hoveredBackdrop, isRouteActive]);
 
 	useEffect(() => {
 		return () => {

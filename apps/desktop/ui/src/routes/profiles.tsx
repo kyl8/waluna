@@ -1,13 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
-
-const ProfileExperience = lazy(() =>
-	import("@/features/profiles/components/profile-experience").then(
-		(module) => ({
-			default: module.ProfileExperience,
-		}),
-	),
-);
 
 export type ProfilePageTab = "overview" | "badges" | "compare";
 
@@ -33,20 +24,12 @@ function validateProfilesSearch(search: Record<string, unknown>): {
 	return { tab, view };
 }
 
+// Rendered persistently by KeepAliveTabs in __root.tsx for zero-remount tab switching.
 export const Route = createFileRoute("/profiles")({
 	validateSearch: validateProfilesSearch,
 	component: ProfilesPage,
 });
 
 function ProfilesPage() {
-	const { tab, view } = Route.useSearch();
-	return (
-		<Suspense fallback={<div className="min-h-dvh bg-background" />}>
-			<ProfileExperience
-				mode="manage"
-				initialTab={tab}
-				initialView={view}
-			/>
-		</Suspense>
-	);
+	return null;
 }

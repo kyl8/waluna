@@ -42,11 +42,11 @@ export function updateNavigationTrail(
 
 export function PageBackButton() {
 	const router = useRouter();
-	const { pathname, href } = useRouterState({
-		select: (state) => ({
-			pathname: state.location.pathname,
-			href: state.location.href,
-		}),
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	const href = useRouterState({
+		select: (state) => state.location.href,
 	});
 	const trailRef = useRef<string[]>([]);
 

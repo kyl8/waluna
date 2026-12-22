@@ -83,18 +83,22 @@ export function DesktopHomeScreen() {
 						isLoading={home.trendingIsLoading}
 					/>
 				</SectionErrorBoundary>
-				<SectionErrorBoundary>
-					<DeferredAllTimePopularRow
-						excludedItems={topRowExclusions}
-						onItemsChange={handleAllTimeChange}
-					/>
-				</SectionErrorBoundary>
-				<SectionErrorBoundary>
-					<DeferredComingSoonRow
-						excludedItems={upcomingExclusions}
-						onItemsChange={handleUpcomingChange}
-					/>
-				</SectionErrorBoundary>
+				<div className="waluna-offscreen-section">
+					<SectionErrorBoundary>
+						<DeferredAllTimePopularRow
+							excludedItems={topRowExclusions}
+							onItemsChange={handleAllTimeChange}
+						/>
+					</SectionErrorBoundary>
+				</div>
+				<div className="waluna-offscreen-section">
+					<SectionErrorBoundary>
+						<DeferredComingSoonRow
+							excludedItems={upcomingExclusions}
+							onItemsChange={handleUpcomingChange}
+						/>
+					</SectionErrorBoundary>
+				</div>
 				<SectionErrorBoundary>
 					<GenreBrowseSection excludedItems={genreExclusions} />
 				</SectionErrorBoundary>

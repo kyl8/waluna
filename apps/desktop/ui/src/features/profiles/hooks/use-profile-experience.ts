@@ -155,12 +155,13 @@ export function useProfileExperience({
 	);
 
 	useEffect(() => {
+		if (isStartup) return;
 		if (initialTab) {
 			setViewMode("profile");
 		} else if (initialView) {
 			setViewMode(initialView);
 		}
-	}, [initialTab, initialView]);
+	}, [initialTab, initialView, isStartup]);
 
 	const profiles = profilesData?.data || [];
 	const activeProfileId = profilesData?.activeProfileId || activeProfile?.id;

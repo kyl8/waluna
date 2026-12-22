@@ -13,6 +13,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { normalizeScore } from "@/components/anime-card/utils/anime-card-utils";
 import { Button } from "@/components/ui/button";
+import { useIsRouteActive } from "@/components/layout/KeepAliveTabs";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { animeDetailsOptions, useAnimeDetails } from "@/hooks/useAnimeDetails";
@@ -80,6 +81,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 }) {
 	const [index, setIndex] = useState(0);
 	const [paused, setPaused] = useState(false);
+	const isRouteActive = useIsRouteActive();
 	const lifecycle = useAppPerformanceLifecycle();
 	const queryClient = useQueryClient();
 	const activeProfile = useActiveProfile();
@@ -125,7 +127,13 @@ export const HeroCarousel = memo(function HeroCarousel({
 	const prev = useCallback(() => go(index - 1), [go, index]);
 
 	useEffect(() => {
-		if (total <= 1 || paused || !lifecycle.visualActive || !enrichedCurrent)
+		if (
+			total <= 1 ||
+			paused ||
+			!isRouteActive ||
+			!lifecycle.visualActive ||
+			!enrichedCurrent
+		)
 			return;
 
 		const timer = window.setTimeout(() => {
@@ -134,7 +142,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 		}, AUTOPLAY_DELAY);
 
 		return () => window.clearTimeout(timer);
-	}, [enrichedCurrent, index, lifecycle.visualActive, paused, total]);
+	}, [enrichedCurrent, index, isRouteActive, lifecycle.visualActive, paused, total]);
 
 	useEffect(() => {
 		if (

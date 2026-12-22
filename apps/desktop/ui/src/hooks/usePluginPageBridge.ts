@@ -115,10 +115,15 @@ export function usePluginPageBridge(options: { enabled?: boolean } = {}) {
 
 		idleRef.current = false;
 		latestPageRef.current = page;
-		sendOnce(page);
+		// Defer the background plugin/Discord-RPC page ping slightly so it never
+		// competes with the route transition paint frame.
+		const timer = window.setTimeout(() => {
+			sendOnce(page);
+		}, 120);
 		scheduleIdle();
 
 		return () => {
+			window.clearTimeout(timer);
 			if (idleTimerRef.current) {
 				clearTimeout(idleTimerRef.current);
 				idleTimerRef.current = null;
