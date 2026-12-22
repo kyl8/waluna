@@ -43,4 +43,60 @@ describe("EpisodesTab", () => {
 		// 0-indexed ep 300 is index 299 -> Math.floor(299 / 24) + 1 = 13
 		expect(setCurrentPage).toHaveBeenCalledWith(13);
 	});
+
+	it("marks episodes 1..3 as watched when currentEpisode is 4", () => {
+		const episodes: InfoEpisode[] = Array.from({ length: 6 }, (_, idx) => ({
+			id: `ep-${idx + 1}`,
+			number: idx + 1,
+			numberDisplay: String(idx + 1),
+			title: `Episódio ${idx + 1}`,
+			image: "",
+			description: "",
+			summary: "",
+			airDate: "",
+			duration: "",
+			isSpecial: false,
+			seasonNumber: 1,
+		}));
+
+		const { container } = render(
+			<EpisodesTab
+				loading={false}
+				episodes={episodes}
+				libraryEntry={{
+					anilistId: 100,
+					title: "Teste",
+					poster: "",
+					progress: {
+						watchedEpisodes: [],
+						currentEpisode: 4,
+						completed: false,
+						started: true,
+					},
+					episodesWatched: 0,
+					currentEpisode: 4,
+					lastPositionMs: 360_000,
+					durationMs: 1_440_000,
+					status: "watching",
+					favorite: false,
+					updatedAt: Date.now(),
+					createdAt: Date.now(),
+				}}
+				selectedSeason={1}
+				getThumbnail={async () => null}
+				onPlay={() => {}}
+				sortOrder="oldest"
+				itemsPerPage="24"
+				currentPage={1}
+				setCurrentPage={() => {}}
+			/>,
+		);
+
+		for (const epNum of [1, 2, 3]) {
+			const el = container.querySelector(`[data-episode-number="${epNum}"]`);
+			expect(el?.getAttribute("data-watched")).toBe("true");
+		}
+		const ep4 = container.querySelector('[data-episode-number="4"]');
+		expect(ep4?.getAttribute("data-watched")).toBeNull();
+	});
 });

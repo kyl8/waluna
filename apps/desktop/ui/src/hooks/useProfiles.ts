@@ -5,8 +5,10 @@ import {
 	activateProfileFn,
 	addProfileCollectionItemFn,
 	type AnilistSyncStatus,
+	type ConnectAnilistAuthInput,
 	clearProfilePinFn,
 	compareProfilesFn,
+	connectProfileAnilistAuthFn,
 	type CreateProfileInput,
 	createProfileCollectionFn,
 	createProfileFn,
@@ -14,11 +16,13 @@ import {
 	deleteProfileCollectionFn,
 	deleteProfileFn,
 	deleteProfileReviewFn,
+	disconnectProfileAnilistAuthFn,
 	getActiveProfileFn,
 	getProfileAnilistSyncFn,
 	getProfilePacksStatusFn,
 	getProfileStatsFn,
 	getProfileTimelineFn,
+	listProfileAnilistConflictsFn,
 	listProfileAvatarsFn,
 	listProfileBannersFn,
 	listProfileCollectionsFn,
@@ -28,7 +32,10 @@ import {
 	type ProfilePacksStatusResponse,
 	removeProfileCollectionItemFn,
 	reorderProfileCollectionItemsFn,
+	type ResolveConflictsInput,
+	resolveProfileAnilistConflictsFn,
 	runProfileAnilistSyncFn,
+	saveAnilistClientIdFn,
 	setProfilePinFn,
 	triggerProfilePacksSyncFn,
 	type UpdateProfileInput,
@@ -513,6 +520,9 @@ export function useProfileAnilistSync(profileId?: string, enabled = true) {
 				queryClient.invalidateQueries({
 					queryKey: profileKeys.stats(profileId),
 				});
+				queryClient.invalidateQueries({
+					queryKey: ["profiles", profileId, "anilist-conflicts"],
+				});
 			},
 		);
 	}, [profileId, queryClient]);
@@ -568,6 +578,84 @@ export function useDeleteProfileAnilistSync() {
 		onSuccess: (_deleted, profileId) => {
 			queryClient.invalidateQueries({
 				queryKey: profileKeys.anilistSync(profileId),
+			});
+			queryClient.invalidateQueries({
+				queryKey: ["profiles", profileId, "anilist-conflicts"],
+			});
+		},
+	});
+}
+
+export function useConnectProfileAnilistAuth() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: ConnectAnilistAuthInput) =>
+			connectProfileAnilistAuthFn({ data: payload }),
+		onSuccess: (status) => {
+			queryClient.setQueryData(
+				profileKeys.anilistSync(status.profileId),
+				status,
+			);
+		},
+	});
+}
+
+export function useDisconnectProfileAnilistAuth() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (profileId: string) =>
+			disconnectProfileAnilistAuthFn({ data: profileId }),
+		onSuccess: (status) => {
+			queryClient.setQueryData(
+				profileKeys.anilistSync(status.profileId),
+				status,
+			);
+		},
+	});
+}
+
+export function useSaveAnilistClientId() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: { profileId: string; clientId: string }) =>
+			saveAnilistClientIdFn({ data: payload }),
+		onSuccess: (status) => {
+			queryClient.setQueryData(
+				profileKeys.anilistSync(status.profileId),
+				status,
+			);
+		},
+	});
+}
+
+export function useProfileAnilistConflicts(
+	profileId?: string,
+	enabled = true,
+) {
+	return useQuery({
+		queryKey: ["profiles", profileId || "", "anilist-conflicts"] as const,
+		queryFn: () => listProfileAnilistConflictsFn({ data: profileId || "" }),
+		enabled: Boolean(profileId) && enabled,
+		staleTime: 1000 * 15,
+	});
+}
+
+export function useResolveProfileAnilistConflicts() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (payload: ResolveConflictsInput) =>
+			resolveProfileAnilistConflictsFn({ data: payload }),
+		onSuccess: (res) => {
+			queryClient.setQueryData(
+				profileKeys.anilistSync(res.status.profileId),
+				res.status,
+			);
+			queryClient.invalidateQueries({
+				queryKey: ["profiles", res.status.profileId, "anilist-conflicts"],
+			});
+			queryClient.invalidateQueries({ queryKey: ["library"] });
+			queryClient.invalidateQueries({
+				queryKey: profileKeys.stats(res.status.profileId),
 			});
 		},
 	});

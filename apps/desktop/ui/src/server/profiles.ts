@@ -256,10 +256,22 @@ export interface ProfileComparison {
 	sharedGenres: string[];
 }
 
+export type AnilistSyncDirection = "none" | "pull" | "push" | "both";
+
+export type AnilistConflictPolicy =
+	| "ask"
+	| "newest_wins"
+	| "waluna_wins"
+	| "anilist_wins"
+	| "highest_progress";
+
 export interface AnilistSyncSummary {
 	added: number;
 	updated: number;
 	total: number;
+	pulled?: number;
+	pushed?: number;
+	conflicts?: number;
 }
 
 export interface AnilistSyncLogEntry {
@@ -269,6 +281,8 @@ export interface AnilistSyncLogEntry {
 	added: number;
 	updated: number;
 	total: number;
+	pulled?: number;
+	pushed?: number;
 	error?: string | null;
 }
 
@@ -279,14 +293,29 @@ export interface AnilistSyncStatus {
 	anilistUserId?: number | null;
 	anilistAvatarUrl?: string | null;
 	anilistSiteUrl?: string | null;
+	hasAuthToken: boolean;
+	tokenExpiresAt?: number | null;
+	oauthAuthorizeUrl?: string | null;
+	oauthCallbackUrl?: string | null;
+	syncDirection: AnilistSyncDirection | string;
+	conflictPolicy: AnilistConflictPolicy | string;
 	enabled: boolean;
 	intervalHours: number;
 	mergeMode: "merge" | "overwrite" | string;
 	lastSyncedAt?: number | null;
 	nextSyncAt?: number | null;
-	lastStatus: "idle" | "syncing" | "ok" | "error" | "rate_limited" | string;
+	lastStatus:
+		| "idle"
+		| "syncing"
+		| "ok"
+		| "error"
+		| "rate_limited"
+		| "auth_expired"
+		| string;
 	lastError?: string | null;
 	lastSummary?: AnilistSyncSummary | null;
+	pendingPushCount: number;
+	pendingConflictCount: number;
 	cooldownRemainingSecs: number;
 	logs: AnilistSyncLogEntry[];
 }
@@ -297,9 +326,60 @@ export interface UpsertAnilistSyncInput {
 	enabled?: boolean;
 	intervalHours?: number;
 	mergeMode?: "merge" | "overwrite";
+	syncDirection?: AnilistSyncDirection;
+	conflictPolicy?: AnilistConflictPolicy;
 	anilistUserId?: number | null;
 	anilistAvatarUrl?: string | null;
 	anilistSiteUrl?: string | null;
+}
+
+export interface ConnectAnilistAuthInput {
+	profileId: string;
+	accessToken: string;
+	tokenExpiresAt?: number | null;
+	syncDirection?: AnilistSyncDirection;
+	conflictPolicy?: AnilistConflictPolicy;
+}
+
+export interface ConflictSideSnapshot {
+	status: string;
+	progress: number;
+	score: number;
+	updatedAt: number;
+}
+
+export interface AnilistConflictItem {
+	id: number;
+	profileId: string;
+	anilistId: number;
+	animeTitle: string;
+	coverUrl?: string | null;
+	local: ConflictSideSnapshot;
+	remote: ConflictSideSnapshot;
+	diffFields: string[];
+	detectedAt: number;
+}
+
+export type ConflictResolutionKind =
+	| "keep_waluna"
+	| "keep_anilist"
+	| "merge_highest"
+	| "custom";
+
+export interface ResolveConflictsInput {
+	profileId: string;
+	conflictIds: number[];
+	resolution: ConflictResolutionKind;
+	customPayload?: {
+		status?: string;
+		progress?: number;
+		score?: number;
+	};
+}
+
+export interface ResolveConflictsResponse {
+	resolved: number;
+	status: AnilistSyncStatus;
 }
 
 export interface RunAnilistSyncResponse {
@@ -795,4 +875,61 @@ export const deleteProfileAnilistSyncFn = createServerFn({ method: "POST" })
 			throw new Error(payload?.error || "Falha ao desvincular AniList");
 		}
 		return Boolean(payload?.deleted);
+	});
+
+export const connectProfileAnilistAuthFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: ConnectAnilistAuthInput) => payload)
+	.handler(async ({ data }): Promise<AnilistSyncStatus> => {
+		const { profileId, ...body } = data;
+		return requestJson<AnilistSyncStatus>(
+			`/profiles/${encodeURIComponent(profileId)}/anilist-sync/auth`,
+			{
+				method: "POST",
+				body: JSON.stringify(body),
+			},
+		);
+	});
+
+export const disconnectProfileAnilistAuthFn = createServerFn({ method: "POST" })
+	.inputValidator((profileId: string) => profileId)
+	.handler(async ({ data }): Promise<AnilistSyncStatus> =>
+		requestJson<AnilistSyncStatus>(
+			`/profiles/${encodeURIComponent(data)}/anilist-sync/auth`,
+			{ method: "DELETE" },
+		),
+	);
+
+export const saveAnilistClientIdFn = createServerFn({ method: "POST" })
+	.inputValidator((payload: { profileId: string; clientId: string }) => payload)
+	.handler(async ({ data }): Promise<AnilistSyncStatus> =>
+		requestJson<AnilistSyncStatus>(
+			`/profiles/${encodeURIComponent(data.profileId)}/anilist-sync/client-id`,
+			{
+				method: "PUT",
+				body: JSON.stringify({ clientId: data.clientId }),
+			},
+		),
+	);
+
+export const listProfileAnilistConflictsFn = createServerFn({ method: "GET" })
+	.inputValidator((profileId: string) => profileId)
+	.handler(async ({ data }): Promise<AnilistConflictItem[]> =>
+		requestJson<AnilistConflictItem[]>(
+			`/profiles/${encodeURIComponent(data)}/anilist-sync/conflicts`,
+		),
+	);
+
+export const resolveProfileAnilistConflictsFn = createServerFn({
+	method: "POST",
+})
+	.inputValidator((payload: ResolveConflictsInput) => payload)
+	.handler(async ({ data }): Promise<ResolveConflictsResponse> => {
+		const { profileId, ...body } = data;
+		return requestJson<ResolveConflictsResponse>(
+			`/profiles/${encodeURIComponent(profileId)}/anilist-sync/conflicts/resolve`,
+			{
+				method: "POST",
+				body: JSON.stringify(body),
+			},
+		);
 	});

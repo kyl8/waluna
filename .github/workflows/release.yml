@@ -82,8 +82,37 @@ jobs:
           tauriScript: node apps/desktop/ui/scripts/desktop.mjs
           tagName: ${{ github.ref_name }}
           releaseName: "Waluna ${{ github.ref_name }}"
-          releaseBody: "Atualização do Waluna Desktop (Windows x64) — Portable `.zip` + artefatos de auto-updater (`latest.json`)."
-          releaseDraft: true
+          releaseBody: |
+            ## ✨ Novidades do Waluna v0.1.13-beta
+
+            🔄 **Sincronização Completa com o AniList (Bidirecional + Login Integrado)**
+            - Escolha livremente o modo de sincronização por perfil: **Desligado**, **AniList → Waluna**, **Waluna → AniList** ou **Bidirecional (`Waluna ↔ AniList`)**.
+            - Login OAuth integrado direto na janela do Waluna (sem precisar configurar Client ID manualmente).
+            - Sincronização completa de **progresso**, **status**, **nota**, **rewatches**, **anotações (Notes)**, **Data de Início** e **Data de Conclusão**.
+            - Resolução de conflitos automática ou manual lado a lado (incluindo mescla personalizada campo a campo).
+            - Regra *local-first*: episódios em "Continuar Assistindo" só sobem para o AniList em segundo plano após o scrobble local concluído.
+
+            📺 **Lista de Episódios Mais Inteligente**
+            - Ao começar a assistir o episódio `N`, os episódios anteriores (`1..N-1`) já são marcados como assistidos localmente.
+            - Selo discreto **Assistido** e barra de progresso real nos cards de episódio.
+
+            🧲 **Nova Aba de Torrents & Seeding Real**
+            - Visual reformulado, minimalista e centralizado na identidade dark monocromática do Waluna, com bandeiras de país ao lado dos peers.
+            - Seeding real otimizado (`librqbit` ajustado com janela de espera de 120s no padrão qBittorrent/Transmission) + aviso gentil de ratio `2.0x` ao remover torrents em seeding.
+
+            🖼️ **Editor Não-Destrutivo de Foto e Banner + Polimento de Perfis**
+            - Enquadre, dê zoom e espelhe foto e banner do perfil sem nunca cortar a imagem original.
+            - Ajustes de layout, centralização e remoção de scrolls desnecessários no seletor de perfis e na aba de Torrents.
+
+            🧩 **Catálogo Oficial de Extensões Conectado**
+            - Repositório oficial [`waluna-extensions`](https://github.com/kyl8/waluna-extensions) já configurado por padrão para baixar e atualizar sources e plugins direto no app.
+
+            ---
+
+            ### 📦 Downloads (Windows x64)
+            - **Instalador (`.exe`)**: instalação rápida com suporte a auto-updater integrado (`latest.json`).
+            - **Portable (`.zip`)**: basta extrair e rodar `Waluna.exe` (já acompanha `libmpv` v0.42.0).
+          releaseDraft: false
           prerelease: true
           args: --bundles nsis --config target/ci-tauri.conf.json
 

@@ -1,4 +1,6 @@
 import {
+	AlertTriangle,
+	ArrowLeftRight,
 	Check,
 	Download,
 	FolderArchive,
@@ -19,7 +21,11 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { formatRelativeSyncTime } from "@/features/profiles/components/profile-anilist-sync-panel";
+import {
+	directionSymbol,
+	formatRelativeSyncTime,
+	ProfileAnilistSyncPanel,
+} from "@/features/profiles/components/profile-anilist-sync-panel";
 import {
 	useClearLibrary,
 	useImportAnilistLibrary,
@@ -47,7 +53,7 @@ import {
 	type ImportReport,
 } from "@/server/library";
 
-type ModalSection = "import" | "export" | "backup";
+type ModalSection = "import" | "sync" | "export" | "backup";
 
 interface LibraryTransferModalProps {
 	open: boolean;
@@ -334,7 +340,11 @@ export function LibraryTransferModal({
 				onClick={(e) => e.stopPropagation()}
 				className={cn(
 					"waluna-library-modal relative flex max-h-[calc(100dvh-5rem)] w-full flex-col overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100 shadow-2xl transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
-					preview && section === "import" ? "max-w-lg" : "max-w-md",
+					section === "sync"
+						? "max-w-2xl"
+						: preview && section === "import"
+							? "max-w-lg"
+							: "max-w-md",
 				)}
 			>
 				<div className="relative flex items-center justify-center px-6 pt-5 pb-3">
@@ -352,23 +362,28 @@ export function LibraryTransferModal({
 				</div>
 
 				<div className="flex justify-center px-6 pb-3">
-					<div className="inline-flex gap-1 rounded-lg bg-zinc-900/70 p-1">
+					<div className="inline-flex flex-wrap justify-center gap-1 rounded-lg bg-zinc-900/70 p-1">
 						{(
 							[
 								{ id: "import", label: "Importar", icon: Upload },
+								{ id: "sync", label: "Sincronização", icon: ArrowLeftRight },
 								{ id: "export", label: "Exportar", icon: Download },
 								{ id: "backup", label: "Backup", icon: FolderArchive },
 							] as const
 						).map((tab) => {
 							const Icon = tab.icon;
 							const active = section === tab.id;
+							const hasSyncAlert =
+								tab.id === "sync" &&
+								((anilistSyncQuery.data?.pendingConflictCount ?? 0) > 0 ||
+									anilistSyncQuery.data?.lastStatus === "auth_expired");
 							return (
 								<button
 									key={tab.id}
 									type="button"
 									onClick={() => setSection(tab.id)}
 									className={cn(
-										"inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors",
+										"relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors",
 										active
 											? "bg-zinc-800 text-zinc-100"
 											: "text-zinc-500 hover:text-zinc-100",
@@ -376,6 +391,12 @@ export function LibraryTransferModal({
 								>
 									<Icon className="size-3.5" />
 									{tab.label}
+									{hasSyncAlert && (
+										<span
+											aria-hidden="true"
+											className="size-1.5 rounded-full bg-amber-400"
+										/>
+									)}
 								</button>
 							);
 						})}
@@ -777,6 +798,10 @@ export function LibraryTransferModal({
 						</>
 					)}
 
+					{section === "sync" && activeProfile?.id && (
+						<ProfileAnilistSyncPanel profileId={activeProfile.id} />
+					)}
+
 					{section === "export" && (
 						<div className="space-y-2">
 							{(
@@ -1067,8 +1092,8 @@ export function LibraryTransferModal({
 					)}
 				</div>
 
-				{/* Compact AniList Sync Footer Bar (shown only when linked) */}
-				{activeProfile?.id && anilistSyncQuery.data?.linked && (
+				{/* Compact AniList Sync Footer Bar (shown when linked & not already on Sync tab) */}
+				{section !== "sync" && activeProfile?.id && anilistSyncQuery.data?.linked && (
 					<div className="shrink-0 border-t border-white/[0.06] bg-zinc-950/95 px-6 py-4">
 						<div className="flex flex-col items-center gap-2 text-center">
 							<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
@@ -1091,63 +1116,58 @@ export function LibraryTransferModal({
 											aria-hidden="true"
 											className={cn(
 												"absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-zinc-950",
-												anilistSyncQuery.data.lastStatus === "error" ||
-													anilistSyncQuery.data.lastStatus === "rate_limited"
-													? "bg-zinc-500"
-													: anilistSyncQuery.data.enabled
-														? "bg-zinc-200"
-														: "bg-zinc-600",
+												anilistSyncQuery.data.lastStatus === "auth_expired" ||
+													anilistSyncQuery.data.pendingConflictCount > 0
+													? "bg-amber-400"
+													: anilistSyncQuery.data.lastStatus === "error" ||
+														  anilistSyncQuery.data.lastStatus ===
+																"rate_limited"
+														? "bg-zinc-500"
+														: anilistSyncQuery.data.enabled
+															? "bg-zinc-200"
+															: "bg-zinc-600",
 											)}
 										/>
 									</div>
 									<span className="truncate text-sm font-semibold tracking-tight text-zinc-100">
 										{anilistSyncQuery.data.anilistUsername}
 									</span>
+									{directionSymbol(anilistSyncQuery.data.syncDirection) && (
+										<span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-300">
+											{directionSymbol(anilistSyncQuery.data.syncDirection)}
+										</span>
+									)}
 								</div>
 
 								<div className="flex shrink-0 items-center justify-center gap-1.5">
+									{(anilistSyncQuery.data.pendingConflictCount > 0 ||
+										anilistSyncQuery.data.lastStatus === "auth_expired") && (
+										<button
+											type="button"
+											onClick={() => setSection("sync")}
+											className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 text-[11px] font-semibold text-amber-200 ring-1 ring-amber-400/25 transition hover:bg-amber-500/25"
+										>
+											<AlertTriangle className="size-3 text-amber-400" />
+											<span>
+												{anilistSyncQuery.data.lastStatus === "auth_expired"
+													? "Reconectar"
+													: `${anilistSyncQuery.data.pendingConflictCount} conflitos`}
+											</span>
+										</button>
+									)}
 									<button
 										type="button"
-										role="switch"
-										aria-label="Alternar sincronização automática"
-										aria-checked={anilistSyncQuery.data.enabled}
-										disabled={upsertAnilistSync.isPending}
-										onClick={() => {
-											const s = anilistSyncQuery.data;
-											if (!s?.anilistUsername) return;
-											upsertAnilistSync.mutate({
-												profileId: activeProfile.id,
-												username: s.anilistUsername,
-												enabled: !s.enabled,
-												intervalHours: s.intervalHours,
-												mergeMode:
-													s.mergeMode === "overwrite" ? "overwrite" : "merge",
-												anilistUserId: s.anilistUserId,
-												anilistAvatarUrl: s.anilistAvatarUrl,
-												anilistSiteUrl: s.anilistSiteUrl,
-											});
-										}}
-										className={cn(
-											"relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
-											anilistSyncQuery.data.enabled
-												? "bg-zinc-300"
-												: "bg-zinc-800",
-										)}
+										onClick={() => setSection("sync")}
+										className="h-8 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
 									>
-										<span
-											className={cn(
-												"inline-block size-3.5 rounded-full transition-transform",
-												anilistSyncQuery.data.enabled
-													? "translate-x-[18px] bg-zinc-950"
-													: "translate-x-1 bg-zinc-400",
-											)}
-										/>
+										Configurar
 									</button>
 									<button
 										type="button"
 										disabled={
 											runAnilistSync.isPending ||
-											anilistSyncQuery.data.lastStatus === "syncing"
+											anilistSyncQuery.data.lastStatus === "syncing" ||
+											anilistSyncQuery.data.syncDirection === "none"
 										}
 										onClick={() =>
 											runAnilistSync.mutate(activeProfile.id, {
@@ -1163,7 +1183,7 @@ export function LibraryTransferModal({
 														);
 													} else if (res.summary) {
 														toast.success(
-															`${res.summary.added} novos · ${res.summary.updated} atualizados`,
+															`↓ ${res.summary.pulled ?? res.summary.added} · ↑ ${res.summary.pushed ?? 0}`,
 														);
 													}
 												},

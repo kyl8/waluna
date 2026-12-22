@@ -12,6 +12,44 @@ pub struct AppConfig {
     pub discord: DiscordConfig,
     #[serde(default)]
     pub browser: BrowserConfig,
+    #[serde(default)]
+    pub anilist: AnilistConfig,
+}
+
+/// Public AniList OAuth Client ID for Waluna Desktop (Implicit Grant — no secret used).
+pub const DEFAULT_ANILIST_CLIENT_ID: &str = "61075";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AnilistConfig {
+    #[serde(default)]
+    pub client_id: Option<String>,
+}
+
+impl AnilistConfig {
+    /// Resolve o OAuth Client ID do AniList: `ANILIST_CLIENT_ID` env var > `config.toml` > padrão embutido.
+    pub fn resolved_client_id(&self) -> Option<String> {
+        if let Ok(value) = std::env::var("ANILIST_CLIENT_ID") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        if let Some(configured) = self
+            .client_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(configured.to_string());
+        }
+        Some(DEFAULT_ANILIST_CLIENT_ID.to_string())
+    }
+
+    pub fn oauth_authorize_url(&self) -> Option<String> {
+        self.resolved_client_id().map(|id| {
+            format!("https://anilist.co/api/v2/oauth/authorize?client_id={id}&response_type=token")
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

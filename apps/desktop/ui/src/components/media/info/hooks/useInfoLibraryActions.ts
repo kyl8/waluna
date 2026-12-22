@@ -92,6 +92,7 @@ export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
 		addToPlanned,
 		isFavorite,
 		isPlanned,
+		libraryEntry: libraryAnime.data,
 		libraryPending,
 		toggleFavorite,
 	};

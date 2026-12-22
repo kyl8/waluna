@@ -5,6 +5,7 @@ import { getTorrentKey } from "./torrent-workspace-utils";
 
 interface TorrentCardWithFilesProps {
 	torrent: TorrentSeedInfo;
+	selected?: boolean;
 	onPause: (id: string) => void;
 	onResume: (id: string) => void;
 	onDelete: (id: string) => void;
@@ -15,16 +16,19 @@ interface TorrentCardWithFilesProps {
 		ready?: boolean,
 	) => void | Promise<void>;
 	onViewPeers: (id: string, name: string) => void;
+	onViewFiles: (id: string, name: string) => void;
 }
 
 export function TorrentCardWithFiles({
 	torrent,
+	selected,
 	onPause,
 	onResume,
 	onDelete,
 	onSelect,
 	onWatchDirect,
 	onViewPeers,
+	onViewFiles,
 }: TorrentCardWithFilesProps) {
 	const torrentId = getTorrentKey(torrent);
 	const { data: filesData } = useTorrentFiles(torrentId);
@@ -33,6 +37,7 @@ export function TorrentCardWithFiles({
 	return (
 		<TorrentCard
 			torrent={torrent}
+			selected={selected}
 			files={files}
 			recommendedFile={filesData?.recommended_file}
 			onSelect={onSelect}
@@ -41,6 +46,7 @@ export function TorrentCardWithFiles({
 			onDelete={onDelete}
 			onWatchDirect={onWatchDirect}
 			onViewPeers={onViewPeers}
+			onViewFiles={onViewFiles}
 		/>
 	);
 }

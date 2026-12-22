@@ -29,3 +29,7 @@ enabled = false
 executable_path = ""
 cdp_url = ""
 flaresolverr_url = ""
+
+# AniList OAuth (Client ID publico — sobrescrito pela env var ANILIST_CLIENT_ID)
+[anilist]
+client_id = "61075"

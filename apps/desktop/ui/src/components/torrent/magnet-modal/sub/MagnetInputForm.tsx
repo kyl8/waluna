@@ -1,6 +1,5 @@
-import { AlertTriangle, Loader2, Play } from "lucide-react";
+import { AlertTriangle, ClipboardPaste, Loader2, Play } from "lucide-react";
 import { useId } from "react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface MagnetInputFormProps {
@@ -24,59 +23,80 @@ export function MagnetInputForm({
 }: MagnetInputFormProps) {
 	const magnetInputId = useId();
 
+	const handlePaste = async () => {
+		try {
+			const text = await navigator.clipboard.readText();
+			if (text.trim()) onMagnetChange(text.trim());
+		} catch {
+			// clipboard permission unavailable
+		}
+	};
+
 	return (
 		<form onSubmit={onSubmit} className="space-y-4">
 			<div className="space-y-2">
-				<label
-					htmlFor={magnetInputId}
-					className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500"
-				>
-					Magnet link
-				</label>
+				<div className="flex items-center justify-between gap-2">
+					<label
+						htmlFor={magnetInputId}
+						className="text-[11px] font-medium text-zinc-500"
+					>
+						Magnet link
+					</label>
+					<button
+						type="button"
+						disabled={isPending}
+						onClick={() => void handlePaste()}
+						className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+					>
+						<ClipboardPaste className="size-3" />
+						<span>Colar</span>
+					</button>
+				</div>
+
 				<textarea
 					id={magnetInputId}
-					placeholder="magnet:?xt=urn:btih:..."
+					placeholder="magnet:?xt=urn:btih:…"
 					value={magnetLink}
 					onChange={(e) => onMagnetChange(e.target.value)}
 					className={cn(
-						"min-h-28 w-full resize-none rounded-lg border bg-zinc-900 px-3 py-3 font-mono text-xs leading-5 text-zinc-100 outline-none transition duration-150 placeholder:text-zinc-600 focus:border-zinc-600 focus:ring-2 focus:ring-zinc-100/10 disabled:cursor-not-allowed disabled:opacity-60",
-						inputError ? "border-red-400/40" : "border-zinc-800",
+						"min-h-28 w-full resize-none rounded-xl border-0 bg-white/[0.04] px-3.5 py-3 font-mono text-xs leading-5 text-zinc-100 outline-none transition-colors duration-150 placeholder:text-zinc-600 focus:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50",
+						inputError && "ring-1 ring-red-400/35",
 					)}
 					aria-invalid={Boolean(
 						inputError || (magnetLink.trim() && !isValidMagnet),
 					)}
 					disabled={isPending}
 				/>
+
 				{inputError && (
-					<div className="flex items-start gap-2 rounded-lg bg-red-950/25 px-3 py-2 text-xs text-red-200">
-						<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+					<div className="flex items-start gap-2 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-200">
+						<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
 						<span className="break-words">{inputError}</span>
 					</div>
 				)}
 			</div>
 
-			<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-				<Button
+			<div className="flex items-center justify-end gap-2">
+				<button
 					type="button"
-					variant="ghost"
-					className="h-9 rounded-lg px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 					onClick={onCancel}
 					disabled={isPending}
+					className="inline-flex h-9 items-center justify-center rounded-xl bg-white/[0.05] px-4 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-white active:scale-[0.96] disabled:opacity-50"
 				>
 					Cancelar
-				</Button>
-				<Button
+				</button>
+				<button
 					type="submit"
-					className="h-9 rounded-lg bg-zinc-300 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
 					disabled={!magnetLink.trim() || isPending}
+					className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-zinc-200 px-5 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96] disabled:opacity-45"
 				>
 					{isPending ? (
-						<Loader2 className="h-4 w-4 animate-spin" />
+						<Loader2 className="size-3.5 animate-spin" />
 					) : (
-						<Play className="h-4 w-4 fill-current" />
+						<Play className="size-3.5 fill-current" />
 					)}
-					Continuar
-				</Button>
+					<span>Continuar</span>
+				</button>
 			</div>
 		</form>
 	);

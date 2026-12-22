@@ -1,129 +1,92 @@
-import { FileText, HardDrive, Loader2, type LucideIcon } from "lucide-react";
-import { useActiveDownloads, useTorrentFiles } from "@/hooks/useTorrent";
+import { FileText, Film, HardDrive, Loader2, Play } from "lucide-react";
+import { useTorrentFiles } from "@/hooks/useTorrent";
 import { formatBytes } from "@/lib/format-utils";
-import { cn } from "@/lib/utils";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import { getTorrentKey } from "./torrent-workspace-utils";
 
-interface LocalDownloadInfo {
-	download_id: string;
-	name: string;
-	downloaded?: number;
-	downloaded_bytes?: number;
-	total?: number;
-	total_bytes?: number;
-	progress?: number;
-	status?: string;
-	state?: string;
-}
+const VIDEO_EXT_RE = /\.(mkv|mp4|webm|avi|mov|m4v|ts)$/i;
 
 export function TorrentFilesPanel({
 	torrent,
+	onWatchFile,
 }: {
 	torrent: TorrentSeedInfo | null;
+	onWatchFile?: (torrent: TorrentSeedInfo, fileIndex: number) => void;
 }) {
 	const torrentId = torrent ? getTorrentKey(torrent) : null;
 	const { data: filesData, isLoading } = useTorrentFiles(torrentId);
-	const { data: downloadsData } = useActiveDownloads();
 	const files = filesData?.files ?? [];
-	const downloads = (downloadsData?.downloads ?? []) as LocalDownloadInfo[];
 
-	if (!torrent)
-		return <EmptyState icon={FileText} title="Selecione um torrent" />;
-	if (isLoading && !files.length)
+	if (!torrent) {
+		return <EmptyState icon={FileText} title="Nenhum torrent selecionado" />;
+	}
+	if (isLoading && !files.length) {
 		return (
-			<div className="flex items-center justify-center py-10 text-zinc-500 gap-2">
-				<Loader2 className="h-4 w-4 animate-spin" />
-				<span className="text-sm">Carregando...</span>
+			<div className="flex items-center justify-center gap-2 py-16 text-xs text-zinc-500">
+				<Loader2 className="size-4 animate-spin" />
+				<span>Carregando arquivos…</span>
 			</div>
 		);
+	}
+	if (files.length === 0) {
+		return <EmptyState icon={HardDrive} title="Nenhum arquivo encontrado" />;
+	}
 
 	return (
-		<div className="grid gap-6 xl:grid-cols-2">
-			<div className="space-y-3">
-				<div className="flex items-center justify-between">
-					<h3 className="text-sm font-semibold text-zinc-200">Arquivos</h3>
-					<span className="text-xs text-zinc-500">{files.length} itens</span>
-				</div>
-				{files.length === 0 ? (
-					<EmptyState icon={HardDrive} title="Nenhum arquivo" />
-				) : (
-					<div className="max-h-[500px] space-y-1.5 overflow-y-auto ep-scrollbar">
-						{files.map((file) => (
-							<div
-								key={`${file.index}-${file.path}`}
-								className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800/40 px-3 py-2.5 hover:bg-zinc-900/30 transition-colors"
-							>
-								<div className="min-w-0 flex-1">
-									<p className="truncate text-sm text-zinc-200">{file.name}</p>
-									<p className="truncate text-[11px] text-zinc-600">
-										{file.path}
-									</p>
-								</div>
-								<span className="shrink-0 text-xs tabular-nums text-zinc-500">
-									{formatBytes(file.size)}
-								</span>
-							</div>
-						))}
-					</div>
-				)}
+		<div className="overflow-hidden rounded-2xl bg-[#101013] p-4 sm:p-5">
+			<div className="mb-3 flex items-center justify-between gap-3 px-1">
+				<p className="truncate text-xs font-medium text-zinc-300">
+					{torrent.name}
+				</p>
+				<span className="shrink-0 text-[11px] text-zinc-500 tabular-nums">
+					{files.length} {files.length === 1 ? "arquivo" : "arquivos"}
+				</span>
 			</div>
 
-			<div className="space-y-3">
-				<div className="flex items-center justify-between">
-					<h3 className="text-sm font-semibold text-zinc-200">
-						Downloads locais
-					</h3>
-					<span className="text-xs text-zinc-500">{downloads.length}</span>
-				</div>
-				{downloads.length === 0 ? (
-					<EmptyState icon={HardDrive} title="Nenhum download local" />
-				) : (
-					<div className="max-h-[500px] space-y-1.5 overflow-y-auto ep-scrollbar">
-						{downloads.map((dl) => {
-							const downloaded = Number(
-								dl.downloaded ?? dl.downloaded_bytes ?? 0,
-							);
-							const total = Number(dl.total ?? dl.total_bytes ?? 0);
-							const progress =
-								total > 0
-									? Math.min(100, (downloaded / total) * 100)
-									: Number(dl.progress ?? 0);
-							return (
-								<div
-									key={dl.download_id}
-									className="rounded-lg border border-zinc-800/40 px-3 py-2.5 space-y-2"
-								>
-									<div className="flex items-center justify-between gap-3">
-										<p className="truncate text-sm text-zinc-200">{dl.name}</p>
-										<span
-											className={cn(
-												"text-[10px] font-medium",
-												progress >= 100 ? "text-emerald-400" : "text-zinc-500",
-											)}
-										>
-											{progress.toFixed(0)}%
-										</span>
-									</div>
-									<div className="h-1 rounded-full bg-zinc-800">
-										<div
-											className="h-full w-full origin-left rounded-full bg-zinc-400 transition-transform"
-											style={{
-												transform: `scaleX(${Math.min(100, Math.max(0, progress)) / 100})`,
-											}}
-										/>
-									</div>
-									<div className="flex justify-between text-[11px] text-zinc-600">
-										<span>
-											{formatBytes(downloaded)} / {formatBytes(total)}
-										</span>
-										<span>{String(dl.status ?? dl.state ?? "")}</span>
-									</div>
+			<div className="max-h-[520px] space-y-1 overflow-y-auto ep-scrollbar">
+				{files.map((file) => {
+					const isVideo = VIDEO_EXT_RE.test(file.name);
+					return (
+						<div
+							key={`${file.index}-${file.path}`}
+							className="group flex items-center justify-between gap-3 rounded-xl bg-white/[0.02] px-3.5 py-2.5 transition-colors hover:bg-white/[0.06]"
+						>
+							<div className="flex min-w-0 flex-1 items-center gap-3">
+								{isVideo ? (
+									<Film className="size-4 shrink-0 text-zinc-400" />
+								) : (
+									<FileText className="size-4 shrink-0 text-zinc-600" />
+								)}
+								<div className="min-w-0 flex-1">
+									<p className="truncate text-xs font-medium text-zinc-200">
+										{file.name}
+									</p>
+									{file.path !== file.name && (
+										<p className="truncate text-[10.5px] text-zinc-600">
+											{file.path}
+										</p>
+									)}
 								</div>
-							);
-						})}
-					</div>
-				)}
+							</div>
+
+							<div className="flex shrink-0 items-center gap-2.5">
+								<span className="text-[11px] text-zinc-500 tabular-nums">
+									{formatBytes(file.size)}
+								</span>
+								{isVideo && onWatchFile && (
+									<button
+										type="button"
+										onClick={() => onWatchFile(torrent, file.index)}
+										className="inline-flex h-7 transform-gpu items-center gap-1 rounded-lg bg-zinc-200 px-2.5 text-[11px] font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.95]"
+									>
+										<Play className="size-3 fill-current" />
+										<span>Assistir</span>
+									</button>
+								)}
+							</div>
+						</div>
+					);
+				})}
 			</div>
 		</div>
 	);
@@ -133,13 +96,13 @@ function EmptyState({
 	icon: Icon,
 	title,
 }: {
-	icon: LucideIcon;
+	icon: typeof FileText;
 	title: string;
 }) {
 	return (
-		<div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-800/50 px-4 py-14 text-center">
-			<Icon className="mb-2 h-6 w-6 text-zinc-700" />
-			<p className="text-sm text-zinc-500">{title}</p>
+		<div className="flex flex-col items-center justify-center rounded-2xl bg-[#101013] px-6 py-16 text-center">
+			<Icon className="mb-2.5 size-6 text-zinc-600" />
+			<p className="text-xs font-medium text-zinc-500">{title}</p>
 		</div>
 	);
 }

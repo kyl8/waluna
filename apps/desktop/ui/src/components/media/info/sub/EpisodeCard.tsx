@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,11 +10,20 @@ interface EpisodeCardProps {
 	getThumbnail?: (epNumber: number) => Promise<string | null>;
 	onPlay?: () => void;
 	highlighted?: boolean;
+	watched?: boolean;
+	resumePercent?: number;
 	loading?: boolean;
 }
 
 export const EpisodeCard = memo(
-	({ episode, getThumbnail, onPlay, highlighted = false }: EpisodeCardProps) => {
+	({
+		episode,
+		getThumbnail,
+		onPlay,
+		highlighted = false,
+		watched = false,
+		resumePercent = 0,
+	}: EpisodeCardProps) => {
 		const { t } = useI18n();
 		const loading = !episode;
 		const [thumb, setThumb] = useState<string | null>(episode?.image || null);
@@ -72,11 +81,12 @@ export const EpisodeCard = memo(
 				ref={cardRef}
 				type="button"
 				data-episode-number={episode?.number}
-				className={`flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] group hover:border-white/5 hover:bg-white/[0.03] sm:gap-8 ${
+				data-watched={watched ? "true" : undefined}
+				className={`flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow,opacity] group hover:border-white/5 hover:bg-white/[0.03] sm:gap-8 ${
 					highlighted
 						? "border-white/25 bg-white/[0.06] ring-1 ring-white/20"
 						: "border-transparent"
-				}`}
+				} ${watched ? "opacity-65 hover:opacity-100" : ""}`}
 				onClick={onPlay}
 				disabled={loading}
 				aria-busy={loading || undefined}
@@ -103,14 +113,32 @@ export const EpisodeCard = memo(
 							<Play size={24} className="fill-current" />
 						</div>
 					)}
-					<div className="absolute bottom-0 left-0 w-full h-1 bg-white/10">
-						<div className="h-full w-[15%] origin-left scale-x-0 bg-primary/40 transition-transform duration-1000 group-hover:scale-x-100" />
-					</div>
+					{(watched || resumePercent > 0) && (
+						<div className="absolute bottom-0 left-0 h-1 w-full bg-white/15">
+							<div
+								className={
+									watched
+										? "h-full w-full bg-zinc-300/75"
+										: "h-full bg-zinc-200 transition-[width] duration-300"
+								}
+								style={watched ? undefined : { width: `${resumePercent}%` }}
+							/>
+						</div>
+					)}
 					<div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
 						<div className="flex h-10 w-10 scale-90 items-center justify-center rounded-full bg-zinc-300 text-zinc-950 shadow-2xl transition-transform group-hover:scale-100">
 							<Play size={18} className="ml-0.5 fill-current" />
 						</div>
 					</div>
+					{!loading && watched && (
+						<div
+							className="absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-black/75 text-zinc-200 backdrop-blur-sm"
+							title="Assistido"
+							aria-label="Assistido"
+						>
+							<Check className="size-3 stroke-[2.5]" />
+						</div>
+					)}
 					{!loading && episode.duration && (
 						<div className="absolute bottom-2 right-2 bg-black/90 backdrop-blur-md text-white text-[10px] font-bold px-1.5 py-0.5 rounded tracking-wider uppercase">
 							{episode.duration}
@@ -127,13 +155,26 @@ export const EpisodeCard = memo(
 							)}
 							{loading ? <Skeleton width="min(24rem, 65vw)" /> : episode.title}
 						</h3>
-						<span className="hidden sm:block text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">
-							{loading ? (
-								<Skeleton width={88} />
-							) : (
-								episode.airDate || t("info.standardStream")
+						<div className="hidden sm:flex shrink-0 items-center gap-2">
+							{!loading && watched && (
+								<span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+									<Check className="size-2.5" />
+									Assistido
+								</span>
 							)}
-						</span>
+							{!loading && !watched && resumePercent > 0 && (
+								<span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-300">
+									{resumePercent}%
+								</span>
+							)}
+							<span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">
+								{loading ? (
+									<Skeleton width={88} />
+								) : (
+									episode.airDate || t("info.standardStream")
+								)}
+							</span>
+						</div>
 					</div>
 					{loading ? (
 						<p className="text-[11px] sm:text-xs leading-relaxed max-w-2xl">

@@ -36,7 +36,7 @@ const CONNECT_TIMEOUT_SECS: u64 = 10;
 const READ_WRITE_TIMEOUT_SECS: u64 = 30;
 const KEEP_ALIVE_INTERVAL_SECS: u64 = 15;
 const PROGRESS_CHECK_INTERVAL_SECS: u64 = 2;
-const SEEDING_PROGRESS_CHECK_INTERVAL_SECS: u64 = 30;
+const SEEDING_PROGRESS_CHECK_INTERVAL_SECS: u64 = 10;
 const LOG_INTERVAL_SECS: u64 = 10;
 const STALL_WARNING_SECS: u64 = 30;
 const STALL_WARNING_INTERVAL_SECS: u64 = 30;
@@ -2651,6 +2651,279 @@ mod resource_tests {
 
         client.shutdown().await;
         drop(client);
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[tokio::test]
+    async fn seeder_uploads_real_pieces_to_leecher_and_reports_upload_stats() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "waluna_seeding_e2e_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let seeder_dir = base_dir.join("seeder");
+        let leecher_dir = base_dir.join("leecher");
+        std::fs::create_dir_all(&seeder_dir).expect("create seeder dir");
+        std::fs::create_dir_all(&leecher_dir).expect("create leecher dir");
+
+        // 1 MiB deterministic payload so piece hashes are verified end-to-end
+        const PAYLOAD_SIZE: usize = 1024 * 1024;
+        let payload: Vec<u8> = (0..PAYLOAD_SIZE)
+            .map(|i| ((i.wrapping_mul(31).wrapping_add(17)) & 0xff) as u8)
+            .collect();
+        let file_name = "waluna_seed_test.bin";
+        let seeder_file = seeder_dir.join(file_name);
+        std::fs::write(&seeder_file, &payload).expect("write payload");
+
+        let created = librqbit::create_torrent(
+            &seeder_file,
+            librqbit::CreateTorrentOptions {
+                name: Some(file_name),
+                piece_length: Some(32 * 1024),
+            },
+        )
+        .await
+        .expect("create torrent");
+        let torrent_bytes = created.as_bytes().expect("serialize torrent");
+
+        // Boot Seeder session with a local TCP listen port (no DHT/UPnP needed on localhost)
+        let seeder_session = Session::new_with_opts(
+            seeder_dir.clone(),
+            SessionOptions {
+                disable_dht: true,
+                disable_dht_persistence: true,
+                enable_upnp_port_forwarding: false,
+                fastresume: false,
+                persistence: None,
+                listen_port_range: Some(41200..41350),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("start seeder session");
+
+        // Ensure upload rate limit is unlimited (same policy as Client::new)
+        seeder_session.ratelimits.set_upload_bps(None);
+        seeder_session.ratelimits.set_download_bps(None);
+
+        let seeder_port = seeder_session
+            .tcp_listen_port()
+            .expect("seeder must bind TCP listen port");
+
+        let seeder_handle = match seeder_session
+            .add_torrent(
+                AddTorrent::from_bytes(torrent_bytes.clone()),
+                Some(AddTorrentOptions {
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .expect("add torrent to seeder")
+        {
+            AddTorrentResponse::Added(_, h) | AddTorrentResponse::AlreadyManaged(_, h) => h,
+            AddTorrentResponse::ListOnly(_) => panic!("unexpected list-only response"),
+        };
+
+        tokio::time::timeout(Duration::from_secs(10), seeder_handle.wait_until_completed())
+            .await
+            .expect("seeder hash check timeout")
+            .expect("seeder hash check failed");
+
+        let before = Client::collect_session_torrents(&seeder_session);
+        assert_eq!(before.len(), 1);
+        assert!(before[0].finished, "seeder torrent must be finished");
+        assert!(before[0].is_seeding, "seeder torrent must be in seeding state");
+        assert_eq!(before[0].uploaded_bytes, 0);
+
+        // Boot Leecher session and point it directly to our localhost Seeder
+        let leecher_session = Session::new_with_opts(
+            leecher_dir.clone(),
+            SessionOptions {
+                disable_dht: true,
+                disable_dht_persistence: true,
+                enable_upnp_port_forwarding: false,
+                fastresume: false,
+                persistence: None,
+                listen_port_range: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("start leecher session");
+
+        let seeder_addr = std::net::SocketAddr::from(([127, 0, 0, 1], seeder_port));
+        let leecher_handle = match leecher_session
+            .add_torrent(
+                AddTorrent::from_bytes(torrent_bytes),
+                Some(AddTorrentOptions {
+                    overwrite: true,
+                    initial_peers: Some(vec![seeder_addr]),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .expect("add torrent to leecher")
+        {
+            AddTorrentResponse::Added(_, h) | AddTorrentResponse::AlreadyManaged(_, h) => h,
+            AddTorrentResponse::ListOnly(_) => panic!("unexpected list-only response"),
+        };
+
+        tokio::time::timeout(
+            Duration::from_secs(15),
+            leecher_handle.wait_until_completed(),
+        )
+        .await
+        .expect("leecher download timeout")
+        .expect("leecher download failed");
+
+        // Wait one speed_estimator_updater tick (1s) so upload_speed_mbps is sampled too
+        tokio::time::sleep(Duration::from_millis(1150)).await;
+
+        let downloaded = std::fs::read(leecher_dir.join(file_name)).expect("read downloaded file");
+        assert_eq!(
+            downloaded, payload,
+            "leecher must receive exact payload bytes from seeder"
+        );
+
+        let after = Client::collect_session_torrents(&seeder_session);
+        assert_eq!(after.len(), 1);
+        let seeder_info = &after[0];
+        println!(
+            "[SEEDING TEST] port={} finished={} is_seeding={} uploaded_bytes={} upload_speed_mbps={:.4}",
+            seeder_port,
+            seeder_info.finished,
+            seeder_info.is_seeding,
+            seeder_info.uploaded_bytes,
+            seeder_info.upload_speed_mbps,
+        );
+
+        assert!(seeder_info.finished);
+        assert!(seeder_info.is_seeding);
+        assert!(
+            seeder_info.uploaded_bytes >= PAYLOAD_SIZE as u64,
+            "expected seeder uploaded_bytes >= {}, got {}",
+            PAYLOAD_SIZE,
+            seeder_info.uploaded_bytes
+        );
+        assert!(
+            seeder_info.upload_speed_mbps > 0.0,
+            "expected positive upload_speed_mbps right after seeding 1 MiB, got {}",
+            seeder_info.upload_speed_mbps
+        );
+
+        leecher_session.stop().await;
+        seeder_session.stop().await;
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    /// Manual live-swarm probe: downloads Big Buck Bunny from the public BitTorrent swarm
+    /// and observes real upload bytes / live peers over the internet with the patched librqbit.
+    /// Run explicitly via:
+    /// `cargo test --lib live_big_buck_bunny_swarm_seeding_probe -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "hits public BitTorrent swarm (Big Buck Bunny)"]
+    async fn live_big_buck_bunny_swarm_seeding_probe() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "waluna_bbb_live_seed_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        std::fs::create_dir_all(&base_dir).expect("create temp dir");
+
+        let trackers: HashSet<Url> = PUBLIC_TRACKERS
+            .iter()
+            .filter_map(|u| Url::parse(u).ok())
+            .collect();
+        let session = Session::new_with_opts(
+            base_dir.clone(),
+            SessionOptions {
+                disable_dht: false,
+                disable_dht_persistence: true,
+                enable_upnp_port_forwarding: true,
+                fastresume: false,
+                persistence: None,
+                listen_port_range: Some(6881..6889),
+                trackers,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("start live session");
+        session.ratelimits.set_upload_bps(None);
+        session.ratelimits.set_download_bps(None);
+
+        let magnet = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce";
+        let handle = match session
+            .add_torrent(
+                AddTorrent::from_url(magnet),
+                Some(AddTorrentOptions {
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .expect("add Big Buck Bunny")
+        {
+            AddTorrentResponse::Added(_, h) | AddTorrentResponse::AlreadyManaged(_, h) => h,
+            AddTorrentResponse::ListOnly(_) => panic!("unexpected list-only"),
+        };
+
+        println!(
+            "[BBB LIVE] started tcp_port={:?}, waiting for download + seeding...",
+            session.tcp_listen_port()
+        );
+        let started = Instant::now();
+        let mut seeded_at: Option<Instant> = None;
+        let mut max_uploaded: u64 = 0;
+        let mut max_live_peers_while_seeding: u32 = 0;
+
+        while started.elapsed() < Duration::from_secs(90) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let list = Client::collect_session_torrents(&session);
+            if let Some(info) = list.first() {
+                if info.is_seeding && seeded_at.is_none() {
+                    seeded_at = Some(Instant::now());
+                    println!(
+                        "[BBB LIVE] 100% downloaded in {:.1}s — now SEEDING!",
+                        started.elapsed().as_secs_f64()
+                    );
+                }
+                if info.is_seeding {
+                    max_live_peers_while_seeding =
+                        max_live_peers_while_seeding.max(info.peers_connected);
+                }
+                max_uploaded = max_uploaded.max(info.uploaded_bytes);
+                println!(
+                    "[BBB LIVE t={:>2}s] prog={:>5.1}% seeding={} live_peers={} seen={} dl={:.2}MB/s ul={:.4}MB/s uploaded={}B",
+                    started.elapsed().as_secs(),
+                    info.progress,
+                    info.is_seeding,
+                    info.peers_connected,
+                    info.peers_seen,
+                    info.download_speed_mbps,
+                    info.upload_speed_mbps,
+                    info.uploaded_bytes,
+                );
+                if let Some(s_at) = seeded_at {
+                    if (max_uploaded >= 256 * 1024 && s_at.elapsed() >= Duration::from_secs(12))
+                        || s_at.elapsed() >= Duration::from_secs(45)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        println!(
+            "[BBB LIVE SUMMARY] max_uploaded={}B max_live_peers_while_seeding={}",
+            max_uploaded, max_live_peers_while_seeding
+        );
+        let _ = handle;
+        session.stop().await;
         let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

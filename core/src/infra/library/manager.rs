@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 use crate::db::repositories::{library as lib_repo, progress as prog_repo};
 use crate::infra::profiles::ProfileManager;
 
+use super::anilist_sync::{self, OutboxPayload};
 use super::backup::{
     self, BackupConfigResponse, BackupRunResult, ExportFormat, ImportAnilistRequest,
     ImportFileRequest, ImportReport, UpdateBackupConfigRequest,
@@ -424,6 +425,7 @@ impl LibraryManager {
 
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
         tx.commit().await?;
+        self.enqueue_anilist_upsert(&profile_id, &saved).await;
         Ok(row_to_anime(saved))
     }
 
@@ -448,12 +450,19 @@ impl LibraryManager {
         patch: PatchLibraryEntryRequest,
     ) -> Result<Option<LibraryAnime>> {
         let profile_id = self.profile_id().await;
-        let mut tx = self.pool.begin().await?;
         let Some(mut row) =
             lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64).await?
         else {
             return Ok(None);
         };
+        let mut tx = self.pool.begin().await?;
+        let prev_status = row.status.clone();
+        let prev_progress = row.progress;
+        let prev_score = row.score;
+        let prev_rewatch = row.rewatch_count;
+        let prev_notes = row.notes.clone();
+        let prev_started = row.started_at;
+        let prev_completed = row.completed_at;
 
         let now = now_ms();
         let base = patch.base;
@@ -583,18 +592,29 @@ impl LibraryManager {
         row.updated_at = now;
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
         tx.commit().await?;
+
+        let list_fields_changed = saved.status != prev_status
+            || saved.progress != prev_progress
+            || ((saved.score * 10.0).round() as i64) != ((prev_score * 10.0).round() as i64)
+            || saved.rewatch_count != prev_rewatch
+            || saved.notes != prev_notes
+            || saved.started_at != prev_started
+            || saved.completed_at != prev_completed;
+        if list_fields_changed {
+            self.enqueue_anilist_upsert(&profile_id, &saved).await;
+        }
         Ok(Some(row_to_anime(saved)))
     }
 
     pub async fn increment_episode(&self, id: i32) -> Result<Option<LibraryAnime>> {
         let profile_id = self.profile_id().await;
         let now = now_ms();
-        let mut tx = self.pool.begin().await?;
         let Some(mut row) =
             lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64).await?
         else {
             return Ok(None);
         };
+        let mut tx = self.pool.begin().await?;
 
         let next_ep = match row.total_episodes.filter(|&v| v > 0) {
             Some(tot) => (row.progress + 1).min(tot),
@@ -637,12 +657,57 @@ impl LibraryManager {
             .await?;
         }
         tx.commit().await?;
+        self.enqueue_anilist_upsert(&profile_id, &saved).await;
         Ok(Some(row_to_anime(saved)))
     }
 
     pub async fn delete_anime(&self, id: i32) -> Result<bool> {
         let profile_id = self.profile_id().await;
-        lib_repo::delete_item(&self.pool, &profile_id, id as i64).await
+        let existing_aid = lib_repo::get_item_by_anilist_or_id(&self.pool, &profile_id, id as i64)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.anilist_id);
+        let deleted = lib_repo::delete_item(&self.pool, &profile_id, id as i64).await?;
+        if deleted {
+            if let Some(aid) = existing_aid.filter(|&v| v > 0) {
+                let _ = anilist_sync::enqueue_library_change(
+                    &self.pool,
+                    &profile_id,
+                    aid,
+                    "delete",
+                    None,
+                )
+                .await;
+            }
+        }
+        Ok(deleted)
+    }
+
+    async fn enqueue_anilist_upsert(
+        &self,
+        profile_id: &str,
+        saved: &lib_repo::LibraryEntryRow,
+    ) {
+        let Some(aid) = saved.anilist_id.filter(|&v| v > 0) else {
+            return;
+        };
+        let _ = anilist_sync::enqueue_library_change(
+            &self.pool,
+            profile_id,
+            aid,
+            "upsert",
+            Some(OutboxPayload {
+                status: saved.status.clone(),
+                progress: saved.progress,
+                score: saved.score,
+                rewatch_count: saved.rewatch_count,
+                notes: saved.notes.clone(),
+                started_at: saved.started_at,
+                completed_at: saved.completed_at,
+            }),
+        )
+        .await;
     }
 
     pub async fn delete_history_entry(&self, history_id: i64) -> Result<bool> {
@@ -703,10 +768,11 @@ impl LibraryManager {
             .map(|v| v as i64)
             .or_else(|| existing.as_ref().and_then(|r| r.total_episodes));
 
+        let implied_prior = (episode - 1).max(0);
         let new_progress = if threshold_reached {
             existing_progress.max(episode)
         } else {
-            existing_progress
+            existing_progress.max(implied_prior)
         };
 
         let existing_status = existing
@@ -802,6 +868,14 @@ impl LibraryManager {
         }
 
         tx.commit().await?;
+
+        // Local-first scrobble rule:
+        // Partial Continue Watching playback NEVER pushes to AniList before scrobble.
+        // Only AFTER an episode finishes and is scrobbled locally do we enqueue a debounced
+        // background push to AniList.
+        if threshold_reached && scrobbled {
+            self.enqueue_anilist_upsert(&profile_id, &saved).await;
+        }
 
         let status_out = saved.status.clone();
         let progress_out = saved.progress as i32;
@@ -1112,14 +1186,7 @@ mod tests {
             .connect_with(options)
             .await
             .unwrap();
-        sqlx::raw_sql(include_str!("../../../migrations/001_initial_schema.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::raw_sql(include_str!("../../../migrations/006_library_v2.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::db::run_migrations(&pool).await.unwrap();
         let profiles = ProfileManager::new_with_pool(pool.clone());
         profiles.initialize_or_default().await.unwrap();
         LibraryManager::new_with_pool(pool, profiles)
@@ -1286,5 +1353,198 @@ mod tests {
             .unwrap();
         assert_eq!(rewatch.progress, 2);
         assert_eq!(rewatch.status, "COMPLETED");
+    }
+
+    #[tokio::test]
+    async fn continue_watching_never_pushes_to_anilist_before_local_scrobble() {
+        let mgr = setup_manager().await;
+        let pool = mgr.pool.clone();
+        let profile_id = mgr.profile_id().await;
+        let now = now_ms();
+        sqlx::query(
+            "INSERT OR IGNORE INTO profiles (id, name, created_at, updated_at) VALUES (?, 'Principal', ?, ?)",
+        )
+        .bind(&profile_id)
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"
+            INSERT INTO profile_anilist_sync (
+                profile_id, anilist_username, anilist_user_id, access_token,
+                sync_direction, conflict_policy, enabled, interval_hours, merge_mode,
+                last_status, updated_at
+            )
+            VALUES (?, 'alice', 42, 'tok_secret', 'both', 'ask', 1, 24, 'merge', 'idle', ?)
+            "#,
+        )
+        .bind(&profile_id)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 1. Partial progress (Continue Watching at 30%) -> saves locally ONLY, 0 outbox items!
+        let partial = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 555,
+                mal_id: None,
+                title: "Dandadan".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(12),
+                source_id: None,
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: None,
+                current_time: Some(400.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(!partial.scrobbled);
+        assert_eq!(partial.progress, 0);
+        assert_eq!(
+            anilist_sync::get_sync_status(&pool, &profile_id)
+                .await
+                .unwrap()
+                .pending_push_count,
+            0,
+            "Continue Watching must NEVER enqueue to AniList outbox before scrobble"
+        );
+
+        // 2. Episode completes (>= 85%) -> scrobbles locally FIRST, then enqueues background push!
+        let finished = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 555,
+                mal_id: None,
+                title: "Dandadan".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(12),
+                source_id: None,
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: None,
+                current_time: Some(1300.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(finished.scrobbled);
+        assert_eq!(finished.progress, 1);
+        assert_eq!(
+            anilist_sync::get_sync_status(&pool, &profile_id)
+                .await
+                .unwrap()
+                .pending_push_count,
+            1,
+            "Completed episode must enqueue debounced background push after local scrobble"
+        );
+    }
+
+    #[tokio::test]
+    async fn starting_episode_4_marks_prior_3_watched_locally_and_patch_enqueues_dates_and_notes() {
+        let mgr = setup_manager().await;
+        let pool = mgr.pool.clone();
+        let profile_id = mgr.profile_id().await;
+        let now = now_ms();
+        sqlx::query(
+            "INSERT OR IGNORE INTO profiles (id, name, created_at, updated_at) VALUES (?, 'Principal', ?, ?)",
+        )
+        .bind(&profile_id)
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"
+            INSERT INTO profile_anilist_sync (
+                profile_id, anilist_username, anilist_user_id, access_token,
+                sync_direction, conflict_policy, enabled, interval_hours, merge_mode,
+                last_status, updated_at
+            )
+            VALUES (?, 'alice', 42, 'tok_secret', 'both', 'ask', 1, 24, 'merge', 'idle', ?)
+            "#,
+        )
+        .bind(&profile_id)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Start watching episode 4 (partial 10%) -> eps 1..3 marked watched locally, NO AniList push yet
+        let start_ep4 = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 777,
+                mal_id: None,
+                title: "Jujutsu Kaisen".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(24),
+                source_id: None,
+                source_episode: None,
+                episode_number: 4.0,
+                episode_title: None,
+                current_time: Some(120.0),
+                duration: Some(1440.0),
+                position_ms: None,
+                duration_ms: None,
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(!start_ep4.scrobbled);
+        assert_eq!(start_ep4.progress, 3);
+        assert_eq!(start_ep4.entry.episodes_watched, 3);
+        assert_eq!(start_ep4.entry.current_episode, 4);
+        assert_eq!(
+            anilist_sync::get_sync_status(&pool, &profile_id)
+                .await
+                .unwrap()
+                .pending_push_count,
+            0
+        );
+
+        // Patching notes, started_at and completed_at enqueues outbox with those fields
+        let start_ms = 1_704_067_200_000_i64;
+        let finish_ms = 1_706_745_600_000_i64;
+        let patched = mgr
+            .patch_entry(
+                777,
+                PatchLibraryEntryRequest {
+                    notes: Some("Muito bom".to_string()),
+                    started_at: Some(Some(start_ms)),
+                    completed_at: Some(Some(finish_ms)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(patched.notes.as_deref(), Some("Muito bom"));
+        assert_eq!(patched.started_at, Some(start_ms));
+        assert_eq!(patched.completed_at, Some(finish_ms));
+
+        let payload_raw: String = sqlx::query_scalar(
+            "SELECT payload_json FROM profile_anilist_outbox WHERE profile_id = ? AND anilist_id = 777",
+        )
+        .bind(&profile_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let payload: OutboxPayload = serde_json::from_str(&payload_raw).unwrap();
+        assert_eq!(payload.notes.as_deref(), Some("Muito bom"));
+        assert_eq!(payload.started_at, Some(start_ms));
+        assert_eq!(payload.completed_at, Some(finish_ms));
     }
 }

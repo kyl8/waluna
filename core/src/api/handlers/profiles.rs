@@ -14,7 +14,10 @@ use crate::{
     error::{AppError, AppResult},
     infra::{
         external::{fanarttv::FanartTvClient, tmdb::TmdbClient},
-        library::anilist_sync::{self, UpsertAnilistSyncRequest},
+        library::anilist_sync::{
+            self, ConnectAnilistAuthRequest, ResolveConflictsRequest, SaveAnilistClientIdRequest,
+            UpsertAnilistSyncRequest,
+        },
         profiles::{
             analytics::{
                 self, AddCollectionItemRequest, CreateCollectionRequest,
@@ -153,7 +156,7 @@ pub fn profiles_router(
             "/:id/collections/:cid/reorder",
             put(reorder_profile_collection_items),
         )
-        // Periodic AniList sync
+        // Periodic & Bidirectional AniList sync
         .route(
             "/:id/anilist-sync",
             get(get_profile_anilist_sync)
@@ -161,6 +164,22 @@ pub fn profiles_router(
                 .delete(delete_profile_anilist_sync),
         )
         .route("/:id/anilist-sync/run", post(run_profile_anilist_sync))
+        .route(
+            "/:id/anilist-sync/auth",
+            post(connect_profile_anilist_auth).delete(disconnect_profile_anilist_auth),
+        )
+        .route(
+            "/:id/anilist-sync/client-id",
+            put(save_profile_anilist_client_id),
+        )
+        .route(
+            "/:id/anilist-sync/conflicts",
+            get(list_profile_anilist_conflicts),
+        )
+        .route(
+            "/:id/anilist-sync/conflicts/resolve",
+            post(resolve_profile_anilist_conflicts),
+        )
         .with_state(state)
 }
 
@@ -861,4 +880,75 @@ async fn delete_profile_anilist_sync(
         .await
         .map_err(|err| AppError::Internal(err.to_string()))?;
     Ok(Json(json!({ "ok": true, "deleted": deleted })))
+}
+
+async fn connect_profile_anilist_auth(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+    Json(payload): Json<ConnectAnilistAuthRequest>,
+) -> AppResult<impl IntoResponse> {
+    let _ = state
+        .manager
+        .get_profile_or_err(&id)
+        .await
+        .map_err(|err| AppError::NotFound(err.to_string()))?;
+    let status = anilist_sync::connect_anilist_auth(state.manager.pool(), &id, payload)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "data": status })))
+}
+
+async fn disconnect_profile_anilist_auth(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    let _ = state
+        .manager
+        .get_profile_or_err(&id)
+        .await
+        .map_err(|err| AppError::NotFound(err.to_string()))?;
+    let status = anilist_sync::disconnect_anilist_auth(state.manager.pool(), &id)
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "data": status })))
+}
+
+async fn save_profile_anilist_client_id(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+    Json(payload): Json<SaveAnilistClientIdRequest>,
+) -> AppResult<impl IntoResponse> {
+    let _ = anilist_sync::save_oauth_client_id(state.manager.pool(), &payload.client_id)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    let status = anilist_sync::get_sync_status(state.manager.pool(), &id)
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "data": status })))
+}
+
+async fn list_profile_anilist_conflicts(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    let conflicts = anilist_sync::list_conflicts(state.manager.pool(), &id)
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "data": conflicts })))
+}
+
+async fn resolve_profile_anilist_conflicts(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+    Json(payload): Json<ResolveConflictsRequest>,
+) -> AppResult<impl IntoResponse> {
+    let _ = state
+        .manager
+        .get_profile_or_err(&id)
+        .await
+        .map_err(|err| AppError::NotFound(err.to_string()))?;
+    let res = anilist_sync::resolve_conflicts(state.manager.pool(), &id, payload)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "data": res })))
 }

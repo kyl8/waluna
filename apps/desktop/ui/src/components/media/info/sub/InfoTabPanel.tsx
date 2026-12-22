@@ -1,3 +1,4 @@
+import type { LibraryAnime } from "@/server/library";
 import type { InfoAnime, InfoEpisode, InfoTab } from "../types/info.types";
 import { EpisodesTab } from "./EpisodesTab";
 import { MoreLikeThisSection } from "./MoreLikeThisSection";
@@ -10,6 +11,7 @@ interface InfoTabPanelProps {
 	episodes: InfoEpisode[];
 	getThumbnail: (epNumber: number) => Promise<string | null>;
 	itemsPerPage: string;
+	libraryEntry?: LibraryAnime | null;
 	loadingEpisodes: boolean;
 	selectedSeason: number;
 	sortOrder: "oldest" | "newest";
@@ -24,6 +26,7 @@ export function InfoTabPanel({
 	episodes,
 	getThumbnail,
 	itemsPerPage,
+	libraryEntry,
 	loadingEpisodes,
 	selectedSeason,
 	sortOrder,
@@ -38,6 +41,7 @@ export function InfoTabPanel({
 		<EpisodesTab
 			episodes={episodes}
 			loading={loadingEpisodes}
+			libraryEntry={libraryEntry}
 			selectedSeason={selectedSeason}
 			getThumbnail={getThumbnail}
 			onPlay={onPlay}

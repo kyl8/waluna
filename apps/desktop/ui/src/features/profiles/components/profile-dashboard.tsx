@@ -25,6 +25,10 @@ import {
 	ProfileAvatarView,
 	resolveProfileMediaUrl,
 } from "./profile-avatar-view";
+import {
+	getProfileMediaImageStyle,
+	parseProfileMediaFraming,
+} from "../utils/profile-media-framing";
 import { ProfileOverviewTab } from "./profile-overview-tab";
 import {
 	ProfileBadgesTab,
@@ -81,7 +85,15 @@ export function ProfileDashboard({
 		useResolvedProfileFavorites(favoriteIds);
 
 	const accent = profile.accentColor || "oklch(0.72 0.14 252)";
-	const bannerUrl = resolveProfileMediaUrl(profile.banner);
+	const parsedBanner = useMemo(
+		() => parseProfileMediaFraming(profile.banner),
+		[profile.banner],
+	);
+	const bannerUrl = resolveProfileMediaUrl(parsedBanner.url);
+	const bannerFramingStyle = useMemo(
+		() => getProfileMediaImageStyle(parsedBanner.framing),
+		[parsedBanner.framing],
+	);
 	const bannerImgRef = useRef<HTMLImageElement | null>(null);
 	const [bannerLoaded, setBannerLoaded] = useState(() =>
 		isProfileBannerLoaded(bannerUrl),
@@ -161,6 +173,7 @@ export function ProfileDashboard({
 							setBannerLoaded(true);
 						}}
 						style={{
+							...bannerFramingStyle,
 							WebkitMaskImage:
 								"linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0) 92%)",
 							maskImage:
@@ -197,7 +210,7 @@ export function ProfileDashboard({
 							{profile.name}
 						</h1>
 
-						{/* AniList Sync Indicator (AL + white check or X -> /library?transfer=1) */}
+						{/* AniList Sync Indicator (AL + direction/status + conflict alert -> /library?transfer=1) */}
 						<button
 							type="button"
 							onClick={() =>
@@ -208,23 +221,43 @@ export function ProfileDashboard({
 							}
 							title={
 								anilistSync?.linked
-									? `AniList sincronizado (${anilistSync.anilistUsername})`
+									? anilistSync.lastStatus === "auth_expired"
+										? "Token do AniList expirado — clique para reconectar"
+										: (anilistSync.pendingConflictCount ?? 0) > 0
+											? `${anilistSync.pendingConflictCount} conflitos pendentes no AniList`
+											: `AniList (${anilistSync.anilistUsername})`
 									: "Conectar AniList na Biblioteca"
 							}
-							className="inline-flex h-7 shrink-0 transform-gpu items-center justify-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
+							className="relative inline-flex h-7 shrink-0 transform-gpu items-center justify-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
 						>
 							<AniListIcon className="size-3.5 text-zinc-200" />
 							{anilistSync?.linked ? (
-								<Check
-									className="size-3 text-white"
-									strokeWidth={2.5}
-								/>
+								anilistSync.syncDirection === "both" ? (
+									<span className="font-mono text-[11px] font-semibold text-white">
+										⇄
+									</span>
+								) : anilistSync.syncDirection === "push" ? (
+									<span className="font-mono text-[11px] font-semibold text-white">
+										↑
+									</span>
+								) : anilistSync.syncDirection === "pull" ? (
+									<span className="font-mono text-[11px] font-semibold text-white">
+										↓
+									</span>
+								) : (
+									<Check className="size-3 text-zinc-400" strokeWidth={2.5} />
+								)
 							) : (
-								<X
-									className="size-3 text-zinc-500"
-									strokeWidth={2.5}
-								/>
+								<X className="size-3 text-zinc-500" strokeWidth={2.5} />
 							)}
+							{anilistSync?.linked &&
+								((anilistSync.pendingConflictCount ?? 0) > 0 ||
+									anilistSync.lastStatus === "auth_expired") && (
+									<span
+										aria-hidden="true"
+										className="size-1.5 rounded-full bg-amber-400"
+									/>
+								)}
 						</button>
 					</div>
 

@@ -1,4 +1,5 @@
 import {
+	FileText,
 	type LucideIcon,
 	Pause,
 	Play,
@@ -6,13 +7,14 @@ import {
 	Trash2,
 	Users,
 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 
 interface TorrentCardActionsProps {
 	torrentId: string;
 	torrentName: string;
 	finished: boolean;
+	isSeeding: boolean;
 	paused: boolean;
 	isMultiFile: boolean;
 	defaultFileIndex: number;
@@ -26,12 +28,24 @@ interface TorrentCardActionsProps {
 	) => void | Promise<void>;
 	onDelete?: (id: string) => void;
 	onViewPeers?: (id: string, name: string) => void;
+	onViewFiles?: (id: string, name: string) => void;
 	onPickFile: () => void;
 }
 
 export function TorrentCardActions(props: TorrentCardActionsProps) {
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	// Seeding/finished torrents open the dedicated seeding-ratio warning modal
+	// instead of inline double-click confirm.
+	const delegatesConfirmToModal = props.isSeeding || props.finished;
+
+	useEffect(() => {
+		if (!confirmDelete) return;
+		const timer = window.setTimeout(() => setConfirmDelete(false), 3000);
+		return () => window.clearTimeout(timer);
+	}, [confirmDelete]);
+
 	return (
-		<div className="mt-auto grid grid-cols-2 gap-2 border-t border-zinc-800/60 pt-3 sm:flex sm:flex-row sm:flex-wrap sm:items-center">
+		<div className="mt-auto flex items-center gap-1.5 pt-2">
 			{props.canWatchDirect && (
 				<ActionButton
 					kind="primary"
@@ -55,19 +69,20 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 			{props.paused
 				? props.onResume && (
 						<ActionButton
-							kind="outline"
+							kind="subtle"
 							onClick={(event) => {
 								event.stopPropagation();
 								props.onResume?.(props.torrentId);
 							}}
 							icon={RotateCcw}
 						>
-							Retomar
+							{props.finished ? "Seedar" : "Retomar"}
 						</ActionButton>
 					)
 				: props.onPause && (
 						<ActionButton
-							kind="outline"
+							kind="subtle"
+							title={props.isSeeding ? "Pausar seeding" : "Pausar download"}
 							onClick={(event) => {
 								event.stopPropagation();
 								props.onPause?.(props.torrentId);
@@ -77,35 +92,91 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 							Pausar
 						</ActionButton>
 					)}
-			{props.onViewPeers && (
-				<ActionButton
-					kind="outline"
-					title="Ver Peers"
-					onClick={(event) => {
-						event.stopPropagation();
-						props.onViewPeers?.(props.torrentId, props.torrentName);
-					}}
-					icon={Users}
-				>
-					Peers
-				</ActionButton>
-			)}
-			<div className="hidden sm:block sm:flex-1" />
-			{props.onDelete && (
-				<Button
-					size="sm"
-					variant="ghost"
-					className="h-8 w-full rounded-md p-0 text-zinc-400 hover:bg-red-400/10 hover:text-red-300 sm:h-7 sm:w-7"
-					onClick={(event) => {
-						event.stopPropagation();
-						props.onDelete?.(props.torrentId);
-					}}
-					title="Excluir torrent e arquivos"
-				>
-					<Trash2 className="h-3.5 w-3.5" />
-				</Button>
-			)}
+
+			<div className="flex-1" />
+
+			<div className="flex shrink-0 items-center gap-1">
+				{props.onViewFiles && (
+					<IconActionButton
+						title="Ver arquivos"
+						ariaLabel="Ver arquivos"
+						icon={FileText}
+						onClick={(event) => {
+							event.stopPropagation();
+							props.onViewFiles?.(props.torrentId, props.torrentName);
+						}}
+					/>
+				)}
+				{props.onViewPeers && (
+					<IconActionButton
+						title="Ver peers"
+						ariaLabel="Ver peers"
+						icon={Users}
+						onClick={(event) => {
+							event.stopPropagation();
+							props.onViewPeers?.(props.torrentId, props.torrentName);
+						}}
+					/>
+				)}
+				{props.onDelete && (
+					<button
+						type="button"
+						onClick={(event) => {
+							event.stopPropagation();
+							if (delegatesConfirmToModal) {
+								props.onDelete?.(props.torrentId);
+								return;
+							}
+							if (!confirmDelete) {
+								setConfirmDelete(true);
+								return;
+							}
+							setConfirmDelete(false);
+							props.onDelete?.(props.torrentId);
+						}}
+						title={
+							confirmDelete
+								? "Clique novamente para excluir"
+								: "Excluir torrent e arquivos"
+						}
+						aria-label="Excluir torrent"
+						className={cn(
+							"inline-flex h-8 transform-gpu items-center justify-center gap-1.5 rounded-lg text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95]",
+							confirmDelete
+								? "bg-red-500/20 px-2.5 text-red-200 hover:bg-red-500/30"
+								: "size-8 bg-white/[0.04] text-zinc-500 hover:bg-red-500/12 hover:text-red-300",
+						)}
+					>
+						<Trash2 className="size-3.5" />
+						{confirmDelete && <span>Confirmar</span>}
+					</button>
+				)}
+			</div>
 		</div>
+	);
+}
+
+function IconActionButton({
+	icon: Icon,
+	title,
+	ariaLabel,
+	onClick,
+}: {
+	icon: LucideIcon;
+	title: string;
+	ariaLabel: string;
+	onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+	return (
+		<button
+			type="button"
+			title={title}
+			aria-label={ariaLabel}
+			onClick={onClick}
+			className="inline-flex size-8 transform-gpu items-center justify-center rounded-lg bg-white/[0.04] text-zinc-400 transition-[background-color,color,transform] duration-150 ease-out hover:bg-white/[0.09] hover:text-zinc-100 active:scale-[0.95]"
+		>
+			<Icon className="size-3.5" />
+		</button>
 	);
 }
 
@@ -116,26 +187,26 @@ function ActionButton({
 	onClick,
 	title,
 }: {
-	kind: "primary" | "outline";
+	kind: "primary" | "subtle";
 	icon: LucideIcon;
 	children: ReactNode;
 	onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 	title?: string;
 }) {
-	const className =
-		kind === "primary"
-			? "h-8 w-full justify-center gap-1 rounded-md bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 shadow-sm hover:bg-zinc-200 sm:h-7 sm:w-auto"
-			: "h-8 w-full justify-center gap-1 rounded-md border-zinc-800/60 bg-zinc-950 px-2.5 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800/60 hover:text-zinc-100 sm:h-7 sm:w-auto";
 	return (
-		<Button
-			size="sm"
-			variant={kind === "primary" ? "default" : "outline"}
-			className={className}
-			onClick={onClick}
+		<button
+			type="button"
 			title={title}
+			onClick={onClick}
+			className={cn(
+				"inline-flex h-8 transform-gpu items-center justify-center gap-1.5 rounded-lg px-3 text-[11.5px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96]",
+				kind === "primary"
+					? "bg-zinc-200 font-semibold text-zinc-950 hover:bg-zinc-100"
+					: "bg-white/[0.05] font-medium text-zinc-300 hover:bg-white/[0.1] hover:text-white",
+			)}
 		>
-			<Icon className="h-3 w-3" />
-			{children}
-		</Button>
+			<Icon className="size-3.5" />
+			<span>{children}</span>
+		</button>
 	);
 }

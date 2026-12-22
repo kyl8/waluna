@@ -53,6 +53,10 @@ import {
 	type ProfileImageEditorKind,
 	ProfileImageEditorModal,
 } from "./profile-image-editor-modal";
+import {
+	getProfileMediaImageStyle,
+	parseProfileMediaFraming,
+} from "../utils/profile-media-framing";
 import { ProfilePackProgressBar } from "./profile-pack-progress-bar";
 import { useProfilePickerKeyboard } from "./profile-picker-dialog";
 import {
@@ -114,6 +118,7 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 		openBannerPicker,
 		cancelBannerPicker,
 		applyBannerPicker,
+		applyMediaFraming,
 		applyCustomAvatar,
 		saveDraft,
 		cancelEditing,
@@ -138,7 +143,14 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					onSwitchProfile={() => setViewMode("switch")}
 				/>
 			) : (
-				<div className="profile-screen-enter relative flex min-h-dvh items-center justify-center overflow-y-auto bg-zinc-950 px-5 pt-20 pb-24 text-zinc-100 sm:px-8">
+				<div
+					className={cn(
+						"profile-screen-enter relative flex items-center justify-center bg-zinc-950 px-5 text-zinc-100 sm:px-8",
+						isStartup
+							? "min-h-dvh py-12"
+							: "min-h-[calc(100dvh-var(--waluna-nav-space,5rem))] py-12",
+					)}
+				>
 					{activatingProfileId && (
 						<div className="profile-selection-dim pointer-events-none fixed inset-0 z-20 bg-black/75" />
 					)}
@@ -236,6 +248,7 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					onCustomAvatarChange={setCustomAvatarUrl}
 					onApplyCustomAvatar={applyCustomAvatar}
 					onUploadMedia={uploadMediaFile}
+					onApplyFraming={applyMediaFraming}
 					onSavePin={saveProfilePin}
 					onRemovePin={removeProfilePin}
 					onOpenAvatarPicker={openAvatarPicker}
@@ -270,8 +283,8 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					onSelect={selectAvatarPicker}
 					onCancel={cancelAvatarPicker}
 					onSave={applyAvatarPicker}
-					onApplyEditedFile={(file) => {
-						uploadMediaFile("avatar", file);
+					onApplyFramedUrl={(nextValue) => {
+						applyMediaFraming("avatar", nextValue);
 						cancelAvatarPicker();
 					}}
 				/>
@@ -285,7 +298,6 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					currentBanner={draftBanner}
 					onCancel={cancelBannerPicker}
 					onSelect={applyBannerPicker}
-					onApplyEditedFile={(file) => uploadMediaFile("banner", file)}
 				/>
 			)}
 		</>
@@ -428,6 +440,7 @@ function ProfileEditorModal({
 	onCustomAvatarChange,
 	onApplyCustomAvatar,
 	onUploadMedia,
+	onApplyFraming,
 	onSavePin,
 	onRemovePin,
 	onOpenAvatarPicker,
@@ -455,6 +468,7 @@ function ProfileEditorModal({
 	onCustomAvatarChange: (value: string) => void;
 	onApplyCustomAvatar: () => void;
 	onUploadMedia: (kind: "avatar" | "banner", file: File) => void;
+	onApplyFraming: (kind: "avatar" | "banner", nextValue: string) => void;
 	onSavePin: (pin: string, currentPin?: string) => Promise<boolean>;
 	onRemovePin: (currentPin?: string) => Promise<boolean>;
 	onOpenAvatarPicker: () => void;
@@ -474,14 +488,24 @@ function ProfileEditorModal({
 	const avatarFileRef = useRef<HTMLInputElement>(null);
 	const bannerFileRef = useRef<HTMLInputElement>(null);
 	const isNew = !editingProfile;
-	const resolvedBanner = resolveProfileMediaUrl(draftBanner);
+	const parsedBanner = parseProfileMediaFraming(draftBanner);
+	const resolvedBanner = resolveProfileMediaUrl(parsedBanner.url);
+	const bannerPreviewStyle = getProfileMediaImageStyle(parsedBanner.framing);
 
 	useEffect(() => {
+		const prevBody = document.body.style.overflow;
+		const prevHtml = document.documentElement.style.overflow;
+		document.body.style.overflow = "hidden";
+		document.documentElement.style.overflow = "hidden";
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape" && !pickerOpen) onCancel();
 		};
 		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+			document.body.style.overflow = prevBody;
+			document.documentElement.style.overflow = prevHtml;
+		};
 	}, [onCancel, pickerOpen]);
 
 	if (typeof document === "undefined") return null;
@@ -523,7 +547,8 @@ function ProfileEditorModal({
 									<img
 										src={resolvedBanner}
 										alt=""
-										className="size-full object-cover opacity-70"
+										style={bannerPreviewStyle}
+										className="size-full transform-gpu object-cover opacity-70"
 									/>
 								) : (
 									<div
@@ -829,25 +854,17 @@ function ProfileEditorModal({
 			{imageEditorKind && (
 				<ProfileImageEditorModal
 					kind={imageEditorKind}
-					src={
+					rawValue={imageEditorKind === "banner" ? draftBanner : draftAvatar}
+					displaySrc={
 						imageEditorKind === "banner"
 							? resolvedBanner || ""
 							: resolveProfileMediaUrl(draftAvatar) || draftAvatar
 					}
 					onCancel={() => setImageEditorKind(null)}
-					onApply={(dataUrl) => {
+					onApply={(nextValue) => {
 						const targetKind = imageEditorKind;
 						setImageEditorKind(null);
-						// Convert base64 data URL into a File and reuse the standard upload pipeline
-						fetch(dataUrl)
-							.then((r) => r.blob())
-							.then((blob) => {
-								const file = new File([blob], `${targetKind}.png`, {
-									type: "image/png",
-								});
-								onUploadMedia(targetKind, file);
-							})
-							.catch(() => undefined);
+						onApplyFraming(targetKind, nextValue);
 					}}
 				/>
 			)}
@@ -926,14 +943,14 @@ function AvatarPickerOverlay({
 	onSelect,
 	onCancel,
 	onSave,
-	onApplyEditedFile,
+	onApplyFramedUrl,
 }: {
 	profileName: string;
 	selection: AvatarPickerSelection;
 	onSelect: (selection: AvatarPickerSelection) => void;
 	onCancel: () => void;
 	onSave: () => void;
-	onApplyEditedFile: (file: File) => void;
+	onApplyFramedUrl: (nextValue: string) => void;
 }) {
 	const [tab, setTab] = useState<"packs" | "search">("packs");
 	const [search, setSearch] = useState("");
@@ -1173,11 +1190,7 @@ function AvatarPickerOverlay({
 					{selection.avatar && !selection.avatar.startsWith("waluna://avatar/") && (
 						<button
 							type="button"
-							onClick={() =>
-								setEditingUrl(
-									resolveProfileMediaUrl(selection.avatar) || selection.avatar,
-								)
-							}
+							onClick={() => setEditingUrl(selection.avatar)}
 							title="Ajustar foto"
 							aria-label="Ajustar foto"
 							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
@@ -1305,19 +1318,12 @@ function AvatarPickerOverlay({
 			{editingUrl && (
 				<ProfileImageEditorModal
 					kind="avatar"
-					src={editingUrl}
+					rawValue={editingUrl}
+					displaySrc={resolveProfileMediaUrl(editingUrl) || editingUrl}
 					onCancel={() => setEditingUrl(null)}
-					onApply={(dataUrl) => {
+					onApply={(nextValue) => {
 						setEditingUrl(null);
-						fetch(dataUrl)
-							.then((r) => r.blob())
-							.then((blob) => {
-								const file = new File([blob], "avatar.png", {
-									type: "image/png",
-								});
-								onApplyEditedFile(file);
-							})
-							.catch(() => undefined);
+						onApplyFramedUrl(nextValue);
 					}}
 				/>
 			)}

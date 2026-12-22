@@ -72,8 +72,83 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     ))
     .execute(pool)
     .await?;
+    migrate_anilist_sync_v2(pool).await?;
+    sqlx::raw_sql(include_str!(
+        "../../migrations/009_anilist_sync_bidirectional.sql"
+    ))
+    .execute(pool)
+    .await?;
     migrate_global_trackers_to_default_profile(pool).await?;
     migrate_legacy_library_to_v2(pool).await?;
+    Ok(())
+}
+
+/// Upgrades `profile_anilist_sync` (relaxing CHECK constraints + adding OAuth token,
+/// sync_direction and conflict_policy) and adds pulled/pushed columns to logs idempotently.
+pub(crate) async fn migrate_anilist_sync_v2(pool: &SqlitePool) -> Result<()> {
+    let has_sync_direction: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('profile_anilist_sync') WHERE name = 'sync_direction'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+
+    if has_sync_direction == 0 {
+        let mut tx = pool.begin().await?;
+        for stmt in [
+            r#"
+            CREATE TABLE profile_anilist_sync_v2 (
+                profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+                anilist_username TEXT NOT NULL,
+                anilist_user_id INTEGER,
+                anilist_avatar_url TEXT,
+                anilist_site_url TEXT,
+                access_token TEXT,
+                token_expires_at INTEGER,
+                sync_direction TEXT NOT NULL DEFAULT 'pull' CHECK(sync_direction IN ('none', 'pull', 'push', 'both')),
+                conflict_policy TEXT NOT NULL DEFAULT 'ask' CHECK(conflict_policy IN ('ask', 'newest_wins', 'waluna_wins', 'anilist_wins', 'highest_progress')),
+                enabled INTEGER NOT NULL DEFAULT 1,
+                interval_hours INTEGER NOT NULL DEFAULT 24,
+                merge_mode TEXT NOT NULL DEFAULT 'merge' CHECK(merge_mode IN ('merge', 'overwrite')),
+                last_synced_at INTEGER,
+                next_sync_at INTEGER,
+                last_status TEXT NOT NULL DEFAULT 'idle' CHECK(last_status IN ('idle', 'syncing', 'ok', 'error', 'rate_limited', 'auth_expired')),
+                last_error TEXT,
+                last_summary_json TEXT,
+                updated_at INTEGER NOT NULL
+            )
+            "#,
+            r#"
+            INSERT INTO profile_anilist_sync_v2 (
+                profile_id, anilist_username, anilist_user_id, anilist_avatar_url, anilist_site_url,
+                access_token, token_expires_at, sync_direction, conflict_policy,
+                enabled, interval_hours, merge_mode, last_synced_at, next_sync_at,
+                last_status, last_error, last_summary_json, updated_at
+            )
+            SELECT
+                profile_id, anilist_username, anilist_user_id, anilist_avatar_url, anilist_site_url,
+                NULL, NULL,
+                CASE WHEN enabled = 1 THEN 'pull' ELSE 'none' END,
+                'ask',
+                enabled, interval_hours, merge_mode, last_synced_at, next_sync_at,
+                last_status, last_error, last_summary_json, updated_at
+            FROM profile_anilist_sync
+            "#,
+            "DROP TABLE profile_anilist_sync",
+            "ALTER TABLE profile_anilist_sync_v2 RENAME TO profile_anilist_sync",
+        ] {
+            sqlx::query(stmt).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+
+    for alter_log in [
+        "ALTER TABLE profile_anilist_sync_logs ADD COLUMN pulled INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE profile_anilist_sync_logs ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0",
+    ] {
+        let _ = sqlx::query(alter_log).execute(pool).await;
+    }
+
     Ok(())
 }
 

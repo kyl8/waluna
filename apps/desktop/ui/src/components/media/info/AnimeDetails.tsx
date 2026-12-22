@@ -250,6 +250,7 @@ export function AnimeDetails({
 						episodes={episodes}
 						getThumbnail={getThumbnail}
 						itemsPerPage={itemsPerPage}
+						libraryEntry={library.libraryEntry}
 						loadingEpisodes={episodesLoading}
 						selectedSeason={selectedSeason}
 						sortOrder={sortOrder}

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use chrono::{NaiveDate, TimeZone, Utc};
+use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -178,6 +178,7 @@ pub struct AnilistUserSummary {
 #[derive(Debug)]
 pub enum AnilistFetchError {
     RateLimited { retry_after_secs: u64, message: String },
+    Unauthorized { message: String },
     Other(anyhow::Error),
 }
 
@@ -185,6 +186,7 @@ impl std::fmt::Display for AnilistFetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::RateLimited { message, .. } => write!(f, "{message}"),
+            Self::Unauthorized { message } => write!(f, "{message}"),
             Self::Other(err) => write!(f, "{err}"),
         }
     }
@@ -809,6 +811,62 @@ query ($userName: String!) {
 }
 "#;
 
+const ANILIST_VIEWER_QUERY: &str = r#"
+query {
+  Viewer {
+    id
+    name
+    siteUrl
+    avatar {
+      large
+      medium
+    }
+    bannerImage
+  }
+}
+"#;
+
+const ANILIST_SAVE_MEDIA_LIST_ENTRY_MUTATION: &str = r#"
+mutation ($mediaId: Int!, $status: MediaListStatus, $progress: Int, $scoreRaw: Int, $repeat: Int, $notes: String, $startedAt: FuzzyDateInput, $completedAt: FuzzyDateInput) {
+  SaveMediaListEntry(
+    mediaId: $mediaId
+    status: $status
+    progress: $progress
+    scoreRaw: $scoreRaw
+    repeat: $repeat
+    notes: $notes
+    startedAt: $startedAt
+    completedAt: $completedAt
+  ) {
+    id
+    mediaId
+    status
+    progress
+    score
+    notes
+    startedAt { year month day }
+    completedAt { year month day }
+    updatedAt
+  }
+}
+"#;
+
+const ANILIST_FIND_MEDIA_LIST_ENTRY_QUERY: &str = r#"
+query ($userId: Int!, $mediaId: Int!) {
+  MediaList(userId: $userId, mediaId: $mediaId) {
+    id
+  }
+}
+"#;
+
+const ANILIST_DELETE_MEDIA_LIST_ENTRY_MUTATION: &str = r#"
+mutation ($id: Int!) {
+  DeleteMediaListEntry(id: $id) {
+    deleted
+  }
+}
+"#;
+
 const ANILIST_FAVOURITES_PAGE_QUERY: &str = r#"
 query ($userName: String!, $page: Int!) {
   User(name: $userName) {
@@ -1150,6 +1208,288 @@ pub async fn fetch_anilist_user_list_for_sync(
     Ok((user, bundle))
 }
 
+pub fn waluna_status_to_anilist(status: &str) -> &'static str {
+    match status.trim().to_ascii_uppercase().as_str() {
+        "WATCHING" | "CURRENT" => "CURRENT",
+        "COMPLETED" => "COMPLETED",
+        "PAUSED" | "ON_HOLD" => "PAUSED",
+        "DROPPED" => "DROPPED",
+        "REPEATING" => "REPEATING",
+        _ => "PLANNING",
+    }
+}
+
+pub async fn fetch_anilist_viewer(
+    access_token: &str,
+) -> std::result::Result<AnilistUserSummary, AnilistFetchError> {
+    let token = access_token.trim();
+    if token.is_empty() {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Token OAuth do AniList obrigatório".to_string(),
+        });
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("Waluna/1.0")
+        .build()
+        .map_err(|e| AnilistFetchError::Other(e.into()))?;
+
+    let response = client
+        .post(ANILIST_GRAPHQL_URL)
+        .bearer_auth(token)
+        .json(&json!({ "query": ANILIST_VIEWER_QUERY }))
+        .send()
+        .await
+        .map_err(|e| {
+            AnilistFetchError::Other(anyhow!("Falha ao conectar na API do AniList: {e}"))
+        })?;
+
+    let status = response.status();
+    if status.as_u16() == 401 {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Token do AniList inválido ou expirado".to_string(),
+        });
+    }
+    if status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(response.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (tente novamente em {retry_after_secs}s)"),
+        });
+    }
+
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Resposta inválida da API do AniList: {e}")))?;
+
+    if !status.is_success() || payload.get("errors").is_some() {
+        let message = payload
+            .pointer("/errors/0/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Falha ao validar token do AniList");
+        if status.as_u16() == 401 || message.to_ascii_lowercase().contains("invalid token") {
+            return Err(AnilistFetchError::Unauthorized {
+                message: message.to_string(),
+            });
+        }
+        return Err(AnilistFetchError::Other(anyhow!("{message}")));
+    }
+
+    let Some(viewer) = payload.pointer("/data/Viewer") else {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Não foi possível obter a conta autenticada do AniList".to_string(),
+        });
+    };
+
+    let name = viewer
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AnilistFetchError::Other(anyhow!("Viewer sem nome no AniList")))?
+        .to_string();
+
+    Ok(AnilistUserSummary {
+        id: viewer.get("id").and_then(Value::as_i64),
+        site_url: viewer
+            .get("siteUrl")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| Some(format!("https://anilist.co/user/{name}"))),
+        name,
+        avatar_url: viewer
+            .pointer("/avatar/large")
+            .or_else(|| viewer.pointer("/avatar/medium"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        banner_url: viewer
+            .get("bannerImage")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+pub fn epoch_ms_to_anilist_fuzzy_date(epoch_ms: Option<i64>) -> Value {
+    if let Some(ms) = epoch_ms.filter(|&v| v > 0) {
+        if let Some(dt) = Utc.timestamp_millis_opt(ms).single() {
+            return json!({
+                "year": dt.year(),
+                "month": dt.month(),
+                "day": dt.day(),
+            });
+        }
+    }
+    json!({
+        "year": Value::Null,
+        "month": Value::Null,
+        "day": Value::Null,
+    })
+}
+
+pub fn epoch_ms_to_ymd(epoch_ms: Option<i64>) -> Option<(i32, u32, u32)> {
+    let ms = epoch_ms.filter(|&v| v > 0)?;
+    let dt = Utc.timestamp_millis_opt(ms).single()?;
+    Some((dt.year(), dt.month(), dt.day()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn save_anilist_media_list_entry(
+    access_token: &str,
+    media_id: i64,
+    status: &str,
+    progress: i64,
+    score: f64,
+    rewatch_count: i64,
+    notes: Option<&str>,
+    started_at: Option<i64>,
+    completed_at: Option<i64>,
+) -> std::result::Result<(), AnilistFetchError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("Waluna/1.0")
+        .build()
+        .map_err(|e| AnilistFetchError::Other(e.into()))?;
+
+    let score_raw = ((score.clamp(0.0, 10.0) * 10.0).round() as i64).clamp(0, 100);
+    let variables = json!({
+        "mediaId": media_id,
+        "status": waluna_status_to_anilist(status),
+        "progress": progress.max(0),
+        "scoreRaw": score_raw,
+        "repeat": rewatch_count.max(0),
+        "notes": notes.unwrap_or(""),
+        "startedAt": epoch_ms_to_anilist_fuzzy_date(started_at),
+        "completedAt": epoch_ms_to_anilist_fuzzy_date(completed_at),
+    });
+
+    let response = client
+        .post(ANILIST_GRAPHQL_URL)
+        .bearer_auth(access_token.trim())
+        .json(&json!({
+            "query": ANILIST_SAVE_MEDIA_LIST_ENTRY_MUTATION,
+            "variables": variables,
+        }))
+        .send()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Falha de rede ao enviar ao AniList: {e}")))?;
+
+    let http_status = response.status();
+    if http_status.as_u16() == 401 {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Token do AniList expirado ou inválido".to_string(),
+        });
+    }
+    if http_status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(response.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (tente novamente em {retry_after_secs}s)"),
+        });
+    }
+
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Resposta inválida do AniList: {e}")))?;
+
+    if !http_status.is_success() || payload.get("errors").is_some() {
+        let message = payload
+            .pointer("/errors/0/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Falha ao atualizar entrada no AniList");
+        if http_status.as_u16() == 401 || message.to_ascii_lowercase().contains("invalid token") {
+            return Err(AnilistFetchError::Unauthorized {
+                message: message.to_string(),
+            });
+        }
+        return Err(AnilistFetchError::Other(anyhow!("{message}")));
+    }
+
+    Ok(())
+}
+
+pub async fn delete_anilist_media_list_entry(
+    access_token: &str,
+    user_id: i64,
+    media_id: i64,
+) -> std::result::Result<(), AnilistFetchError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("Waluna/1.0")
+        .build()
+        .map_err(|e| AnilistFetchError::Other(e.into()))?;
+
+    // Look up entry id first
+    let lookup_res = client
+        .post(ANILIST_GRAPHQL_URL)
+        .bearer_auth(access_token.trim())
+        .json(&json!({
+            "query": ANILIST_FIND_MEDIA_LIST_ENTRY_QUERY,
+            "variables": { "userId": user_id, "mediaId": media_id },
+        }))
+        .send()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Falha de rede ao consultar AniList: {e}")))?;
+
+    let lookup_status = lookup_res.status();
+    if lookup_status.as_u16() == 401 {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Token do AniList expirado ou inválido".to_string(),
+        });
+    }
+    if lookup_status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(lookup_res.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (tente novamente em {retry_after_secs}s)"),
+        });
+    }
+    if lookup_status.as_u16() == 404 {
+        return Ok(());
+    }
+
+    let lookup_json: Value = lookup_res
+        .json()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Resposta inválida do AniList: {e}")))?;
+    let Some(entry_id) = lookup_json.pointer("/data/MediaList/id").and_then(Value::as_i64) else {
+        // Already absent on AniList
+        return Ok(());
+    };
+
+    let del_res = client
+        .post(ANILIST_GRAPHQL_URL)
+        .bearer_auth(access_token.trim())
+        .json(&json!({
+            "query": ANILIST_DELETE_MEDIA_LIST_ENTRY_MUTATION,
+            "variables": { "id": entry_id },
+        }))
+        .send()
+        .await
+        .map_err(|e| AnilistFetchError::Other(anyhow!("Falha de rede ao remover no AniList: {e}")))?;
+
+    let del_status = del_res.status();
+    if del_status.as_u16() == 401 {
+        return Err(AnilistFetchError::Unauthorized {
+            message: "Token do AniList expirado ou inválido".to_string(),
+        });
+    }
+    if del_status.as_u16() == 429 {
+        let retry_after_secs = parse_retry_after_secs(del_res.headers());
+        return Err(AnilistFetchError::RateLimited {
+            retry_after_secs,
+            message: format!("Limite da API do AniList atingido (tente novamente em {retry_after_secs}s)"),
+        });
+    }
+    if !del_status.is_success() {
+        return Err(AnilistFetchError::Other(anyhow!(
+            "Falha ao remover entrada do AniList (HTTP {})",
+            del_status.as_u16()
+        )));
+    }
+    Ok(())
+}
+
 fn status_display_label(status: &str) -> &'static str {
     match status {
         "WATCHING" => "Assistindo",
@@ -1396,8 +1736,14 @@ pub async fn apply_import_bundle(
                     item.score
                 };
                 let merged_rewatch = ex.rewatch_count.max(item.rewatch_count);
-                let merged_started = ex.started_at.or(item.started_at);
-                let merged_completed = if merged_status == "COMPLETED" {
+                let merged_started = if incoming_newer && item.started_at.is_some() {
+                    item.started_at
+                } else {
+                    ex.started_at.or(item.started_at)
+                };
+                let merged_completed = if incoming_newer && item.completed_at.is_some() {
+                    item.completed_at
+                } else if merged_status == "COMPLETED" {
                     ex.completed_at.or(item.completed_at).or(Some(now))
                 } else if incoming_newer {
                     item.completed_at
@@ -2078,6 +2424,23 @@ mod tests {
         assert_eq!(normalize_anilist_score(8.7, "POINT_10_DECIMAL"), 8.7);
         assert_eq!(normalize_anilist_score(9.0, "POINT_10"), 9.0);
         assert_eq!(normalize_anilist_score(0.0, "POINT_100"), 0.0);
+    }
+
+    #[test]
+    fn converts_epoch_ms_to_anilist_fuzzy_date() {
+        let dt = NaiveDate::from_ymd_opt(2025, 4, 18)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let ms = Utc.from_utc_datetime(&dt).timestamp_millis();
+        assert_eq!(
+            epoch_ms_to_anilist_fuzzy_date(Some(ms)),
+            json!({ "year": 2025, "month": 4, "day": 18 })
+        );
+        assert_eq!(
+            epoch_ms_to_anilist_fuzzy_date(None),
+            json!({ "year": null, "month": null, "day": null })
+        );
     }
 
     #[test]

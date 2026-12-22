@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod anilist_auth;
 mod source_auth;
 mod source_auth_pkce;
 mod source_browser;
@@ -1336,6 +1337,8 @@ fn main() {
             source_auth::waluna_focus_source_auth_window,
             source_auth::waluna_close_source_auth_window,
             source_auth::waluna_clear_source_auth_cookies,
+            anilist_auth::waluna_open_anilist_auth_window,
+            anilist_auth::waluna_close_anilist_auth_window,
             waluna_relaunch,
             waluna_open_external_url,
             setup_validate_path,

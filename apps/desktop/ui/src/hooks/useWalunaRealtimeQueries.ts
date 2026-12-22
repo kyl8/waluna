@@ -67,6 +67,7 @@ export function useWalunaRealtimeQueries() {
 				},
 			);
 			queryClient.removeQueries({ queryKey: ["torrent", "progress", id] });
+			void queryClient.invalidateQueries({ queryKey: ["torrent", "seed-list"] });
 		});
 		const stopSnapshot = walunaSocket.onType("state.snapshot", (message) => {
 			const payload = readObject(message.payload);

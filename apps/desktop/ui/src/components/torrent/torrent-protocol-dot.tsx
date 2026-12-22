@@ -7,22 +7,22 @@ interface TorrentProtocolDotProps {
 
 export function TorrentProtocolDot({ active, label }: TorrentProtocolDotProps) {
 	return (
-		<div className="flex min-w-0 items-center gap-2 rounded-xl border border-border/50 bg-muted/20 px-3 py-2">
+		<span
+			className={cn(
+				"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+				active
+					? "bg-white/[0.06] text-zinc-200"
+					: "bg-white/[0.02] text-zinc-600",
+			)}
+			title={label}
+		>
 			<span
 				className={cn(
-					"h-2.5 w-2.5 shrink-0 rounded-full",
-					active ? "bg-foreground" : "bg-muted-foreground/20",
+					"size-1.5 shrink-0 rounded-full",
+					active ? "bg-zinc-200" : "bg-zinc-700",
 				)}
 			/>
-			<span
-				className={cn(
-					"truncate text-[11px] font-semibold",
-					active ? "text-foreground" : "text-muted-foreground",
-				)}
-				title={label}
-			>
-				{label}
-			</span>
-		</div>
+			<span className="truncate">{label}</span>
+		</span>
 	);
 }

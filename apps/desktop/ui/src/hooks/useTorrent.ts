@@ -20,7 +20,9 @@ export function useSeedList() {
 	return useQuery<SeedListResponse>({
 		queryKey: ["torrent", "seed-list"],
 		queryFn: () => getSeedListFn(),
-		refetchInterval: 3000,
+		staleTime: 0,
+		refetchInterval: 1500,
+		refetchIntervalInBackground: false,
 	});
 }
 
@@ -66,7 +68,9 @@ export function useTorrentPeers(id: string | null) {
 		queryKey: ["torrent", "peers", id],
 		queryFn: () => getTorrentPeersFn({ data: id ?? "" }),
 		enabled: !!id,
-		refetchInterval: 3000,
+		staleTime: 0,
+		refetchInterval: 2000,
+		refetchIntervalInBackground: false,
 	});
 }
 

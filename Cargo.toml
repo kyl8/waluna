@@ -1,6 +1,6 @@
 [package]
 name = "waluna"
-version = "0.1.12"
+version = "0.1.13"
 description = "Waluna desktop and local Rust server"
 authors = ["Waluna"]
 edition = "2021"
@@ -114,3 +114,6 @@ lto = false
 codegen-units = 16
 panic = "unwind"
 strip = true
+
+[patch.crates-io]
+librqbit = { path = "core/vendor/librqbit" }

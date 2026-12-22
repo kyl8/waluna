@@ -1,10 +1,11 @@
 import type { LucideIcon } from "lucide-react";
-import { FileText, HardDrive, LayoutGrid, Users } from "lucide-react";
+import { FileText, HardDrive, Users } from "lucide-react";
 
-export type WorkspaceSection = "overview" | "torrents" | "peers" | "files";
+export type WorkspaceSection = "torrents" | "files" | "peers";
 
 export interface TorrentWorkspaceProps {
 	onSelectTorrent?: (id: string) => void;
+	onOpenMagnet?: () => void;
 }
 
 export const SECTION_META: Array<{
@@ -12,8 +13,7 @@ export const SECTION_META: Array<{
 	label: string;
 	icon: LucideIcon;
 }> = [
-	{ id: "overview", label: "Resumo", icon: LayoutGrid },
 	{ id: "torrents", label: "Torrents", icon: HardDrive },
-	{ id: "peers", label: "Peers", icon: Users },
 	{ id: "files", label: "Arquivos", icon: FileText },
+	{ id: "peers", label: "Peers", icon: Users },
 ];

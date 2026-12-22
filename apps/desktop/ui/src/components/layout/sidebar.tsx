@@ -206,6 +206,13 @@ export function BottomBar() {
 										to="/profiles"
 										onMouseEnter={prefetchProfileChunk}
 										onFocus={prefetchProfileChunk}
+										onClick={() =>
+											window.dispatchEvent(
+												new CustomEvent("waluna:profiles-view", {
+													detail: "profile",
+												}),
+											)
+										}
 										aria-current={
 											isActivePath(currentPath, "/profiles")
 												? "page"
@@ -246,7 +253,11 @@ export function BottomBar() {
 										}
 										title={
 											anilistSync?.linked
-												? `AniList sincronizado (${anilistSync.anilistUsername})`
+												? anilistSync.lastStatus === "auth_expired"
+													? "Token do AniList expirado — clique para reconectar"
+													: (anilistSync.pendingConflictCount ?? 0) > 0
+														? `${anilistSync.pendingConflictCount} conflitos pendentes no AniList`
+														: `AniList (${anilistSync.anilistUsername})`
 												: "Sincronizar com AniList na biblioteca"
 										}
 										aria-label={
@@ -254,14 +265,36 @@ export function BottomBar() {
 												? "AniList sincronizado"
 												: "Sincronizar com AniList"
 										}
-										className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-white/[0.03] px-2 text-zinc-300 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"
+										className="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-white/[0.03] px-2 text-zinc-300 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"
 									>
 										<AniListMiniIcon className="size-3.5 text-zinc-300" />
 										{anilistSync?.linked ? (
-											<Check className="size-3 text-zinc-100" strokeWidth={2.5} />
+											anilistSync.syncDirection === "both" ? (
+												<span className="font-mono text-[11px] font-semibold text-zinc-100">
+													⇄
+												</span>
+											) : anilistSync.syncDirection === "push" ? (
+												<span className="font-mono text-[11px] font-semibold text-zinc-100">
+													↑
+												</span>
+											) : anilistSync.syncDirection === "pull" ? (
+												<span className="font-mono text-[11px] font-semibold text-zinc-100">
+													↓
+												</span>
+											) : (
+												<Check className="size-3 text-zinc-400" strokeWidth={2.5} />
+											)
 										) : (
 											<X className="size-3 text-zinc-500" strokeWidth={2.5} />
 										)}
+										{anilistSync?.linked &&
+											((anilistSync.pendingConflictCount ?? 0) > 0 ||
+												anilistSync.lastStatus === "auth_expired") && (
+												<span
+													aria-hidden="true"
+													className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-400"
+												/>
+											)}
 									</button>
 								</DropdownMenu.Item>
 
@@ -271,6 +304,13 @@ export function BottomBar() {
 										search={{ view: "switch" }}
 										onMouseEnter={prefetchProfileChunk}
 										onFocus={prefetchProfileChunk}
+										onClick={() =>
+											window.dispatchEvent(
+												new CustomEvent("waluna:profiles-view", {
+													detail: "switch",
+												}),
+											)
+										}
 										title="Trocar perfil"
 										aria-label="Trocar perfil"
 										className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md bg-white/[0.03] text-zinc-400 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"

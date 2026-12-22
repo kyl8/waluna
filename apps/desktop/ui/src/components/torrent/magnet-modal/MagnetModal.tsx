@@ -1,5 +1,4 @@
 import { AlertTriangle, Loader2, Magnet, Play } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
@@ -27,24 +26,24 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 				}
 			}}
 		>
-			<DialogContent className="flex max-h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[min(820px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-800/70 bg-zinc-950 p-0 text-zinc-100 shadow-2xl">
-				<DialogHeader className="shrink-0 border-b border-zinc-900 px-4 py-4 text-left sm:px-5">
-					<div className="flex items-start gap-3">
-						<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-100">
-							<Magnet className="h-5 w-5" />
+			<DialogContent className="flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[min(560px,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-[#0d0d10] p-0 text-zinc-100 shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
+				<DialogHeader className="shrink-0 px-6 pb-2 pt-6 text-left">
+					<div className="flex items-center gap-3">
+						<div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200">
+							<Magnet className="size-4" />
 						</div>
 						<div className="min-w-0">
-							<DialogTitle className="text-base font-semibold leading-6 text-zinc-100">
+							<DialogTitle className="text-sm font-semibold text-zinc-100">
 								Adicionar torrent
 							</DialogTitle>
-							<DialogDescription className="mt-0.5 text-xs text-zinc-500">
-								Magnet link direto para baixar ou abrir no player.
+							<DialogDescription className="text-[11px] text-zinc-500">
+								Cole o link magnet para baixar ou assistir
 							</DialogDescription>
 						</div>
 					</div>
 				</DialogHeader>
 
-				<div className="min-h-0 flex-1 overflow-hidden px-4 py-4 sm:px-5 sm:py-5">
+				<div className="min-h-0 flex-1 overflow-hidden px-6 pb-6 pt-4">
 					{!modal.downloadId ? (
 						<MagnetInputForm
 							magnetLink={modal.magnetLink}
@@ -66,14 +65,14 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 							/>
 
 							{modal.filesError ? (
-								<div className="flex items-start gap-2 rounded-lg bg-red-950/25 px-3 py-3 text-sm text-red-200 ring-1 ring-red-400/20">
-									<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+								<div className="flex items-start gap-2 rounded-xl bg-red-500/10 px-3.5 py-3 text-xs text-red-200">
+									<AlertTriangle className="mt-0.5 size-4 shrink-0" />
 									<span className="break-words">{modal.filesError}</span>
 								</div>
 							) : !modal.hasSelection ? (
-								<div className="flex items-center gap-2 rounded-lg bg-zinc-900 px-3 py-3 text-sm text-zinc-400">
-									<Loader2 className="h-4 w-4 animate-spin text-zinc-300" />
-									Inspecionando arquivos...
+								<div className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3.5 py-3 text-xs text-zinc-400">
+									<Loader2 className="size-4 animate-spin text-zinc-300" />
+									<span>Lendo arquivos…</span>
 								</div>
 							) : (
 								<TorrentFileList
@@ -88,19 +87,17 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 								/>
 							)}
 
-							<div className="flex shrink-0 flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-								<Button
+							<div className="flex shrink-0 items-center justify-end gap-2 pt-1">
+								<button
 									type="button"
-									variant="ghost"
-									className="h-9 rounded-lg px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 									onClick={modal.closeModal}
 									disabled={modal.isPending || modal.isUpdatingFiles}
+									className="inline-flex h-9 items-center justify-center rounded-xl bg-white/[0.05] px-4 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-white active:scale-[0.96] disabled:opacity-50"
 								>
 									Cancelar
-								</Button>
-								<Button
+								</button>
+								<button
 									type="button"
-									className="h-9 rounded-lg bg-zinc-300 px-5 font-semibold text-zinc-950 hover:bg-zinc-200"
 									disabled={
 										!modal.hasSelection ||
 										(modal.isMultiFile && modal.selectedFiles.length === 0) ||
@@ -108,14 +105,17 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 										modal.isUpdatingFiles
 									}
 									onClick={modal.handleMainAction}
+									className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-zinc-200 px-5 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96] disabled:opacity-45"
 								>
 									{modal.isUpdatingFiles ? (
-										<Loader2 className="h-4 w-4 animate-spin" />
+										<Loader2 className="size-3.5 animate-spin" />
 									) : (
-										<Play className="h-4 w-4 fill-current" />
+										<Play className="size-3.5 fill-current" />
 									)}
-									{!modal.isMultiFile ? "Assistir" : "Baixar selecionados"}
-								</Button>
+									<span>
+										{!modal.isMultiFile ? "Assistir" : "Baixar selecionados"}
+									</span>
+								</button>
 							</div>
 						</div>
 					)}

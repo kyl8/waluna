@@ -1,5 +1,4 @@
 import { Film } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { formatBytes } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 import type { TorrentFileInfo, TorrentSeedInfo } from "@/server/torrent";
@@ -25,16 +24,12 @@ export function TorrentCardHeader({
 			<div className="flex min-w-0 flex-1 items-center gap-3">
 				<div
 					className={cn(
-						"flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+						"flex size-9 shrink-0 items-center justify-center rounded-xl",
 						state.bg,
 					)}
 				>
 					<StateIcon
-						className={cn(
-							"h-4 w-4",
-							state.color,
-							!torrent.finished && !torrent.error && "animate-spin",
-						)}
+						className={cn("size-4", state.color, state.spin && "animate-spin")}
 					/>
 				</div>
 				<div className="min-w-0">
@@ -44,26 +39,26 @@ export function TorrentCardHeader({
 					>
 						{torrent.name}
 					</h3>
-					<p className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-zinc-500">
-						{formatBytes(torrent.total_bytes)}
+					<p className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500 tabular-nums">
+						<span>{formatBytes(torrent.total_bytes)}</span>
 						{isMultiFile && files.length > 0 && (
-							<span className="inline-flex items-center gap-0.5 text-zinc-500">
-								<Film className="h-2.5 w-2.5" />
-								{files.length} arquivos
+							<span className="inline-flex items-center gap-1">
+								<Film className="size-3" />
+								<span>{files.length} arquivos</span>
 							</span>
 						)}
 					</p>
 				</div>
 			</div>
-			<Badge
+			<span
 				className={cn(
-					"shrink-0 rounded-md border px-2 py-0 text-[10px] font-semibold",
+					"shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium",
 					state.bg,
 					state.color,
 				)}
 			>
 				{state.label}
-			</Badge>
+			</span>
 		</div>
 	);
 }

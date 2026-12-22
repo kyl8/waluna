@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { TorrentCardProps } from "./torrent-card.types";
 import { TorrentCardActions } from "./torrent-card-actions";
@@ -11,6 +10,7 @@ import { TorrentCardStats } from "./torrent-card-stats";
 
 export function TorrentCard({
 	torrent,
+	selected = false,
 	files = [],
 	recommendedFile,
 	onPause,
@@ -19,6 +19,7 @@ export function TorrentCard({
 	onDelete,
 	onSelect,
 	onViewPeers,
+	onViewFiles,
 }: TorrentCardProps) {
 	const [pickingFile, setPickingFile] = useState(false);
 	const torrentId = torrent.download_id || String(torrent.id);
@@ -40,56 +41,64 @@ export function TorrentCard({
 	const paused = isTorrentPaused(torrent);
 
 	return (
-		<Card
-			className={cn(
-				"sources-row-enter group flex h-full cursor-pointer flex-col overflow-hidden rounded-lg border border-zinc-800/50 bg-zinc-950 text-zinc-100 shadow-2xl transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-zinc-700/60 hover:bg-zinc-900/80",
-				torrent.error && "border-red-400/25 hover:border-red-400/40",
-			)}
+		<div
+			role="button"
+			tabIndex={0}
 			onClick={() => onSelect?.(torrentId)}
+			onKeyDown={(event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					onSelect?.(torrentId);
+				}
+			}}
+			className={cn(
+				"waluna-list-item group flex h-full transform-gpu cursor-pointer flex-col overflow-hidden rounded-2xl p-5 text-left text-zinc-100 transition-[background-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:bg-[#15151a] focus-visible:outline-none",
+				selected ? "bg-[#131317]" : "bg-[#0f0f12]",
+			)}
 		>
-			<CardContent className="flex flex-1 flex-col p-4 sm:p-5">
-				<TorrentCardHeader
-					torrent={torrent}
+			<TorrentCardHeader
+				torrent={torrent}
+				files={files}
+				isMultiFile={isMultiFile}
+				state={state}
+			/>
+			<TorrentCardProgress
+				torrent={torrent}
+				progressPercent={progressPercent}
+				state={state}
+			/>
+			<TorrentCardStats torrent={torrent} />
+			{torrent.error && (
+				<p className="mb-3 rounded-xl bg-red-500/10 px-3 py-2 text-[11px] font-medium text-red-300">
+					{torrent.error}
+				</p>
+			)}
+			{pickingFile && isMultiFile && (
+				<TorrentCardFilePicker
 					files={files}
-					isMultiFile={isMultiFile}
-					state={state}
-				/>
-				<TorrentCardProgress
-					torrent={torrent}
-					progressPercent={progressPercent}
-					state={state}
-				/>
-				<TorrentCardStats torrent={torrent} />
-				{torrent.error && (
-					<p className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-[11px] font-medium text-red-300">
-						{torrent.error}
-					</p>
-				)}
-				{pickingFile && isMultiFile && (
-					<TorrentCardFilePicker
-						files={files}
-						torrentId={torrentId}
-						onSelectFile={onWatchDirect}
-						converting={false}
-						onCancel={() => setPickingFile(false)}
-					/>
-				)}
-				<TorrentCardActions
 					torrentId={torrentId}
-					torrentName={torrent.name}
-					finished={torrent.finished}
-					paused={paused}
-					isMultiFile={isMultiFile}
-					defaultFileIndex={defaultFileIndex}
-					canWatchDirect={Boolean(onWatchDirect) && files.length > 0}
-					onPause={onPause}
-					onResume={onResume}
-					onWatchDirect={onWatchDirect}
-					onDelete={onDelete}
-					onViewPeers={onViewPeers}
-					onPickFile={() => setPickingFile(true)}
+					onSelectFile={onWatchDirect}
+					converting={false}
+					onCancel={() => setPickingFile(false)}
 				/>
-			</CardContent>
-		</Card>
+			)}
+			<TorrentCardActions
+				torrentId={torrentId}
+				torrentName={torrent.name}
+				finished={torrent.finished}
+				isSeeding={torrent.is_seeding}
+				paused={paused}
+				isMultiFile={isMultiFile}
+				defaultFileIndex={defaultFileIndex}
+				canWatchDirect={Boolean(onWatchDirect) && files.length > 0}
+				onPause={onPause}
+				onResume={onResume}
+				onWatchDirect={onWatchDirect}
+				onDelete={onDelete}
+				onViewPeers={onViewPeers}
+				onViewFiles={onViewFiles}
+				onPickFile={() => setPickingFile(true)}
+			/>
+		</div>
 	);
 }

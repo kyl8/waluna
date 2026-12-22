@@ -18,41 +18,39 @@ export function TorrentCardFilePicker({
 	converting,
 }: TorrentCardFilePickerProps) {
 	return (
-		<div className="mb-4 overflow-hidden rounded-xl border border-border/50 bg-muted/20">
-			<p className="border-b border-border/30 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-				{converting
-					? "Selecione o arquivo para converter"
-					: "Selecione o arquivo para assistir"}
+		<div className="mb-3 overflow-hidden rounded-xl bg-black/45 p-1.5">
+			<p className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+				{converting ? "Escolha o arquivo" : "Escolha o vídeo"}
 			</p>
-			<div className="max-h-40 overflow-y-auto">
+			<div className="max-h-40 space-y-0.5 overflow-y-auto ep-scrollbar">
 				{files.map((file) => (
 					<button
 						key={file.index}
 						type="button"
-						className="group/file flex w-full items-center gap-2.5 border-b border-border/10 px-3 py-2 text-left transition-colors last:border-0 hover:bg-primary/5"
+						className="group/file flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06]"
 						onClick={(event) => {
 							event.stopPropagation();
 							onSelectFile?.(torrentId, file.index);
 							onCancel();
 						}}
 					>
-						<Film className="h-3 w-3 shrink-0 text-primary/60" />
+						<Film className="size-3 shrink-0 text-zinc-400" />
 						<span
-							className="flex-1 truncate text-[11px] font-medium text-foreground"
+							className="flex-1 truncate text-[11px] font-medium text-zinc-200"
 							title={file.name}
 						>
 							{file.name}
 						</span>
-						<span className="shrink-0 text-[10px] text-muted-foreground">
+						<span className="shrink-0 text-[10px] tabular-nums text-zinc-500">
 							{formatBytes(file.size)}
 						</span>
-						<ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/30 transition-colors group-hover/file:text-primary" />
+						<ChevronRight className="size-3 shrink-0 text-zinc-600 transition-transform duration-150 group-hover/file:translate-x-0.5 group-hover/file:text-zinc-200" />
 					</button>
 				))}
 			</div>
 			<button
 				type="button"
-				className="w-full py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:text-foreground"
+				className="mt-1 w-full rounded-lg py-1.5 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-white/[0.05] hover:text-zinc-200"
 				onClick={(event) => {
 					event.stopPropagation();
 					onCancel();

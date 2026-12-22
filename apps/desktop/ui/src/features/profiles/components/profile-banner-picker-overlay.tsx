@@ -16,9 +16,13 @@ import {
 	searchProfileBannersFn,
 } from "@/server/profiles";
 import { resolveClientApiUrl } from "@/server/utils";
-import { ProfileAvatarView } from "./profile-avatar-view";
+import {
+	ProfileAvatarView,
+	resolveProfileMediaUrl,
+} from "./profile-avatar-view";
 import { ProfileImageEditorModal } from "./profile-image-editor-modal";
 import { ProfilePackProgressBar } from "./profile-pack-progress-bar";
+import { parseProfileMediaFraming } from "../utils/profile-media-framing";
 import { useProfilePickerKeyboard } from "./profile-picker-dialog";
 import {
 	ProfileRailArrowButton,
@@ -45,7 +49,6 @@ export function ProfileBannerPickerOverlay({
 	currentBanner,
 	onCancel,
 	onSelect,
-	onApplyEditedFile,
 }: {
 	profileName: string;
 	avatar: string;
@@ -53,7 +56,6 @@ export function ProfileBannerPickerOverlay({
 	currentBanner: string;
 	onCancel: () => void;
 	onSelect: (banner: string) => void;
-	onApplyEditedFile?: (file: File) => void;
 }) {
 	const [tab, setTab] = useState<BannerPickerTab>("packs");
 	const [input, setInput] = useState("");
@@ -273,7 +275,7 @@ export function ProfileBannerPickerOverlay({
 							/>
 						</button>
 					)}
-					{selected && onApplyEditedFile && (
+					{selected && (
 						<button
 							type="button"
 							onClick={() => setEditingUrl(selected)}
@@ -400,13 +402,7 @@ export function ProfileBannerPickerOverlay({
 												item={item}
 												selected={selected === item.url}
 												onSelect={setSelected}
-												onConfirm={(url) => {
-													if (onApplyEditedFile) {
-														setEditingUrl(url);
-													} else {
-														onSelect(url);
-													}
-												}}
+												onConfirm={(url) => setEditingUrl(url)}
 											/>
 										))}
 									</div>
@@ -416,23 +412,21 @@ export function ProfileBannerPickerOverlay({
 				)}
 			</main>
 
-			{editingUrl && onApplyEditedFile && (
+			{editingUrl && (
 				<ProfileImageEditorModal
 					kind="banner"
-					src={resolveBannerImageSrc(editingUrl, true)}
+					rawValue={editingUrl}
+					displaySrc={
+						resolveProfileMediaUrl(editingUrl) ||
+						resolveBannerImageSrc(
+							parseProfileMediaFraming(editingUrl).url,
+							true,
+						)
+					}
 					onCancel={() => setEditingUrl(null)}
-					onApply={(dataUrl) => {
+					onApply={(nextValue) => {
 						setEditingUrl(null);
-						fetch(dataUrl)
-							.then((r) => r.blob())
-							.then((blob) => {
-								const file = new File([blob], "banner.png", {
-									type: "image/png",
-								});
-								onApplyEditedFile(file);
-								onCancel();
-							})
-							.catch(() => undefined);
+						onSelect(nextValue);
 					}}
 				/>
 			)}

@@ -3,6 +3,7 @@ import type { TorrentFileInfo, TorrentSeedInfo } from "@/server/torrent";
 
 export interface TorrentCardProps {
 	torrent: TorrentSeedInfo;
+	selected?: boolean;
 	files?: TorrentFileInfo[];
 	recommendedFile?: TorrentFileInfo | null;
 	onPause?: (id: string) => void;
@@ -15,6 +16,7 @@ export interface TorrentCardProps {
 	onDelete?: (id: string) => void;
 	onSelect?: (id: string) => void;
 	onViewPeers?: (id: string, name: string) => void;
+	onViewFiles?: (id: string, name: string) => void;
 }
 
 export interface TorrentStateConfig {
@@ -23,4 +25,5 @@ export interface TorrentStateConfig {
 	bg: string;
 	label: string;
 	barColor: string;
+	spin?: boolean;
 }

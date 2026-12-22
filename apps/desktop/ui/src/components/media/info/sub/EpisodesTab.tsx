@@ -8,6 +8,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
+import type { LibraryAnime } from "@/server/library";
 import type { InfoEpisode } from "../types/info.types";
 import { EmptyState } from "./EmptyState";
 import { EpisodeCard } from "./EpisodeCard";
@@ -16,6 +17,7 @@ import { EpisodePagination } from "./EpisodePagination";
 interface LoadedEpisodesTabProps {
 	loading: boolean;
 	episodes: InfoEpisode[];
+	libraryEntry?: LibraryAnime | null;
 	selectedSeason: number;
 	getThumbnail: (epNumber: number) => Promise<string | null>;
 	onPlay: (ep: InfoEpisode) => void;
@@ -40,11 +42,39 @@ export function EpisodesTab(props: EpisodesTabProps) {
 	const itemsPerPage = loadedProps?.itemsPerPage || "24";
 	const currentPage = loadedProps?.currentPage || 1;
 	const setCurrentPage = loadedProps?.setCurrentPage;
+	const libraryEntry = loadedProps?.libraryEntry;
 	const [jumpInput, setJumpInput] = useState("");
 	const [highlightedEpisode, setHighlightedEpisode] = useState<number | null>(
 		null,
 	);
 	const listRef = useRef<HTMLDivElement>(null);
+
+	const { watchedUpTo, currentEpisode, resumePercent } = useMemo(() => {
+		if (!libraryEntry) {
+			return { watchedUpTo: 0, currentEpisode: 0, resumePercent: 0 };
+		}
+		const explicitWatched = Math.max(
+			libraryEntry.episodesWatched ?? 0,
+			libraryEntry.progress?.watchedEpisodes?.length ?? 0,
+		);
+		const currEp = Math.max(
+			0,
+			Math.round(
+				libraryEntry.currentEpisode ??
+					libraryEntry.progress?.currentEpisode ??
+					0,
+			),
+		);
+		const impliedPrior = currEp > 1 ? currEp - 1 : 0;
+		const watched = Math.max(explicitWatched, impliedPrior);
+		const posMs = libraryEntry.lastPositionMs ?? 0;
+		const durMs = libraryEntry.durationMs ?? 0;
+		const pct =
+			currEp > watched && posMs > 0 && durMs > 0
+				? Math.min(99, Math.max(2, Math.round((posMs / durMs) * 100)))
+				: 0;
+		return { watchedUpTo: watched, currentEpisode: currEp, resumePercent: pct };
+	}, [libraryEntry]);
 
 	const useSeasonGrouping = useMemo(() => {
 		const seenBySeason = new Map<number, Set<number>>();
@@ -260,15 +290,22 @@ export function EpisodesTab(props: EpisodesTabProps) {
 			)}
 
 			<div ref={listRef} className="space-y-4">
-				{paginatedEpisodes.map((episode) => (
-					<EpisodeCard
-						key={episode.id}
-						episode={episode}
-						highlighted={highlightedEpisode === episode.number}
-						getThumbnail={loadedProps?.getThumbnail}
-						onPlay={() => loadedProps?.onPlay(episode)}
-					/>
-				))}
+				{paginatedEpisodes.map((episode) => {
+					const isWatched = episode.number > 0 && episode.number <= watchedUpTo;
+					const epResumePercent =
+						!isWatched && episode.number === currentEpisode ? resumePercent : 0;
+					return (
+						<EpisodeCard
+							key={episode.id}
+							episode={episode}
+							watched={isWatched}
+							resumePercent={epResumePercent}
+							highlighted={highlightedEpisode === episode.number}
+							getThumbnail={loadedProps?.getThumbnail}
+							onPlay={() => loadedProps?.onPlay(episode)}
+						/>
+					);
+				})}
 			</div>
 			<EpisodePagination
 				currentPage={currentPage}

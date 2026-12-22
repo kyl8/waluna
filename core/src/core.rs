@@ -670,6 +670,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         let _ = mkt_startup.check_updates_on_startup().await;
     });
+    crate::infra::library::anilist_sync::spawn_anilist_sync_worker(db_pool.clone());
 
     Ok(CoreState {
         config: options.config,
@@ -956,6 +957,7 @@ async fn build_router(state: CoreState) -> Router {
             "/sources",
             handlers::sources::sources_router(source_manager.clone()),
         )
+        .route("/anilist/callback", get(anilist_oauth_callback_page))
         .nest(
             "/profiles",
             handlers::profiles::profiles_router(
@@ -1123,6 +1125,78 @@ fn is_high_frequency_data_path(path: &str) -> bool {
         || path.starts_with("/api/images/")
         || (path.starts_with("/torrents/") && path.contains("/stream/"))
         || path.contains("/proxy/")
+}
+
+async fn anilist_oauth_callback_page() -> impl IntoResponse {
+    const HTML: &str = r#"<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Waluna — AniList</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#09090b;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif}
+    .card{max-width:360px;padding:24px 28px;border-radius:16px;background:#101013;text-align:center}
+    h1{margin:0 0 8px;font-size:16px;font-weight:600}
+    p{margin:0;font-size:13px;color:#a1a1aa;line-height:1.45}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="t">Conectando ao Waluna...</h1>
+    <p id="m">Concluindo autenticação com o AniList.</p>
+  </div>
+  <script>
+    (async function(){
+      var t = document.getElementById('t');
+      var m = document.getElementById('m');
+      try {
+        var params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        var token = params.get('access_token');
+        var expiresIn = Number(params.get('expires_in') || 0);
+        if (!token) {
+          t.textContent = 'Autorização não concluída';
+          m.textContent = params.get('error_description') || params.get('error') || 'Nenhum token recebido.';
+          return;
+        }
+        var activeRes = await fetch('/profiles/active');
+        var activeJson = await activeRes.json();
+        var pid = (activeJson && activeJson.data && activeJson.data.id) || 'default';
+        var body = {
+          accessToken: token,
+          tokenExpiresAt: expiresIn > 0 ? Date.now() + expiresIn * 1000 : null,
+          syncDirection: 'both'
+        };
+        var saveRes = await fetch('/profiles/' + encodeURIComponent(pid) + '/anilist-sync/auth', {
+          method: 'POST',
+          headers: {'content-type':'application/json'},
+          body: JSON.stringify(body)
+        });
+        var saveJson = await saveRes.json();
+        if (saveRes.ok && saveJson && saveJson.ok) {
+          t.textContent = 'AniList conectado';
+          m.textContent = 'Você já pode fechar esta janela e voltar ao Waluna.';
+          setTimeout(function(){ window.close(); }, 900);
+        } else {
+          t.textContent = 'Falha ao conectar';
+          m.textContent = (saveJson && saveJson.error) || 'Não foi possível validar o token.';
+        }
+      } catch (e) {
+        t.textContent = 'Erro ao conectar';
+        m.textContent = String(e || 'Erro inesperado');
+      }
+    })();
+  </script>
+</body>
+</html>"#;
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/html; charset=utf-8",
+        )],
+        HTML,
+    )
 }
 
 fn classify_control_operation(path: &str) -> Option<(&'static str, &'static str)> {

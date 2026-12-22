@@ -1,7 +1,11 @@
 import { UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { resolveClientApiUrl } from "@/server/utils";
+import {
+	getProfileMediaImageStyle,
+	parseProfileMediaFraming,
+} from "../utils/profile-media-framing";
 
 type ProfileAvatarViewProps = {
 	name: string;
@@ -47,7 +51,15 @@ export function ProfileAvatarView({
 }: ProfileAvatarViewProps) {
 	const imgRef = useRef<HTMLImageElement | null>(null);
 	const isImage = Boolean(avatar && !avatar.startsWith("waluna://avatar/"));
-	const imageSrc = isImage ? resolveAvatarSource(avatar!) : undefined;
+	const parsedAvatar = useMemo(
+		() => parseProfileMediaFraming(isImage ? avatar : undefined),
+		[avatar, isImage],
+	);
+	const imageSrc = isImage ? resolveAvatarSource(parsedAvatar.url) : undefined;
+	const imageFramingStyle = useMemo(
+		() => getProfileMediaImageStyle(parsedAvatar.framing),
+		[parsedAvatar.framing],
+	);
 	const [imageLoaded, setImageLoaded] = useState(() =>
 		Boolean(imageSrc && loadedAvatarSources.has(imageSrc)),
 	);
@@ -96,6 +108,7 @@ export function ProfileAvatarView({
 						alt=""
 						loading={size === "picker" ? "lazy" : "eager"}
 						decoding="async"
+						style={imageFramingStyle}
 						onLoad={() => {
 							markProfileAvatarLoaded(imageSrc);
 							setImageLoaded(true);
@@ -117,19 +130,21 @@ export function resolveProfileMediaUrl(
 	source?: string | null,
 ): string | undefined {
 	if (!source) return undefined;
-	if (source.startsWith("/avatars/")) {
-		return resolveClientApiUrl(`/plugins/cr_avatars${source}`);
+	const clean = parseProfileMediaFraming(source).url;
+	if (!clean) return undefined;
+	if (clean.startsWith("/avatars/")) {
+		return resolveClientApiUrl(`/plugins/cr_avatars${clean}`);
 	}
-	if (source.startsWith("/banners/")) {
-		return resolveClientApiUrl(`/plugins/cr_banners${source}`);
+	if (clean.startsWith("/banners/")) {
+		return resolveClientApiUrl(`/plugins/cr_banners${clean}`);
 	}
-	if (source.startsWith("/plugins/") || source.startsWith("/profiles/")) {
-		return resolveClientApiUrl(source);
+	if (clean.startsWith("/plugins/") || clean.startsWith("/profiles/")) {
+		return resolveClientApiUrl(clean);
 	}
-	if (/^https?:\/\//i.test(source)) {
-		return resolveClientApiUrl(source);
+	if (/^https?:\/\//i.test(clean)) {
+		return resolveClientApiUrl(clean);
 	}
-	return source;
+	return clean;
 }
 
 function resolveAvatarSource(avatar: string) {

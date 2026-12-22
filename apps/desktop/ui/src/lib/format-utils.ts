@@ -12,5 +12,8 @@ export function formatMbps(mibPerSec: number): string {
 	if (value <= 0) return "0 KB/s";
 	if (value >= 1024) return `${(value / 1024).toFixed(2)} GB/s`;
 	if (value >= 1) return `${value.toFixed(1)} MB/s`;
-	return `${(value * 1024).toFixed(0)} KB/s`;
+	const kb = value * 1024;
+	if (kb >= 10) return `${kb.toFixed(0)} KB/s`;
+	if (kb >= 1) return `${kb.toFixed(1)} KB/s`;
+	return `${Math.max(1, Math.round(kb * 1024))} B/s`;
 }

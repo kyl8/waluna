@@ -160,29 +160,41 @@ pub fn classify_module(target: &str) -> &'static str {
 
 pub fn is_sensitive_debug_key(key: &str) -> bool {
     let k = key.trim().to_ascii_lowercase().replace('-', "_");
+    if k.starts_with("has_") || k.starts_with("has") && k.ends_with("token") {
+        return false;
+    }
     matches!(
         k.as_str(),
         "authorization"
             | "cookie"
             | "set_cookie"
+            | "setcookie"
             | "cookies"
             | "token"
             | "access_token"
+            | "accesstoken"
             | "refresh_token"
+            | "refreshtoken"
             | "auth_token"
+            | "authtoken"
             | "api_key"
             | "apikey"
             | "client_secret"
+            | "clientsecret"
             | "secret"
             | "secrets"
             | "password"
             | "passwd"
             | "pin"
             | "pin_hash"
+            | "pinhash"
             | "cf_clearance"
+            | "cfclearance"
             | "session"
             | "session_id"
+            | "sessionid"
             | "private_key"
+            | "privatekey"
             | "tmdb_api_key"
             | "fanart_api_key"
             | "fanarttv_api_key"
@@ -190,6 +202,7 @@ pub fn is_sensitive_debug_key(key: &str) -> bool {
         || k.ends_with("_secret")
         || k.ends_with("_api_key")
         || k.ends_with("_password")
+        || k.ends_with("apikey")
 }
 
 pub fn sanitize_debug_text(input: &str) -> String {

@@ -86,6 +86,7 @@ export type ProfileExperienceViewModel = {
 	openBannerPicker: () => void;
 	cancelBannerPicker: () => void;
 	applyBannerPicker: (banner: string) => void;
+	applyMediaFraming: (kind: "avatar" | "banner", nextValue: string) => void;
 	applyCustomAvatar: () => void;
 	saveDraft: () => void;
 	cancelEditing: () => void;
@@ -162,6 +163,19 @@ export function useProfileExperience({
 			setViewMode(initialView);
 		}
 	}, [initialTab, initialView, isStartup]);
+
+	useEffect(() => {
+		if (isStartup || typeof window === "undefined") return;
+		const onForceView = (event: Event) => {
+			const next = (event as CustomEvent<"profile" | "switch">).detail;
+			if (next === "profile" || next === "switch") {
+				setViewMode(next);
+			}
+		};
+		window.addEventListener("waluna:profiles-view", onForceView);
+		return () =>
+			window.removeEventListener("waluna:profiles-view", onForceView);
+	}, [isStartup]);
 
 	const profiles = profilesData?.data || [];
 	const activeProfileId = profilesData?.activeProfileId || activeProfile?.id;
@@ -293,6 +307,28 @@ export function useProfileExperience({
 				{ id: editingProfile.id, banner },
 				{
 					onSuccess: () => toast.success("Banner atualizado"),
+					onError: (err) => toast.error(String(err)),
+				},
+			);
+		}
+	}
+
+	function applyMediaFraming(kind: "avatar" | "banner", nextValue: string) {
+		if (kind === "avatar") {
+			setDraftAvatar(nextValue);
+		} else {
+			setDraftBanner(nextValue);
+		}
+		if (editingProfile) {
+			updateProfile.mutate(
+				kind === "avatar"
+					? { id: editingProfile.id, avatar: nextValue }
+					: { id: editingProfile.id, banner: nextValue },
+				{
+					onSuccess: () =>
+						toast.success(
+							kind === "avatar" ? "Avatar ajustado" : "Banner ajustado",
+						),
 					onError: (err) => toast.error(String(err)),
 				},
 			);
@@ -558,6 +594,7 @@ export function useProfileExperience({
 		openBannerPicker,
 		cancelBannerPicker,
 		applyBannerPicker,
+		applyMediaFraming,
 		applyCustomAvatar,
 		saveDraft,
 		cancelEditing: () => {

@@ -10,6 +10,8 @@ interface TorrentStats {
 	total_peers_seen: number;
 	total_peers_queued: number;
 	total_peers_dead: number;
+	seeding?: number;
+	downloading?: number;
 }
 
 export interface ConnectivityInfo {
