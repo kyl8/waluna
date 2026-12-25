@@ -1,10 +1,12 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { withBase } from "vitepress";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { data as mobileMedia } from "../data/mobile-media.data";
 
 type Lang = "pt" | "en";
+type ShowcaseMode = "desktop" | "mobile";
 
 interface ReleaseInfo {
   tag: string;
@@ -19,14 +21,21 @@ interface WindowAsset {
   alt: string;
 }
 
-interface DualScene {
+interface DesktopScene {
   id: string;
-  icon: "player" | "info" | "library" | "extensions";
+  icon: "player" | "info" | "profile" | "library" | "extensions";
   title: string;
   caption: string;
-  align: "left" | "right";
-  front: WindowAsset;
-  back: WindowAsset;
+  align: "left" | "right" | "center";
+  slides: WindowAsset[];
+}
+
+interface MobileSlide {
+  id: string;
+  src: string | null;
+  label: string;
+  alt: string;
+  dropHint: string;
 }
 
 interface CopyBundle {
@@ -38,7 +47,15 @@ interface CopyBundle {
   wikiCta: string;
   heroAlt: string;
   swapHint: string;
-  scenes: DualScene[];
+  modeDesktop: string;
+  modeMobile: string;
+  mobileScene: {
+    title: string;
+    caption: string;
+    readyNote: string;
+    slides: MobileSlide[];
+  };
+  scenes: DesktopScene[];
   footer: {
     extensions: string;
     wiki: string;
@@ -56,6 +73,51 @@ const COPY: Record<Lang, CopyBundle> = {
     wikiCta: "Wiki",
     heroAlt: "Janela do Waluna Desktop exibindo a tela inicial",
     swapHint: "Clique na janela de trás para alternar",
+    modeDesktop: "Desktop",
+    modeMobile: "Android",
+    mobileScene: {
+      title: "Waluna no bolso",
+      caption: "O app Android e o Waluna Server trabalhando juntos na palma da mão.",
+      readyNote: "Adicione os prints em wiki/public/screenshots/mobile/",
+      slides: [
+        {
+          id: "android-app",
+          src: mobileMedia.app,
+          label: "Waluna Android",
+          alt: "Aplicativo Waluna para Android",
+          dropHint: "android-app.png",
+        },
+        {
+          id: "android-server",
+          src: mobileMedia.server,
+          label: "Waluna Server",
+          alt: "Aplicativo Waluna Server para Android",
+          dropHint: "android-server.png",
+        },
+        ...(mobileMedia.player
+          ? [
+              {
+                id: "android-player",
+                src: mobileMedia.player,
+                label: "Player mobile",
+                alt: "Player do Waluna no Android",
+                dropHint: "android-player.png",
+              },
+            ]
+          : []),
+        ...(mobileMedia.library
+          ? [
+              {
+                id: "android-library",
+                src: mobileMedia.library,
+                label: "Biblioteca mobile",
+                alt: "Biblioteca do Waluna no Android",
+                dropHint: "android-library.png",
+              },
+            ]
+          : []),
+      ],
+    },
     scenes: [
       {
         id: "player",
@@ -63,16 +125,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Player e miniplayer",
         caption: "Assista sem distrações, navegue pelos episódios e continue em janela flutuante.",
         align: "left",
-        front: {
-          src: "/screenshots/win-player-episodes.png",
-          label: "Player e episódios",
-          alt: "Player do Waluna com lista real de episódios e miniaturas",
-        },
-        back: {
-          src: "/screenshots/win-continue-mini.png",
-          label: "Continuar e miniplayer",
-          alt: "Tela Continuar Assistindo com o miniplayer flutuante do Waluna",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-player-episodes.png",
+            label: "Player e episódios",
+            alt: "Player do Waluna com lista real de episódios e miniaturas",
+          },
+          {
+            src: "/screenshots/win-continue-mini.png",
+            label: "Continuar e miniplayer",
+            alt: "Tela Continuar Assistindo com o miniplayer flutuante do Waluna",
+          },
+        ],
       },
       {
         id: "info",
@@ -80,16 +144,42 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Cada detalhe no lugar",
         caption: "Episódios, elenco, criadores e obras relacionadas reunidos com calma.",
         align: "right",
-        front: {
-          src: "/screenshots/win-info.png",
-          label: "Página do anime",
-          alt: "Página de informações de anime do Waluna",
-        },
-        back: {
-          src: "/screenshots/win-info-details.png",
-          label: "Elenco e criadores",
-          alt: "Aba de detalhes com elenco, criadores e obras relacionadas",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-info.png",
+            label: "Página do anime",
+            alt: "Página de informações de anime do Waluna",
+          },
+          {
+            src: "/screenshots/win-info-details.png",
+            label: "Elenco e criadores",
+            alt: "Aba de detalhes com elenco, criadores e obras relacionadas",
+          },
+        ],
+      },
+      {
+        id: "profile",
+        icon: "profile",
+        title: "Seu perfil, sua cara",
+        caption: "Crie perfis separados, personalize banner e avatar e acompanhe sua jornada.",
+        align: "center",
+        slides: [
+          {
+            src: "/screenshots/win-profile.png",
+            label: "Perfil",
+            alt: "Tela de perfil personalizada no Waluna",
+          },
+          {
+            src: "/screenshots/win-profile-switch.png",
+            label: "Perfis",
+            alt: "Seletor Quem está assistindo do Waluna",
+          },
+          {
+            src: "/screenshots/win-profile-create.png",
+            label: "Criar perfil",
+            alt: "Modal de criação de novo perfil no Waluna",
+          },
+        ],
       },
       {
         id: "library",
@@ -97,16 +187,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Biblioteca e catálogo",
         caption: "Sua coleção sincronizada com o AniList ao lado do que está em alta.",
         align: "left",
-        front: {
-          src: "/screenshots/win-library.png",
-          label: "Biblioteca",
-          alt: "Biblioteca pessoal sincronizada no Waluna",
-        },
-        back: {
-          src: "/screenshots/win-catalog.png",
-          label: "Catálogo",
-          alt: "Catálogo de animes em alta no Waluna",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-library.png",
+            label: "Biblioteca",
+            alt: "Biblioteca pessoal sincronizada no Waluna",
+          },
+          {
+            src: "/screenshots/win-catalog.png",
+            label: "Catálogo",
+            alt: "Catálogo de animes em alta no Waluna",
+          },
+        ],
       },
       {
         id: "extensions",
@@ -114,16 +206,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Extensões e playground",
         caption: "Adicione novas fontes ou edite seu próprio código direto no app.",
         align: "right",
-        front: {
-          src: "/screenshots/win-marketplace.png",
-          label: "Marketplace",
-          alt: "Marketplace de extensões do Waluna",
-        },
-        back: {
-          src: "/screenshots/win-playground.png",
-          label: "Playground",
-          alt: "Playground integrado para criar e editar extensões",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-marketplace.png",
+            label: "Marketplace",
+            alt: "Marketplace de extensões do Waluna",
+          },
+          {
+            src: "/screenshots/win-playground.png",
+            label: "Playground",
+            alt: "Playground integrado para criar e editar extensões",
+          },
+        ],
       },
     ],
     footer: {
@@ -141,6 +235,51 @@ const COPY: Record<Lang, CopyBundle> = {
     wikiCta: "Docs",
     heroAlt: "Waluna Desktop window showing the home screen",
     swapHint: "Click the back window to swap",
+    modeDesktop: "Desktop",
+    modeMobile: "Android",
+    mobileScene: {
+      title: "Waluna in your pocket",
+      caption: "The Android app and Waluna Server working together wherever you are.",
+      readyNote: "Drop screenshots in wiki/public/screenshots/mobile/",
+      slides: [
+        {
+          id: "android-app",
+          src: mobileMedia.app,
+          label: "Waluna Android",
+          alt: "Waluna Android app",
+          dropHint: "android-app.png",
+        },
+        {
+          id: "android-server",
+          src: mobileMedia.server,
+          label: "Waluna Server",
+          alt: "Waluna Server Android app",
+          dropHint: "android-server.png",
+        },
+        ...(mobileMedia.player
+          ? [
+              {
+                id: "android-player",
+                src: mobileMedia.player,
+                label: "Mobile player",
+                alt: "Waluna Android player",
+                dropHint: "android-player.png",
+              },
+            ]
+          : []),
+        ...(mobileMedia.library
+          ? [
+              {
+                id: "android-library",
+                src: mobileMedia.library,
+                label: "Mobile library",
+                alt: "Waluna Android library",
+                dropHint: "android-library.png",
+              },
+            ]
+          : []),
+      ],
+    },
     scenes: [
       {
         id: "player",
@@ -148,16 +287,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Player and miniplayer",
         caption: "Watch without distractions, browse episodes, and keep playing in a floating window.",
         align: "left",
-        front: {
-          src: "/screenshots/win-player-episodes.png",
-          label: "Player and episodes",
-          alt: "Waluna player window with real episode list and thumbnails",
-        },
-        back: {
-          src: "/screenshots/win-continue-mini.png",
-          label: "Continue and miniplayer",
-          alt: "Continue Watching view with the real floating miniplayer",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-player-episodes.png",
+            label: "Player and episodes",
+            alt: "Waluna player window with real episode list and thumbnails",
+          },
+          {
+            src: "/screenshots/win-continue-mini.png",
+            label: "Continue and miniplayer",
+            alt: "Continue Watching view with the real floating miniplayer",
+          },
+        ],
       },
       {
         id: "info",
@@ -165,16 +306,42 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Every detail in place",
         caption: "Episodes, cast, creators, and related titles gathered calmly.",
         align: "right",
-        front: {
-          src: "/screenshots/win-info.png",
-          label: "Anime page",
-          alt: "Waluna anime info page",
-        },
-        back: {
-          src: "/screenshots/win-info-details.png",
-          label: "Cast and creators",
-          alt: "Anime details tab showing cast, creators, and related titles",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-info.png",
+            label: "Anime page",
+            alt: "Waluna anime info page",
+          },
+          {
+            src: "/screenshots/win-info-details.png",
+            label: "Cast and creators",
+            alt: "Anime details tab showing cast, creators, and related titles",
+          },
+        ],
+      },
+      {
+        id: "profile",
+        icon: "profile",
+        title: "Your profile, your space",
+        caption: "Keep separate profiles, customize banner and avatar, and track your journey.",
+        align: "center",
+        slides: [
+          {
+            src: "/screenshots/win-profile.png",
+            label: "Profile",
+            alt: "Customized Waluna profile screen",
+          },
+          {
+            src: "/screenshots/win-profile-switch.png",
+            label: "Profiles",
+            alt: "Waluna Who is watching profile selector",
+          },
+          {
+            src: "/screenshots/win-profile-create.png",
+            label: "Create profile",
+            alt: "Create new profile modal in Waluna",
+          },
+        ],
       },
       {
         id: "library",
@@ -182,16 +349,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Library and catalog",
         caption: "Your AniList synced library right beside what is trending.",
         align: "left",
-        front: {
-          src: "/screenshots/win-library.png",
-          label: "Library",
-          alt: "Personal synced anime library in Waluna",
-        },
-        back: {
-          src: "/screenshots/win-catalog.png",
-          label: "Catalog",
-          alt: "Trending anime catalog in Waluna",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-library.png",
+            label: "Library",
+            alt: "Personal synced anime library in Waluna",
+          },
+          {
+            src: "/screenshots/win-catalog.png",
+            label: "Catalog",
+            alt: "Trending anime catalog in Waluna",
+          },
+        ],
       },
       {
         id: "extensions",
@@ -199,16 +368,18 @@ const COPY: Record<Lang, CopyBundle> = {
         title: "Extensions and playground",
         caption: "Install community sources or edit your own code inside the app.",
         align: "right",
-        front: {
-          src: "/screenshots/win-marketplace.png",
-          label: "Marketplace",
-          alt: "Waluna extensions marketplace",
-        },
-        back: {
-          src: "/screenshots/win-playground.png",
-          label: "Playground",
-          alt: "Built-in extension playground in Waluna",
-        },
+        slides: [
+          {
+            src: "/screenshots/win-marketplace.png",
+            label: "Marketplace",
+            alt: "Waluna extensions marketplace",
+          },
+          {
+            src: "/screenshots/win-playground.png",
+            label: "Playground",
+            alt: "Built-in extension playground in Waluna",
+          },
+        ],
       },
     ],
     footer: {
@@ -220,24 +391,30 @@ const COPY: Record<Lang, CopyBundle> = {
 };
 
 const rootRef = ref<HTMLElement | null>(null);
+const showcaseRef = ref<HTMLElement | null>(null);
+const mobileDeckRef = ref<HTMLElement | null>(null);
 const lang = ref<Lang>("pt");
+const showcaseMode = ref<ShowcaseMode>("desktop");
 const detectedPlatform = ref<"windows" | "android" | "other">("other");
 
-// false = front asset in front (default), true = back asset brought to front
-const swapped = reactive<Record<string, boolean>>({
-  player: false,
-  info: false,
-  library: false,
-  extensions: false,
+// Active slide index per desktop scene (0 = default front)
+const activeIdx = reactive<Record<string, number>>({
+  player: 0,
+  info: 0,
+  profile: 0,
+  library: 0,
+  extensions: 0,
 });
 
 const userTouched = reactive<Record<string, boolean>>({
   player: false,
   info: false,
+  profile: false,
   library: false,
   extensions: false,
 });
 
+const mobileActiveIdx = ref(0);
 const deckRefs = new Map<string, HTMLElement>();
 
 function setDeckRef(id: string, el: unknown) {
@@ -256,6 +433,7 @@ const release = ref<ReleaseInfo>({
 });
 
 const t = computed(() => COPY[lang.value]);
+const hasAllMobileShots = computed(() => Boolean(mobileMedia.app && mobileMedia.server));
 
 const primaryCtaLabel = computed(() => {
   if (detectedPlatform.value === "android") return t.value.downloadAndroid;
@@ -287,115 +465,209 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function applyDeckPose(id: string, isSwapped: boolean, align: "left" | "right", immediate = false) {
-  const deck = deckRefs.get(id);
-  if (!deck) return;
-  const cardA = deck.querySelector<HTMLElement>('[data-slot="a"]');
-  const cardB = deck.querySelector<HTMLElement>('[data-slot="b"]');
-  if (!cardA || !cardB) return;
+function getPoseForSlot(
+  total: number,
+  offset: number,
+  align: "left" | "right" | "center",
+  compact: boolean,
+) {
+  if (total === 3) {
+    // Center fan: 0 = front, 1 = right wing, 2 = left wing
+    if (offset === 0) {
+      return {
+        x: 0,
+        y: compact ? 16 : 24,
+        scale: 1,
+        rotateY: 0,
+        opacity: 1,
+        filter: "brightness(1)",
+        zIndex: 3,
+      };
+    }
+    if (offset === 1) {
+      return {
+        x: compact ? 24 : 74,
+        y: compact ? -14 : -22,
+        scale: compact ? 0.9 : 0.86,
+        rotateY: compact ? 0 : -4.5,
+        opacity: 0.85,
+        filter: "brightness(0.56)",
+        zIndex: 2,
+      };
+    }
+    return {
+      x: compact ? -24 : -74,
+      y: compact ? -14 : -22,
+      scale: compact ? 0.9 : 0.86,
+      rotateY: compact ? 0 : 4.5,
+      opacity: 0.85,
+      filter: "brightness(0.56)",
+      zIndex: 1,
+    };
+  }
 
-  const frontEl = isSwapped ? cardB : cardA;
-  const backEl = isSwapped ? cardA : cardB;
-  const compact = typeof window !== "undefined" && window.innerWidth <= 720;
-
-  // Direction of deck stagger
-  const dir = align === "left" ? 1 : -1;
-  const frontX = compact ? 0 : -dir * 26;
-  const frontY = compact ? 18 : 26;
-  const backX = compact ? 0 : dir * 44;
-  const backY = compact ? -14 : -24;
-
-  const frontState = {
-    x: frontX,
-    y: frontY,
-    scale: 1,
-    rotateY: 0,
-    opacity: 1,
-    filter: "brightness(1)",
-    zIndex: 2,
-  };
-
-  const backState = {
-    x: backX,
-    y: backY,
+  // Dual-window deck
+  const dir = align === "right" ? -1 : 1;
+  if (offset === 0) {
+    return {
+      x: compact ? 0 : -dir * 26,
+      y: compact ? 18 : 26,
+      scale: 1,
+      rotateY: 0,
+      opacity: 1,
+      filter: "brightness(1)",
+      zIndex: 2,
+    };
+  }
+  return {
+    x: compact ? 0 : dir * 44,
+    y: compact ? -14 : -24,
     scale: compact ? 0.93 : 0.9,
     rotateY: compact ? 0 : -dir * 3.5,
     opacity: 0.86,
     filter: "brightness(0.58)",
     zIndex: 1,
   };
+}
 
-  gsap.killTweensOf([cardA, cardB]);
+function applyDeckPose(
+  id: string,
+  frontIndex: number,
+  align: "left" | "right" | "center",
+  total: number,
+  immediate = false,
+) {
+  const deck = deckRefs.get(id);
+  if (!deck) return;
+  const cards = Array.from(deck.querySelectorAll<HTMLElement>(".deck-card"));
+  if (cards.length < 2) return;
+
+  const compact = typeof window !== "undefined" && window.innerWidth <= 720;
+  gsap.killTweensOf(cards);
 
   if (immediate || prefersReducedMotion()) {
-    gsap.set(frontEl, frontState);
-    gsap.set(backEl, backState);
+    cards.forEach((card, i) => {
+      const offset = (i - frontIndex + total) % total;
+      gsap.set(card, getPoseForSlot(total, offset, align, compact));
+    });
     return;
   }
 
-  // Choreographed vitrine turn: cards part sideways briefly, cross z-order, then settle
   const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
-  const swing = compact ? 18 : 34;
+  const swing = compact ? 16 : 30;
 
-  tl.to(
-    frontEl,
-    {
-      x: backX + dir * swing,
-      y: (frontY + backY) * 0.5,
-      scale: 0.96,
-      rotateY: compact ? 0 : dir * 4,
-      duration: 0.24,
-      ease: "power2.in",
-    },
-    0,
-  )
-    .to(
-      backEl,
+  // Brief parting arc before crossing z-order
+  cards.forEach((card, i) => {
+    const offset = (i - frontIndex + total) % total;
+    const target = getPoseForSlot(total, offset, align, compact);
+    const nudge = offset === 0 ? -swing : swing;
+
+    tl.to(
+      card,
       {
-        x: frontX - dir * swing,
-        y: (frontY + backY) * 0.5,
-        scale: 0.94,
-        rotateY: compact ? 0 : -dir * 4,
-        duration: 0.24,
+        x: target.x + (total === 3 ? 0 : nudge * 0.45),
+        y: target.y * 0.5,
+        scale: offset === 0 ? 0.96 : 0.88,
+        duration: 0.2,
         ease: "power2.in",
       },
       0,
     )
-    .set(frontEl, { zIndex: 2 }, 0.24)
-    .set(backEl, { zIndex: 1 }, 0.24)
-    .to(
-      frontEl,
-      {
-        ...frontState,
-        duration: 0.44,
-        ease: "power3.out",
-      },
-      0.24,
-    )
-    .to(
-      backEl,
-      {
-        ...backState,
-        duration: 0.44,
-        ease: "power3.out",
-      },
-      0.24,
-    );
+      .set(card, { zIndex: target.zIndex }, 0.2)
+      .to(
+        card,
+        {
+          ...target,
+          duration: 0.44,
+          ease: "power3.out",
+        },
+        0.2,
+      );
+  });
 }
 
-function setSceneSlot(scene: DualScene, toBack: boolean, manual = true) {
-  if (manual) {
-    userTouched[scene.id] = true;
+function applyMobilePose(frontIndex: number, immediate = false) {
+  const deck = mobileDeckRef.value;
+  if (!deck) return;
+  const cards = Array.from(deck.querySelectorAll<HTMLElement>(".phone-card"));
+  const total = cards.length;
+  if (total === 0) return;
+
+  const compact = typeof window !== "undefined" && window.innerWidth <= 720;
+  gsap.killTweensOf(cards);
+
+  cards.forEach((card, i) => {
+    const offset = (i - frontIndex + total) % total;
+    let pose;
+    if (offset === 0) {
+      pose = { x: 0, y: 0, scale: 1, rotateZ: 0, opacity: 1, filter: "brightness(1)", zIndex: 4 };
+    } else if (offset === 1) {
+      pose = {
+        x: compact ? 54 : 118,
+        y: compact ? 14 : 20,
+        scale: 0.88,
+        rotateZ: compact ? 2.5 : 4,
+        opacity: 0.86,
+        filter: "brightness(0.62)",
+        zIndex: 3,
+      };
+    } else {
+      pose = {
+        x: compact ? -54 : -118,
+        y: compact ? 14 : 20,
+        scale: 0.88,
+        rotateZ: compact ? -2.5 : -4,
+        opacity: 0.86,
+        filter: "brightness(0.62)",
+        zIndex: 2,
+      };
+    }
+
+    if (immediate || prefersReducedMotion()) {
+      gsap.set(card, pose);
+    } else {
+      gsap.to(card, {
+        ...pose,
+        duration: 0.5,
+        ease: "power3.out",
+        overwrite: "auto",
+      });
+    }
+  });
+}
+
+function setSceneSlide(scene: DesktopScene, nextIndex: number, manual = true) {
+  if (manual) userTouched[scene.id] = true;
+  if (activeIdx[scene.id] === nextIndex) return;
+  activeIdx[scene.id] = nextIndex;
+  applyDeckPose(scene.id, nextIndex, scene.align, scene.slides.length, false);
+}
+
+function handleDesktopCardClick(scene: DesktopScene, idx: number) {
+  if (activeIdx[scene.id] === idx) return;
+  setSceneSlide(scene, idx, true);
+}
+
+function setMobileSlide(idx: number) {
+  if (mobileActiveIdx.value === idx) return;
+  mobileActiveIdx.value = idx;
+  applyMobilePose(idx, false);
+}
+
+async function switchPlatformView(mode: ShowcaseMode, scrollToGallery = false) {
+  showcaseMode.value = mode;
+  await nextTick();
+  if (mode === "desktop") {
+    for (const scene of COPY.pt.scenes) {
+      applyDeckPose(scene.id, activeIdx[scene.id], scene.align, scene.slides.length, true);
+    }
+    ScrollTrigger.refresh();
+  } else {
+    applyMobilePose(mobileActiveIdx.value, true);
   }
-  if (swapped[scene.id] === toBack) return;
-  swapped[scene.id] = toBack;
-  applyDeckPose(scene.id, toBack, scene.align, false);
-}
-
-function handleCardClick(scene: DualScene, slot: "a" | "b") {
-  const isFront = (slot === "a" && !swapped[scene.id]) || (slot === "b" && swapped[scene.id]);
-  if (isFront) return;
-  setSceneSlot(scene, slot === "b", true);
+  if (scrollToGallery && showcaseRef.value) {
+    showcaseRef.value.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+  }
 }
 
 let gsapCtx: gsap.Context | null = null;
@@ -405,11 +677,26 @@ let resizeTimer: number | undefined;
 function handleResize() {
   window.clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => {
-    for (const scene of COPY.pt.scenes) {
-      applyDeckPose(scene.id, swapped[scene.id], scene.align, true);
+    if (showcaseMode.value === "desktop") {
+      for (const scene of COPY.pt.scenes) {
+        applyDeckPose(scene.id, activeIdx[scene.id], scene.align, scene.slides.length, true);
+      }
+    } else {
+      applyMobilePose(mobileActiveIdx.value, true);
     }
   }, 120);
 }
+
+watch(showcaseMode, async (mode) => {
+  await nextTick();
+  if (mode === "mobile") {
+    applyMobilePose(mobileActiveIdx.value, true);
+  } else {
+    for (const scene of COPY.pt.scenes) {
+      applyDeckPose(scene.id, activeIdx[scene.id], scene.align, scene.slides.length, true);
+    }
+  }
+});
 
 onMounted(async () => {
   try {
@@ -432,9 +719,8 @@ onMounted(async () => {
 
   await nextTick();
 
-  // Position all dual-window decks cleanly before animations attach
   for (const scene of COPY.pt.scenes) {
-    applyDeckPose(scene.id, swapped[scene.id], scene.align, true);
+    applyDeckPose(scene.id, activeIdx[scene.id], scene.align, scene.slides.length, true);
   }
 
   window.addEventListener("resize", handleResize, { passive: true });
@@ -503,19 +789,18 @@ onMounted(async () => {
             });
           }
 
-          // Gentle vitrine turn once when scrolling past the center of each showcase
           if (sceneObj) {
             ScrollTrigger.create({
               trigger: sceneEl,
               start: "center 34%",
               onEnter: () => {
                 if (!userTouched[sceneObj.id]) {
-                  setSceneSlot(sceneObj, true, false);
+                  setSceneSlide(sceneObj, 1, false);
                 }
               },
               onLeaveBack: () => {
                 if (!userTouched[sceneObj.id]) {
-                  setSceneSlot(sceneObj, false, false);
+                  setSceneSlide(sceneObj, 0, false);
                 }
               },
             });
@@ -630,20 +915,32 @@ onUnmounted(() => {
         </div>
 
         <div class="platform-icons anim-actions" aria-label="Platforms">
-          <span class="plat">
+          <button
+            type="button"
+            class="plat"
+            @click="switchPlatformView('desktop', true)"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.8-1.3L21 3v8.5h-9.2V4.2ZM3 12.8h7.5v7.1L3 18.8v-6Zm8.8 0H21V21l-9.2-1.3v-6.9Z" />
             </svg>
             <span>Windows</span>
-          </span>
-          <span class="plat">
+          </button>
+          <button
+            type="button"
+            class="plat"
+            @click="switchPlatformView('mobile', true)"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="6" y="3" width="12" height="18" rx="2.5" />
               <path d="M10.5 17.5h3" />
             </svg>
             <span>Android</span>
-          </span>
-          <span class="plat">
+          </button>
+          <button
+            type="button"
+            class="plat"
+            @click="switchPlatformView('mobile', true); setMobileSlide(1)"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="4" y="5" width="16" height="5.5" rx="1.5" />
               <rect x="4" y="13.5" width="16" height="5.5" rx="1.5" />
@@ -651,7 +948,7 @@ onUnmounted(() => {
               <circle cx="7.5" cy="16.25" r="0.8" />
             </svg>
             <span>Waluna Server</span>
-          </span>
+          </button>
         </div>
       </div>
 
@@ -660,14 +957,50 @@ onUnmounted(() => {
           :src="withBase('/screenshots/win-home.png')"
           :alt="t.heroAlt"
           class="hero-window-img"
-          width="1360"
-          height="840"
+          width="1320"
+          height="814"
         />
       </figure>
     </section>
 
-    <!-- 4 INTERACTIVE DUAL-WINDOW VITRINE SCENES (ZERO REPEATED SCREENSHOTS) -->
-    <section class="scenes">
+    <!-- MINIMALIST PLATFORM SWITCHER (DESKTOP | ANDROID) -->
+    <div ref="showcaseRef" class="platform-bar">
+      <div class="platform-toggle" role="tablist" aria-label="Platform">
+        <button
+          type="button"
+          role="tab"
+          class="platform-tab"
+          :class="{ 'is-active': showcaseMode === 'desktop' }"
+          :aria-selected="showcaseMode === 'desktop'"
+          @click="switchPlatformView('desktop')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2" />
+            <path d="M8 20h8" />
+            <path d="M12 16v4" />
+          </svg>
+          <span>{{ t.modeDesktop }}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          class="platform-tab"
+          :class="{ 'is-active': showcaseMode === 'mobile' }"
+          :aria-selected="showcaseMode === 'mobile'"
+          @click="switchPlatformView('mobile')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="3" width="12" height="18" rx="2.5" />
+            <path d="M10.5 17.5h3" />
+          </svg>
+          <span>{{ t.modeMobile }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- DESKTOP INTERACTIVE VITRINE SCENES (ZERO REPEATED SCREENSHOTS) -->
+    <section v-show="showcaseMode === 'desktop'" class="scenes">
       <article
         v-for="scene in t.scenes"
         :key="scene.id"
@@ -684,6 +1017,10 @@ onUnmounted(() => {
                 <rect x="3" y="4" width="18" height="16" rx="2.5" />
                 <path d="M8 9h8" />
                 <path d="M8 13h5" />
+              </template>
+              <template v-else-if="scene.icon === 'profile'">
+                <circle cx="12" cy="8.5" r="3.5" />
+                <path d="M5.5 19a6.5 6.5 0 0 1 13 0" />
               </template>
               <template v-else-if="scene.icon === 'library'">
                 <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -706,67 +1043,111 @@ onUnmounted(() => {
           <div
             :ref="(el) => setDeckRef(scene.id, el)"
             class="window-deck"
+            :class="{ 'is-triple': scene.slides.length === 3 }"
             :aria-label="scene.title"
           >
             <button
+              v-for="(slide, idx) in scene.slides"
+              :key="slide.src"
               type="button"
-              data-slot="a"
               class="deck-card"
-              :class="{ 'is-back': swapped[scene.id] }"
-              :aria-label="scene.front.label"
-              :title="swapped[scene.id] ? t.swapHint : undefined"
-              @click="handleCardClick(scene, 'a')"
+              :class="{ 'is-back': activeIdx[scene.id] !== idx }"
+              :aria-label="slide.label"
+              :title="activeIdx[scene.id] !== idx ? t.swapHint : undefined"
+              @click="handleDesktopCardClick(scene, idx)"
             >
               <img
-                :src="withBase(scene.front.src)"
-                :alt="scene.front.alt"
+                :src="withBase(slide.src)"
+                :alt="slide.alt"
                 loading="lazy"
-                width="1360"
-                height="840"
-              />
-            </button>
-
-            <button
-              type="button"
-              data-slot="b"
-              class="deck-card"
-              :class="{ 'is-back': !swapped[scene.id] }"
-              :aria-label="scene.back.label"
-              :title="!swapped[scene.id] ? t.swapHint : undefined"
-              @click="handleCardClick(scene, 'b')"
-            >
-              <img
-                :src="withBase(scene.back.src)"
-                :alt="scene.back.alt"
-                loading="lazy"
-                width="1360"
-                height="840"
+                width="1320"
+                height="814"
               />
             </button>
           </div>
 
           <div class="deck-switch" role="tablist" :aria-label="scene.title">
             <button
+              v-for="(slide, idx) in scene.slides"
+              :key="slide.src"
               type="button"
               role="tab"
               class="deck-tab"
-              :class="{ 'is-active': !swapped[scene.id] }"
-              :aria-selected="!swapped[scene.id]"
-              @click="setSceneSlot(scene, false, true)"
+              :class="{ 'is-active': activeIdx[scene.id] === idx }"
+              :aria-selected="activeIdx[scene.id] === idx"
+              @click="setSceneSlide(scene, idx, true)"
             >
-              {{ scene.front.label }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="deck-tab"
-              :class="{ 'is-active': swapped[scene.id] }"
-              :aria-selected="swapped[scene.id]"
-              @click="setSceneSlot(scene, true, true)"
-            >
-              {{ scene.back.label }}
+              {{ slide.label }}
             </button>
           </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ANDROID & WALUNA SERVER INTERACTIVE PHONE VITRINE (AUTO-LOADS DROPPED PNGS) -->
+    <section v-show="showcaseMode === 'mobile'" class="scenes mobile-section">
+      <article class="cinema-scene">
+        <header class="scene-head">
+          <span class="scene-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <rect x="6" y="3" width="12" height="18" rx="2.5" />
+              <path d="M10.5 17.5h3" />
+            </svg>
+          </span>
+          <h2>{{ t.mobileScene.title }}</h2>
+          <p>{{ t.mobileScene.caption }}</p>
+        </header>
+
+        <div class="mobile-deck-wrap">
+          <div ref="mobileDeckRef" class="phone-deck" :aria-label="t.mobileScene.title">
+            <button
+              v-for="(slide, idx) in t.mobileScene.slides"
+              :key="slide.id"
+              type="button"
+              class="phone-card"
+              :class="{ 'is-back': mobileActiveIdx !== idx }"
+              :aria-label="slide.label"
+              @click="setMobileSlide(idx)"
+            >
+              <span class="phone-notch" aria-hidden="true" />
+              <img
+                v-if="slide.src"
+                :src="withBase(slide.src)"
+                :alt="slide.alt"
+                loading="lazy"
+              />
+              <div v-else class="phone-empty">
+                <img
+                  :src="withBase('/app-icon.svg')"
+                  alt=""
+                  class="phone-empty-icon"
+                  width="36"
+                  height="36"
+                />
+                <span class="phone-empty-label">{{ slide.label }}</span>
+                <code class="phone-empty-path">{{ slide.dropHint }}</code>
+              </div>
+            </button>
+          </div>
+
+          <div class="deck-switch" role="tablist" :aria-label="t.mobileScene.title">
+            <button
+              v-for="(slide, idx) in t.mobileScene.slides"
+              :key="slide.id"
+              type="button"
+              role="tab"
+              class="deck-tab"
+              :class="{ 'is-active': mobileActiveIdx === idx }"
+              :aria-selected="mobileActiveIdx === idx"
+              @click="setMobileSlide(idx)"
+            >
+              {{ slide.label }}
+            </button>
+          </div>
+
+          <p v-if="!hasAllMobileShots" class="mobile-drop-note">
+            {{ t.mobileScene.readyNote }}
+          </p>
         </div>
       </article>
     </section>
@@ -964,15 +1345,27 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 22px;
+  gap: 20px;
 }
 
 .plat {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  border: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--w-font-sans);
   font-size: 13px;
   color: var(--w-ink-subtle);
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.plat:hover {
+  color: var(--w-ink);
+  background: var(--w-surface);
 }
 
 .plat svg {
@@ -1003,10 +1396,64 @@ onUnmounted(() => {
   box-shadow: var(--w-shadow-cinema);
 }
 
+/* PLATFORM MODE SWITCHER */
+.platform-bar {
+  display: flex;
+  justify-content: center;
+  margin-top: clamp(72px, 10vh, 118px);
+  padding: 0 24px;
+  scroll-margin-top: 28px;
+}
+
+.platform-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--w-surface);
+}
+
+.platform-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--w-ink-subtle);
+  font-family: var(--w-font-display);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.platform-tab svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.platform-tab:hover {
+  color: var(--w-ink);
+}
+
+.platform-tab.is-active {
+  background: var(--w-surface-active);
+  color: var(--w-ink);
+}
+
 /* INTERACTIVE VITRINE SCENES */
 .scenes {
   max-width: 1120px;
-  margin: clamp(92px, 13vh, 156px) auto 0;
+  margin: clamp(56px, 8vh, 88px) auto 0;
   padding: 0 24px;
   display: flex;
   flex-direction: column;
@@ -1078,9 +1525,13 @@ onUnmounted(() => {
 .window-deck {
   position: relative;
   width: min(940px, 92%);
-  aspect-ratio: 1360 / 840;
+  aspect-ratio: 1320 / 814;
   margin: 22px auto 12px;
   perspective: 1400px;
+}
+
+.window-deck.is-triple {
+  width: min(880px, 86%);
 }
 
 .deck-card {
@@ -1119,6 +1570,8 @@ onUnmounted(() => {
 
 .deck-switch {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 4px;
   padding: 4px;
@@ -1146,6 +1599,112 @@ onUnmounted(() => {
 .deck-tab.is-active {
   background: var(--w-surface-active);
   color: var(--w-ink);
+}
+
+/* ANDROID PHONE VITRINE */
+.mobile-deck-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+.phone-deck {
+  position: relative;
+  width: 280px;
+  height: 580px;
+  margin: 8px auto 12px;
+}
+
+.phone-card {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 38px;
+  background: #121216;
+  overflow: hidden;
+  box-shadow: var(--w-shadow-cinema);
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+  cursor: default;
+}
+
+.phone-card.is-back {
+  cursor: pointer;
+}
+
+.phone-card.is-back:hover {
+  filter: brightness(0.78) !important;
+}
+
+.phone-notch {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 64px;
+  height: 5px;
+  border-radius: 999px;
+  background: #23232a;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.phone-card > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 28px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.phone-empty {
+  width: 100%;
+  height: 100%;
+  border-radius: 28px;
+  background: #0a0a0d;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.phone-empty-icon {
+  opacity: 0.55;
+  display: block;
+}
+
+.phone-empty-label {
+  font-family: var(--w-font-display);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--w-ink-muted);
+}
+
+.phone-empty-path {
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--w-surface);
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-ink-subtle);
+}
+
+.mobile-drop-note {
+  margin: -14px 0 0;
+  font-family: var(--w-font-mono);
+  font-size: 11.5px;
+  color: var(--w-ink-subtle);
+  text-align: center;
 }
 
 /* ULTRA-MINIMAL FOOTER */
@@ -1198,7 +1757,8 @@ onUnmounted(() => {
     padding: 0 16px;
   }
 
-  .window-deck {
+  .window-deck,
+  .window-deck.is-triple {
     width: 100%;
     margin: 14px auto 8px;
   }
@@ -1212,8 +1772,13 @@ onUnmounted(() => {
     font-size: 11.5px;
   }
 
+  .phone-deck {
+    width: 236px;
+    height: 488px;
+  }
+
   .platform-icons {
-    gap: 16px;
+    gap: 12px;
   }
 
   .footer-links {
@@ -1225,7 +1790,9 @@ onUnmounted(() => {
   .cta-primary,
   .cta-secondary,
   .lang-btn,
-  .deck-tab {
+  .deck-tab,
+  .platform-tab,
+  .plat {
     transition: none;
   }
 }
