@@ -14,104 +14,86 @@ interface DocEntry {
 
 const LLMS_DOCS: DocEntry[] = [
   {
-    section: 'Guia do Usuário',
-    title: 'Instalação e Primeiro Setup',
+    section: 'Guia',
+    title: 'Instalação',
     file: 'guide/getting-started.md',
     urlPath: '/guide/getting-started.html',
-    summary: 'Download do Waluna (Windows, Android, Waluna Server) e configuração inicial.',
+    summary: 'Download do Waluna (Windows e Android) e primeira abertura.',
   },
   {
-    section: 'Guia do Usuário',
-    title: 'Extensões e Marketplace',
+    section: 'Guia',
+    title: 'Extensões',
     file: 'guide/marketplace.md',
     urlPath: '/guide/marketplace.html',
-    summary: 'Como instalar Sources e Plugins via gh:kyl8/waluna-extensions e gerenciar permissões.',
+    summary: 'Instalar sources e plugins via gh:kyl8/waluna-extensions.',
   },
   {
-    section: 'Guia do Usuário',
-    title: 'Waluna Mobile, Waluna Server e Roku TV',
-    file: 'guide/mobile-and-tv.md',
-    urlPath: '/guide/mobile-and-tv.html',
-    summary: 'Conexão LAN, APK standalone Waluna Server, seleção automática por latência e Roku TV.',
+    section: 'Guia',
+    title: 'Mobile e Waluna Server',
+    file: 'guide/mobile.md',
+    urlPath: '/guide/mobile.html',
+    summary: 'Conexão LAN, APK standalone Waluna Server e troca automática por latência.',
   },
   {
-    section: 'Guia do Usuário',
-    title: 'Perfis e Sincronização com AniList',
+    section: 'Guia',
+    title: 'Perfis e AniList',
     file: 'guide/profiles-and-sync.md',
     urlPath: '/guide/profiles-and-sync.html',
-    summary: 'Perfis locais, sync bidirecional com AniList, heatmap e cartão exportável.',
+    summary: 'Perfis isolados e sincronização bidirecional automática com AniList.',
   },
   {
-    section: 'Guia do Usuário',
-    title: 'Solução Rápida de Problemas',
+    section: 'Guia',
+    title: 'Problemas Comuns',
     file: 'guide/troubleshooting.md',
     urlPath: '/guide/troubleshooting.html',
-    summary: 'Navegador auxiliar para Cloudflare, rede local, porta 8080 e cache.',
+    summary: 'Cloudflare, descoberta LAN, porta ocupada e cache.',
   },
   {
-    section: 'Sources JS API',
-    title: 'Sources JS (waluna.*) — Guia e Referência Completa',
+    section: 'Desenvolver',
+    title: 'Sources JS (waluna.*)',
     file: 'sources/guide.md',
     urlPath: '/sources/guide.html',
-    summary: 'Contratos por sourceType, manifesto (settings, auth, platforms) e toda a API waluna.* QuickJS.',
+    summary: 'Contratos por sourceType, manifesto e toda a API waluna.* QuickJS.',
   },
   {
-    section: 'Plugins Lua API',
-    title: 'Plugins Lua (waluna.*) — Guia e Referência Completa',
+    section: 'Desenvolver',
+    title: 'Plugins Lua (waluna.*)',
     file: 'plugins/overview.md',
     urlPath: '/plugins/overview.html',
-    summary: 'Manifesto plugin.json, hooks on_* vs filter_* e referência detalhada dos módulos waluna.* Lua 5.4.',
+    summary: 'Manifesto plugin.json, hooks on_* vs filter_* e toda a API waluna.* Lua 5.4.',
   },
   {
-    section: 'Plugins Lua API',
-    title: 'Criando um Plugin do Zero',
-    file: 'plugins/guide.md',
-    urlPath: '/plugins/guide.html',
-    summary: 'Passo a passo prático criando um plugin completo no Waluna.',
-  },
-  {
-    section: 'Marketplace e Operação',
-    title: 'Publicando no Marketplace (marketplace.json)',
+    section: 'Desenvolver',
+    title: 'Publicar no Marketplace',
     file: 'guides/marketplace-publish.md',
     urlPath: '/guides/marketplace-publish.html',
-    summary: 'Schema real do marketplace.json e fluxo de publicação em kyl8/waluna-extensions.',
+    summary: 'Schema do marketplace.json e publicação em kyl8/waluna-extensions.',
   },
   {
-    section: 'Marketplace e Operação',
-    title: 'Debug, Testes e Publicação',
-    file: 'guides/debug-publish.md',
-    urlPath: '/guides/debug-publish.html',
-    summary: 'Reload instantâneo, códigos de erro padronizados e checklist de qualidade.',
-  },
-  {
-    section: 'Arquitetura e Índice',
-    title: 'Arquitetura do Waluna',
-    file: 'architecture.md',
-    urlPath: '/architecture.html',
-    summary: 'Visão geral técnica do núcleo Rust, players e runtimes de extensão.',
-  },
-  {
-    section: 'Arquitetura e Índice',
-    title: 'Referência Interativa de APIs',
+    section: 'Referência',
+    title: 'Índice de APIs',
     file: 'reference/apis.md',
     urlPath: '/reference/apis.html',
-    summary: 'Índice pesquisável com todas as assinaturas Lua 5.4 e QuickJS.',
+    summary: 'Índice pesquisável de assinaturas Lua 5.4 e QuickJS.',
+  },
+  {
+    section: 'Referência',
+    title: 'Debug e Testes',
+    file: 'guides/debug-publish.md',
+    urlPath: '/guides/debug-publish.html',
+    summary: 'Reload local, códigos de erro e checklist.',
   },
 ]
 
 function cleanMarkdownForLlm(raw: string): string {
-  // Remove YAML frontmatter
   let text = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
-  // Remove top-level script/style blocks or Vue self-closing components
   text = text.replace(/<script[\s\S]*?<\/script>/gi, '')
   text = text.replace(/<style[\s\S]*?<\/style>/gi, '')
   text = text.replace(/^\s*<[A-Z][A-Za-z0-9]*\b[^>]*\/>\s*$/gm, '')
-  // Clean VitePress containers while keeping their inner prose
   text = text.replace(/^:::\s*(?:tip|info|warning|danger|details|code-group)(?:\s+(.*))?\s*$/gm, (_, title) =>
     title ? `> **${title.trim()}**` : '',
   )
   text = text.replace(/^:::\s*$/gm, '')
-  // Collapse excess blank lines
   text = text.replace(/\n{3,}/g, '\n\n').trim()
   return text
 }
@@ -127,11 +109,11 @@ function generateLlmFiles(srcDir: string, outDir: string) {
   const llmsLines: string[] = [
     '# Waluna',
     '',
-    '> Player de animes local, rápido e extensível (Desktop em Rust/libmpv, Android nativo + Waluna Server standalone, e Roku TV Receiver), com Sources em QuickJS e Plugins em Lua 5.4.',
+    '> Player local de animes para Windows e Android (com modo standalone via Waluna Server), sync bidirecional com AniList e extensões em QuickJS e Lua 5.4.',
     '',
-    `- Documentação completa em texto único: ${SITE_ORIGIN}/llms-full.txt`,
-    '- Repositório principal: https://github.com/kyl8/waluna',
-    '- Repositório oficial de extensões: https://github.com/kyl8/waluna-extensions',
+    `- Documentação completa: ${SITE_ORIGIN}/llms-full.txt`,
+    '- Repositório: https://github.com/kyl8/waluna',
+    '- Extensões oficiais: https://github.com/kyl8/waluna-extensions',
     '',
   ]
 
@@ -144,9 +126,7 @@ function generateLlmFiles(srcDir: string, outDir: string) {
   }
 
   const fullChunks: string[] = [
-    '# Waluna — Documentação Completa (llms-full.txt)',
-    '',
-    '> Conteúdo consolidado automaticamente a partir da Wiki oficial do Waluna.',
+    '# Waluna — Documentação Completa',
     '',
   ]
 
@@ -158,7 +138,7 @@ function generateLlmFiles(srcDir: string, outDir: string) {
     fullChunks.push(
       '---',
       '',
-      `<!-- Source: ${SITE_ORIGIN}${entry.urlPath} -->`,
+      `<!-- ${SITE_ORIGIN}${entry.urlPath} -->`,
       '',
       cleaned,
       '',
@@ -174,7 +154,7 @@ export default defineConfig({
   lang: 'pt-BR',
   title: 'Waluna',
   description:
-    'Waluna: player nativo de animes, modo standalone mobile, sync bidirecional AniList e documentação completa das APIs waluna.* para Sources JS e Plugins Lua.',
+    'Player local de animes para Windows e Android, com sincronização AniList e ecossistema de extensões.',
   appearance: 'force-dark',
   cleanUrls: false,
   lastUpdated: false,
@@ -200,10 +180,10 @@ export default defineConfig({
       provider: 'local',
       options: {
         translations: {
-          button: { buttonText: 'Buscar', buttonAriaLabel: 'Buscar na documentação' },
+          button: { buttonText: 'Buscar', buttonAriaLabel: 'Buscar' },
           modal: {
-            noResultsText: 'Nenhum resultado para',
-            resetButtonTitle: 'Limpar busca',
+            noResultsText: 'Nada encontrado para',
+            resetButtonTitle: 'Limpar',
             footer: {
               selectText: 'abrir',
               navigateText: 'navegar',
@@ -216,42 +196,36 @@ export default defineConfig({
 
     nav: [
       { text: 'Guia', link: '/guide/getting-started' },
-      { text: 'Sources JS', link: '/sources/guide' },
-      { text: 'Plugins Lua', link: '/plugins/overview' },
-      { text: 'Referência', link: '/reference/apis' },
+      { text: 'Sources', link: '/sources/guide' },
+      { text: 'Plugins', link: '/plugins/overview' },
+      { text: 'APIs', link: '/reference/apis' },
       { text: 'llms.txt', link: '/llms.txt', target: '_blank' },
     ],
 
     sidebar: [
       {
-        text: 'Guia do Usuário',
+        text: 'Guia',
         items: [
-          { text: 'Instalação e Primeiro Setup', link: '/guide/getting-started' },
-          { text: 'Extensões e Marketplace', link: '/guide/marketplace' },
-          { text: 'Mobile, Waluna Server e TV', link: '/guide/mobile-and-tv' },
-          { text: 'Perfis e Sync AniList', link: '/guide/profiles-and-sync' },
-          { text: 'Solução de Problemas', link: '/guide/troubleshooting' },
+          { text: 'Instalação', link: '/guide/getting-started' },
+          { text: 'Extensões', link: '/guide/marketplace' },
+          { text: 'Mobile e Waluna Server', link: '/guide/mobile' },
+          { text: 'Perfis e AniList', link: '/guide/profiles-and-sync' },
+          { text: 'Problemas Comuns', link: '/guide/troubleshooting' },
         ],
       },
       {
-        text: 'Sources (QuickJS)',
+        text: 'Desenvolver',
         items: [
-          { text: 'Guia e API waluna.*', link: '/sources/guide' },
-        ],
-      },
-      {
-        text: 'Plugins (Lua 5.4)',
-        items: [
-          { text: 'Guia e API waluna.*', link: '/plugins/overview' },
-          { text: 'Criar Plugin do Zero', link: '/plugins/guide' },
-        ],
-      },
-      {
-        text: 'Marketplace e Referência',
-        items: [
+          { text: 'Sources JS (waluna.*)', link: '/sources/guide' },
+          { text: 'Plugins Lua (waluna.*)', link: '/plugins/overview' },
           { text: 'Publicar no Marketplace', link: '/guides/marketplace-publish' },
-          { text: 'Referência Interativa', link: '/reference/apis' },
           { text: 'Debug e Testes', link: '/guides/debug-publish' },
+        ],
+      },
+      {
+        text: 'Referência',
+        items: [
+          { text: 'Índice de APIs', link: '/reference/apis' },
           { text: 'Arquitetura', link: '/architecture' },
         ],
       },
@@ -271,7 +245,7 @@ export default defineConfig({
       next: 'Próximo',
     },
 
-    returnToTopLabel: 'Voltar ao topo',
+    returnToTopLabel: 'Topo',
     sidebarMenuLabel: 'Menu',
   },
 })

@@ -1,7 +1,7 @@
 ---
 layout: home
-title: Waluna — Seus animes, no seu ritmo
-description: Player nativo libmpv, biblioteca sincronizada com AniList, modo standalone no Android e ecossistema aberto de Sources JS e Plugins Lua.
+title: Waluna — O jeito calmo de assistir seus animes
+description: Player nativo de animes para Windows e Android, com sincronização AniList e extensões abertas.
 markdownStyles: false
 outline: false
 ---

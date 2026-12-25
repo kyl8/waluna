@@ -1,115 +1,203 @@
+/* Waluna Wiki & Homepage — Monochrome Cinema Surface (DESIGN.md) */
+
 :root,
 .dark {
-  --vp-c-bg: #09090b;
-  --vp-c-bg-alt: #111113;
-  --vp-c-bg-elv: #111113;
-  --vp-c-bg-soft: #141417;
+  --w-bg: #09090b;
+  --w-surface: #111114;
+  --w-surface-hover: #18181c;
+  --w-surface-active: #202026;
+  --w-ink: #f4f4f5;
+  --w-ink-muted: #a1a1aa;
+  --w-ink-subtle: #71717a;
+  --w-cta-bg: #f4f4f5;
+  --w-cta-ink: #09090b;
+  --w-cta-hover: #e4e4e7;
+  --w-shadow-cinema: 0 36px 96px -24px rgba(0, 0, 0, 0.92), 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+  --w-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --w-font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --w-font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --vp-c-border: #27272a;
-  --vp-c-divider: #202024;
-  --vp-c-gutter: #18181b;
+  --vp-c-bg: var(--w-bg);
+  --vp-c-bg-alt: var(--w-surface);
+  --vp-c-bg-elv: var(--w-surface);
+  --vp-c-bg-soft: var(--w-surface);
 
-  --vp-c-text-1: #fafafa;
-  --vp-c-text-2: #a1a1aa;
-  --vp-c-text-3: #71717a;
+  --vp-c-border: transparent;
+  --vp-c-divider: rgba(255, 255, 255, 0.06);
+  --vp-c-gutter: transparent;
 
-  --vp-c-brand-1: #fafafa;
+  --vp-c-text-1: var(--w-ink);
+  --vp-c-text-2: var(--w-ink-muted);
+  --vp-c-text-3: var(--w-ink-subtle);
+
+  --vp-c-brand-1: var(--w-ink);
   --vp-c-brand-2: #d4d4d8;
-  --vp-c-brand-3: #a1a1aa;
-  --vp-c-brand-soft: rgba(255, 255, 255, 0.08);
+  --vp-c-brand-3: var(--w-ink-muted);
+  --vp-c-brand-soft: rgba(255, 255, 255, 0.06);
 
-  --vp-c-tip-1: #e4e4e7;
-  --vp-c-tip-2: rgba(255, 255, 255, 0.14);
-  --vp-c-tip-3: #27272a;
-  --vp-c-tip-soft: rgba(255, 255, 255, 0.04);
+  --vp-c-tip-1: var(--w-ink);
+  --vp-c-tip-2: transparent;
+  --vp-c-tip-3: transparent;
+  --vp-c-tip-soft: var(--w-surface);
 
-  --vp-c-warning-1: #e4e4e7;
-  --vp-c-warning-soft: rgba(245, 158, 11, 0.08);
+  --vp-c-warning-1: var(--w-ink);
+  --vp-c-warning-soft: var(--w-surface);
   --vp-c-danger-1: #fca5a5;
   --vp-c-danger-soft: rgba(239, 68, 68, 0.08);
 
-  --vp-code-block-bg: #111113;
-  --vp-code-tab-bg: #0e0e11;
-  --vp-code-tab-divider: #202024;
-  --vp-code-tab-text-color: #8f8f9a;
-  --vp-code-tab-hover-text-color: #e4e4e7;
-  --vp-code-tab-active-text-color: #fafafa;
-  --vp-code-tab-active-bar-color: #e4e4e7;
-  --vp-code-bg: #18181b;
+  --vp-code-block-bg: var(--w-surface);
+  --vp-code-tab-bg: #0d0d10;
+  --vp-code-tab-divider: rgba(255, 255, 255, 0.05);
+  --vp-code-tab-text-color: var(--w-ink-subtle);
+  --vp-code-tab-hover-text-color: var(--w-ink);
+  --vp-code-tab-active-text-color: var(--w-ink);
+  --vp-code-tab-active-bar-color: var(--w-ink);
+  --vp-code-bg: var(--w-surface-hover);
   --vp-code-color: #e4e4e7;
 
-  --tok-key: #e06c75;
-  --tok-string: #98c379;
-  --tok-number: #d19a66;
-  --tok-comment: #7f848e;
-  --tok-keyword: #c678dd;
-  --tok-func: #61afef;
-  --tok-builtin: #56b6c2;
-  --tok-var: #e06c75;
+  --vp-nav-bg-color: var(--w-bg);
+  --vp-sidebar-bg-color: var(--w-bg);
+  --vp-local-nav-bg-color: var(--w-bg);
 
-  --vp-button-brand-border: #fafafa;
-  --vp-button-brand-text: #09090b;
-  --vp-button-brand-bg: #fafafa;
-  --vp-button-brand-hover-border: #e4e4e7;
-  --vp-button-brand-hover-text: #09090b;
-  --vp-button-brand-hover-bg: #e4e4e7;
+  --vp-font-family-base: var(--w-font-sans);
+  --vp-font-family-mono: var(--w-font-mono);
+}
 
-  --vp-button-alt-border: #27272a;
-  --vp-button-alt-text: #e4e4e7;
-  --vp-button-alt-bg: #111113;
-  --vp-button-alt-hover-border: #3f3f46;
-  --vp-button-alt-hover-text: #fafafa;
-  --vp-button-alt-hover-bg: #18181b;
-
-  --vp-nav-bg-color: rgba(9, 9, 11, 0.85);
-  --vp-sidebar-bg-color: #0b0b0e;
-  --vp-local-nav-bg-color: #09090b;
-
-  --vp-font-family-base: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --vp-font-family-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+html,
+body {
+  background: var(--w-bg);
+  overflow-x: clip;
+  caret-color: var(--w-ink);
 }
 
 ::selection {
-  background: #fafafa;
-  color: #09090b;
+  background: var(--w-ink);
+  color: var(--w-bg);
 }
 
-.VPNavBarTitle .logo {
-  height: 28px;
-  width: auto;
-  display: block;
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--w-ink);
+  outline-offset: 2px;
+}
+
+.VPNavBar {
+  background: transparent !important;
+  border-bottom: none !important;
+}
+
+.VPNavBar .divider,
+.VPNavBar .divider-line {
+  display: none !important;
 }
 
 .VPNavBar.has-sidebar .content-body,
 .VPNavBar .content-body {
-  backdrop-filter: blur(12px);
+  background: var(--w-bg) !important;
+  backdrop-filter: none !important;
 }
 
-.VPHome {
+body:has(.waluna-landing) .VPNavBar {
+  position: absolute !important;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: transparent !important;
+}
+
+body:has(.waluna-landing) .VPNavBar .content-body {
+  background: transparent !important;
+}
+
+.VPNavBarTitle .logo {
+  height: 24px;
+  width: auto;
+  display: block;
+}
+
+.VPSidebar {
+  background: var(--w-bg) !important;
+  border-right: none !important;
+}
+
+.VPSidebarItem.level-0 {
+  padding-bottom: 18px !important;
+}
+
+.VPSidebarItem.level-0 > .item > .text {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--w-ink-subtle) !important;
+}
+
+.VPSidebarItem.level-1 .link {
+  border-radius: 8px;
+  padding: 5px 10px !important;
+  margin-left: -10px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.VPSidebarItem.level-1 .link:hover {
+  background: var(--w-surface);
+}
+
+.VPSidebarItem.level-1.is-active > .item > .link {
+  background: var(--w-surface-hover);
+}
+
+.VPSidebarItem.level-1.is-active > .item > .link > .text {
+  color: var(--w-ink) !important;
+  font-weight: 500;
+}
+
+.VPHome,
+.VPContent.is-home {
+  width: 100%;
+  max-width: 100%;
   margin-bottom: 0 !important;
-  padding-bottom: 0;
+  padding-bottom: 0 !important;
+  overflow-x: clip;
+}
+
+.vp-doc {
+  max-width: 72ch;
 }
 
 .vp-doc h1,
 .vp-doc h2,
 .vp-doc h3 {
-  letter-spacing: -0.02em;
-  color: #fafafa;
+  letter-spacing: -0.025em;
+  color: var(--w-ink);
+  border-top: none !important;
+}
+
+.vp-doc h2 {
+  margin-top: 40px;
+  padding-top: 0;
+}
+
+.vp-doc p,
+.vp-doc li {
+  color: #c8c8d0;
+  line-height: 1.7;
 }
 
 .vp-doc a {
-  text-decoration-color: rgba(250, 250, 250, 0.3);
-  text-underline-offset: 3px;
-  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+  color: var(--w-ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 244, 245, 0.25);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 140ms ease;
 }
 
 .vp-doc a:hover {
-  text-decoration-color: #fafafa;
+  text-decoration-color: var(--w-ink);
 }
 
 .vp-doc div[class*='language-'] {
-  border: 1px solid #202024;
-  border-radius: 10px;
+  border: none;
+  border-radius: 12px;
+  background: var(--w-surface);
 }
 
 .vp-doc table {
@@ -118,141 +206,93 @@
   overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .vp-doc th {
-  background-color: #111113;
-  color: #fafafa;
+  background: var(--w-surface);
+  color: var(--w-ink);
   font-weight: 600;
   text-align: left;
 }
 
-.vp-doc tr:nth-child(2n) {
-  background-color: rgba(255, 255, 255, 0.015);
+.vp-doc tr {
+  background: transparent !important;
 }
 
 .vp-doc th,
 .vp-doc td {
-  border-color: #202024;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .vp-doc .custom-block {
-  border-radius: 10px;
-  border: 1px solid #27272a;
+  border: none;
+  border-radius: 12px;
+  background: var(--w-surface);
+  padding: 16px 20px;
 }
 
-.Layout.wide-page .VPDoc {
-  padding-left: 16px;
-  padding-right: 16px;
+.VPDocFooter .prev-next {
+  border-top: none !important;
+  padding-top: 28px;
+}
+
+.VPDocFooter .pager-link {
+  border: none !important;
+  background: var(--w-surface) !important;
+  border-radius: 10px !important;
+}
+
+.VPDocFooter .pager-link:hover {
+  background: var(--w-surface-hover) !important;
 }
 
 .Layout.wide-page .VPDoc .container {
-  max-width: 1320px;
+  max-width: 1280px;
 }
 
-.Layout.wide-page .VPDoc .content {
-  padding-left: 0;
-  padding-right: 0;
+.Layout.wide-page .vp-doc {
+  max-width: none;
 }
 
 .site-credit {
-  padding: 20px 24px 30px;
-  border-top: 1px solid var(--vp-c-divider);
+  padding: 28px 24px 36px;
 }
 
 .site-credit-inner {
-  max-width: 1128px;
+  max-width: 1080px;
   margin: 0 auto;
-  text-align: center;
-  font-size: 12px;
-  line-height: 1.6;
-  color: #6c6c76;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12.5px;
+  color: var(--w-ink-subtle);
 }
 
 .site-credit a {
-  color: #a1a1aa;
-  text-decoration: underline;
-  text-decoration-color: rgba(161, 161, 170, 0.4);
-  text-underline-offset: 2px;
-  transition: color 140ms ease, text-decoration-color 140ms ease;
+  color: var(--w-ink-muted);
+  text-decoration: none;
+  transition: color 140ms ease;
 }
 
 .site-credit a:hover {
-  color: #fafafa;
-  text-decoration-color: #fafafa;
-}
-
-.tok-key {
-  color: var(--tok-key);
-}
-
-.tok-string {
-  color: var(--tok-string);
-}
-
-.tok-number,
-.tok-literal,
-.tok-flag,
-.tok-param {
-  color: var(--tok-number);
-}
-
-.tok-comment {
-  color: var(--tok-comment);
-  font-style: italic;
-}
-
-.tok-keyword {
-  color: var(--tok-keyword);
-}
-
-.tok-func {
-  color: var(--tok-func);
-}
-
-.tok-builtin {
-  color: var(--tok-builtin);
-}
-
-.tok-var {
-  color: var(--tok-var);
-}
-
-.vp-code-group {
-  margin-top: 20px;
-}
-
-.vp-code-group .tabs {
-  padding: 0 8px;
-  border: 1px solid #202024;
-  border-bottom: 0;
-  border-radius: 10px 10px 0 0;
-  box-shadow: none;
-}
-
-.vp-code-group .tabs label {
-  line-height: 40px;
-  padding: 0 11px;
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.vp-code-group div[class*='language-'] {
-  border-radius: 0 0 10px 10px;
+  color: var(--w-ink);
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: var(--w-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 4px;
+  background: #27272c;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

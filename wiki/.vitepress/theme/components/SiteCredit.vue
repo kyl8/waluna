@@ -12,14 +12,10 @@ const isHome = computed(
 <template>
   <footer v-if="!isHome" class="site-credit">
     <div class="site-credit-inner">
-      <span>Documentação oficial do Waluna</span>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/kyl8/waluna" target="_blank" rel="noreferrer">GitHub</a>
-      <span aria-hidden="true">·</span>
-      <a href="https://github.com/kyl8/waluna-extensions" target="_blank" rel="noreferrer">waluna-extensions</a>
-      <span aria-hidden="true">·</span>
+      <a href="https://github.com/kyl8/waluna-extensions" target="_blank" rel="noreferrer">Extensões</a>
+      <a href="https://github.com/kyl8/waluna/releases" target="_blank" rel="noreferrer">Releases</a>
       <a :href="withBase('/llms.txt')" target="_blank">llms.txt</a>
-      <span aria-hidden="true">·</span>
       <a :href="withBase('/llms-full.txt')" target="_blank">llms-full.txt</a>
     </div>
   </footer>
