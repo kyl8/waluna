@@ -1,4 +1,4 @@
-/* Waluna Wiki & Homepage — Monochrome Cinema Surface (DESIGN.md) */
+/* Waluna — Pure Monochrome Cinema Surface (DESIGN.md) */
 
 :root,
 .dark {
@@ -12,9 +12,8 @@
   --w-cta-bg: #f4f4f5;
   --w-cta-ink: #09090b;
   --w-cta-hover: #e4e4e7;
-  --w-shadow-cinema: 0 36px 96px -24px rgba(0, 0, 0, 0.92), 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+  --w-shadow-cinema: 0 42px 110px -28px rgba(0, 0, 0, 0.96), 0 14px 36px -14px rgba(0, 0, 0, 0.78);
   --w-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --w-font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
   --w-font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --vp-c-bg: var(--w-bg);
@@ -81,8 +80,18 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Remove VitePress navbar completely on the homepage */
+body:has(.waluna-landing) .VPNav,
+body:has(.waluna-landing) .VPLocalNav {
+  display: none !important;
+}
+
+body:has(.waluna-landing) .VPContent.is-home {
+  padding-top: 0 !important;
+}
+
 .VPNavBar {
-  background: transparent !important;
+  background: var(--w-bg) !important;
   border-bottom: none !important;
 }
 
@@ -95,18 +104,6 @@ button:focus-visible {
 .VPNavBar .content-body {
   background: var(--w-bg) !important;
   backdrop-filter: none !important;
-}
-
-body:has(.waluna-landing) .VPNavBar {
-  position: absolute !important;
-  top: 0;
-  left: 0;
-  right: 0;
-  background: transparent !important;
-}
-
-body:has(.waluna-landing) .VPNavBar .content-body {
-  background: transparent !important;
 }
 
 .VPNavBarTitle .logo {
@@ -266,7 +263,7 @@ body:has(.waluna-landing) .VPNavBar .content-body {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 18px;
   font-size: 12.5px;
   color: var(--w-ink-subtle);
 }
