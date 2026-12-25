@@ -161,18 +161,23 @@ const COPY: Record<Lang, CopyBundle> = {
         id: "profile",
         icon: "profile",
         title: "Seu perfil, sua cara",
-        caption: "Crie perfis separados, personalize banner e avatar e acompanhe sua jornada.",
+        caption: "Acompanhe suas estatísticas, exporte seu card e crie perfis separados.",
         align: "center",
         slides: [
           {
             src: "/screenshots/win-profile.png",
             label: "Perfil",
-            alt: "Tela de perfil personalizada no Waluna",
+            alt: "Tela de perfil limpa no Waluna",
           },
           {
-            src: "/screenshots/win-profile-switch.png",
-            label: "Perfis",
-            alt: "Seletor Quem está assistindo do Waluna",
+            src: "/screenshots/win-profile-stats.png",
+            label: "Estatísticas",
+            alt: "Top 5 favoritos, atividade, gêneros e notas no perfil do Waluna",
+          },
+          {
+            src: "/screenshots/win-profile-export.png",
+            label: "Exportar card",
+            alt: "Modal de exportação do card do perfil em PNG e GIF",
           },
           {
             src: "/screenshots/win-profile-create.png",
@@ -323,18 +328,23 @@ const COPY: Record<Lang, CopyBundle> = {
         id: "profile",
         icon: "profile",
         title: "Your profile, your space",
-        caption: "Keep separate profiles, customize banner and avatar, and track your journey.",
+        caption: "Track your stats, export your profile card, and keep separate profiles.",
         align: "center",
         slides: [
           {
             src: "/screenshots/win-profile.png",
             label: "Profile",
-            alt: "Customized Waluna profile screen",
+            alt: "Clean Waluna profile screen",
           },
           {
-            src: "/screenshots/win-profile-switch.png",
-            label: "Profiles",
-            alt: "Waluna Who is watching profile selector",
+            src: "/screenshots/win-profile-stats.png",
+            label: "Statistics",
+            alt: "Top 5 favorites, activity heatmap, genres, and scores on Waluna profile",
+          },
+          {
+            src: "/screenshots/win-profile-export.png",
+            label: "Export card",
+            alt: "Profile card export modal in PNG and GIF",
           },
           {
             src: "/screenshots/win-profile-create.png",
@@ -471,8 +481,8 @@ function getPoseForSlot(
   align: "left" | "right" | "center",
   compact: boolean,
 ) {
-  if (total === 3) {
-    // Center fan: 0 = front, 1 = right wing, 2 = left wing
+  if (total >= 3) {
+    // Symmetrical fan: 0 = front, 1 = right wing, total-1 = left wing, any extra = tucked back
     if (offset === 0) {
       return {
         x: 0,
@@ -481,7 +491,7 @@ function getPoseForSlot(
         rotateY: 0,
         opacity: 1,
         filter: "brightness(1)",
-        zIndex: 3,
+        zIndex: 4,
       };
     }
     if (offset === 1) {
@@ -492,16 +502,27 @@ function getPoseForSlot(
         rotateY: compact ? 0 : -4.5,
         opacity: 0.85,
         filter: "brightness(0.56)",
+        zIndex: 3,
+      };
+    }
+    if (offset === total - 1) {
+      return {
+        x: compact ? -24 : -74,
+        y: compact ? -14 : -22,
+        scale: compact ? 0.9 : 0.86,
+        rotateY: compact ? 0 : 4.5,
+        opacity: 0.85,
+        filter: "brightness(0.56)",
         zIndex: 2,
       };
     }
     return {
-      x: compact ? -24 : -74,
-      y: compact ? -14 : -22,
-      scale: compact ? 0.9 : 0.86,
-      rotateY: compact ? 0 : 4.5,
-      opacity: 0.85,
-      filter: "brightness(0.56)",
+      x: 0,
+      y: compact ? -24 : -38,
+      scale: 0.78,
+      rotateY: 0,
+      opacity: 0,
+      filter: "brightness(0.4)",
       zIndex: 1,
     };
   }
@@ -565,7 +586,7 @@ function applyDeckPose(
     tl.to(
       card,
       {
-        x: target.x + (total === 3 ? 0 : nudge * 0.45),
+        x: target.x + (total >= 3 ? 0 : nudge * 0.45),
         y: target.y * 0.5,
         scale: offset === 0 ? 0.96 : 0.88,
         duration: 0.2,
@@ -1043,7 +1064,7 @@ onUnmounted(() => {
           <div
             :ref="(el) => setDeckRef(scene.id, el)"
             class="window-deck"
-            :class="{ 'is-triple': scene.slides.length === 3 }"
+            :class="{ 'is-triple': scene.slides.length >= 3 }"
             :aria-label="scene.title"
           >
             <button
