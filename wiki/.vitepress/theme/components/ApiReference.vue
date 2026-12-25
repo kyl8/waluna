@@ -759,9 +759,9 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	max-height: calc(100vh - 144px);
-	border: 1px solid var(--vp-c-divider);
+	border: 0;
 	border-radius: 14px;
-	background: #0d0d10;
+	background: #101014;
 	overflow: hidden;
 }
 
@@ -873,15 +873,15 @@ onBeforeUnmount(() => {
 .ar-detail {
 	min-width: 0;
 	scroll-margin-top: 124px;
-	border: 1px solid var(--vp-c-divider);
+	border: 0;
 	border-radius: 14px;
-	background: #101013;
+	background: #101014;
 	overflow: hidden;
 }
 
 .ar-detail-head {
-	padding: 20px 22px 22px;
-	border-bottom: 1px solid var(--vp-c-divider);
+	padding: 22px 24px 24px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .ar-badges {
@@ -1004,8 +1004,8 @@ onBeforeUnmount(() => {
 
 .ar-signature {
 	margin-top: 16px;
-	border: 1px solid #202024;
-	border-radius: 10px;
+	border: 0;
+	border-radius: 12px;
 	background: #0b0b0e;
 	overflow: hidden;
 }
@@ -1015,8 +1015,8 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 7px 10px 7px 12px;
-	border-bottom: 1px solid #1c1c20;
+	padding: 8px 12px 8px 14px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 	font-size: 10.5px;
 	font-weight: 600;
 	letter-spacing: 0.04em;
@@ -1120,8 +1120,9 @@ onBeforeUnmount(() => {
 
 .ar-table-wrap {
 	overflow-x: auto;
-	border: 1px solid #202024;
-	border-radius: 10px;
+	border: 0;
+	border-radius: 12px;
+	background: #0c0c10;
 }
 
 .ar-table {
@@ -1185,13 +1186,13 @@ onBeforeUnmount(() => {
 
 .ar-code {
 	overflow-x: auto;
-	padding: 13px 0;
-	border: 1px solid #202024;
-	border-radius: 10px;
+	padding: 14px 0;
+	border: 0;
+	border-radius: 12px;
 	background: #0b0b0e;
 	font-family: var(--vp-font-family-mono);
 	font-size: 12.5px;
-	line-height: 1.62;
+	line-height: 1.65;
 }
 
 .ar-code-line {

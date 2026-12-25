@@ -515,16 +515,16 @@ onBeforeUnmount(() => {
 	display: grid;
 	grid-template-columns: 260px minmax(0, 1fr);
 	margin: 22px 0 30px;
-	border: 1px solid var(--vp-c-divider);
+	border: 0;
 	border-radius: 14px;
-	background: #0f0f12;
+	background: #101014;
 	overflow: hidden;
 }
 
 .pg-sidebar {
-	padding: 12px 8px 14px;
-	border-right: 1px solid var(--vp-c-divider);
-	background: #0d0d10;
+	padding: 14px 10px 16px;
+	border-right: 1px solid rgba(255, 255, 255, 0.04);
+	background: #0d0d11;
 }
 
 .pg-sidebar-head {

@@ -16,11 +16,7 @@ O Waluna separa o app das fontes de vídeo:
 2. Escolha a source ou plugin no catálogo e clique em **Instalar**.
 3. Ela fica ativa na hora, sem reiniciar.
 
-Se o repositório oficial não aparecer, adicione em **Repositórios**:
-
-```text
-gh:kyl8/waluna-extensions
-```
+Se o repositório oficial não aparecer, adicione em **Repositórios** o endereço `gh:kyl8/waluna-extensions`.
 
 ## Gerenciar
 
