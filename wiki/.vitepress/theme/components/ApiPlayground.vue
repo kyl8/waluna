@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { highlightCode, highlightCodeLines } from "./highlight";
+import { highlightCodeLines } from "./highlight";
 
 type Method = "GET" | "POST";
 type ShellId = "curl" | "powershell" | "javascript";
@@ -338,7 +338,9 @@ const responseText = computed(() =>
 	JSON.stringify(activeOperation.value.response, null, 2),
 );
 
-const responseHtml = computed(() => highlightCode(responseText.value, "json"));
+const responseLines = computed(() =>
+	highlightCodeLines(responseText.value, "json"),
+);
 
 function runExample() {
 	window.clearTimeout(runTimer);
@@ -500,7 +502,14 @@ onBeforeUnmount(() => {
 					Executando {{ activeOperation.method }} {{ activeOperation.path }}
 				</div>
 				<div v-else-if="hasRun" class="pg-response-code">
-					<pre><code v-html="responseHtml" /></pre>
+					<div
+						v-for="(line, index) in responseLines"
+						:key="index"
+						class="pg-code-line"
+					>
+						<span class="pg-line-number" aria-hidden="true">{{ index + 1 }}</span>
+						<span class="pg-line-text" v-html="line" />
+					</div>
 				</div>
 				<div v-else class="pg-running">
 					Clique em Executar para ver a resposta.
@@ -523,7 +532,7 @@ onBeforeUnmount(() => {
 
 .pg-sidebar {
 	padding: 14px 10px 16px;
-	border-right: 1px solid rgba(255, 255, 255, 0.04);
+	border-right: 0;
 	background: #0d0d11;
 }
 
@@ -532,10 +541,9 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: space-between;
 	padding: 4px 10px 10px;
-	font-size: 11.5px;
+	font-family: var(--w-font-display);
+	font-size: 12px;
 	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
 	color: #8a8a94;
 }
 
@@ -624,8 +632,8 @@ onBeforeUnmount(() => {
 }
 
 .pg-head {
-	padding: 16px 18px 15px;
-	border-bottom: 1px solid var(--vp-c-divider);
+	padding: 18px 20px 16px;
+	border-bottom: 0;
 }
 
 .pg-endpoint {
@@ -652,7 +660,7 @@ onBeforeUnmount(() => {
 }
 
 .pg-code-section {
-	border-bottom: 1px solid var(--vp-c-divider);
+	border-bottom: 0;
 }
 
 .pg-code-bar,
@@ -661,9 +669,9 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 9px 14px;
-	border-bottom: 1px solid var(--vp-c-divider);
-	background: #0c0c0f;
+	padding: 9px 16px;
+	border-bottom: 0;
+	background: #131318;
 }
 
 .pg-tabs {
@@ -672,11 +680,12 @@ onBeforeUnmount(() => {
 }
 
 .pg-tab {
-	padding: 5px 10px;
+	padding: 5px 11px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: 7px;
 	background: transparent;
 	color: #8f8f9a;
+	font-family: var(--w-font-display);
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
@@ -695,23 +704,22 @@ onBeforeUnmount(() => {
 }
 
 .pg-tab.is-active {
-	background: #1b1b20;
+	background: var(--w-surface-active);
 	color: #fafafa;
 }
 
 .pg-copy,
 .pg-run {
-	padding: 5px 11px;
-	border: 1px solid #2c2c31;
-	border-radius: 6px;
-	background: #151519;
+	padding: 5px 12px;
+	border: 0;
+	border-radius: 7px;
+	background: var(--w-surface-hover);
 	color: #e4e4e7;
+	font-family: var(--w-font-display);
 	font-size: 11.5px;
 	font-weight: 500;
 	cursor: pointer;
-	transition:
-		border-color 140ms ease,
-		background-color 140ms ease;
+	transition: background-color 140ms ease;
 }
 
 .pg-copy {
@@ -720,8 +728,7 @@ onBeforeUnmount(() => {
 
 .pg-copy:hover,
 .pg-run:hover:not(:disabled) {
-	border-color: #45454d;
-	background: #1b1b20;
+	background: var(--w-surface-active);
 }
 
 .pg-copy:focus-visible,
@@ -765,7 +772,7 @@ onBeforeUnmount(() => {
 }
 
 .pg-response-bar {
-	border-bottom: 1px solid var(--vp-c-divider);
+	border-bottom: 0;
 }
 
 .pg-response-status,
@@ -797,23 +804,13 @@ onBeforeUnmount(() => {
 }
 
 .pg-response-code {
-	max-height: 330px;
+	max-height: 360px;
 	overflow: auto;
+	padding: 13px 0;
 	background: #0b0b0e;
-}
-
-.pg-response-code pre {
-	margin: 0;
-	padding: 13px 16px;
 	font-family: var(--vp-font-family-mono);
 	font-size: 12.5px;
 	line-height: 1.62;
-	white-space: pre;
-	color: #d4d4d8;
-}
-
-.pg-response-code code {
-	font: inherit;
 }
 
 .pg-running {

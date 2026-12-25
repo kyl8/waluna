@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { apiEntries, apiRuntimeLabels } from "../data/api-reference";
 import type { ApiEntry } from "../data/api-types";
-import { highlightCodeLines } from "./highlight";
+import { highlightCode, highlightCodeLines } from "./highlight";
 
 type RuntimeFilter = "all" | ApiEntry["runtime"];
 type CopyTarget = "example" | "signature";
@@ -135,6 +135,15 @@ const exampleLines = computed(() => {
 	if (!entry) return [];
 	return highlightCodeLines(
 		entry.example,
+		entry.runtime === "lua" ? "lua" : "javascript",
+	);
+});
+
+const signatureHtml = computed(() => {
+	const entry = activeEntry.value;
+	if (!entry) return "";
+	return highlightCode(
+		entry.signature,
 		entry.runtime === "lua" ? "lua" : "javascript",
 	);
 });
@@ -425,7 +434,7 @@ onBeforeUnmount(() => {
 								}}
 							</button>
 						</div>
-						<pre><code>{{ activeEntry.signature }}</code></pre>
+						<pre><code v-html="signatureHtml" /></pre>
 					</div>
 				</header>
 
@@ -583,11 +592,11 @@ onBeforeUnmount(() => {
 	display: grid;
 	grid-template-columns: minmax(260px, 1fr) auto auto auto;
 	align-items: end;
-	gap: 10px;
-	padding: 14px;
-	border: 1px solid var(--vp-c-divider);
+	gap: 12px;
+	padding: 16px;
+	border: 0;
 	border-radius: 14px;
-	background: #0f0f12;
+	background: var(--w-surface);
 }
 
 .ar-search {
@@ -613,14 +622,12 @@ onBeforeUnmount(() => {
 	width: 100%;
 	height: 38px;
 	padding: 0 12px 0 36px;
-	border: 1px solid #27272a;
+	border: 0;
 	border-radius: 9px;
-	background: #09090b;
+	background: #0a0a0d;
 	color: #fafafa;
 	font-size: 13px;
-	transition:
-		border-color 140ms ease,
-		box-shadow 140ms ease;
+	transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .ar-search input::placeholder {
@@ -629,29 +636,30 @@ onBeforeUnmount(() => {
 
 .ar-search input:focus {
 	outline: none;
-	border-color: #52525b;
-	box-shadow: 0 0 0 3px rgba(161, 161, 170, 0.12);
+	background: #0c0c10;
+	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
 }
 
 .ar-runtimes {
 	display: inline-flex;
 	gap: 2px;
 	padding: 3px;
-	border: 1px solid #27272a;
+	border: 0;
 	border-radius: 9px;
-	background: #09090b;
+	background: #0a0a0d;
 }
 
 .ar-runtime-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	height: 30px;
-	padding: 0 10px;
+	height: 32px;
+	padding: 0 11px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: 7px;
 	background: transparent;
 	color: #8f8f9a;
+	font-family: var(--w-font-display);
 	font-size: 12px;
 	font-weight: 500;
 	white-space: nowrap;
@@ -672,7 +680,7 @@ onBeforeUnmount(() => {
 }
 
 .ar-runtime-btn.is-active {
-	background: #1b1b20;
+	background: var(--w-surface-active);
 	color: #fafafa;
 }
 
@@ -684,10 +692,9 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 5px;
-	font-size: 10.5px;
-	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
+	font-family: var(--w-font-display);
+	font-size: 11px;
+	font-weight: 500;
 	color: #71717a;
 }
 
@@ -695,10 +702,10 @@ onBeforeUnmount(() => {
 	height: 38px;
 	min-width: 170px;
 	max-width: 220px;
-	padding: 0 30px 0 10px;
-	border: 1px solid #27272a;
+	padding: 0 30px 0 12px;
+	border: 0;
 	border-radius: 9px;
-	background: #09090b;
+	background: #0a0a0d;
 	color: #e4e4e7;
 	font-size: 12.5px;
 	cursor: pointer;
@@ -706,7 +713,7 @@ onBeforeUnmount(() => {
 
 .ar-select select:focus {
 	outline: none;
-	border-color: #52525b;
+	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
 }
 
 .ar-runtime-btn:focus-visible,
@@ -722,28 +729,27 @@ onBeforeUnmount(() => {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	min-height: 32px;
+	min-height: 34px;
 	padding: 8px 4px 6px;
 	font-size: 12px;
 	color: #71717a;
 }
 
 .ar-clear {
-	padding: 4px 10px;
-	border: 1px solid #2c2c31;
-	border-radius: 6px;
-	background: #151519;
-	color: #d4d4d8;
+	padding: 5px 12px;
+	border: 0;
+	border-radius: 7px;
+	background: var(--w-surface-hover);
+	color: #e4e4e7;
+	font-family: var(--w-font-display);
 	font-size: 11.5px;
+	font-weight: 500;
 	cursor: pointer;
-	transition:
-		border-color 140ms ease,
-		background-color 140ms ease;
+	transition: background-color 140ms ease;
 }
 
 .ar-clear:hover {
-	border-color: #45454d;
-	background: #1b1b20;
+	background: var(--w-surface-active);
 }
 
 .ar-layout {
@@ -778,9 +784,9 @@ onBeforeUnmount(() => {
 }
 
 .ar-group + .ar-group {
-	margin-top: 8px;
-	padding-top: 8px;
-	border-top: 1px solid #18181b;
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 0;
 }
 
 .ar-group-head {
@@ -880,8 +886,8 @@ onBeforeUnmount(() => {
 }
 
 .ar-detail-head {
-	padding: 22px 24px 24px;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+	padding: 24px 26px 24px;
+	border-bottom: 0;
 }
 
 .ar-badges {
@@ -895,32 +901,29 @@ onBeforeUnmount(() => {
 .ar-badge {
 	display: inline-flex;
 	align-items: center;
-	height: 22px;
-	padding: 0 8px;
-	border: 1px solid #27272a;
+	height: 23px;
+	padding: 0 9px;
+	border: 0;
 	border-radius: 6px;
-	background: #151519;
+	background: var(--w-surface-hover);
+	font-family: var(--w-font-display);
 	font-size: 10.5px;
 	font-weight: 600;
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
 	color: #a1a1aa;
 }
 
 .ar-badge-runtime[data-runtime="lua"] {
-	border-color: rgba(56, 189, 248, 0.25);
-	background: rgba(56, 189, 248, 0.09);
+	background: rgba(56, 189, 248, 0.11);
 	color: #7dd3fc;
 }
 
 .ar-badge-runtime[data-runtime="quickjs"] {
-	border-color: rgba(251, 191, 36, 0.25);
-	background: rgba(251, 191, 36, 0.09);
+	background: rgba(251, 191, 36, 0.11);
 	color: #fbbf24;
 }
 
 .ar-category {
-	font-size: 11.5px;
+	font-size: 12px;
 	color: #71717a;
 }
 
@@ -928,9 +931,11 @@ onBeforeUnmount(() => {
 	margin: 0;
 	padding: 0;
 	border: 0;
+	font-family: var(--w-font-display);
 	font-size: 22px;
+	font-weight: 600;
 	line-height: 1.25;
-	letter-spacing: -0.02em;
+	letter-spacing: -0.025em;
 	color: #fafafa;
 }
 
@@ -1015,18 +1020,18 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 8px 12px 8px 14px;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-	font-size: 10.5px;
-	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
+	padding: 9px 14px;
+	border-bottom: 0;
+	background: #0e0e12;
+	font-family: var(--w-font-display);
+	font-size: 11px;
+	font-weight: 500;
 	color: #71717a;
 }
 
 .ar-signature pre {
 	margin: 0;
-	padding: 12px 14px;
+	padding: 13px 16px;
 	overflow-x: auto;
 	background: transparent;
 	font-family: var(--vp-font-family-mono);
@@ -1042,32 +1047,26 @@ onBeforeUnmount(() => {
 }
 
 .ar-copy {
-	padding: 4px 10px;
-	border: 1px solid #2c2c31;
-	border-radius: 6px;
-	background: #151519;
+	padding: 5px 11px;
+	border: 0;
+	border-radius: 7px;
+	background: var(--w-surface-hover);
 	color: #e4e4e7;
-	font-size: 11px;
+	font-family: var(--w-font-display);
+	font-size: 11.5px;
 	font-weight: 500;
 	text-transform: none;
 	letter-spacing: 0;
 	cursor: pointer;
-	transition:
-		border-color 140ms ease,
-		background-color 140ms ease;
+	transition: background-color 140ms ease;
 }
 
 .ar-copy:hover {
-	border-color: #45454d;
-	background: #1b1b20;
+	background: var(--w-surface-active);
 }
 
 .ar-section {
-	padding: 18px 22px;
-	border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.ar-section:last-child {
+	padding: 18px 26px;
 	border-bottom: 0;
 }
 
@@ -1075,10 +1074,9 @@ onBeforeUnmount(() => {
 	margin: 0 0 10px;
 	padding: 0;
 	border: 0;
+	font-family: var(--w-font-display);
 	font-size: 13px;
 	font-weight: 600;
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
 	color: #a1a1aa;
 }
 
@@ -1133,20 +1131,19 @@ onBeforeUnmount(() => {
 }
 
 .ar-table th {
-	padding: 9px 12px;
-	border-bottom: 1px solid #202024;
-	background: #0d0d10;
-	font-size: 10.5px;
-	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
+	padding: 10px 14px;
+	border-bottom: 0;
+	background: #121217;
+	font-family: var(--w-font-display);
+	font-size: 11px;
+	font-weight: 500;
 	text-align: left;
 	color: #8a8a94;
 }
 
 .ar-table td {
-	padding: 10px 12px;
-	border-bottom: 1px solid #1a1a1e;
+	padding: 10px 14px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.035);
 	line-height: 1.55;
 	vertical-align: top;
 	color: #c4c4cc;
@@ -1218,8 +1215,9 @@ onBeforeUnmount(() => {
 .ar-empty-detail {
 	grid-column: 2;
 	padding: 46px 24px;
-	border: 1px dashed #27272a;
+	border: 0;
 	border-radius: 14px;
+	background: var(--w-surface);
 	text-align: center;
 }
 

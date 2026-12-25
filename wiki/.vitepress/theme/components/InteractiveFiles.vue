@@ -217,9 +217,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .files-shell {
 	margin: 22px 0 28px;
-	border: 1px solid var(--vp-c-divider);
+	border: 0;
 	border-radius: 14px;
-	background: #101013;
+	background: #101014;
 	overflow: hidden;
 }
 
@@ -229,8 +229,8 @@ onBeforeUnmount(() => {
 	justify-content: space-between;
 	gap: 16px;
 	padding: 11px 16px;
-	border-bottom: 1px solid var(--vp-c-divider);
-	background: #0c0c0f;
+	border-bottom: 0;
+	background: #141419;
 }
 
 .files-root {
@@ -265,8 +265,8 @@ onBeforeUnmount(() => {
 
 .files-tree {
 	padding: 10px 8px;
-	border-right: 1px solid var(--vp-c-divider);
-	background: #0e0e11;
+	border-right: 0;
+	background: #0e0e12;
 }
 
 .files-row {
@@ -361,8 +361,8 @@ onBeforeUnmount(() => {
 	justify-content: space-between;
 	gap: 14px;
 	padding: 11px 14px;
-	border-bottom: 1px solid var(--vp-c-divider);
-	background: #0e0e11;
+	border-bottom: 0;
+	background: #111116;
 }
 
 .files-path {
@@ -387,9 +387,10 @@ onBeforeUnmount(() => {
 }
 
 .files-lang {
-	padding: 2px 7px;
-	border: 1px solid #27272a;
-	border-radius: 5px;
+	padding: 3px 8px;
+	border: 0;
+	border-radius: 6px;
+	background: var(--w-surface-hover);
 	font-family: var(--vp-font-family-mono);
 	font-size: 10.5px;
 	letter-spacing: 0.02em;
@@ -398,21 +399,20 @@ onBeforeUnmount(() => {
 
 .files-copy {
 	min-width: 66px;
-	padding: 4px 10px;
-	border: 1px solid #2c2c31;
-	border-radius: 6px;
-	background: #151519;
+	padding: 5px 11px;
+	border: 0;
+	border-radius: 7px;
+	background: var(--w-surface-hover);
 	color: #e4e4e7;
+	font-family: var(--w-font-display);
 	font-size: 11.5px;
+	font-weight: 500;
 	cursor: pointer;
-	transition:
-		border-color 140ms ease,
-		background-color 140ms ease;
+	transition: background-color 140ms ease;
 }
 
 .files-copy:hover {
-	border-color: #45454d;
-	background: #1b1b20;
+	background: var(--w-surface-active);
 }
 
 .files-copy:focus-visible {

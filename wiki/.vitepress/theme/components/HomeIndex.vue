@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
 import { withBase } from "vitepress";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -13,13 +13,20 @@ interface ReleaseInfo {
   androidUrl: string | null;
 }
 
-interface SceneItem {
-  id: string;
-  icon: "player" | "continue" | "info" | "library" | "extensions";
+interface WindowAsset {
   src: string;
+  label: string;
+  alt: string;
+}
+
+interface DualScene {
+  id: string;
+  icon: "player" | "info" | "library" | "extensions";
   title: string;
   caption: string;
-  alt: string;
+  align: "left" | "right";
+  front: WindowAsset;
+  back: WindowAsset;
 }
 
 interface CopyBundle {
@@ -30,7 +37,8 @@ interface CopyBundle {
   downloadDefault: string;
   wikiCta: string;
   heroAlt: string;
-  scenes: SceneItem[];
+  swapHint: string;
+  scenes: DualScene[];
   footer: {
     extensions: string;
     wiki: string;
@@ -47,46 +55,75 @@ const COPY: Record<Lang, CopyBundle> = {
     downloadDefault: "Baixar Waluna",
     wikiCta: "Wiki",
     heroAlt: "Janela do Waluna Desktop exibindo a tela inicial",
+    swapHint: "Clique na janela de trás para alternar",
     scenes: [
       {
         id: "player",
         icon: "player",
-        src: "/screenshots/scene-player.png",
-        title: "Player e episódios",
-        caption: "Assista sem distrações e troque de episódio sem sair da cena.",
-        alt: "Janela do player do Waluna com lista de episódios aberta",
-      },
-      {
-        id: "continue",
-        icon: "continue",
-        src: "/screenshots/scene-continue-mini.png",
-        title: "Continue de onde parou",
-        caption: "Seu progresso sempre visível com miniplayer livre na janela.",
-        alt: "Seção Continuar Assistindo e miniplayer flutuante do Waluna",
+        title: "Player e miniplayer",
+        caption: "Assista sem distrações, navegue pelos episódios e continue em janela flutuante.",
+        align: "left",
+        front: {
+          src: "/screenshots/win-player-episodes.png",
+          label: "Player e episódios",
+          alt: "Player do Waluna com lista real de episódios e miniaturas",
+        },
+        back: {
+          src: "/screenshots/win-continue-mini.png",
+          label: "Continuar e miniplayer",
+          alt: "Tela Continuar Assistindo com o miniplayer flutuante do Waluna",
+        },
       },
       {
         id: "info",
         icon: "info",
-        src: "/screenshots/scene-info.png",
         title: "Cada detalhe no lugar",
-        caption: "Episódios, elenco, criadores e obras relacionadas em uma só tela.",
-        alt: "Página de informações e detalhes de anime do Waluna",
+        caption: "Episódios, elenco, criadores e obras relacionadas reunidos com calma.",
+        align: "right",
+        front: {
+          src: "/screenshots/win-info.png",
+          label: "Página do anime",
+          alt: "Página de informações de anime do Waluna",
+        },
+        back: {
+          src: "/screenshots/win-info-details.png",
+          label: "Elenco e criadores",
+          alt: "Aba de detalhes com elenco, criadores e obras relacionadas",
+        },
       },
       {
         id: "library",
         icon: "library",
-        src: "/screenshots/scene-library-catalog.png",
         title: "Biblioteca e catálogo",
-        caption: "Sua lista sincronizada com o AniList junto ao que está em alta.",
-        alt: "Janelas de biblioteca e catálogo do Waluna",
+        caption: "Sua coleção sincronizada com o AniList ao lado do que está em alta.",
+        align: "left",
+        front: {
+          src: "/screenshots/win-library.png",
+          label: "Biblioteca",
+          alt: "Biblioteca pessoal sincronizada no Waluna",
+        },
+        back: {
+          src: "/screenshots/win-catalog.png",
+          label: "Catálogo",
+          alt: "Catálogo de animes em alta no Waluna",
+        },
       },
       {
         id: "extensions",
         icon: "extensions",
-        src: "/screenshots/scene-extensions.png",
         title: "Extensões e playground",
-        caption: "Instale novas fontes ou edite seu próprio código direto no app.",
-        alt: "Janelas de Marketplace e Playground do Waluna",
+        caption: "Adicione novas fontes ou edite seu próprio código direto no app.",
+        align: "right",
+        front: {
+          src: "/screenshots/win-marketplace.png",
+          label: "Marketplace",
+          alt: "Marketplace de extensões do Waluna",
+        },
+        back: {
+          src: "/screenshots/win-playground.png",
+          label: "Playground",
+          alt: "Playground integrado para criar e editar extensões",
+        },
       },
     ],
     footer: {
@@ -103,46 +140,75 @@ const COPY: Record<Lang, CopyBundle> = {
     downloadDefault: "Download Waluna",
     wikiCta: "Docs",
     heroAlt: "Waluna Desktop window showing the home screen",
+    swapHint: "Click the back window to swap",
     scenes: [
       {
         id: "player",
         icon: "player",
-        src: "/screenshots/scene-player.png",
-        title: "Player and episodes",
-        caption: "Watch without distractions and switch episodes right inside the scene.",
-        alt: "Waluna player window with the episode list open",
-      },
-      {
-        id: "continue",
-        icon: "continue",
-        src: "/screenshots/scene-continue-mini.png",
-        title: "Pick up where you left off",
-        caption: "Your progress stays at hand with a floating miniplayer.",
-        alt: "Waluna Continue Watching view with floating miniplayer",
+        title: "Player and miniplayer",
+        caption: "Watch without distractions, browse episodes, and keep playing in a floating window.",
+        align: "left",
+        front: {
+          src: "/screenshots/win-player-episodes.png",
+          label: "Player and episodes",
+          alt: "Waluna player window with real episode list and thumbnails",
+        },
+        back: {
+          src: "/screenshots/win-continue-mini.png",
+          label: "Continue and miniplayer",
+          alt: "Continue Watching view with the real floating miniplayer",
+        },
       },
       {
         id: "info",
         icon: "info",
-        src: "/screenshots/scene-info.png",
         title: "Every detail in place",
-        caption: "Episodes, cast, creators, and related titles in one calm screen.",
-        alt: "Waluna anime info and details windows",
+        caption: "Episodes, cast, creators, and related titles gathered calmly.",
+        align: "right",
+        front: {
+          src: "/screenshots/win-info.png",
+          label: "Anime page",
+          alt: "Waluna anime info page",
+        },
+        back: {
+          src: "/screenshots/win-info-details.png",
+          label: "Cast and creators",
+          alt: "Anime details tab showing cast, creators, and related titles",
+        },
       },
       {
         id: "library",
         icon: "library",
-        src: "/screenshots/scene-library-catalog.png",
         title: "Library and catalog",
         caption: "Your AniList synced library right beside what is trending.",
-        alt: "Waluna library and catalog windows",
+        align: "left",
+        front: {
+          src: "/screenshots/win-library.png",
+          label: "Library",
+          alt: "Personal synced anime library in Waluna",
+        },
+        back: {
+          src: "/screenshots/win-catalog.png",
+          label: "Catalog",
+          alt: "Trending anime catalog in Waluna",
+        },
       },
       {
         id: "extensions",
         icon: "extensions",
-        src: "/screenshots/scene-extensions.png",
         title: "Extensions and playground",
-        caption: "Install community extensions or edit code directly inside the app.",
-        alt: "Waluna Marketplace and Playground windows",
+        caption: "Install community sources or edit your own code inside the app.",
+        align: "right",
+        front: {
+          src: "/screenshots/win-marketplace.png",
+          label: "Marketplace",
+          alt: "Waluna extensions marketplace",
+        },
+        back: {
+          src: "/screenshots/win-playground.png",
+          label: "Playground",
+          alt: "Built-in extension playground in Waluna",
+        },
       },
     ],
     footer: {
@@ -156,6 +222,31 @@ const COPY: Record<Lang, CopyBundle> = {
 const rootRef = ref<HTMLElement | null>(null);
 const lang = ref<Lang>("pt");
 const detectedPlatform = ref<"windows" | "android" | "other">("other");
+
+// false = front asset in front (default), true = back asset brought to front
+const swapped = reactive<Record<string, boolean>>({
+  player: false,
+  info: false,
+  library: false,
+  extensions: false,
+});
+
+const userTouched = reactive<Record<string, boolean>>({
+  player: false,
+  info: false,
+  library: false,
+  extensions: false,
+});
+
+const deckRefs = new Map<string, HTMLElement>();
+
+function setDeckRef(id: string, el: unknown) {
+  if (el instanceof HTMLElement) {
+    deckRefs.set(id, el);
+  } else {
+    deckRefs.delete(id);
+  }
+}
 
 const release = ref<ReleaseInfo>({
   tag: "v0.1.14-beta",
@@ -191,8 +282,134 @@ function setLang(next: Lang) {
   }
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined") return true;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function applyDeckPose(id: string, isSwapped: boolean, align: "left" | "right", immediate = false) {
+  const deck = deckRefs.get(id);
+  if (!deck) return;
+  const cardA = deck.querySelector<HTMLElement>('[data-slot="a"]');
+  const cardB = deck.querySelector<HTMLElement>('[data-slot="b"]');
+  if (!cardA || !cardB) return;
+
+  const frontEl = isSwapped ? cardB : cardA;
+  const backEl = isSwapped ? cardA : cardB;
+  const compact = typeof window !== "undefined" && window.innerWidth <= 720;
+
+  // Direction of deck stagger
+  const dir = align === "left" ? 1 : -1;
+  const frontX = compact ? 0 : -dir * 26;
+  const frontY = compact ? 18 : 26;
+  const backX = compact ? 0 : dir * 44;
+  const backY = compact ? -14 : -24;
+
+  const frontState = {
+    x: frontX,
+    y: frontY,
+    scale: 1,
+    rotateY: 0,
+    opacity: 1,
+    filter: "brightness(1)",
+    zIndex: 2,
+  };
+
+  const backState = {
+    x: backX,
+    y: backY,
+    scale: compact ? 0.93 : 0.9,
+    rotateY: compact ? 0 : -dir * 3.5,
+    opacity: 0.86,
+    filter: "brightness(0.58)",
+    zIndex: 1,
+  };
+
+  gsap.killTweensOf([cardA, cardB]);
+
+  if (immediate || prefersReducedMotion()) {
+    gsap.set(frontEl, frontState);
+    gsap.set(backEl, backState);
+    return;
+  }
+
+  // Choreographed vitrine turn: cards part sideways briefly, cross z-order, then settle
+  const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
+  const swing = compact ? 18 : 34;
+
+  tl.to(
+    frontEl,
+    {
+      x: backX + dir * swing,
+      y: (frontY + backY) * 0.5,
+      scale: 0.96,
+      rotateY: compact ? 0 : dir * 4,
+      duration: 0.24,
+      ease: "power2.in",
+    },
+    0,
+  )
+    .to(
+      backEl,
+      {
+        x: frontX - dir * swing,
+        y: (frontY + backY) * 0.5,
+        scale: 0.94,
+        rotateY: compact ? 0 : -dir * 4,
+        duration: 0.24,
+        ease: "power2.in",
+      },
+      0,
+    )
+    .set(frontEl, { zIndex: 2 }, 0.24)
+    .set(backEl, { zIndex: 1 }, 0.24)
+    .to(
+      frontEl,
+      {
+        ...frontState,
+        duration: 0.44,
+        ease: "power3.out",
+      },
+      0.24,
+    )
+    .to(
+      backEl,
+      {
+        ...backState,
+        duration: 0.44,
+        ease: "power3.out",
+      },
+      0.24,
+    );
+}
+
+function setSceneSlot(scene: DualScene, toBack: boolean, manual = true) {
+  if (manual) {
+    userTouched[scene.id] = true;
+  }
+  if (swapped[scene.id] === toBack) return;
+  swapped[scene.id] = toBack;
+  applyDeckPose(scene.id, toBack, scene.align, false);
+}
+
+function handleCardClick(scene: DualScene, slot: "a" | "b") {
+  const isFront = (slot === "a" && !swapped[scene.id]) || (slot === "b" && swapped[scene.id]);
+  if (isFront) return;
+  setSceneSlot(scene, slot === "b", true);
+}
+
 let gsapCtx: gsap.Context | null = null;
 let gsapMm: gsap.MatchMedia | null = null;
+let resizeTimer: number | undefined;
+
+function handleResize() {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => {
+    for (const scene of COPY.pt.scenes) {
+      applyDeckPose(scene.id, swapped[scene.id], scene.align, true);
+    }
+  }, 120);
+}
 
 onMounted(async () => {
   try {
@@ -213,6 +430,14 @@ onMounted(async () => {
     detectedPlatform.value = "windows";
   }
 
+  await nextTick();
+
+  // Position all dual-window decks cleanly before animations attach
+  for (const scene of COPY.pt.scenes) {
+    applyDeckPose(scene.id, swapped[scene.id], scene.align, true);
+  }
+
+  window.addEventListener("resize", handleResize, { passive: true });
   gsap.registerPlugin(ScrollTrigger);
 
   if (rootRef.value) {
@@ -229,8 +454,8 @@ onMounted(async () => {
           .from(".anim-stage", { y: 24, scale: 0.975, opacity: 0, duration: 0.6 }, "-=0.24");
 
         gsap.to(".hero-window-img", {
-          y: -18,
-          scale: 1.015,
+          y: -16,
+          scale: 1.012,
           ease: "none",
           scrollTrigger: {
             trigger: ".anim-stage",
@@ -241,9 +466,12 @@ onMounted(async () => {
           },
         });
 
-        gsap.utils.toArray<HTMLElement>(".cinema-scene").forEach((scene) => {
-          const head = scene.querySelector(".scene-head");
-          const frame = scene.querySelector(".scene-frame");
+        gsap.utils.toArray<HTMLElement>(".cinema-scene").forEach((sceneEl) => {
+          const sceneId = sceneEl.dataset.sceneId || "";
+          const sceneObj = COPY.pt.scenes.find((s) => s.id === sceneId);
+          const head = sceneEl.querySelector(".scene-head");
+          const deckWrap = sceneEl.querySelector(".deck-wrap");
+
           if (head) {
             gsap.from(head, {
               y: 20,
@@ -252,14 +480,15 @@ onMounted(async () => {
               ease: "power3.out",
               clearProps: "transform,opacity",
               scrollTrigger: {
-                trigger: scene,
+                trigger: sceneEl,
                 start: "top 88%",
                 once: true,
               },
             });
           }
-          if (frame) {
-            gsap.from(frame, {
+
+          if (deckWrap) {
+            gsap.from(deckWrap, {
               y: 30,
               scale: 0.97,
               opacity: 0,
@@ -267,9 +496,27 @@ onMounted(async () => {
               ease: "power3.out",
               clearProps: "transform,opacity",
               scrollTrigger: {
-                trigger: scene,
+                trigger: sceneEl,
                 start: "top 84%",
                 once: true,
+              },
+            });
+          }
+
+          // Gentle vitrine turn once when scrolling past the center of each showcase
+          if (sceneObj) {
+            ScrollTrigger.create({
+              trigger: sceneEl,
+              start: "center 34%",
+              onEnter: () => {
+                if (!userTouched[sceneObj.id]) {
+                  setSceneSlot(sceneObj, true, false);
+                }
+              },
+              onLeaveBack: () => {
+                if (!userTouched[sceneObj.id]) {
+                  setSceneSlot(sceneObj, false, false);
+                }
               },
             });
           }
@@ -314,6 +561,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener("resize", handleResize);
+  window.clearTimeout(resizeTimer);
   gsapCtx?.revert();
   gsapMm?.revert();
 });
@@ -342,7 +591,7 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- HERO: CENTERED WALUNA LOGO + WINDOWED HOME SHOWCASE -->
+    <!-- HERO: CENTERED WALUNA LOGO + REAL WINDOWED HOME -->
     <section class="hero">
       <div class="hero-ambient" aria-hidden="true" />
 
@@ -408,27 +657,28 @@ onUnmounted(() => {
 
       <figure class="hero-stage anim-stage">
         <img
-          :src="withBase('/screenshots/stage-home.png')"
+          :src="withBase('/screenshots/win-home.png')"
           :alt="t.heroAlt"
           class="hero-window-img"
-          width="1600"
-          height="960"
+          width="1360"
+          height="840"
         />
       </figure>
     </section>
 
-    <!-- 5 UNIQUE WINDOWED CINEMA SCENES (ZERO REPEATED SCREENSHOTS) -->
+    <!-- 4 INTERACTIVE DUAL-WINDOW VITRINE SCENES (ZERO REPEATED SCREENSHOTS) -->
     <section class="scenes">
-      <article v-for="scene in t.scenes" :key="scene.id" class="cinema-scene">
+      <article
+        v-for="scene in t.scenes"
+        :key="scene.id"
+        :data-scene-id="scene.id"
+        class="cinema-scene"
+      >
         <header class="scene-head">
           <span class="scene-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
               <template v-if="scene.icon === 'player'">
                 <polygon points="7 5 19 12 7 19 7 5" />
-              </template>
-              <template v-else-if="scene.icon === 'continue'">
-                <circle cx="12" cy="12" r="9" />
-                <polyline points="12 7 12 12 15.5 14" />
               </template>
               <template v-else-if="scene.icon === 'info'">
                 <rect x="3" y="4" width="18" height="16" rx="2.5" />
@@ -452,14 +702,71 @@ onUnmounted(() => {
           <p>{{ scene.caption }}</p>
         </header>
 
-        <div class="scene-frame">
-          <img
-            :src="withBase(scene.src)"
-            :alt="scene.alt"
-            loading="lazy"
-            width="1600"
-            height="960"
-          />
+        <div class="deck-wrap">
+          <div
+            :ref="(el) => setDeckRef(scene.id, el)"
+            class="window-deck"
+            :aria-label="scene.title"
+          >
+            <button
+              type="button"
+              data-slot="a"
+              class="deck-card"
+              :class="{ 'is-back': swapped[scene.id] }"
+              :aria-label="scene.front.label"
+              :title="swapped[scene.id] ? t.swapHint : undefined"
+              @click="handleCardClick(scene, 'a')"
+            >
+              <img
+                :src="withBase(scene.front.src)"
+                :alt="scene.front.alt"
+                loading="lazy"
+                width="1360"
+                height="840"
+              />
+            </button>
+
+            <button
+              type="button"
+              data-slot="b"
+              class="deck-card"
+              :class="{ 'is-back': !swapped[scene.id] }"
+              :aria-label="scene.back.label"
+              :title="!swapped[scene.id] ? t.swapHint : undefined"
+              @click="handleCardClick(scene, 'b')"
+            >
+              <img
+                :src="withBase(scene.back.src)"
+                :alt="scene.back.alt"
+                loading="lazy"
+                width="1360"
+                height="840"
+              />
+            </button>
+          </div>
+
+          <div class="deck-switch" role="tablist" :aria-label="scene.title">
+            <button
+              type="button"
+              role="tab"
+              class="deck-tab"
+              :class="{ 'is-active': !swapped[scene.id] }"
+              :aria-selected="!swapped[scene.id]"
+              @click="setSceneSlot(scene, false, true)"
+            >
+              {{ scene.front.label }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="deck-tab"
+              :class="{ 'is-active': swapped[scene.id] }"
+              :aria-selected="swapped[scene.id]"
+              @click="setSceneSlot(scene, true, true)"
+            >
+              {{ scene.back.label }}
+            </button>
+          </div>
         </div>
       </article>
     </section>
@@ -684,8 +991,8 @@ onUnmounted(() => {
 }
 
 .hero-stage {
-  margin: clamp(36px, 6vh, 64px) auto 0;
-  max-width: 1140px;
+  margin: clamp(38px, 6vh, 66px) auto 0;
+  max-width: 1080px;
 }
 
 .hero-window-img {
@@ -693,27 +1000,28 @@ onUnmounted(() => {
   width: 100%;
   height: auto;
   border-radius: 14px;
+  box-shadow: var(--w-shadow-cinema);
 }
 
-/* UNIQUE CINEMA SCENES */
+/* INTERACTIVE VITRINE SCENES */
 .scenes {
-  max-width: 1140px;
-  margin: clamp(84px, 12vh, 148px) auto 0;
+  max-width: 1120px;
+  margin: clamp(92px, 13vh, 156px) auto 0;
   padding: 0 24px;
   display: flex;
   flex-direction: column;
-  gap: clamp(92px, 13vh, 152px);
+  gap: clamp(104px, 14vh, 168px);
 }
 
 .cinema-scene {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 26px;
+  gap: 32px;
 }
 
 .scene-head {
-  max-width: 480px;
+  max-width: 500px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -759,21 +1067,91 @@ onUnmounted(() => {
   color: var(--w-ink-muted);
 }
 
-.scene-frame {
+.deck-wrap {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 36px;
 }
 
-.scene-frame img {
+.window-deck {
+  position: relative;
+  width: min(940px, 92%);
+  aspect-ratio: 1360 / 840;
+  margin: 22px auto 12px;
+  perspective: 1400px;
+}
+
+.deck-card {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  padding: 0;
+  border: 0;
   border-radius: 14px;
+  background: transparent;
+  overflow: hidden;
+  box-shadow: var(--w-shadow-cinema);
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+  cursor: default;
+}
+
+.deck-card.is-back {
+  cursor: pointer;
+}
+
+.deck-card.is-back:hover {
+  filter: brightness(0.76) !important;
+}
+
+.deck-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+.deck-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--w-surface);
+}
+
+.deck-tab {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--w-ink-subtle);
+  font-family: var(--w-font-display);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.deck-tab:hover {
+  color: var(--w-ink);
+}
+
+.deck-tab.is-active {
+  background: var(--w-surface-active);
+  color: var(--w-ink);
 }
 
 /* ULTRA-MINIMAL FOOTER */
 .minimal-footer {
   max-width: 960px;
-  margin: clamp(80px, 11vh, 128px) auto 0;
+  margin: clamp(88px, 11vh, 136px) auto 0;
   padding: 24px 24px 48px;
   text-align: center;
 }
@@ -799,17 +1177,16 @@ onUnmounted(() => {
 @media (max-width: 720px) {
   .lang-switch {
     top: 14px;
-    right: 16px;
+    right: 14px;
   }
 
   .hero {
-    padding: 64px 16px 0;
+    padding: 56px 16px 0;
   }
 
   .hero-actions {
-    flex-direction: column;
     width: 100%;
-    max-width: 280px;
+    flex-direction: column;
   }
 
   .cta-primary,
@@ -820,13 +1197,35 @@ onUnmounted(() => {
   .scenes {
     padding: 0 16px;
   }
+
+  .window-deck {
+    width: 100%;
+    margin: 14px auto 8px;
+  }
+
+  .deck-wrap {
+    gap: 24px;
+  }
+
+  .deck-tab {
+    padding: 6px 12px;
+    font-size: 11.5px;
+  }
+
+  .platform-icons {
+    gap: 16px;
+  }
+
+  .footer-links {
+    gap: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lang-btn,
   .cta-primary,
   .cta-secondary,
-  .footer-links a {
+  .lang-btn,
+  .deck-tab {
     transition: none;
   }
 }

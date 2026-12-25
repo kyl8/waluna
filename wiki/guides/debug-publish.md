@@ -1,4 +1,6 @@
 ---
+aside: false
+pageClass: wide-page
 title: Debug e Testes
 description: Teste endpoints locais, recarregue plugins e sources sem reiniciar e valide antes de publicar.
 ---

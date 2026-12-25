@@ -4,6 +4,7 @@
 .dark {
   --w-bg: #09090b;
   --w-surface: #111114;
+  --w-surface-raised: #15151a;
   --w-surface-hover: #18181c;
   --w-surface-active: #202026;
   --w-ink: #f4f4f5;
@@ -17,7 +18,7 @@
   --w-font-sans: 'Inter', 'Poppins', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --w-font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Syntax highlighting tokens for ApiReference & ApiPlayground */
+  /* Syntax highlighting tokens for ApiReference, ApiPlayground & InteractiveFiles */
   --tok-key: #e06c75;
   --tok-string: #98c379;
   --tok-number: #d19a66;
@@ -33,7 +34,7 @@
   --vp-c-bg-soft: var(--w-surface);
 
   --vp-c-border: transparent;
-  --vp-c-divider: rgba(255, 255, 255, 0.06);
+  --vp-c-divider: rgba(255, 255, 255, 0.045);
   --vp-c-gutter: transparent;
 
   --vp-c-text-1: var(--w-ink);
@@ -57,11 +58,12 @@
 
   --vp-code-block-bg: var(--w-surface);
   --vp-code-tab-bg: #0d0d10;
-  --vp-code-tab-divider: rgba(255, 255, 255, 0.05);
+  --vp-code-tab-divider: rgba(255, 255, 255, 0.04);
   --vp-code-tab-text-color: var(--w-ink-subtle);
   --vp-code-tab-hover-text-color: var(--w-ink);
   --vp-code-tab-active-text-color: var(--w-ink);
   --vp-code-tab-active-bar-color: var(--w-ink);
+  --vp-code-line-number-color: #4b4b55;
   --vp-code-bg: var(--w-surface-hover);
   --vp-code-color: #e4e4e7;
 
@@ -102,8 +104,15 @@ body:has(.waluna-landing) .VPContent.is-home {
   padding-top: 0 !important;
 }
 
+/* Borderless Waluna Nav & Sidebar */
 .VPNavBar {
   background: var(--w-bg) !important;
+  border-bottom: none !important;
+}
+
+.VPNavBar .divider,
+.VPNavBar .divider-line,
+.VPLocalNav {
   border-bottom: none !important;
 }
 
@@ -122,6 +131,17 @@ body:has(.waluna-landing) .VPContent.is-home {
   height: 24px;
   width: auto;
   display: block;
+}
+
+.DocSearch-Button {
+  background: var(--w-surface) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+}
+
+.DocSearch-Button:hover {
+  background: var(--w-surface-hover) !important;
+  border: 0 !important;
 }
 
 .VPSidebar {
@@ -160,6 +180,15 @@ body:has(.waluna-landing) .VPContent.is-home {
   font-weight: 500;
 }
 
+.VPDocAsideOutline .content {
+  border-left: none !important;
+}
+
+.VPDocAsideOutline .outline-marker {
+  background-color: var(--w-ink) !important;
+  border-radius: 999px;
+}
+
 .VPHome,
 .VPContent.is-home {
   width: 100%;
@@ -170,27 +199,33 @@ body:has(.waluna-landing) .VPContent.is-home {
 }
 
 .vp-doc {
-  max-width: 72ch;
+  max-width: 74ch;
 }
 
 .vp-doc h1,
 .vp-doc h2,
-.vp-doc h3 {
+.vp-doc h3,
+.vp-doc h4 {
   font-family: var(--w-font-display);
   letter-spacing: -0.025em;
   color: var(--w-ink);
   border-top: none !important;
 }
 
+.vp-doc h1 {
+  font-weight: 600;
+}
+
 .vp-doc h2 {
-  margin-top: 40px;
+  margin-top: 42px;
   padding-top: 0;
+  font-weight: 600;
 }
 
 .vp-doc p,
 .vp-doc li {
   color: #c8c8d0;
-  line-height: 1.7;
+  line-height: 1.72;
 }
 
 .vp-doc a {
@@ -205,10 +240,45 @@ body:has(.waluna-landing) .VPContent.is-home {
   text-decoration-color: var(--w-ink);
 }
 
+/* Borderless Code Blocks with Clean Line Numbers */
 .vp-doc div[class*='language-'] {
-  border: none;
+  border: none !important;
   border-radius: 12px;
   background: var(--w-surface);
+}
+
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper {
+  border-right: none !important;
+  color: #4b4b55;
+  font-family: var(--w-font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding-right: 12px;
+  user-select: none;
+}
+
+.vp-doc div[class*='language-'] button.copy {
+  border: none !important;
+  background-color: var(--w-surface-hover) !important;
+  border-radius: 8px;
+}
+
+.vp-doc div[class*='language-'] button.copy:hover {
+  background-color: var(--w-surface-active) !important;
+}
+
+.vp-doc div[class*='language-'] span.lang {
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-ink-subtle);
+}
+
+.vp-doc :not(pre) > code {
+  border: none;
+  border-radius: 6px;
+  background: var(--w-surface-hover);
+  color: #e4e4e7;
+  padding: 2px 6px;
 }
 
 .vp-doc table {
@@ -218,12 +288,14 @@ body:has(.waluna-landing) .VPContent.is-home {
   border-collapse: collapse;
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
+  border-radius: 12px;
 }
 
 .vp-doc th {
   background: var(--w-surface);
   color: var(--w-ink);
-  font-weight: 600;
+  font-family: var(--w-font-display);
+  font-weight: 500;
   text-align: left;
 }
 
@@ -234,11 +306,15 @@ body:has(.waluna-landing) .VPContent.is-home {
 .vp-doc th,
 .vp-doc td {
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.vp-doc tr:last-child td {
+  border-bottom: none;
 }
 
 .vp-doc .custom-block {
-  border: none;
+  border: none !important;
   border-radius: 12px;
   background: var(--w-surface);
   padding: 16px 20px;
@@ -255,7 +331,7 @@ body:has(.waluna-landing) .VPContent.is-home {
   border-radius: 0 0 12px 12px;
 }
 
-/* Syntax highlight token classes for ApiReference & ApiPlayground */
+/* Syntax highlight token classes for ApiReference, ApiPlayground & InteractiveFiles */
 .tok-key {
   color: var(--tok-key);
 }
