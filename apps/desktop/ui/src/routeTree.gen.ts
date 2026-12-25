@@ -76,7 +76,7 @@ const WatchIdRoute = WatchIdRouteImport.update({
   id: '/watch/$id',
   path: '/watch/$id',
   getParentRoute: () => rootRouteImport,
-} as any).lazy(() => import('./routes/watch/$id.lazy').then((d) => d.Route))
+} as any)
 const InfoIdRoute = InfoIdRouteImport.update({
   id: '/info/$id',
   path: '/info/$id',

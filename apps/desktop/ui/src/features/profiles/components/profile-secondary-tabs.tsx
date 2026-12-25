@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Award, Check, ChevronDown, Heart, HeartHandshake, Pin } from "lucide-react";
+import { Check, ChevronDown, Heart, HeartHandshake, Pin } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type CSSProperties, useState } from "react";
 import { toast } from "sonner";
@@ -11,7 +11,12 @@ import {
 } from "@/hooks/useProfiles";
 import { cn } from "@/lib/utils";
 import type { UserProfile } from "@/server/profiles";
+import {
+	normalizeBadgeRarity,
+	RARITY_META,
+} from "../constants/profile-cosmetics";
 import { ProfileAvatarView } from "./profile-avatar-view";
+import { AnimeBadgeEmblem } from "./profile-badge-emblems";
 
 // ============================================================================
 // Badges / Milestones Tab
@@ -22,7 +27,6 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 	const updateProfile = useUpdateProfile();
 	const badges = statsQuery.data?.badges ?? [];
 	const pinned = profile.pinnedBadges ?? [];
-	const accent = profile.accentColor || "oklch(0.72 0.14 252)";
 
 	const togglePin = (badgeId: string) => {
 		const isPinned = pinned.includes(badgeId);
@@ -47,66 +51,91 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 					100,
 					Math.round((badge.progress / Math.max(1, badge.target)) * 100),
 				);
+				const rarity = normalizeBadgeRarity(badge.rarity);
+				const rarityMeta = RARITY_META[rarity];
 				return (
 					<div
 						key={badge.id}
-						style={{ "--profile-stagger": `${idx * 35}ms` } as CSSProperties}
+						data-unlocked={badge.unlocked ? "true" : "false"}
+						style={{ "--profile-stagger": `${idx * 25}ms` } as CSSProperties}
 						className={cn(
-							"waluna-profile-card transform-gpu rounded-2xl bg-white/[0.025] p-4 transition-transform duration-150 hover:-translate-y-0.5",
-							!badge.unlocked && "opacity-60",
+							"waluna-profile-card waluna-badge-card group/badge flex flex-col justify-between rounded-2xl bg-white/[0.025] p-4 ring-1 ring-white/[0.05] transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-white/[0.04]",
+							!badge.unlocked && "opacity-50",
 						)}
 					>
-						<div className="flex items-start justify-between gap-2">
-							<div className="flex items-center gap-2.5">
-								<span
-									className="flex size-9 items-center justify-center rounded-xl bg-zinc-950 text-zinc-200"
-									style={
-										badge.unlocked
-											? { borderBottom: `2px solid ${accent}` }
-											: undefined
-									}
-								>
-									<Award className="size-4" />
-								</span>
-								<div>
-									<p className="text-sm font-semibold text-zinc-100">
-										{badge.name}
-									</p>
-									<p className="text-[11px] tabular-nums text-zinc-500">
-										{badge.unlocked
-											? "Desbloqueada"
-											: `${badge.progress}/${badge.target}`}
-									</p>
+						<div>
+							<div className="flex items-start justify-between gap-2.5">
+								<div className="flex min-w-0 items-center gap-3">
+									<AnimeBadgeEmblem
+										badgeId={badge.id}
+										rarity={rarity}
+										unlocked={badge.unlocked}
+									/>
+									<div className="min-w-0">
+										<p className="text-[13px] font-semibold leading-snug tracking-tight text-zinc-100">
+											{badge.name}
+										</p>
+										<div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-zinc-500">
+											<span
+												aria-hidden="true"
+												className="size-1.5 shrink-0 rounded-full"
+												style={{
+													backgroundColor: badge.unlocked
+														? rarityMeta.color
+														: "#52525b",
+												}}
+											/>
+											<span className="truncate">
+												{badge.animeRef
+													? `${badge.animeRef} · ${rarityMeta.label}`
+													: rarityMeta.label}
+											</span>
+										</div>
+									</div>
 								</div>
+
+								{badge.unlocked && (
+									<button
+										type="button"
+										onClick={() => togglePin(badge.id)}
+										title={isPinned ? "Remover do perfil" : "Fixar no perfil"}
+										aria-label={
+											isPinned ? "Remover do perfil" : "Fixar no perfil"
+										}
+										className={cn(
+											"flex size-7 shrink-0 transform-gpu items-center justify-center rounded-lg transition active:scale-[0.94]",
+											isPinned
+												? "bg-zinc-200 text-zinc-950"
+												: "bg-white/[0.04] text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200",
+										)}
+									>
+										<Pin className="size-3.5" />
+									</button>
+								)}
 							</div>
 
-							{badge.unlocked && (
-								<button
-									type="button"
-									onClick={() => togglePin(badge.id)}
-									className={cn(
-										"inline-flex h-7 transform-gpu items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition active:scale-[0.96]",
-										isPinned
-											? "bg-zinc-300 text-zinc-950"
-											: "bg-white/[0.05] text-zinc-400 hover:text-zinc-100",
-									)}
-								>
-									<Pin className="size-3" />
-									<span>{isPinned ? "Fixada" : "Fixar"}</span>
-								</button>
-							)}
+							<p className="mt-3 text-xs leading-relaxed text-zinc-400">
+								{badge.description}
+							</p>
 						</div>
 
-						<p className="mt-2.5 text-xs text-zinc-400">{badge.description}</p>
-
-						<div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-							<div
-								className="h-full w-full origin-left transform-gpu rounded-full"
-								style={{
-									transform: `scaleX(${pct / 100})`,
-									backgroundColor: badge.unlocked ? accent : "#52525b",
-								}}
-							/>
+						<div className="mt-3.5 flex items-center gap-2.5">
+							<div className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+								<div
+									className="h-full w-full origin-left transform-gpu rounded-full transition-transform duration-300"
+									style={{
+										transform: `scaleX(${pct / 100})`,
+										backgroundColor: badge.unlocked
+											? "rgba(228, 228, 231, 0.75)"
+											: "#52525b",
+									}}
+								/>
+							</div>
+							<span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-500">
+								{badge.unlocked
+									? "Concluída"
+									: `${badge.progress}/${badge.target}`}
+							</span>
 						</div>
 					</div>
 				);
@@ -148,6 +177,8 @@ export function ProfileCompareTab({
 						name={profile.name}
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
+						cosmetics={profile.cosmetics}
+						frameVariant="compact"
 						size="md"
 						className="border-0 ring-2 ring-zinc-900"
 					/>
@@ -157,6 +188,8 @@ export function ProfileCompareTab({
 							name={otherProfile.name}
 							avatar={otherProfile.avatar}
 							accentColor={otherProfile.accentColor}
+							cosmetics={otherProfile.cosmetics}
+							frameVariant="compact"
 							size="md"
 							className="border-0 ring-2 ring-zinc-900"
 						/>

@@ -2,26 +2,45 @@ package dev.kyl8.waluna.mobile.ui.profiles
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.kyl8.waluna.mobile.domain.model.ProfilesResponse
-import dev.kyl8.waluna.mobile.domain.model.UserProfile
+import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
+import dev.kyl8.waluna.mobile.domain.model.AnilistConflictItemDto
+import dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto
+import dev.kyl8.waluna.mobile.domain.model.ConnectAnilistAuthRequest
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
+import dev.kyl8.waluna.mobile.domain.model.ProfileMutationRequest
+import dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto
+import dev.kyl8.waluna.mobile.domain.model.ProfilesResponse
+import dev.kyl8.waluna.mobile.domain.model.ResolveConflictsRequest
+import dev.kyl8.waluna.mobile.domain.model.UpsertAnilistSyncRequest
+import dev.kyl8.waluna.mobile.domain.model.UserProfile
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 
 data class ProfileManagementState(
     val loading: Boolean = true,
     val busy: Boolean = false,
     val response: ProfilesResponse? = null,
     val avatarGroups: List<ProfileAvatarGroup> = emptyList(),
+    val activeStats: ProfileStatsDto? = null,
+    val anilistSync: AnilistSyncStatusDto? = null,
+    val anilistConflicts: List<AnilistConflictItemDto> = emptyList(),
+    val syncBusy: Boolean = false,
+    val syncError: String? = null,
     val error: String? = null,
-)
+) {
+    val activeProfile: UserProfile?
+        get() = response?.data?.firstOrNull { it.id == response.activeProfileId } ?: response?.data?.firstOrNull()
+}
 
-class ProfileManagementViewModel(private val repository: WalunaRepository) : ViewModel() {
+class ProfileManagementViewModel(
+    private val repository: WalunaRepository,
+    private val api: WalunaApiClient,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(ProfileManagementState())
     val state: StateFlow<ProfileManagementState> = mutableState.asStateFlow()
 
@@ -34,36 +53,118 @@ class ProfileManagementViewModel(private val repository: WalunaRepository) : Vie
                 coroutineScope {
                     val profiles = async { repository.profiles() }
                     val avatars = async { runCatching { repository.profileAvatars().data }.getOrDefault(emptyList()) }
-                    profiles.await() to avatars.await()
+                    val profileRes = profiles.await()
+                    val activeId = profileRes.activeProfileId.ifBlank { profileRes.data.firstOrNull()?.id.orEmpty() }
+                    val stats = async { if (activeId.isNotBlank()) runCatching { api.profileStats(activeId) }.getOrNull() else null }
+                    val sync = async { if (activeId.isNotBlank()) runCatching { api.anilistSyncStatus(activeId) }.getOrNull() else null }
+                    val conflicts = async { if (activeId.isNotBlank()) runCatching { api.anilistConflicts(activeId) }.getOrDefault(emptyList()) else emptyList() }
+                    ProfileManagementState(
+                        loading = false,
+                        response = profileRes,
+                        avatarGroups = avatars.await(),
+                        activeStats = stats.await(),
+                        anilistSync = sync.await(),
+                        anilistConflicts = conflicts.await(),
+                    )
                 }
-            }.onSuccess { (profiles, avatars) -> mutableState.value = ProfileManagementState(response = profiles, avatarGroups = avatars, loading = false) }
+            }.onSuccess { mutableState.value = it }
                 .onFailure { mutableState.value = mutableState.value.copy(loading = false, error = it.message ?: "Falha ao carregar perfis.") }
         }
     }
 
-    fun activate(id: String) = mutate { repository.activateProfile(id); repository.profiles() }
-    fun create(name: String, avatar: String?, accentColor: String?) = mutate { repository.createProfile(name, avatar, accentColor); repository.profiles() }
-    fun update(profile: UserProfile, name: String, avatar: String?, accentColor: String?) = mutate {
-        val updated = repository.updateProfile(profile.id, name, avatar, accentColor)
-        val current = mutableState.value.response ?: return@mutate repository.profiles()
-        current.copy(data = current.data.map { if (it.id == updated.id) updated else it })
+    fun activate(id: String) = mutateAndReload {
+        repository.activateProfile(id)
     }
-    fun delete(profile: UserProfile) = mutate { repository.deleteProfile(profile.id); repository.profiles() }
 
-    private fun mutate(initialLoading: Boolean = false, action: suspend () -> ProfilesResponse) {
+    fun create(name: String, avatar: String?, accentColor: String?) = mutateAndReload {
+        repository.createProfile(name, avatar, accentColor)
+    }
+
+    fun update(profile: UserProfile, name: String, avatar: String?, accentColor: String?, bio: String? = null) = mutateAndReload {
+        repository.updateProfileFull(
+            profile.id,
+            ProfileMutationRequest(
+                name = name.trim(),
+                avatar = avatar?.trim()?.ifBlank { null },
+                accentColor = accentColor?.trim()?.ifBlank { null },
+                bio = bio?.trim()?.ifBlank { null },
+            ),
+        )
+    }
+
+    fun delete(profile: UserProfile) = mutateAndReload {
+        repository.deleteProfile(profile.id)
+    }
+
+    fun saveAnilistSync(req: UpsertAnilistSyncRequest) = runSyncAction { profileId ->
+        val updated = api.upsertAnilistSync(profileId, req)
+        val conflicts = runCatching { api.anilistConflicts(profileId) }.getOrDefault(emptyList())
+        mutableState.value = mutableState.value.copy(anilistSync = updated, anilistConflicts = conflicts)
+    }
+
+    fun runAnilistSyncNow() = runSyncAction { profileId ->
+        val res = api.runAnilistSync(profileId)
+        val conflicts = runCatching { api.anilistConflicts(profileId) }.getOrDefault(emptyList())
+        val stats = runCatching { api.profileStats(profileId) }.getOrNull()
+        mutableState.value = mutableState.value.copy(
+            anilistSync = res.status,
+            anilistConflicts = conflicts,
+            activeStats = stats ?: mutableState.value.activeStats,
+        )
+    }
+
+    fun connectAnilistToken(token: String, direction: String, policy: String) = runSyncAction { profileId ->
+        val updated = api.connectAnilistAuth(
+            profileId,
+            ConnectAnilistAuthRequest(
+                accessToken = token,
+                syncDirection = direction,
+                conflictPolicy = policy,
+            ),
+        )
+        mutableState.value = mutableState.value.copy(anilistSync = updated)
+    }
+
+    fun disconnectAnilistToken() = runSyncAction { profileId ->
+        val updated = api.disconnectAnilistAuth(profileId)
+        mutableState.value = mutableState.value.copy(anilistSync = updated)
+    }
+
+    fun unlinkAnilistSync() = runSyncAction { profileId ->
+        api.deleteAnilistSync(profileId)
+        val fresh = runCatching { api.anilistSyncStatus(profileId) }.getOrNull()
+        mutableState.value = mutableState.value.copy(anilistSync = fresh, anilistConflicts = emptyList())
+    }
+
+    fun resolveAnilistConflicts(ids: List<Long>, resolution: String) = runSyncAction { profileId ->
+        val res = api.resolveAnilistConflicts(profileId, ResolveConflictsRequest(ids, resolution))
+        val remaining = runCatching { api.anilistConflicts(profileId) }.getOrDefault(emptyList())
+        mutableState.value = mutableState.value.copy(anilistSync = res.status, anilistConflicts = remaining)
+    }
+
+    private fun runSyncAction(block: suspend (profileId: String) -> Unit) {
+        val profileId = mutableState.value.activeProfile?.id ?: return
+        if (mutableState.value.syncBusy) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(syncBusy = true, syncError = null)
+            runCatching { block(profileId) }
+                .onFailure { mutableState.value = mutableState.value.copy(syncError = it.message ?: "Falha na sincronização.") }
+            mutableState.value = mutableState.value.copy(syncBusy = false)
+        }
+    }
+
+    private fun mutateAndReload(action: suspend () -> Unit) {
         if (mutableState.value.busy) return
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(loading = initialLoading, busy = !initialLoading, error = null)
+            mutableState.value = mutableState.value.copy(busy = true, error = null)
             runCatching { action() }
                 .onSuccess {
-                    mutableState.value = ProfileManagementState(
-                        loading = false,
-                        busy = false,
-                        response = it,
-                        avatarGroups = mutableState.value.avatarGroups,
-                    )
+                    mutableState.value = mutableState.value.copy(busy = false)
+                    load()
                 }
-                .onFailure { mutableState.value = mutableState.value.copy(loading = false, busy = false, error = it.message ?: "Falha ao atualizar perfis.") }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(busy = false, error = it.message ?: "Falha ao atualizar perfil.")
+                }
         }
     }
 }

@@ -17,6 +17,7 @@ import dev.kyl8.waluna.mobile.domain.model.SeasonSelection
 import dev.kyl8.waluna.mobile.domain.model.currentSeasonSelection
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.ConcurrentHashMap
 
 interface WalunaRepository {
     suspend fun home(forceRefresh: Boolean = false): HomeFeed
@@ -25,18 +26,29 @@ interface WalunaRepository {
     suspend fun cachedDiscovery(filter: AnimeDiscoveryFilter, page: Int = 1, perPage: Int = 14): List<AnimeDto>?
     suspend fun details(id: Int, forceRefresh: Boolean = false): AnimeDetailsBundle
     suspend fun animeArtworkDetails(id: Int): AnimeDto?
+    fun cachedLogoSnapshot(): Map<Int, String?>
     suspend fun cachedDetails(id: Int): AnimeDetailsBundle?
     suspend fun calendar(selection: SeasonSelection, page: Int = 1, forceRefresh: Boolean = false): AiringCalendarResponse
-    suspend fun library(): LibraryState
+    suspend fun library(forceRefresh: Boolean = false): LibraryState
+    suspend fun continueWatching(forceRefresh: Boolean = false): List<LibraryAnime>
+    fun cachedLibrarySnapshot(): LibraryState?
+    fun cachedContinueWatchingSnapshot(): List<LibraryAnime>?
     suspend fun profiles(): ProfilesResponse
     suspend fun profileAvatars(): ProfileAvatarGroupsResponse
     suspend fun activateProfile(id: String): UserProfile
     suspend fun removeFromLibrary(id: Int)
+    suspend fun dismissContinueWatching(id: Int)
     suspend fun createProfile(name: String, avatar: String? = null, accentColor: String? = null): UserProfile
     suspend fun updateProfile(id: String, name: String, avatar: String? = null, accentColor: String? = null): UserProfile
+    suspend fun updateProfileFull(id: String, patch: dev.kyl8.waluna.mobile.domain.model.ProfileMutationRequest): UserProfile
     suspend fun deleteProfile(id: String)
     suspend fun addToLibrary(anime: AnimeDto, status: String, favorite: Boolean = false): LibraryAnime
     suspend fun updateLibraryAnime(id: Int, status: String? = null, favorite: Boolean? = null): LibraryAnime
+    suspend fun updateLibraryAnimeFull(id: Int, patch: dev.kyl8.waluna.mobile.domain.model.FullLibraryPatchRequest): LibraryAnime
+    suspend fun characterDetails(id: Int, mediaId: Int? = null): dev.kyl8.waluna.mobile.domain.model.CharacterDetailDto
+    suspend fun staffDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StaffDetailDto
+    suspend fun studioDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StudioDetailDto
+    suspend fun animePreview(id: Int): dev.kyl8.waluna.mobile.domain.model.AnimePreviewRefDto
     suspend fun clearSessionCache()
 }
 
@@ -45,6 +57,15 @@ class WalunaRepositoryImpl(
     private val settingsStore: WalunaSettingsStore,
     private val sessionCache: SessionRequestCache,
 ) : WalunaRepository {
+    private val logoCache = ConcurrentHashMap<Int, String>()
+    @Volatile private var lastLibrarySnapshot: LibraryState? = null
+    @Volatile private var lastContinueSnapshot: List<LibraryAnime>? = null
+
+    override fun cachedLogoSnapshot(): Map<Int, String?> =
+        logoCache.entries.associate { (k, v) -> k to v.takeIf(String::isNotBlank) }
+
+    override fun cachedLibrarySnapshot(): LibraryState? = lastLibrarySnapshot
+    override fun cachedContinueWatchingSnapshot(): List<LibraryAnime>? = lastContinueSnapshot
     override suspend fun home(forceRefresh: Boolean): HomeFeed = cached("home", HOME_MAX_AGE_MS, forceRefresh) {
         coroutineScope {
             val trending = async { api.trending().data }
@@ -107,6 +128,8 @@ class WalunaRepositoryImpl(
     override suspend fun animeArtworkDetails(id: Int): AnimeDto? =
         cached("anime-hero:$id", DETAILS_MAX_AGE_MS, forceRefresh = false) {
             api.animeDetails(id).data
+        }.also { detail ->
+            if (id > 0) logoCache[id] = detail.logoUrl.orEmpty()
         }
 
     override suspend fun cachedDetails(id: Int): AnimeDetailsBundle? =
@@ -117,23 +140,59 @@ class WalunaRepositoryImpl(
             api.calendar(selection.season.name, selection.year, page)
         }
 
-    override suspend fun library(): LibraryState = api.library()
+    override suspend fun library(forceRefresh: Boolean): LibraryState =
+        cached("library", LIBRARY_MAX_AGE_MS, forceRefresh) { api.library() }
+            .also { lastLibrarySnapshot = it }
+
+    override suspend fun continueWatching(forceRefresh: Boolean): List<LibraryAnime> =
+        cached("continue-watching", HOME_MAX_AGE_MS, forceRefresh) { api.continueWatching() }
+            .also { lastContinueSnapshot = it }
+
     override suspend fun profiles(): ProfilesResponse = api.profiles()
     override suspend fun profileAvatars(): ProfileAvatarGroupsResponse = api.profileAvatars()
-    override suspend fun activateProfile(id: String): UserProfile = api.activateProfile(id).also { sessionCache.clear() }
+    override suspend fun activateProfile(id: String): UserProfile = api.activateProfile(id).also {
+        lastLibrarySnapshot = null
+        lastContinueSnapshot = null
+        sessionCache.clear()
+    }
     override suspend fun removeFromLibrary(id: Int) {
         api.deleteLibraryAnime(id)
         invalidateUserData(id)
     }
+    override suspend fun dismissContinueWatching(id: Int) {
+        api.dismissContinueWatching(id)
+        invalidateUserData(id)
+    }
     override suspend fun createProfile(name: String, avatar: String?, accentColor: String?): UserProfile = api.createProfile(name, avatar, accentColor)
     override suspend fun updateProfile(id: String, name: String, avatar: String?, accentColor: String?): UserProfile = api.updateProfile(id, name, avatar, accentColor)
+    override suspend fun updateProfileFull(id: String, patch: dev.kyl8.waluna.mobile.domain.model.ProfileMutationRequest): UserProfile = api.updateProfileFull(id, patch)
     override suspend fun deleteProfile(id: String) { api.deleteProfile(id) }
     override suspend fun addToLibrary(anime: AnimeDto, status: String, favorite: Boolean): LibraryAnime =
         api.addLibraryAnime(anime, status, favorite).also { invalidateUserData(anime.anilistId) }
     override suspend fun updateLibraryAnime(id: Int, status: String?, favorite: Boolean?): LibraryAnime =
         api.patchLibraryAnime(id, status, favorite).also { invalidateUserData(id) }
+    override suspend fun updateLibraryAnimeFull(id: Int, patch: dev.kyl8.waluna.mobile.domain.model.FullLibraryPatchRequest): LibraryAnime =
+        api.patchLibraryAnimeFull(id, patch).also { invalidateUserData(id) }
+    override suspend fun characterDetails(id: Int, mediaId: Int?): dev.kyl8.waluna.mobile.domain.model.CharacterDetailDto =
+        cached("character:$id:${mediaId ?: 0}", DETAILS_MAX_AGE_MS, forceRefresh = false) {
+            api.characterDetails(id, mediaId)
+        }
+    override suspend fun staffDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StaffDetailDto =
+        cached("staff:$id", DETAILS_MAX_AGE_MS, forceRefresh = false) {
+            api.staffDetails(id)
+        }
+    override suspend fun studioDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StudioDetailDto =
+        cached("studio:$id", DETAILS_MAX_AGE_MS, forceRefresh = false) {
+            api.studioDetails(id)
+        }
+    override suspend fun animePreview(id: Int): dev.kyl8.waluna.mobile.domain.model.AnimePreviewRefDto =
+        cached("media-preview:$id", DETAILS_MAX_AGE_MS, forceRefresh = false) {
+            api.animePreview(id)
+        }
 
     override suspend fun clearSessionCache() {
+        lastLibrarySnapshot = null
+        lastContinueSnapshot = null
         sessionCache.clear()
     }
 
@@ -153,6 +212,8 @@ class WalunaRepositoryImpl(
     private suspend fun invalidateUserData(id: Int) {
         val prefix = "${api.cacheNamespace()}::"
         sessionCache.invalidatePrefix(prefix + "home")
+        sessionCache.invalidatePrefix(prefix + "library")
+        sessionCache.invalidatePrefix(prefix + "continue-watching")
         sessionCache.invalidatePrefix(prefix + detailsKey(id))
     }
 
@@ -163,6 +224,7 @@ class WalunaRepositoryImpl(
 
     private companion object {
         const val HOME_MAX_AGE_MS = 60_000L
+        const val LIBRARY_MAX_AGE_MS = 60_000L
         const val LIST_MAX_AGE_MS = 120_000L
         const val CALENDAR_MAX_AGE_MS = 120_000L
         const val DETAILS_MAX_AGE_MS = 300_000L

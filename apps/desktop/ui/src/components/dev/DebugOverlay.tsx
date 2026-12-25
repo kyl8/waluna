@@ -5,6 +5,7 @@ import {
 	Bug,
 	Check,
 	Copy,
+	Crown,
 	Download,
 	FolderOpen,
 	Gauge,
@@ -18,6 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { DebugProfileOwnerPanel } from "./DebugProfileOwnerPanel";
 import {
 	PROFILE_SELECTION_PERSIST_KEY,
 	PROFILE_SELECTION_SESSION_KEY,
@@ -56,7 +58,7 @@ import { openStoragePathFn } from "@/server/settings";
 import { openSetupWizard } from "@/server/setup";
 import { getApiUrl, rustFetch } from "@/server/utils";
 
-type DrawerTab = "perf" | "logs" | "profiler" | "system" | "actions";
+type DrawerTab = "perf" | "logs" | "profiler" | "system" | "actions" | "profile";
 
 const MAX_BACKEND_LOGS = 300;
 const MAX_SPARK_SAMPLES = 60;
@@ -995,6 +997,7 @@ function DebugOverlayInner() {
 								["logs", "Logs", Bug],
 								["profiler", "Profiler", Activity],
 								["system", "Sistema", RefreshCw],
+								["profile", "Perfil", Crown],
 								["actions", "Ações", Wrench],
 							] as const
 						).map(([id, label, Icon]) => {
@@ -1473,6 +1476,8 @@ function DebugOverlayInner() {
 							)}
 						</div>
 					)}
+
+					{tab === "profile" && <DebugProfileOwnerPanel />}
 
 					{tab === "actions" && (
 						<div className="space-y-4">

@@ -1,7 +1,8 @@
 import { Check, Copy, Download, Film, Loader2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import type { ProfileStats, UserProfile } from "@/server/profiles";
 import {
 	createWrappedCardRenderer,
@@ -56,6 +57,11 @@ export function ProfileWrappedCardModal({
 	favorites,
 	onClose,
 }: ProfileWrappedCardModalProps) {
+	const customizationsEnabled = useProfileCustomizationsEnabled();
+	const effectiveProfile = useMemo(
+		() => (customizationsEnabled ? profile : { ...profile, cosmetics: undefined }),
+		[customizationsEnabled, profile],
+	);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const exportTokenRef = useRef(0);
 	const [scene, setScene] = useState<WrappedCardScene | null>(null);
@@ -92,7 +98,7 @@ export function ProfileWrappedCardModal({
 				}
 				const renderer = createWrappedCardRenderer(
 					loaded.assets,
-					profile,
+					effectiveProfile,
 					stats,
 					favorites,
 				);
@@ -111,7 +117,7 @@ export function ProfileWrappedCardModal({
 			cancelled = true;
 			if (!delivered) revokeObjectUrls(objectUrls);
 		};
-	}, [open, profile, stats, favorites]);
+	}, [open, effectiveProfile, stats, favorites]);
 
 	useEffect(() => {
 		if (!scene) return;

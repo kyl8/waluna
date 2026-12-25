@@ -6,18 +6,49 @@ import androidx.lifecycle.viewModelScope
 import dev.kyl8.waluna.mobile.core.ApplicationScope
 import dev.kyl8.waluna.mobile.core.cache.SessionRequestCache
 import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
+import dev.kyl8.waluna.mobile.data.local.NativePreferences
 import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+enum class ScrobbleState {
+    MONITORING,
+    SAVING,
+    SCROBBLED,
+    ERROR,
+    UNAVAILABLE,
+}
+
+data class PlayerScrobbleTelemetry(
+    val state: ScrobbleState = ScrobbleState.MONITORING,
+    val episodeNumber: Int = 1,
+    val totalEpisodes: Int? = null,
+    val thresholdPercent: Int = 85,
+    val thresholdRemainingSeconds: Int = 120,
+    val minDurationForRemaining: Int = 180,
+    val lastSavedPositionMs: Long? = null,
+    val lastSavedAtMs: Long? = null,
+    val scrobbledAtMs: Long? = null,
+    val scrobbledPositionMs: Long? = null,
+    val scrobbledPercent: Int? = null,
+    val libraryStatus: String? = null,
+    val libraryProgress: Int? = null,
+    val lastError: String? = null,
+    val reason: String? = null,
+)
 
 sealed interface PlayerLoadState {
     data object Idle : PlayerLoadState
@@ -49,6 +80,16 @@ class PlayerViewModel(
     val remoteSkipSegments: StateFlow<List<SkipSegment>> = mutableRemoteSkipSegments.asStateFlow()
     private val mutableActivePayload = MutableStateFlow<NativePlayerOpenPayload?>(null)
     val activePayload: StateFlow<NativePlayerOpenPayload?> = mutableActivePayload.asStateFlow()
+    private val mutableScrobbleTelemetry = MutableStateFlow(PlayerScrobbleTelemetry())
+    val scrobbleTelemetry: StateFlow<PlayerScrobbleTelemetry> = mutableScrobbleTelemetry.asStateFlow()
+    private val mutableScrobbleNotice = MutableStateFlow<String?>(null)
+    val scrobbleNotice: StateFlow<String?> = mutableScrobbleNotice.asStateFlow()
+
+    val nativePrefs: StateFlow<NativePreferences> = preferences.state.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = NativePreferences(),
+    )
 
     private var payload: NativePlayerOpenPayload? = null
     private var ticketJob: Job? = null
@@ -56,12 +97,15 @@ class PlayerViewModel(
     private var stateObserver: Job? = null
     private var progressSaver: Job? = null
     private var skipLookupJob: Job? = null
+    private var noticeDismissJob: Job? = null
     private var skipLookupKey: String? = null
     private var preparedUri: String? = null
     private var allowServerResume = true
     @Volatile private var hasObservedPlayback = false
     @Volatile private var lastKnownPositionMs = 0L
     @Volatile private var lastSavedPositionMs = -1L
+    @Volatile private var hasScrobbledThisEpisode = false
+    @Volatile private var thresholdTriggerFired = false
 
     fun initialize(request: NativePlayerOpenPayload) {
         if (payload?.playbackId == request.playbackId) return
@@ -76,6 +120,42 @@ class PlayerViewModel(
         hasObservedPlayback = false
         lastKnownPositionMs = request.startMs.coerceAtLeast(0L)
         lastSavedPositionMs = -1L
+        hasScrobbledThisEpisode = false
+        thresholdTriggerFired = false
+        mutableScrobbleNotice.value = null
+
+        val epNum = resolveEpisodeNumber(request)
+        mutableScrobbleTelemetry.value = if (request.anilistId <= 0) {
+            PlayerScrobbleTelemetry(
+                state = ScrobbleState.UNAVAILABLE,
+                episodeNumber = epNum,
+                totalEpisodes = request.totalEpisodes,
+                reason = "Fonte externa sem vínculo AniList",
+            )
+        } else {
+            PlayerScrobbleTelemetry(
+                state = ScrobbleState.MONITORING,
+                episodeNumber = epNum,
+                totalEpisodes = request.totalEpisodes,
+            )
+        }
+
+        if (request.anilistId > 0) {
+            viewModelScope.launch {
+                val entry = runCatching { api.libraryAnime(request.anilistId) }.getOrNull()
+                if (entry != null && payload?.playbackId == request.playbackId) {
+                    val watched = entry.episodesWatched ?: entry.progress.watchedEpisodes.size
+                    mutableScrobbleTelemetry.update {
+                        it.copy(
+                            libraryStatus = entry.status,
+                            libraryProgress = watched,
+                            totalEpisodes = it.totalEpisodes ?: entry.totalEpisodes,
+                        )
+                    }
+                }
+            }
+        }
+
         if (request.startMs >= RESUME_PROMPT_MIN_MS) {
             val episode = request.episodes.getOrNull(request.currentEpisodeIndex)
             mutableLoadState.value = PlayerLoadState.AwaitingResume(
@@ -85,6 +165,40 @@ class PlayerViewModel(
             )
         } else {
             requestTicket()
+        }
+    }
+
+    fun setAutoSkipIntro(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoSkipIntro(enabled) }
+    }
+
+    fun setAutoSkipOutro(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoSkipOutro(enabled) }
+    }
+
+    fun setAutoplayNext(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoplayNext(enabled) }
+    }
+
+    fun dismissScrobbleNotice() {
+        noticeDismissJob?.cancel()
+        mutableScrobbleNotice.value = null
+    }
+
+    fun forceScrobble() {
+        val ready = mutableLoadState.value as? PlayerLoadState.Ready ?: return
+        val request = payload ?: return
+        if (request.anilistId <= 0) return
+        val snapshot = ready.engine.state.value
+        val effectiveDuration = if (snapshot.durationMs > 0L) snapshot.durationMs else 1_440_000L
+        val effectivePosition = if (snapshot.positionMs > 0L) snapshot.positionMs else effectiveDuration
+        val forcedState = snapshot.copy(
+            prepared = true,
+            positionMs = effectivePosition,
+            durationMs = effectiveDuration,
+        )
+        viewModelScope.launch {
+            persistProgress(forcedState, force = true, explicitCompleted = true, manualForce = true)
         }
     }
 
@@ -163,6 +277,18 @@ class PlayerViewModel(
                 }
                 if (state.prepared && state.durationMs > 0) {
                     maybeFetchRemoteSkips(state.durationMs)
+                    val reachedThreshold = hasReachedScrobbleThreshold(state.positionMs, state.durationMs, state.ended)
+                    if (reachedThreshold && !thresholdTriggerFired && !hasScrobbledThisEpisode) {
+                        thresholdTriggerFired = true
+                        viewModelScope.launch {
+                            persistProgress(
+                                state = state,
+                                force = true,
+                                explicitCompleted = state.ended.takeIf { it },
+                                manualForce = false,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -189,26 +315,124 @@ class PlayerViewModel(
         // Snapshot now: on dispose/stop the engine may reset before the coroutine runs.
         val snapshot = ready.engine.state.value
         val scope = if (force) applicationScope.io else viewModelScope
-        scope.launch { persistProgress(snapshot, force) }
+        scope.launch { persistProgress(snapshot, force = force) }
     }
 
-    private suspend fun persistProgress(engine: PlaybackEngine, force: Boolean) = persistProgress(engine.state.value, force)
+    private suspend fun persistProgress(engine: PlaybackEngine, force: Boolean) =
+        persistProgress(engine.state.value, force = force)
 
-    private suspend fun persistProgress(state: PlaybackState, force: Boolean) {
+    private suspend fun persistProgress(
+        state: PlaybackState,
+        force: Boolean,
+        explicitCompleted: Boolean? = null,
+        manualForce: Boolean = false,
+    ) {
         val request = payload ?: return
+        if (request.anilistId <= 0) return
         if (!state.prepared || state.durationMs <= 0 || state.positionMs <= 0) return
         if (!force && lastSavedPositionMs >= 0 && kotlin.math.abs(state.positionMs - lastSavedPositionMs) < MIN_PROGRESS_DELTA_MS) return
-        runCatching { api.saveLibraryProgress(request, state.positionMs, state.durationMs) }
-            .onSuccess {
-                lastSavedPositionMs = state.positionMs
-                runCatching {
-                    val prefix = "${api.cacheNamespace()}::"
-                    sessionCache.invalidatePrefix("${prefix}home")
-                    if (request.anilistId > 0) {
-                        sessionCache.invalidatePrefix("${prefix}details:${request.anilistId}")
-                    }
+
+        val willScrobble = manualForce ||
+            explicitCompleted == true ||
+            hasReachedScrobbleThreshold(state.positionMs, state.durationMs, state.ended)
+
+        if (willScrobble) {
+            mutableScrobbleTelemetry.update {
+                it.copy(state = ScrobbleState.SAVING, lastError = null)
+            }
+        }
+
+        runCatching {
+            api.saveLibraryProgress(
+                payload = request,
+                currentTimeMs = state.positionMs,
+                durationMs = state.durationMs,
+                explicitCompleted = explicitCompleted,
+            )
+        }.onSuccess { response ->
+            val nowMs = System.currentTimeMillis()
+            lastSavedPositionMs = state.positionMs
+            val percent = ((state.positionMs.toDouble() / state.durationMs.toDouble()) * 100.0)
+                .roundToInt()
+                .coerceIn(0, 100)
+            val didScrobble = response?.scrobbled == true || (manualForce && response?.ok == true)
+            val epNum = response?.episode?.takeIf { it > 0 } ?: resolveEpisodeNumber(request)
+
+            if (didScrobble) {
+                val shouldShowNotice = !hasScrobbledThisEpisode || manualForce
+                hasScrobbledThisEpisode = true
+                mutableScrobbleTelemetry.update {
+                    it.copy(
+                        state = ScrobbleState.SCROBBLED,
+                        episodeNumber = epNum,
+                        lastSavedPositionMs = state.positionMs,
+                        lastSavedAtMs = nowMs,
+                        scrobbledAtMs = it.scrobbledAtMs ?: nowMs,
+                        scrobbledPositionMs = it.scrobbledPositionMs ?: state.positionMs,
+                        scrobbledPercent = it.scrobbledPercent ?: percent,
+                        libraryStatus = response?.status ?: it.libraryStatus,
+                        libraryProgress = response?.progress ?: it.libraryProgress,
+                        lastError = null,
+                        reason = null,
+                    )
+                }
+                if (shouldShowNotice) {
+                    emitScrobbleNotice("Ep. $epNum marcado como visto")
+                }
+            } else {
+                mutableScrobbleTelemetry.update {
+                    it.copy(
+                        state = if (hasScrobbledThisEpisode) ScrobbleState.SCROBBLED else ScrobbleState.MONITORING,
+                        episodeNumber = epNum,
+                        lastSavedPositionMs = state.positionMs,
+                        lastSavedAtMs = nowMs,
+                        libraryStatus = response?.status ?: it.libraryStatus,
+                        libraryProgress = response?.progress ?: it.libraryProgress,
+                        lastError = null,
+                    )
                 }
             }
+
+            runCatching {
+                val prefix = "${api.cacheNamespace()}::"
+                sessionCache.invalidatePrefix("${prefix}home")
+                sessionCache.invalidatePrefix("${prefix}details:${request.anilistId}")
+            }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            if (willScrobble) {
+                thresholdTriggerFired = false
+                mutableScrobbleTelemetry.update {
+                    it.copy(
+                        state = ScrobbleState.ERROR,
+                        lastError = err.message?.take(80) ?: "Falha ao salvar progresso",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun emitScrobbleNotice(message: String) {
+        noticeDismissJob?.cancel()
+        mutableScrobbleNotice.value = message
+        noticeDismissJob = viewModelScope.launch {
+            delay(SCROBBLE_NOTICE_DURATION_MS)
+            mutableScrobbleNotice.value = null
+        }
+    }
+
+    private fun hasReachedScrobbleThreshold(positionMs: Long, durationMs: Long, ended: Boolean): Boolean {
+        if (ended) return true
+        if (durationMs <= 0L) return false
+        val percent = (positionMs * 100L) / durationMs
+        if (percent >= SCROBBLE_THRESHOLD_PERCENT) return true
+        return durationMs > SCROBBLE_MIN_DURATION_MS && (durationMs - positionMs) <= SCROBBLE_REMAINING_MS
+    }
+
+    private fun resolveEpisodeNumber(request: NativePlayerOpenPayload): Int {
+        val raw = request.episodes.getOrNull(request.currentEpisodeIndex)?.number
+            ?: (request.currentEpisodeIndex + 1).toDouble()
+        return raw.roundToInt().coerceAtLeast(1)
     }
 
     private fun requestTicket() {
@@ -278,7 +502,8 @@ class PlayerViewModel(
         val request = payload ?: return
         val durationSec = (durationMs / 1_000L).coerceAtLeast(0L)
         if (durationSec <= 0L) return
-        val key = "${request.playbackId}:$durationSec"
+        // Bucket duration to 10s intervals so minor ±1s HLS/MKV duration updates never cancel in-flight AniSkip lookups.
+        val key = "${request.playbackId}:${durationSec / 10L}"
         if (skipLookupKey == key) return
         skipLookupKey = key
         skipLookupJob?.cancel()
@@ -299,6 +524,7 @@ class PlayerViewModel(
         stateObserver?.cancel()
         progressSaver?.cancel()
         skipLookupJob?.cancel()
+        noticeDismissJob?.cancel()
         playerManager.releaseAll()
         super.onCleared()
     }
@@ -309,5 +535,9 @@ class PlayerViewModel(
         private const val PROGRESS_INITIAL_DELAY_MS = 5_000L
         private const val PROGRESS_INTERVAL_MS = 15_000L
         private const val MIN_PROGRESS_DELTA_MS = 5_000L
+        private const val SCROBBLE_THRESHOLD_PERCENT = 85L
+        private const val SCROBBLE_MIN_DURATION_MS = 180_000L
+        private const val SCROBBLE_REMAINING_MS = 120_000L
+        private const val SCROBBLE_NOTICE_DURATION_MS = 3_600L
     }
 }

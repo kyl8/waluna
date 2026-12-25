@@ -418,6 +418,8 @@ pub fn to_anime_detail(raw: &Value) -> Option<AnimeDetail> {
             .and_then(Value::as_i64)
             .map(|d| d as i32),
         source_material: raw.get("source").and_then(Value::as_str).map(String::from),
+        source_url: extract_source_media(raw).0,
+        source_title: extract_source_media(raw).1,
         country_of_origin: raw
             .get("countryOfOrigin")
             .and_then(Value::as_str)
@@ -429,13 +431,118 @@ pub fn to_anime_detail(raw: &Value) -> Option<AnimeDetail> {
         characters,
         staff,
         studios,
-        relations: Vec::new(), // relations require recursive parsing, done separately
+        relations: extract_anime_relations(raw),
         favourites: raw
             .get("favourites")
             .and_then(Value::as_i64)
             .map(|f| f as i32),
         site_url: raw.get("siteUrl").and_then(Value::as_str).map(String::from),
     })
+}
+
+/// Extract the AniList URL and title of the original source work (e.g. Manga / Light Novel)
+/// from `relations.edges` so the info screen can link directly to it under "Origem".
+fn extract_source_media(raw: &Value) -> (Option<String>, Option<String>) {
+    let Some(edges) = raw.pointer("/relations/edges").and_then(Value::as_array) else {
+        return (None, None);
+    };
+    let mut best: Option<(u8, String, Option<String>)> = None;
+    for edge in edges {
+        let relation_type = edge
+            .get("relationType")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let priority = match relation_type {
+            "SOURCE" => 0,
+            "ADAPTATION" => 1,
+            _ => continue,
+        };
+        let Some(node) = edge.get("node") else {
+            continue;
+        };
+        let media_type = node.get("type").and_then(Value::as_str).unwrap_or("");
+        if !media_type.eq_ignore_ascii_case("MANGA") {
+            continue;
+        }
+        let id = node.get("id").and_then(Value::as_i64).unwrap_or(0);
+        let url = node
+            .get("siteUrl")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .or_else(|| (id > 0).then(|| format!("https://anilist.co/manga/{id}")));
+        let Some(url) = url else {
+            continue;
+        };
+        let title = node
+            .pointer("/title/english")
+            .and_then(Value::as_str)
+            .or_else(|| node.pointer("/title/romaji").and_then(Value::as_str))
+            .or_else(|| node.pointer("/title/native").and_then(Value::as_str))
+            .map(String::from);
+        if best.as_ref().is_none_or(|(p, _, _)| priority < *p) {
+            best = Some((priority, url, title));
+        }
+    }
+    match best {
+        Some((_, url, title)) => (Some(url), title),
+        None => (None, None),
+    }
+}
+
+/// Parse anime relation edges from AniList `relations.edges`, keeping only ANIME nodes
+/// so every card navigates cleanly inside Waluna, deduped by ID and ordered by relevance.
+fn extract_anime_relations(raw: &Value) -> Vec<RelationEdge> {
+    let Some(edges) = raw.pointer("/relations/edges").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<RelationEdge> = Vec::new();
+    for edge in edges {
+        let relation_type = edge
+            .get("relationType")
+            .and_then(Value::as_str)
+            .unwrap_or("OTHER")
+            .to_string();
+        let Some(node) = edge.get("node") else {
+            continue;
+        };
+        let media_type = node
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("ANIME");
+        if !media_type.eq_ignore_ascii_case("ANIME") {
+            continue;
+        }
+        let media_format = node.get("format").and_then(Value::as_str).unwrap_or("");
+        if media_format.eq_ignore_ascii_case("MUSIC") {
+            continue;
+        }
+        let Some(summary) = json_to_anime_summary(node) else {
+            continue;
+        };
+        if !seen.insert(summary.ids.anilist) {
+            continue;
+        }
+        out.push(RelationEdge {
+            relation_type,
+            node: summary,
+        });
+    }
+    out.sort_by_key(|edge| match edge.relation_type.as_str() {
+        "PREQUEL" => 0,
+        "SEQUEL" => 1,
+        "PARENT" => 2,
+        "SIDE_STORY" => 3,
+        "SPIN_OFF" => 4,
+        "ALTERNATIVE" => 5,
+        "SUMMARY" => 6,
+        "COMPILATION" => 7,
+        "CONTAINS" => 8,
+        "CHARACTER" => 9,
+        _ => 10,
+    });
+    out
 }
 
 /// Convert raw AniList JSON media (from recommendations) into AnimeSummary.

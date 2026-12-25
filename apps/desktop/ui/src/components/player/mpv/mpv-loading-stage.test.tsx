@@ -31,7 +31,7 @@ it("falls back to the mascot and then to a spinner after image errors", () => {
 	expect(container.querySelector("svg")).toBeTruthy();
 });
 
-it("shows the anime clear logo while the player is starting", () => {
+it("shows only the mascot and loading text while the player is starting", () => {
 	render(
 		<MpvLoadingStage
 			title="Mushishi"
@@ -40,10 +40,9 @@ it("shows the anime clear logo while the player is starting", () => {
 		/>,
 	);
 
-	const overlay = document.querySelector(".waluna-paused-title");
-	expect(overlay?.getAttribute("data-visible")).toBe("true");
-	expect(screen.getByRole("img", { name: "Mushishi" })).toBeTruthy();
-	expect(screen.getByText("Episódio 1 • O Assento Verde")).toBeTruthy();
+	expect(document.querySelector(".waluna-paused-title")).toBeNull();
+	expect(screen.queryByText("Você está assistindo")).toBeNull();
+	expect(screen.queryByText("Episódio 1 • O Assento Verde")).toBeNull();
 	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
 });
 

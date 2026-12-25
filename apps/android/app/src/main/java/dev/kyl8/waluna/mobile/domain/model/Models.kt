@@ -334,6 +334,13 @@ data class LibraryAnime(
     val totalEpisodes: Int? = null,
     val sourceId: String? = null,
     val progress: LibraryProgress = LibraryProgress(),
+    val episodesWatched: Int? = null,
+    val currentEpisode: Double? = null,
+    val score: Double? = null,
+    val rewatchCount: Int? = null,
+    val notes: String? = null,
+    val startedAt: Long? = null,
+    val completedAt: Long? = null,
     val status: String = "watching",
     val favorite: Boolean = false,
     val updatedAt: Long = 0,
@@ -375,11 +382,41 @@ data class UserProfilePreferences(
 )
 
 @Serializable
+data class ProfileCosmetics(
+    val avatarFrame: String? = null,
+    val nameStyle: String? = null,
+    val nameFont: String? = null,
+    val titleStyle: String? = null,
+    val titleFont: String? = null,
+    val bannerEffect: String? = null,
+    val selectedTitle: String? = null,
+    val customTitle: String? = null,
+    val customTitleColor: String? = null,
+    val customTitleColorEnd: String? = null,
+    val customTitleAnimated: Boolean = false,
+    val customBadgeLabel: String? = null,
+    val customBadgeColor: String? = null,
+    val customBadgeColorEnd: String? = null,
+    val customNameColor: String? = null,
+    val customNameColorEnd: String? = null,
+    val customNameAnimated: Boolean = false,
+    val customFrameColor: String? = null,
+    val customFrameColorEnd: String? = null,
+    val customFrameStyle: String? = null,
+)
+
+@Serializable
 data class UserProfile(
     val id: String,
     val name: String,
     val avatar: String? = null,
     val accentColor: String? = null,
+    val bio: String? = null,
+    val banner: String? = null,
+    val hasPin: Boolean = false,
+    val topFavorites: List<String> = emptyList(),
+    val pinnedBadges: List<String> = emptyList(),
+    val cosmetics: ProfileCosmetics? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val preferences: UserProfilePreferences = UserProfilePreferences(),
@@ -416,9 +453,12 @@ data class ProfileAvatarGroupsResponse(
 
 @Serializable
 data class ProfileMutationRequest(
-    val name: String,
+    val name: String? = null,
     val avatar: String? = null,
     val accentColor: String? = null,
+    val bio: String? = null,
+    val banner: String? = null,
+    val cosmetics: ProfileCosmetics? = null,
 )
 
 @Serializable

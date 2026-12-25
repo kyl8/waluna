@@ -68,10 +68,14 @@ pub async fn bind_first_free_loopback(
 }
 
 pub fn discovery_reply_payload(api_port: u16) -> Vec<u8> {
+    let identity = crate::server_identity::current_server_identity();
     json!({
         "service": "waluna",
         "ok": true,
-        "version": env!("CARGO_PKG_VERSION"),
+        "serverId": identity.server_id,
+        "name": identity.name,
+        "platform": identity.platform,
+        "version": identity.version,
         "port": api_port,
     })
     .to_string()

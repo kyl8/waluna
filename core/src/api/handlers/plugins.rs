@@ -17,7 +17,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -54,6 +54,12 @@ pub fn plugins_router(manager: PluginManager) -> Router {
         )
         .route("/:id/schedules/:schedule_id/run", post(run_schedule))
         .route("/:id/test-hook", post(test_hook))
+        .route("/:id/code", get(get_plugin_code))
+        .route(
+            "/:id/code/draft",
+            put(save_plugin_code_draft).delete(discard_plugin_code_draft),
+        )
+        .route("/:id/code/apply", post(apply_plugin_code))
         .with_state(manager)
 }
 
@@ -836,6 +842,435 @@ fn safe_plugin_asset_path(path: &str) -> Option<PathBuf> {
     Some(requested.to_path_buf())
 }
 
+const MAX_PLUGIN_CODE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_EXTENSION_LIST_FILES: usize = 200;
+
+fn is_editable_extension_file(path: &FsPath) -> bool {
+    let Some(name) = path.file_name().and_then(|v| v.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".tmp")
+        || lower.contains(".waluna-stage-")
+        || lower.ends_with(".log")
+        || lower.ends_with(".db")
+        || lower.ends_with(".db-wal")
+        || lower.ends_with(".db-shm")
+    {
+        return false;
+    }
+    matches!(
+        path.extension()
+            .and_then(|v| v.to_str())
+            .map(|v| v.to_ascii_lowercase())
+            .as_deref(),
+        Some("lua" | "luau" | "js" | "mjs" | "cjs" | "ts" | "json" | "css" | "html" | "txt" | "md" | "inf")
+    )
+}
+
+fn sanitize_relative_code_path(raw: &str) -> Option<PathBuf> {
+    let cleaned = raw.trim().replace('\\', "/");
+    let cleaned = cleaned.trim_start_matches("./");
+    if cleaned.is_empty() {
+        return None;
+    }
+    let rel = FsPath::new(cleaned);
+    if rel.is_absolute() {
+        return None;
+    }
+    let mut normalized = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(part) => normalized.push(part),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    if normalized.as_os_str().is_empty() || !is_editable_extension_file(&normalized) {
+        return None;
+    }
+    Some(normalized)
+}
+
+fn to_posix_rel(path: &FsPath) -> String {
+    path.components()
+        .filter_map(|c| match c {
+            Component::Normal(p) => p.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn draft_path_for_file(file_path: &FsPath) -> PathBuf {
+    let mut os = file_path.as_os_str().to_os_string();
+    os.push(".tmp");
+    PathBuf::from(os)
+}
+
+fn draft_display_name(rel_posix: &str) -> String {
+    let base = rel_posix.rsplit('/').next().unwrap_or(rel_posix);
+    format!("{base}.tmp")
+}
+
+fn list_editable_files(root: &FsPath, entry_rel: &str) -> Vec<Value> {
+    let mut out: Vec<(String, u64, bool, bool)> = Vec::new();
+    fn walk(
+        root: &FsPath,
+        dir: &FsPath,
+        entry_rel: &str,
+        out: &mut Vec<(String, u64, bool, bool)>,
+    ) {
+        if out.len() >= MAX_EXTENSION_LIST_FILES {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            if out.len() >= MAX_EXTENSION_LIST_FILES {
+                break;
+            }
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                let dir_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if matches!(dir_name.as_str(), ".git" | "node_modules" | "cache") {
+                    continue;
+                }
+                walk(root, &path, entry_rel, out);
+            } else if meta.is_file() && is_editable_extension_file(&path) {
+                let Ok(rel) = path.strip_prefix(root) else {
+                    continue;
+                };
+                let rel_posix = to_posix_rel(rel);
+                if rel_posix.is_empty() {
+                    continue;
+                }
+                let has_draft = draft_path_for_file(&path).exists();
+                let is_entry = rel_posix.eq_ignore_ascii_case(entry_rel);
+                out.push((rel_posix, meta.len(), has_draft, is_entry));
+            }
+        }
+    }
+    walk(root, root, entry_rel, &mut out);
+    out.sort_by(|a, b| {
+        b.3.cmp(&a.3)
+            .then_with(|| {
+                let a_manifest = a.0.eq_ignore_ascii_case("plugin.json");
+                let b_manifest = b.0.eq_ignore_ascii_case("plugin.json");
+                b_manifest.cmp(&a_manifest)
+            })
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    out.into_iter()
+        .map(|(path, size, has_draft, is_entry)| {
+            json!({
+                "path": path,
+                "size": size,
+                "hasDraft": has_draft,
+                "isEntry": is_entry,
+            })
+        })
+        .collect()
+}
+
+fn resolve_plugin_target_file(
+    plugin: &crate::plugins::LoadedPlugin,
+    requested_file: Option<&str>,
+) -> Result<(PathBuf, String), String> {
+    let entry_rel = plugin
+        .entry_path
+        .strip_prefix(&plugin.plugin_dir)
+        .map(to_posix_rel)
+        .unwrap_or_else(|_| {
+            plugin
+                .manifest
+                .entry
+                .trim_start_matches("./")
+                .replace('\\', "/")
+        });
+    match requested_file.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok((plugin.entry_path.clone(), entry_rel)),
+        Some(raw) => {
+            let rel = sanitize_relative_code_path(raw)
+                .ok_or_else(|| "caminho de arquivo inválido ou não editável".to_string())?;
+            let full = plugin.plugin_dir.join(&rel);
+            Ok((full, to_posix_rel(&rel)))
+        }
+    }
+}
+
+fn write_text_atomic(target: &FsPath, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let stage = target.with_extension(format!(
+        "waluna-stage-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&stage, content.as_bytes())?;
+    match std::fs::rename(&stage, target) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            // Windows rename fails if destination already exists; fall back cleanly.
+            let res = std::fs::write(target, content.as_bytes());
+            let _ = std::fs::remove_file(&stage);
+            res
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginCodeQuery {
+    #[serde(default)]
+    file: Option<String>,
+}
+
+async fn get_plugin_code(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Query(query): Query<PluginCodeQuery>,
+) -> impl IntoResponse {
+    let Some(plugin) = manager.get_plugin(&id).await else {
+        return not_found(&id);
+    };
+
+    let (target_path, rel_path) = match resolve_plugin_target_file(&plugin, query.file.as_deref()) {
+        Ok(pair) => pair,
+        Err(err) => return bad_request(err),
+    };
+
+    let installed_code = match tokio::fs::read_to_string(&target_path).await {
+        Ok(content) => content,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao ler código do plugin: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let draft_path = draft_path_for_file(&target_path);
+    let draft_code = tokio::fs::read_to_string(&draft_path).await.ok();
+    let has_draft = draft_code.is_some();
+
+    let plugin_dir = plugin.plugin_dir.clone();
+    let entry_rel = plugin
+        .entry_path
+        .strip_prefix(&plugin.plugin_dir)
+        .map(to_posix_rel)
+        .unwrap_or_else(|_| plugin.manifest.entry.trim_start_matches("./").to_string());
+    let files = tokio::task::spawn_blocking(move || list_editable_files(&plugin_dir, &entry_rel))
+        .await
+        .unwrap_or_default();
+
+    Json(json!({
+        "ok": true,
+        "pluginId": plugin.manifest.id,
+        "pluginName": plugin.manifest.name,
+        "version": plugin.manifest.version,
+        "entry": plugin.manifest.entry,
+        "file": rel_path,
+        "draftFileName": draft_display_name(&rel_path),
+        "installedCode": installed_code,
+        "draftCode": draft_code,
+        "hasDraft": has_draft,
+        "hooks": plugin.manifest.hooks,
+        "files": files,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavePluginDraftRequest {
+    code: String,
+    #[serde(default)]
+    file: Option<String>,
+}
+
+async fn save_plugin_code_draft(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Json(body): Json<SavePluginDraftRequest>,
+) -> impl IntoResponse {
+    if body.code.len() > MAX_PLUGIN_CODE_BYTES {
+        return bad_request("código excede o limite de 2 MB");
+    }
+    let Some(plugin) = manager.get_plugin(&id).await else {
+        return not_found(&id);
+    };
+    let (target_path, rel_path) = match resolve_plugin_target_file(&plugin, body.file.as_deref()) {
+        Ok(pair) => pair,
+        Err(err) => return bad_request(err),
+    };
+
+    let draft_path = draft_path_for_file(&target_path);
+    let code = body.code;
+    let write_res =
+        tokio::task::spawn_blocking(move || write_text_atomic(&draft_path, &code)).await;
+
+    match write_res {
+        Ok(Ok(())) => Json(json!({
+            "ok": true,
+            "pluginId": plugin.manifest.id,
+            "file": rel_path,
+            "draftFileName": draft_display_name(&rel_path),
+        }))
+        .into_response(),
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "ok": false,
+                "error": format!("falha ao salvar rascunho .tmp: {err}"),
+            })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "ok": false,
+                "error": format!("erro interno ao salvar rascunho: {err}"),
+            })),
+        )
+            .into_response(),
+    }
+}
+
+async fn discard_plugin_code_draft(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Query(query): Query<PluginCodeQuery>,
+) -> impl IntoResponse {
+    let Some(plugin) = manager.get_plugin(&id).await else {
+        return not_found(&id);
+    };
+    let (target_path, rel_path) = match resolve_plugin_target_file(&plugin, query.file.as_deref()) {
+        Ok(pair) => pair,
+        Err(err) => return bad_request(err),
+    };
+
+    let draft_path = draft_path_for_file(&target_path);
+    let removed = match tokio::fs::remove_file(&draft_path).await {
+        Ok(()) => true,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao remover rascunho .tmp: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    Json(json!({
+        "ok": true,
+        "pluginId": plugin.manifest.id,
+        "file": rel_path,
+        "removed": removed,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyPluginCodeRequest {
+    code: String,
+    #[serde(default)]
+    file: Option<String>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn apply_plugin_code(
+    State(manager): State<PluginManager>,
+    Path(id): Path<String>,
+    Json(body): Json<ApplyPluginCodeRequest>,
+) -> impl IntoResponse {
+    if !body.confirm {
+        return bad_request("confirmação explícita necessária para substituir o plugin instalado");
+    }
+    if body.code.len() > MAX_PLUGIN_CODE_BYTES {
+        return bad_request("código excede o limite de 2 MB");
+    }
+    let Some(plugin) = manager.get_plugin(&id).await else {
+        return not_found(&id);
+    };
+    let (target_path, rel_path) = match resolve_plugin_target_file(&plugin, body.file.as_deref()) {
+        Ok(pair) => pair,
+        Err(err) => return bad_request(err),
+    };
+
+    let draft_path = draft_path_for_file(&target_path);
+    let target_for_write = target_path.clone();
+    let code = body.code;
+    let write_res = tokio::task::spawn_blocking(move || {
+        write_text_atomic(&target_for_write, &code)?;
+        let _ = std::fs::remove_file(&draft_path);
+        Ok::<(), std::io::Error>(())
+    })
+    .await;
+
+    match write_res {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao substituir código do plugin: {err}"),
+                })),
+            )
+                .into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("erro interno ao aplicar código: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    crate::plugins::lua_runtime::invalidate_bytecode_cache(Some(&plugin.entry_path));
+    if target_path != plugin.entry_path {
+        crate::plugins::lua_runtime::invalidate_bytecode_cache(Some(&target_path));
+    }
+    let report = manager.load_installed().await;
+    let updated = manager
+        .get_plugin(&id)
+        .await
+        .map(|loaded| plugin_to_payload(&manager, &loaded));
+
+    Json(json!({
+        "ok": true,
+        "pluginId": id,
+        "file": rel_path,
+        "reloaded": true,
+        "plugin": updated,
+        "reloadErrors": report.errors,
+    }))
+    .into_response()
+}
+
 fn content_type_for_asset(path: &FsPath) -> &'static str {
     match path
         .extension()
@@ -937,5 +1372,137 @@ mod tests {
             merge_partial_ctx(json!({ "app": { "version": "9.9.9", "desktop": true } })).unwrap();
         assert_eq!(ctx.app.version, "9.9.9");
         assert!(ctx.app.desktop);
+    }
+
+    #[tokio::test]
+    async fn plugin_code_draft_and_apply_lifecycle() {
+        use axum::body::to_bytes;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let tmp_root = std::env::temp_dir().join(format!(
+            "waluna-plugin-edit-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let plugins_root = tmp_root.join("plugins");
+        let storage_root = tmp_root.join("storage");
+        let log_root = tmp_root.join("logs");
+        let plugin_dir = plugins_root.join("sample-edit");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.json"),
+            r#"{
+                "id": "sample-edit",
+                "name": "Sample Edit",
+                "version": "1.0.0",
+                "entry": "plugin.lua",
+                "enabled": true,
+                "hooks": ["on_app_start"],
+                "permissions": []
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.lua"),
+            "function on_app_start() return { v = 1 } end\n",
+        )
+        .unwrap();
+
+        let hook_bus = crate::plugins::HookBus::new(16);
+        let manager = PluginManager::new(&plugins_root, &storage_root, &log_root, hook_bus);
+        manager.load_installed().await;
+        let app = plugins_router(manager);
+
+        // 1. Save draft to plugin.lua.tmp — installed plugin.lua stays untouched
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/sample-edit/code/draft")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "function on_app_start() return { v = 2 } end\n" })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(plugin_dir.join("plugin.lua.tmp").exists());
+        assert_eq!(
+            std::fs::read_to_string(plugin_dir.join("plugin.lua")).unwrap(),
+            "function on_app_start() return { v = 1 } end\n"
+        );
+
+        // 2. GET /code returns both installedCode, draftCode, and file list
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/sample-edit/code")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        assert_eq!(body["hasDraft"], true);
+        assert_eq!(body["draftFileName"], "plugin.lua.tmp");
+        assert!(body["installedCode"].as_str().unwrap().contains("v = 1"));
+        assert!(body["draftCode"].as_str().unwrap().contains("v = 2"));
+        assert!(body["files"].as_array().unwrap().len() >= 2);
+
+        // 3. Apply without confirm=true is rejected
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/sample-edit/code/apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "function on_app_start() return { v = 2 } end\n", "confirm": false })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(std::fs::read_to_string(plugin_dir.join("plugin.lua"))
+            .unwrap()
+            .contains("v = 1"));
+
+        // 4. Apply with confirm=true replaces plugin.lua and removes plugin.lua.tmp
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/sample-edit/code/apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "function on_app_start() return { v = 2 } end\n", "confirm": true })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(!plugin_dir.join("plugin.lua.tmp").exists());
+        assert_eq!(
+            std::fs::read_to_string(plugin_dir.join("plugin.lua")).unwrap(),
+            "function on_app_start() return { v = 2 } end\n"
+        );
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 }

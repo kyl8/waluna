@@ -92,6 +92,7 @@ export function LibraryContent({
 				onEdit={onEdit}
 				onCardFocusIndex={onCardFocusIndex}
 				preferWatchLink={activeTab === "continue" || activeTab === "watching"}
+				removeMode={activeTab === "continue" ? "dismiss-continue" : "delete"}
 				viewMode={viewMode}
 				hasMore={hasMore}
 				isLoadingMore={isLoadingMore}

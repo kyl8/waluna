@@ -1,6 +1,6 @@
 [package]
 name = "waluna"
-version = "0.1.13"
+version = "0.1.14"
 description = "Waluna desktop and local Rust server"
 authors = ["Waluna"]
 edition = "2021"
@@ -21,7 +21,11 @@ path = "core/src/main.rs"
 required-features = ["server-cli"]
 
 [features]
+default = ["plugins"]
+plugins = ["dep:mlua"]
+mobile = ["dep:jni"]
 desktop = [
+    "plugins",
     "dep:tauri",
     "dep:tauri-build",
     "dep:tauri-plugin-updater",
@@ -34,7 +38,7 @@ desktop = [
     "dep:windows-sys",
 ]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
-server-cli = []
+server-cli = ["plugins"]
 
 [build-dependencies]
 tauri-build = { version = "2.5.6", optional = true , features = [] }
@@ -54,7 +58,7 @@ sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "migrate
 tower-http = { version = "0.5", features = ["cors", "fs"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "stream", "rustls-tls", "charset", "http2"] }
 chrono = { version = "0.4", features = ["serde"] }
 base64 = "0.22"
 flate2 = "1"
@@ -75,19 +79,25 @@ walkdir = "2"
 futures = "0.3"
 unicode-normalization = "0.1"
 toml = "0.8"
-mlua = { version = "0.10", features = ["lua54", "vendored", "serialize", "send"] }
-librqbit = "8.1.1"
+mlua = { version = "0.10", optional = true, features = ["lua54", "vendored", "serialize", "send"] }
+jni = { version = "0.21", optional = true }
+librqbit = { version = "8.1.1", default-features = false, features = ["rust-tls", "http-api-client"] }
 network-interface = { version = "2.0.5", optional = true }
 url = "2"
 rquickjs = "0.11"
 socket2 = "0.5"
 tokio-util = "0.7"
-discord-rich-presence = "1.1"
 libloading = { version = "0.8", optional = true }
 tauri = { version = "=2.10.3", features = ["image-ico", "tray-icon"], optional = true }
 tauri-plugin-updater = { version = "2", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.11", features = ["bindgen"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+discord-rich-presence = "1.1"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "0.38", optional = true }

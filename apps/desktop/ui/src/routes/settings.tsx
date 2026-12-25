@@ -210,6 +210,14 @@ export function Settings() {
 										onChange={(animations) => patchAppearance({ animations })}
 									/>
 									<SwitchRow
+										label="Personalizações de perfil (experimental)"
+										description="Molduras, cores, fontes, partículas e títulos customizados."
+										checked={appearance.profileCustomizations}
+										onChange={(profileCustomizations) =>
+											patchAppearance({ profileCustomizations })
+										}
+									/>
+									<SwitchRow
 										label="Mostrar barra de rolagem"
 										description="Exibe a scrollbar da janela."
 										checked={appearance.showScrollbars}

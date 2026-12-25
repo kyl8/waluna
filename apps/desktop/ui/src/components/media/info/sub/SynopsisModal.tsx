@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import {
 	Dialog,
 	DialogContent,
@@ -14,6 +15,9 @@ interface SynopsisModalProps {
 	onOpenChange: (open: boolean) => void;
 }
 
+const BANNER_FADE_MASK =
+	"linear-gradient(to bottom, rgba(0, 0, 0, 1) 20%, rgba(0, 0, 0, 0.65) 58%, rgba(0, 0, 0, 0) 98%)";
+
 export function SynopsisModal({
 	anime,
 	heroBackgroundImage,
@@ -22,40 +26,46 @@ export function SynopsisModal({
 }: SynopsisModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-xl p-0 bg-zinc-950 border border-zinc-800/60 rounded-2xl overflow-hidden shadow-2xl">
+			<DialogContent
+				showCloseButton={false}
+				onOpenAutoFocus={(event) => event.preventDefault()}
+				className="flex flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-[#0b0b0d] p-0 shadow-[0_24px_70px_rgba(0,0,0,0.85)] sm:max-w-[440px]"
+			>
 				<DialogHeader className="sr-only">
 					<DialogTitle>{anime.titles?.display || anime.title}</DialogTitle>
 				</DialogHeader>
+				<button
+					type="button"
+					aria-label="Fechar sinopse"
+					onClick={() => onOpenChange(false)}
+					className="absolute right-3 top-3 z-20 inline-flex size-7 items-center justify-center rounded-full bg-black/45 text-white/75 backdrop-blur-sm transition-colors duration-150 hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+				>
+					<X className="size-3.5" />
+				</button>
 				{heroBackgroundImage && (
-					<div className="relative h-52 w-full overflow-hidden">
+					<div
+						className="relative h-36 w-full shrink-0 overflow-hidden sm:h-40"
+						style={{
+							maskImage: BANNER_FADE_MASK,
+							WebkitMaskImage: BANNER_FADE_MASK,
+						}}
+					>
 						<OptimizedImage
 							src={heroBackgroundImage}
 							alt={anime.titles?.display || anime.title}
 							variant="backdrop"
-							className="absolute inset-0 size-full bg-zinc-950"
-							imgClassName="opacity-70"
+							placeholder="none"
+							className="absolute inset-0 size-full bg-transparent"
+							imgClassName="scale-[1.02] object-cover opacity-85"
 						/>
-						<div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/40 to-transparent" />
-						<div className="absolute bottom-4 left-6 right-6">
-							<h2 className="text-xl font-bold text-white drop-shadow-md line-clamp-1">
-								{anime.titles?.display || anime.title}
-							</h2>
-							<p className="text-xs text-white/50 mt-1">
-								{[
-									anime.year,
-									anime.formatLabel || anime.format,
-									anime.genres.slice(0, 2).join(" • "),
-								]
-									.filter(Boolean)
-									.join(" · ")}
-							</p>
-						</div>
 					</div>
 				)}
-				<div className="px-6 py-5 max-h-[40vh] overflow-y-auto text-sm text-zinc-300 leading-relaxed [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-white/10 [&::-webkit-scrollbar-thumb]:rounded-full">
-					<p className="whitespace-pre-line">
-						{anime.synopsis || anime.description || ""}
-					</p>
+				<div className="bg-[#0b0b0d] px-2.5 pb-5 pt-2.5">
+					<div className="max-h-[40vh] overflow-y-auto px-3.5 py-0.5 text-[13px] leading-[1.7] text-zinc-300/90">
+						<p className="whitespace-pre-line">
+							{anime.synopsis || anime.description || ""}
+						</p>
+					</div>
 				</div>
 			</DialogContent>
 		</Dialog>

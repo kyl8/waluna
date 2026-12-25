@@ -445,6 +445,25 @@ export const incrementLibraryEpisodeFn = createServerFn({ method: "POST" })
 			}),
 	);
 
+export const dismissContinueWatchingFn = createServerFn({ method: "POST" })
+	.inputValidator((id: number) => id)
+	.handler(async ({ data }): Promise<boolean> => {
+		const res = await fetch(`${getApiUrl()}/library/continue-watching/${data}`, {
+			method: "DELETE",
+		});
+		const payload = (await res.json().catch(() => null)) as {
+			ok?: boolean;
+			dismissed?: boolean;
+			error?: string;
+		} | null;
+		if (!res.ok || payload?.ok === false) {
+			throw new Error(
+				payload?.error || "Failed to dismiss continue watching entry",
+			);
+		}
+		return Boolean(payload?.dismissed);
+	});
+
 export const deleteLibraryAnimeFn = createServerFn({ method: "POST" })
 	.inputValidator((id: number) => id)
 	.handler(async ({ data }): Promise<boolean> => {

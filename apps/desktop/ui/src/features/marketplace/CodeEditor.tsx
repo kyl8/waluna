@@ -41,7 +41,7 @@ import { tags as t } from "@lezer/highlight";
 import { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 
-export type EditorLang = "js" | "lua";
+export type EditorLang = "js" | "lua" | "json" | "text";
 
 // Waluna black surface chrome; only syntax tokens use the Monokai palette.
 const walunaEditorTheme = EditorView.theme(
@@ -264,6 +264,9 @@ const LUA_COMPLETIONS: Completion[] = [
 ];
 
 function walunaCompletions(lang: EditorLang) {
+	if (lang === "json" || lang === "text") {
+		return () => null;
+	}
 	const options = lang === "js" ? JS_COMPLETIONS : LUA_COMPLETIONS;
 	return (context: CompletionContext) => {
 		const word = context.matchBefore(/[\w.]+/);
@@ -306,7 +309,11 @@ export function CodeEditor({
 		const host = hostRef.current;
 		if (!host) return;
 		const languageExt =
-			lang === "js" ? javascript() : StreamLanguage.define(lua);
+			lang === "lua"
+				? StreamLanguage.define(lua)
+				: lang === "text"
+					? []
+					: javascript();
 
 		const state = EditorState.create({
 			doc: value,

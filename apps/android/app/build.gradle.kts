@@ -31,8 +31,8 @@ android {
         applicationId = "dev.kyl8.waluna.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.11"
+        versionCode = 6
+        versionName = "0.1.14"
         ndk {
             if (walunaTargetAbi != "universal") {
                 abiFilters += walunaTargetAbi
@@ -73,6 +73,10 @@ android {
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/mpv-jni-libs"))
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
 tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("JniLibFolders")) {
         dependsOn(extractMpvCppRuntime)
@@ -80,7 +84,7 @@ tasks.configureEach {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.compose.foundation:foundation")
@@ -92,6 +96,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.insert-koin:koin-android:4.1.1")
     implementation("io.insert-koin:koin-androidx-compose:4.1.1")
     implementation("io.insert-koin:koin-androidx-compose-navigation:4.1.1")
@@ -100,8 +105,9 @@ dependencies {
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
     implementation("io.ktor:ktor-client-logging:3.5.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    // beta01 is the newest Glide Compose line compatible with compileSdk 36/AGP 8.12.
-    implementation("com.github.bumptech.glide:compose:1.0.0-beta01")
+    // Coil 3: 100% Compose-native image loader with hardware bitmaps, size-aware downsampling, and zero-jank cache hits.
+    implementation("io.coil-kt.coil3:coil-compose:3.1.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.1.0")
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
     // Keep libmpv first: both engines bundle libc++_shared, while mpv requires the newer ABI.
     implementation("org.videolan.android:libvlc-all:3.6.5")

@@ -1,67 +1,53 @@
-# Waluna Mobile nativo
+# Waluna Mobile & Waluna Server (Android)
 
-Cliente Android do Waluna implementado em Kotlin e Jetpack Compose. O aplicativo
-usa o Waluna Desktop configurado pelo usuário como servidor de dados e mídia; não
-carrega o frontend web nem usa WebView.
+Este diretório contém dois módulos Gradle independentes:
 
-## Arquitetura
+- **`:app` (`dev.kyl8.waluna.mobile`)** — **Waluna** (cliente Android nativo em Jetpack Compose + `libmpv` / `libVLC`, descoberta multi-servidor automática por menor latência e OAuth/cookies para sources).
+- **`:server-app` (`app.waluna.server`)** — **Waluna Server** (APK separado para rodar o core Rust `libwaluna_mobile.so` diretamente no celular em segundo plano com `ForegroundService` + `WifiLock` + descoberta LAN).
 
-```text
-Compose UI
-  -> ViewModel / StateFlow
-  -> repositories
-  -> Ktor Client
-  -> Waluna Desktop API
+---
 
-DataStore -> servidor, cookie de pareamento e engine do player
-Glide     -> imagens
-Koin      -> clients, repositories, ViewModels e engines
+## 1. Compilar o core nativo Rust (`libwaluna_mobile.so`)
+
+Pré-requisitos:
+- Rust com target Android: `rustup target add aarch64-linux-android`
+- Android NDK (`ANDROID_NDK_HOME` apontando para o NDK, ex: `D:\Android\ndk\27.2.12479018`)
+- `cargo-ndk` (`cargo install cargo-ndk`)
+
+Na raiz do repositório:
+
+```bash
+cargo ndk -t arm64-v8a -o apps/android/server-app/src/main/jniLibs \
+  build --manifest-path core/mobile-jni/Cargo.toml --release
 ```
 
-Catálogo AniList e sources externas, biblioteca, calendário, perfis, plugins,
-downloads, seleção de torrent/arquivo e configurações usam diretamente a API do
-servidor via Ktor. Não há segunda implementação web dentro do APK.
+Isso gera `apps/android/server-app/src/main/jniLibs/arm64-v8a/libwaluna_mobile.so` (sem `mlua` e sem `discord-rich-presence`, usando `rustls-tls` puro sem OpenSSL).
 
-O player possui uma única interface Compose e dois adapters intercambiáveis:
+> **Windows sem `cargo-ndk`:** aponte `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`, `CC_aarch64_linux_android` e `CXX_aarch64_linux_android` para `aarch64-linux-android26-clang.cmd` no NDK, `LIBCLANG_PATH` para a pasta `bin` do LLVM, e `BINDGEN_EXTRA_CLANG_ARGS="--sysroot=<NDK>/sysroot --target=aarch64-linux-android26 -isystem <NDK>/lib/clang/<ver>/include"`, executando `cargo build --manifest-path core/mobile-jni/Cargo.toml --target aarch64-linux-android --release` e copiando `core/mobile-jni/target/aarch64-linux-android/release/libwaluna_mobile.so` para `apps/android/server-app/src/main/jniLibs/arm64-v8a/`.
 
-```text
-PlayerScreen -> PlayerViewModel -> PlayerManager -> libVLC | libmpv
+---
+
+## 2. Compilar os dois APKs
+
+Dentro de `apps/android/`:
+
+### Debug
+```bash
+./gradlew :app:assembleDebug :server-app:assembleDebug
 ```
 
-Nenhuma UI fornecida pelos engines é exibida. Faixas, buffering, progresso,
-velocidade, PiP, seek, gestos e erros chegam à UI pelo `PlaybackState` comum.
-
-## Conectar
-
-O endereço é persistido com DataStore e pode ser trocado sem recompilar:
-
-```text
-192.168.1.12
-192.168.1.12:3000
-http://192.168.1.12:3000
-https://waluna.local:3000
+### Release (otimizado com R8)
+```bash
+./gradlew :app:assembleRelease :server-app:assembleRelease
 ```
 
-## Executar
-
-```powershell
-cd apps/android
-.\gradlew.bat :app:assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+### Testes unitários
+```bash
+./gradlew :app:testDebugUnitTest
 ```
 
-O APK padrão contém somente binários ARM64 (`arm64-v8a`), usados pela maioria
-dos aparelhos atuais. Para gerar manualmente um APK universal de diagnóstico:
-
-```powershell
-.\gradlew.bat :app:assembleDebug -PwalunaTargetAbi=universal
-```
-
-O servidor Waluna deve estar acessível pela mesma rede local. O Android permite
-HTTP sem TLS porque servidores LAN normalmente usam `http://`; o parser do app
-aceita somente IPs privados, `10.0.2.2` ou hostnames `.local`.
-
-O APK `release` local usa a assinatura de debug. Para distribuição, configure
-uma chave de produção ou gere um Android App Bundle para que a loja entregue
-automaticamente a ABI necessária. libVLC e libmpv tornam o APK universal muito
-maior que os pacotes específicos por arquitetura.
+### Saídas geradas
+- Cliente Debug: `app/build/outputs/apk/debug/app-debug.apk`
+- Cliente Release: `app/build/outputs/apk/release/app-release.apk`
+- Servidor Debug: `server-app/build/outputs/apk/debug/server-app-debug.apk`
+- Servidor Release: `server-app/build/outputs/apk/release/server-app-release.apk`

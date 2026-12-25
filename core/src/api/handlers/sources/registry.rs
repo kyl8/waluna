@@ -1,9 +1,9 @@
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -1363,6 +1363,490 @@ pub async fn catalog_details(
     }
 }
 
+const MAX_SOURCE_CODE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_SOURCE_LIST_FILES: usize = 200;
+
+fn is_editable_source_file(path: &std::path::Path) -> bool {
+    let Some(name) = path.file_name().and_then(|v| v.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".tmp")
+        || lower.contains(".waluna-stage-")
+        || lower.ends_with(".log")
+        || lower.ends_with(".db")
+    {
+        return false;
+    }
+    matches!(
+        path.extension()
+            .and_then(|v| v.to_str())
+            .map(|v| v.to_ascii_lowercase())
+            .as_deref(),
+        Some("js" | "mjs" | "cjs" | "ts" | "json" | "css" | "html" | "txt" | "md")
+    )
+}
+
+fn sanitize_source_rel_path(raw: &str) -> Option<std::path::PathBuf> {
+    let cleaned = raw.trim().replace('\\', "/");
+    let cleaned = cleaned.trim_start_matches("./");
+    if cleaned.is_empty() {
+        return None;
+    }
+    let rel = std::path::Path::new(cleaned);
+    if rel.is_absolute() {
+        return None;
+    }
+    let mut normalized = std::path::PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(part) => normalized.push(part),
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    if normalized.as_os_str().is_empty() || !is_editable_source_file(&normalized) {
+        return None;
+    }
+    Some(normalized)
+}
+
+fn source_to_posix(path: &std::path::Path) -> String {
+    path.components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(p) => p.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn source_draft_for_file(file_path: &std::path::Path) -> std::path::PathBuf {
+    let mut os = file_path.as_os_str().to_os_string();
+    os.push(".tmp");
+    std::path::PathBuf::from(os)
+}
+
+fn source_draft_display_name(rel_posix: &str) -> String {
+    let base = rel_posix.rsplit('/').next().unwrap_or(rel_posix);
+    format!("{base}.tmp")
+}
+
+fn resolve_source_entry_path(source: &SourceInfo) -> Option<std::path::PathBuf> {
+    let raw = source.file.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(raw))
+}
+
+fn resolve_source_root_and_entry(
+    source: &SourceInfo,
+) -> Option<(std::path::PathBuf, std::path::PathBuf, String)> {
+    let entry_path = resolve_source_entry_path(source)?;
+    let root = entry_path.parent()?.to_path_buf();
+    let entry_rel = entry_path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("source.js")
+        .to_string();
+    Some((root, entry_path, entry_rel))
+}
+
+fn list_editable_source_files(root: &std::path::Path, entry_rel: &str) -> Vec<Value> {
+    let mut out: Vec<(String, u64, bool, bool)> = Vec::new();
+    fn walk(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        entry_rel: &str,
+        out: &mut Vec<(String, u64, bool, bool)>,
+    ) {
+        if out.len() >= MAX_SOURCE_LIST_FILES {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            if out.len() >= MAX_SOURCE_LIST_FILES {
+                break;
+            }
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                let dir_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if matches!(dir_name.as_str(), ".git" | "node_modules" | "cache") {
+                    continue;
+                }
+                walk(root, &path, entry_rel, out);
+            } else if meta.is_file() && is_editable_source_file(&path) {
+                let Ok(rel) = path.strip_prefix(root) else {
+                    continue;
+                };
+                let rel_posix = source_to_posix(rel);
+                if rel_posix.is_empty() {
+                    continue;
+                }
+                let has_draft = source_draft_for_file(&path).exists();
+                let is_entry = rel_posix.eq_ignore_ascii_case(entry_rel);
+                out.push((rel_posix, meta.len(), has_draft, is_entry));
+            }
+        }
+    }
+    walk(root, root, entry_rel, &mut out);
+    out.sort_by(|a, b| {
+        b.3.cmp(&a.3)
+            .then_with(|| {
+                let a_manifest = a.0.eq_ignore_ascii_case("source.json");
+                let b_manifest = b.0.eq_ignore_ascii_case("source.json");
+                b_manifest.cmp(&a_manifest)
+            })
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    out.into_iter()
+        .map(|(path, size, has_draft, is_entry)| {
+            json!({
+                "path": path,
+                "size": size,
+                "hasDraft": has_draft,
+                "isEntry": is_entry,
+            })
+        })
+        .collect()
+}
+
+fn resolve_source_target_file(
+    source: &SourceInfo,
+    requested_file: Option<&str>,
+) -> Result<(std::path::PathBuf, std::path::PathBuf, String, String), String> {
+    let (root, entry_path, entry_rel) = resolve_source_root_and_entry(source)
+        .ok_or_else(|| "Source não possui arquivo editável".to_string())?;
+    match requested_file.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok((root, entry_path, entry_rel.clone(), entry_rel)),
+        Some(raw) => {
+            let rel = sanitize_source_rel_path(raw)
+                .ok_or_else(|| "caminho de arquivo inválido ou não editável".to_string())?;
+            let full = root.join(&rel);
+            Ok((root, full, source_to_posix(&rel), entry_rel))
+        }
+    }
+}
+
+fn write_source_text_atomic(target: &std::path::Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let stage = target.with_extension(format!(
+        "waluna-stage-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&stage, content.as_bytes())?;
+    match std::fs::rename(&stage, target) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            let res = std::fs::write(target, content.as_bytes());
+            let _ = std::fs::remove_file(&stage);
+            res
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SourceCodeQuery {
+    #[serde(default)]
+    file: Option<String>,
+}
+
+pub async fn get_source_code(
+    State(manager): State<SourceManager>,
+    Path(id): Path<String>,
+    Query(query): Query<SourceCodeQuery>,
+) -> impl IntoResponse {
+    let Some(source) = manager.get_source(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("Source '{id}' não encontrada") })),
+        )
+            .into_response();
+    };
+    let (root, target_path, rel_path, entry_rel) =
+        match resolve_source_target_file(&source, query.file.as_deref()) {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+
+    let installed_code = match tokio::fs::read_to_string(&target_path).await {
+        Ok(content) => content,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao ler código da source: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let draft_path = source_draft_for_file(&target_path);
+    let draft_code = tokio::fs::read_to_string(&draft_path).await.ok();
+    let has_draft = draft_code.is_some();
+
+    let entry_for_list = entry_rel.clone();
+    let files =
+        tokio::task::spawn_blocking(move || list_editable_source_files(&root, &entry_for_list))
+            .await
+            .unwrap_or_default();
+
+    Json(json!({
+        "ok": true,
+        "sourceId": source.id,
+        "sourceName": source.name,
+        "version": source.version,
+        "entry": entry_rel,
+        "file": rel_path,
+        "draftFileName": source_draft_display_name(&rel_path),
+        "installedCode": installed_code,
+        "draftCode": draft_code,
+        "hasDraft": has_draft,
+        "files": files,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSourceDraftRequest {
+    code: String,
+    #[serde(default)]
+    file: Option<String>,
+}
+
+pub async fn save_source_code_draft(
+    State(manager): State<SourceManager>,
+    Path(id): Path<String>,
+    Json(body): Json<SaveSourceDraftRequest>,
+) -> impl IntoResponse {
+    if body.code.len() > MAX_SOURCE_CODE_BYTES {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "código excede o limite de 2 MB" })),
+        )
+            .into_response();
+    }
+    let Some(source) = manager.get_source(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("Source '{id}' não encontrada") })),
+        )
+            .into_response();
+    };
+    let (_, target_path, rel_path, _) =
+        match resolve_source_target_file(&source, body.file.as_deref()) {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+
+    let draft_path = source_draft_for_file(&target_path);
+    let code = body.code;
+    let write_res =
+        tokio::task::spawn_blocking(move || write_source_text_atomic(&draft_path, &code)).await;
+
+    match write_res {
+        Ok(Ok(())) => Json(json!({
+            "ok": true,
+            "sourceId": source.id,
+            "file": rel_path,
+            "draftFileName": source_draft_display_name(&rel_path),
+        }))
+        .into_response(),
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "ok": false,
+                "error": format!("falha ao salvar rascunho .tmp: {err}"),
+            })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "ok": false,
+                "error": format!("erro interno ao salvar rascunho: {err}"),
+            })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn discard_source_code_draft(
+    State(manager): State<SourceManager>,
+    Path(id): Path<String>,
+    Query(query): Query<SourceCodeQuery>,
+) -> impl IntoResponse {
+    let Some(source) = manager.get_source(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("Source '{id}' não encontrada") })),
+        )
+            .into_response();
+    };
+    let (_, target_path, rel_path, _) =
+        match resolve_source_target_file(&source, query.file.as_deref()) {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+
+    let draft_path = source_draft_for_file(&target_path);
+    let removed = match tokio::fs::remove_file(&draft_path).await {
+        Ok(()) => true,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao remover rascunho .tmp: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    Json(json!({
+        "ok": true,
+        "sourceId": source.id,
+        "file": rel_path,
+        "removed": removed,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplySourceCodeRequest {
+    code: String,
+    #[serde(default)]
+    file: Option<String>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+pub async fn apply_source_code(
+    State(manager): State<SourceManager>,
+    Path(id): Path<String>,
+    Json(body): Json<ApplySourceCodeRequest>,
+) -> impl IntoResponse {
+    if !body.confirm {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": "confirmação explícita necessária para substituir a source instalada",
+            })),
+        )
+            .into_response();
+    }
+    if body.code.len() > MAX_SOURCE_CODE_BYTES {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "código excede o limite de 2 MB" })),
+        )
+            .into_response();
+    }
+    let Some(source) = manager.get_source(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": format!("Source '{id}' não encontrada") })),
+        )
+            .into_response();
+    };
+    let (_, target_path, rel_path, _) =
+        match resolve_source_target_file(&source, body.file.as_deref()) {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+
+    let draft_path = source_draft_for_file(&target_path);
+    let target_entry = target_path.clone();
+    let code = body.code;
+    let write_res = tokio::task::spawn_blocking(move || {
+        write_source_text_atomic(&target_entry, &code)?;
+        let _ = std::fs::remove_file(&draft_path);
+        Ok::<(), std::io::Error>(())
+    })
+    .await;
+
+    match write_res {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("falha ao substituir código da source: {err}"),
+                })),
+            )
+                .into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("erro interno ao aplicar código: {err}"),
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    let reload_error = manager.reload_sources().await.err().map(|e| e.message);
+    let updated = manager.get_source(&id).await;
+
+    Json(json!({
+        "ok": true,
+        "sourceId": id,
+        "file": rel_path,
+        "reloaded": reload_error.is_none(),
+        "source": updated,
+        "reloadError": reload_error,
+    }))
+    .into_response()
+}
+
 pub fn router(manager: SourceManager) -> Router {
     Router::new()
         .route("/search", get(super::unified::unified_search))
@@ -1425,6 +1909,12 @@ pub fn router(manager: SourceManager) -> Router {
         .route("/", post(create_source))
         .route("/:id/enable", post(enable_source))
         .route("/:id/disable", post(disable_source))
+        .route("/:id/code", get(get_source_code))
+        .route(
+            "/:id/code/draft",
+            put(save_source_code_draft).delete(discard_source_code_draft),
+        )
+        .route("/:id/code/apply", post(apply_source_code))
         .route("/:id", delete(delete_source))
         .route("/:id", axum::routing::patch(update_source))
         .with_state(manager)
@@ -1494,5 +1984,136 @@ mod tests {
             qualities.get("720p (2)").map(String::as_str),
             Some("http://127.0.0.1:8080/b.mp4")
         );
+    }
+
+    #[tokio::test]
+    async fn source_code_draft_and_apply_lifecycle() {
+        use axum::body::to_bytes;
+
+        let tmp_root = std::env::temp_dir().join(format!(
+            "waluna-source-edit-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let bundled_dir = tmp_root.join("bundled");
+        let installed_dir = tmp_root.join("installed");
+        let src_dir = installed_dir.join("sample-src");
+        std::fs::create_dir_all(&bundled_dir).unwrap();
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(
+            src_dir.join("source.json"),
+            r#"{
+                "id": "sample-src",
+                "name": "Sample Source",
+                "version": "1.0.0",
+                "file": "./sample-src.js",
+                "description": "Test source",
+                "sourceType": "anime",
+                "enabled": true
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            src_dir.join("sample-src.js"),
+            "export default { id: 'sample-src', search() { return [1]; } };\n",
+        )
+        .unwrap();
+
+        let pool = sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let profiles = crate::infra::profiles::ProfileManager::new_with_pool(pool.clone());
+        let manager = SourceManager::with_all_options(
+            profiles,
+            Some(pool),
+            bundled_dir,
+            None,
+            Some(installed_dir),
+            None,
+        );
+        manager.reload_sources().await.unwrap();
+        let app = router(manager);
+
+        // 1. Save draft to sample-src.js.tmp (installed sample-src.js untouched)
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("PUT")
+                    .uri("/sample-src/code/draft")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "export default { id: 'sample-src', search() { return [2]; } };\n" })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(src_dir.join("sample-src.js.tmp").exists());
+        assert!(std::fs::read_to_string(src_dir.join("sample-src.js"))
+            .unwrap()
+            .contains("return [1]"));
+
+        // 2. GET /code returns both installedCode and draftCode
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/sample-src/code")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        assert_eq!(body["hasDraft"], true);
+        assert_eq!(body["draftFileName"], "sample-src.js.tmp");
+
+        // 3. Apply without confirm=true rejected
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/sample-src/code/apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "export default { id: 'sample-src', search() { return [2]; } };\n", "confirm": false })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+        // 4. Apply with confirm=true replaces sample-src.js and deletes sample-src.js.tmp
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/sample-src/code/apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "code": "export default { id: 'sample-src', search() { return [2]; } };\n", "confirm": true })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(!src_dir.join("sample-src.js.tmp").exists());
+        assert!(std::fs::read_to_string(src_dir.join("sample-src.js"))
+            .unwrap()
+            .contains("return [2]"));
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 }

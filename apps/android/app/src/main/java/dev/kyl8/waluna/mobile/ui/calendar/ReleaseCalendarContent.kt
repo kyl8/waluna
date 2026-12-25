@@ -181,8 +181,7 @@ private fun ReleaseSearch(
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).height(48.dp).background(WalunaColors.Surface, RoundedCornerShape(16.dp))
-                .border(1.dp, WalunaColors.Border, RoundedCornerShape(16.dp)),
+            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(WalunaColors.Surface),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WalunaGlyph(WalunaIcon.SEARCH, Modifier.padding(start = 15.dp).size(18.dp), WalunaColors.TextFaint)

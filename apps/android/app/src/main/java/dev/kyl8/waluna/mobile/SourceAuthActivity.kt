@@ -393,6 +393,7 @@ class SourceAuthActivity : ComponentActivity() {
                 }
             }.onSuccess {
                 clearPendingConfiguration()
+                setResult(RESULT_OK)
                 finish()
             }.onFailure { error ->
                 if (!rawCookie.isNullOrBlank()) {
@@ -551,15 +552,17 @@ internal object SourceAuthCallbackParser {
     ): SourceAuthCallback? {
         val uri = runCatching { URI(rawUrl.orEmpty()) }.getOrNull() ?: return null
         val expected = runCatching { URI(expectedCallbackUrl) }.getOrNull() ?: return null
-        if (
-            uri.scheme != expected.scheme ||
-            uri.host != expected.host ||
-            uri.port != expected.port ||
-            uri.path != expected.path
-        ) return null
+        val matchesExpected = uri.scheme == expected.scheme &&
+            uri.host == expected.host &&
+            uri.port == expected.port &&
+            uri.path == expected.path
+        val matchesAltDeepLink = uri.scheme.equals("waluna", ignoreCase = true) &&
+            uri.host.equals("auth", ignoreCase = true) &&
+            uri.path == "/callback"
+        if (!matchesExpected && !matchesAltDeepLink) return null
         val values = decodeParameters(uri.rawQuery) + decodeParameters(uri.rawFragment)
         return SourceAuthCallback(
-            accessToken = values[accessTokenParam]?.takeIf(String::isNotBlank),
+            accessToken = (values[accessTokenParam] ?: values["code"])?.takeIf(String::isNotBlank),
             refreshToken = values[refreshTokenParam]?.takeIf(String::isNotBlank),
             error = (values["error_description"] ?: values["error"])?.takeIf(String::isNotBlank),
         )

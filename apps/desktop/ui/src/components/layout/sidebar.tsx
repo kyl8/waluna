@@ -23,9 +23,14 @@ import { DropdownMenu } from "radix-ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { ProfileAvatarView } from "@/features/profiles/components/profile-avatar-view";
-import { prefetchProfileChunk } from "@/features/profiles/hooks/usePreloadProfile";
+import { ProfileDisplayName } from "@/features/profiles/components/profile-display-name";
+import {
+	prefetchProfileChunk,
+	preloadProfilePrimaryMedia,
+} from "@/features/profiles/hooks/usePreloadProfile";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
+import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import {
 	useActiveProfile,
 	useProfileAnilistSync,
@@ -79,6 +84,7 @@ export function BottomBar() {
 	const [openSearch, setOpenSearch] = useState(false);
 	const [openMagnet, setOpenMagnet] = useState(false);
 	const { data: activeProfile } = useActiveProfile();
+	const customizationsEnabled = useProfileCustomizationsEnabled();
 	const pluginUiReady = useIdleReady();
 	const { data: anilistSync } = useProfileAnilistSync(
 		activeProfile?.id,
@@ -187,6 +193,10 @@ export function BottomBar() {
 							className={dockItemClass(moreActive)}
 							aria-label="Mais"
 							title="Mais"
+							onMouseEnter={() => {
+								prefetchProfileChunk();
+								void preloadProfilePrimaryMedia(activeProfile);
+							}}
 						>
 							<Ellipsis
 								className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
@@ -204,8 +214,14 @@ export function BottomBar() {
 								<DropdownMenu.Item asChild>
 									<Link
 										to="/profiles"
-										onMouseEnter={prefetchProfileChunk}
-										onFocus={prefetchProfileChunk}
+										onMouseEnter={() => {
+											prefetchProfileChunk();
+											void preloadProfilePrimaryMedia(activeProfile);
+										}}
+										onFocus={() => {
+											prefetchProfileChunk();
+											void preloadProfilePrimaryMedia(activeProfile);
+										}}
 										onClick={() =>
 											window.dispatchEvent(
 												new CustomEvent("waluna:profiles-view", {
@@ -224,15 +240,23 @@ export function BottomBar() {
 											name={activeProfile?.name || "Perfil"}
 											avatar={activeProfile?.avatar}
 											accentColor={activeProfile?.accentColor}
+											cosmetics={activeProfile?.cosmetics}
+											frameVariant="mini"
 											size="xs"
 											className="border-white/15"
 										/>
 										<div className="min-w-0 flex-1">
-											<p className="truncate text-xs font-semibold text-zinc-100">
-												{activeProfile?.name || "Perfis"}
+											<p className="truncate text-xs font-semibold">
+												<ProfileDisplayName
+													name={activeProfile?.name || "Perfis"}
+													cosmetics={activeProfile?.cosmetics}
+												/>
 											</p>
-											<p className="mt-0.5 text-[10.5px] text-zinc-500">
-												Meu perfil
+											<p className="mt-0.5 truncate text-[10.5px] text-zinc-500">
+												{customizationsEnabled
+													? activeProfile?.cosmetics?.customTitle ||
+														"Meu perfil"
+													: "Meu perfil"}
 											</p>
 										</div>
 										<ChevronRight

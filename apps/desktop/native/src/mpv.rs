@@ -761,6 +761,22 @@ pub(crate) fn destroy_surface<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[cfg(windows)]
+pub(crate) fn attach_main_window<R: Runtime>(window: &WebviewWindow<R>) {
+    win_surface::attach_main_window(window);
+}
+
+#[cfg(not(windows))]
+pub(crate) fn attach_main_window<R: Runtime>(_window: &WebviewWindow<R>) {}
+
+#[cfg(windows)]
+pub(crate) fn set_fullscreen_active(active: bool) {
+    win_surface::set_fullscreen_active(active);
+}
+
+#[cfg(not(windows))]
+pub(crate) fn set_fullscreen_active(_active: bool) {}
+
+#[cfg(windows)]
 pub(crate) fn last_activation_was_click() -> bool {
     win_surface::last_activation_was_click()
 }

@@ -445,3 +445,111 @@ export const savePluginSettingsFn = createServerFn({ method: "POST" })
 		}
 		return (await res.json()) as PluginSaveSettingsResponse;
 	});
+
+export interface ExtensionFileEntry {
+	path: string;
+	size: number;
+	hasDraft: boolean;
+	isEntry: boolean;
+}
+
+export interface PluginCodeResponse {
+	ok: boolean;
+	error?: string;
+	pluginId: string;
+	pluginName: string;
+	version: string;
+	entry: string;
+	file: string;
+	draftFileName: string;
+	installedCode: string;
+	draftCode?: string | null;
+	hasDraft: boolean;
+	hooks: string[];
+	files: ExtensionFileEntry[];
+}
+
+export interface PluginDraftSaveResponse {
+	ok: boolean;
+	error?: string;
+	pluginId?: string;
+	file?: string;
+	draftFileName?: string;
+}
+
+export interface PluginCodeApplyResponse {
+	ok: boolean;
+	error?: string;
+	pluginId?: string;
+	file?: string;
+	reloaded?: boolean;
+	plugin?: PluginInfo | null;
+	reloadErrors?: string[];
+}
+
+export const getPluginCodeFn = createServerFn({ method: "GET" })
+	.inputValidator((params: string | { id: string; file?: string }) => params)
+	.handler(async ({ data }): Promise<PluginCodeResponse> => {
+		const id = typeof data === "string" ? data : data.id;
+		const file = typeof data === "string" ? undefined : data.file;
+		const query = file ? `?file=${encodeURIComponent(file)}` : "";
+		return jsonGet<PluginCodeResponse>(
+			`/plugins/${encodeURIComponent(id)}/code${query}`,
+		);
+	});
+
+export const savePluginCodeDraftFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(params: { id: string; code: string; file?: string }) => params,
+	)
+	.handler(async ({ data }): Promise<PluginDraftSaveResponse> => {
+		const res = await fetch(
+			`${getApiUrl()}/plugins/${encodeURIComponent(data.id)}/code/draft`,
+			{
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					code: data.code,
+					...(data.file ? { file: data.file } : {}),
+				}),
+			},
+		);
+		if (!res.ok && res.status !== 400) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} saving plugin draft`);
+		}
+		return (await res.json()) as PluginDraftSaveResponse;
+	});
+
+export const discardPluginCodeDraftFn = createServerFn({ method: "POST" })
+	.inputValidator((params: string | { id: string; file?: string }) => params)
+	.handler(async ({ data }): Promise<{ ok: boolean; removed?: boolean }> => {
+		const id = typeof data === "string" ? data : data.id;
+		const file = typeof data === "string" ? undefined : data.file;
+		const query = file ? `?file=${encodeURIComponent(file)}` : "";
+		const res = await fetch(
+			`${getApiUrl()}/plugins/${encodeURIComponent(id)}/code/draft${query}`,
+			{ method: "DELETE" },
+		);
+		if (!res.ok) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} discarding plugin draft`);
+		}
+		return (await res.json()) as { ok: boolean; removed?: boolean };
+	});
+
+export const applyPluginCodeFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(params: { id: string; code: string; file?: string; confirm: boolean }) =>
+			params,
+	)
+	.handler(async ({ data }): Promise<PluginCodeApplyResponse> => {
+		return jsonPost<PluginCodeApplyResponse>(
+			`/plugins/${encodeURIComponent(data.id)}/code/apply`,
+			{
+				code: data.code,
+				confirm: data.confirm,
+				...(data.file ? { file: data.file } : {}),
+			},
+		);
+	});

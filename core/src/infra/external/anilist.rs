@@ -197,6 +197,25 @@ impl AnilistClient {
                   }
                 }
 
+                relations {
+                  edges {
+                    relationType
+                    node {
+                      id
+                      type
+                      format
+                      status
+                      episodes
+                      seasonYear
+                      startDate { year }
+                      title { romaji english native }
+                      coverImage { extraLarge large medium color }
+                      bannerImage
+                      siteUrl
+                    }
+                  }
+                }
+
                 nextAiringEpisode {
                   episode
                   timeUntilAiring

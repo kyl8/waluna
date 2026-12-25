@@ -1,7 +1,7 @@
 ---
 layout: home
-title: Documentação do Waluna
-description: Guia prático de plugins Lua, sources QuickJS e o núcleo Rust do Waluna.
+title: Waluna — Seus animes, no seu ritmo
+description: Player nativo libmpv, biblioteca sincronizada com AniList, modo standalone no Android e ecossistema aberto de Sources JS e Plugins Lua.
 markdownStyles: false
 outline: false
 ---

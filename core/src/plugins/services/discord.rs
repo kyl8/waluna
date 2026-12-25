@@ -10,6 +10,7 @@
 
 use std::sync::Mutex;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use discord_rich_presence::{
     activity::{
         Activity, ActivityType, Assets, Button, Party, Secrets, StatusDisplayType, Timestamps,
@@ -17,6 +18,7 @@ use discord_rich_presence::{
     DiscordIpc, DiscordIpcClient,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tracing::{debug, warn};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -79,15 +81,45 @@ pub struct DiscordRpcService {
     /// `None` significa "Discord App ID nao configurado" -> servico retorna
     /// erro ao plugin avisando para configurar `WALUNA_DISCORD_APP_ID`.
     app_id: Option<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     state: Mutex<DiscordRpcState>,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct DiscordRpcState {
     client: Option<DiscordIpcClient>,
     connected: bool,
     last_activity_signature: Option<String>,
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+impl DiscordRpcService {
+    pub fn new(app_id: Option<String>) -> Self {
+        Self { app_id }
+    }
+
+    pub fn app_id(&self) -> Option<&str> {
+        self.app_id.as_deref()
+    }
+
+    pub fn connect(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn set_activity(&self, _input: DiscordActivityInput) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn clear_activity(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn clear_and_disconnect(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl DiscordRpcService {
     pub fn new(app_id: Option<String>) -> Self {
         Self {
@@ -265,12 +297,23 @@ impl DiscordRpcService {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DISCORD_TEXT_LIMIT: usize = 128;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DISCORD_ASSET_LIMIT: usize = 512;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DISCORD_BUTTON_LABEL_LIMIT: usize = 32;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DISCORD_URL_LIMIT: usize = 512;
 
-fn build_activity(input: &DiscordActivityInput) -> Activity<'_> {
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use desktop_ipc_helpers::{activity_signature, build_activity};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod desktop_ipc_helpers {
+    use super::*;
+
+    pub(super) fn build_activity(input: &DiscordActivityInput) -> Activity<'_> {
     let mut activity = Activity::new();
     if let Some(name) = clean_text(input.name.as_deref(), DISCORD_TEXT_LIMIT) {
         activity = activity.name(name);
@@ -466,7 +509,7 @@ fn parse_status_display_type(value: &str) -> Option<StatusDisplayType> {
     }
 }
 
-fn activity_signature(input: &DiscordActivityInput) -> String {
+pub(super) fn activity_signature(input: &DiscordActivityInput) -> String {
     serde_json::to_string(input).unwrap_or_else(|_| format!("{:?}", input))
 }
 
@@ -546,4 +589,5 @@ mod tests {
         let service = DiscordRpcService::new(Some("123456789012345678".to_string()));
         assert!(service.clear_activity().is_ok());
     }
+}
 }

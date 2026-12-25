@@ -3,6 +3,61 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCosmetics {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_frame: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_effect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_title: Option<String>,
+    #[serde(default)]
+    pub unlocked_all: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_level: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_level_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title_color_end: Option<String>,
+    #[serde(default)]
+    pub custom_title_animated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_badge_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_badge_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_badge_color_end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_badge_font: Option<String>,
+    #[serde(default)]
+    pub custom_badge_animated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name_color_end: Option<String>,
+    #[serde(default)]
+    pub custom_name_animated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_frame_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_frame_color_end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_frame_style: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
@@ -22,6 +77,8 @@ pub struct UserProfile {
     pub top_favorites: Vec<String>,
     #[serde(default)]
     pub pinned_badges: Vec<String>,
+    #[serde(default)]
+    pub cosmetics: ProfileCosmetics,
     pub created_at: i64,
     pub updated_at: i64,
     #[serde(default)]
@@ -42,6 +99,7 @@ impl UserProfile {
             has_pin: false,
             top_favorites: Vec::new(),
             pinned_badges: Vec::new(),
+            cosmetics: ProfileCosmetics::default(),
             created_at: now,
             updated_at: now,
             preferences: ProfilePreferences::default(),
@@ -168,6 +226,8 @@ pub struct UpdateProfileRequest {
     pub top_favorites: Option<Vec<String>>,
     #[serde(default)]
     pub pinned_badges: Option<Vec<String>>,
+    #[serde(default)]
+    pub cosmetics: Option<ProfileCosmetics>,
     #[serde(default)]
     pub preferences: Option<ProfilePreferences>,
     #[serde(default)]

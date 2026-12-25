@@ -62,6 +62,7 @@ export interface TopBarPreferences {
 export interface AppearancePreferences {
 	theme: ThemePreference;
 	animations: boolean;
+	profileCustomizations: boolean;
 	fontScale: number;
 	showScrollbars: boolean;
 	topBar: TopBarPreferences;
@@ -162,6 +163,7 @@ const TOP_BAR_DEFAULTS: TopBarPreferences = {
 const APPEARANCE_DEFAULTS: AppearancePreferences = {
 	theme: "system",
 	animations: true,
+	profileCustomizations: true,
 	fontScale: 1,
 	showScrollbars: true,
 	topBar: TOP_BAR_DEFAULTS,
@@ -344,6 +346,7 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 	return {
 		theme: themeValue(source.theme),
 		animations: booleanValue(source.animations, true),
+		profileCustomizations: booleanValue(source.profileCustomizations, true),
 		fontScale: clamp(numberValue(source.fontScale, 1), 0.95, 1.1),
 		showScrollbars: booleanValue(source.showScrollbars, true),
 		topBar: normalizeTopBarPreferences(source.topBar),
@@ -584,11 +587,13 @@ export function applyAppearancePreferencesToDocument(
 	appearance: Pick<
 		AppearancePreferences,
 		"animations" | "fontScale" | "showScrollbars"
-	>,
+	> & { profileCustomizations?: boolean },
 ) {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
 	root.dataset.walunaAnimations = appearance.animations ? "on" : "off";
+	root.dataset.walunaProfileCustomizations =
+		(appearance.profileCustomizations ?? true) ? "on" : "off";
 	root.dataset.walunaScrollbars = appearance.showScrollbars ? "on" : "off";
 	// Backdrop sampling is opt-in. Keep the aesthetic mode available without
 	// making it the default compositor path on every machine.

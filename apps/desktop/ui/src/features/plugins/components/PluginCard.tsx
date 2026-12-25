@@ -1,5 +1,6 @@
 import {
 	ChevronDown,
+	Code2,
 	Database,
 	FileText,
 	Loader2,
@@ -33,9 +34,10 @@ import { PluginTestHookModal } from "./PluginTestHookModal";
 interface PluginCardProps {
 	plugin?: PluginInfo;
 	loading?: boolean;
+	onEdit?: (plugin: PluginInfo) => void;
 }
 
-export function PluginCard({ plugin }: PluginCardProps) {
+export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [logsOpen, setLogsOpen] = useState(false);
 	const [storageOpen, setStorageOpen] = useState(false);
@@ -125,6 +127,17 @@ export function PluginCard({ plugin }: PluginCardProps) {
 						)}
 					</div>
 					<div className="flex shrink-0 items-center gap-2.5 pt-0.5">
+						{onEdit && (
+							<button
+								type="button"
+								onClick={() => onEdit(plugin)}
+								aria-label={`Editar ${plugin.name}`}
+								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
+							>
+								<Code2 className="size-3.5" />
+								<span>Editar</span>
+							</button>
+						)}
 						{toggling && (
 							<Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
 						)}

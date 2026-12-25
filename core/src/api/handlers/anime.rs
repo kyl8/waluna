@@ -33,6 +33,7 @@ const TTL_CALENDAR: Duration = Duration::from_secs(30 * 60);
 const TTL_SEARCH: Duration = Duration::from_secs(15 * 60);
 const TTL_EPISODES: Duration = Duration::from_secs(60 * 60);
 const TTL_GENRES: Duration = Duration::from_secs(6 * 60 * 60);
+const TTL_CHARACTER: Duration = Duration::from_secs(24 * 60 * 60);
 const ENRICHMENT_CACHE_VERSION: &str = "waluna_v17";
 const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] = &[
     "waluna_v16", "waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11", "waluna_v10",
@@ -777,6 +778,783 @@ pub async fn get_genres(Query(params): Query<SourceQuery>) -> AppResult<impl Int
     Ok(Json(response))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CharacterDetailQuery {
+    #[serde(alias = "mediaId", alias = "media_id")]
+    pub media_id: Option<i32>,
+}
+
+/// GET /anime/character/:id
+pub async fn get_character_detail(
+    Path(id): Path<i32>,
+    Query(params): Query<CharacterDetailQuery>,
+) -> AppResult<impl IntoResponse> {
+    if id <= 0 {
+        return Err(AppError::BadRequest("Invalid character id".into()));
+    }
+    let media_id = params.media_id.filter(|&m| m > 0);
+    let key = format!("v2:character:{}:{}", id, media_id.unwrap_or(0));
+
+    let _guard = match cache_get_or_lock(&key).await {
+        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
+        ResponseCacheLoad::Load(guard) => guard,
+    };
+
+    let gql = if media_id.is_some() {
+        r#"
+        query ($id: Int!, $mediaId: Int!) {
+          Character(id: $id) {
+            id
+            name { full native alternative }
+            image { large medium }
+            description(asHtml: false)
+            gender
+            age
+            bloodType
+            dateOfBirth { year month day }
+            favourites
+            siteUrl
+            media(sort: [START_DATE_DESC], type: ANIME, perPage: 30) {
+              edges {
+                characterRole
+                node {
+                  id
+                  format
+                  seasonYear
+                  startDate { year }
+                  title { romaji english userPreferred }
+                  coverImage { large medium }
+                }
+                voiceActors(language: JAPANESE) {
+                  id
+                  name { full native }
+                  image { large medium }
+                  languageV2
+                }
+              }
+            }
+          }
+          Media(id: $mediaId) {
+            characters(page: 1, perPage: 50, sort: [ROLE, RELEVANCE]) {
+              edges {
+                role
+                node {
+                  id
+                  name { full native alternative }
+                  image { large medium }
+                }
+              }
+            }
+          }
+        }
+        "#
+    } else {
+        r#"
+        query ($id: Int!) {
+          Character(id: $id) {
+            id
+            name { full native alternative }
+            image { large medium }
+            description(asHtml: false)
+            gender
+            age
+            bloodType
+            dateOfBirth { year month day }
+            favourites
+            siteUrl
+            media(sort: [START_DATE_DESC], type: ANIME, perPage: 30) {
+              edges {
+                characterRole
+                node {
+                  id
+                  format
+                  seasonYear
+                  startDate { year }
+                  title { romaji english userPreferred }
+                  coverImage { large medium }
+                }
+                voiceActors(language: JAPANESE) {
+                  id
+                  name { full native }
+                  image { large medium }
+                  languageV2
+                }
+              }
+            }
+          }
+        }
+        "#
+    };
+
+    let variables = if let Some(mid) = media_id {
+        json!({ "id": id, "mediaId": mid })
+    } else {
+        json!({ "id": id })
+    };
+
+    let http = SharedHttpClient::global().await;
+    let res = http
+        .post("https://graphql.anilist.co")
+        .json(&json!({ "query": gql, "variables": variables }))
+        .send()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("AniList character request failed: {e}")))?;
+
+    if !res.status().is_success() {
+        return Err(AppError::ExternalApi(format!(
+            "AniList character fetch failed ({})",
+            res.status()
+        )));
+    }
+
+    let payload: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("Invalid AniList character JSON: {e}")))?;
+
+    let Some(ch) = payload.pointer("/data/Character").filter(|v| !v.is_null()) else {
+        return Err(AppError::NotFound(format!("Character {id} not found")));
+    };
+
+    let mut role: Option<String> = None;
+    let mut voice_actor: Option<serde_json::Value> = None;
+    let mut appearances: Vec<serde_json::Value> = Vec::new();
+    let mut seen_appearance_ids = std::collections::HashSet::new();
+    if let Some(edges) = ch.pointer("/media/edges").and_then(|v| v.as_array()) {
+        let pick_edge = media_id
+            .and_then(|mid| {
+                edges
+                    .iter()
+                    .find(|e| e.pointer("/node/id").and_then(|v| v.as_i64()) == Some(mid as i64))
+            })
+            .or_else(|| {
+                edges.iter().find(|e| {
+                    e.pointer("/voiceActors")
+                        .and_then(|v| v.as_array())
+                        .map(|a| !a.is_empty())
+                        .unwrap_or(false)
+                })
+            })
+            .or_else(|| edges.first());
+        if let Some(edge) = pick_edge {
+            role = edge
+                .get("characterRole")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let va_opt = edge
+                .pointer("/voiceActors")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .or_else(|| {
+                    edges.iter().find_map(|e| {
+                        e.pointer("/voiceActors")
+                            .and_then(|v| v.as_array())
+                            .and_then(|arr| arr.first())
+                    })
+                });
+            if let Some(va) = va_opt {
+                voice_actor = Some(json!({
+                    "id": va.get("id").and_then(|v| v.as_i64()),
+                    "name": va.pointer("/name/full").and_then(|v| v.as_str()).unwrap_or(""),
+                    "nativeName": va.pointer("/name/native").and_then(|v| v.as_str()),
+                    "image": va.pointer("/image/large").or_else(|| va.pointer("/image/medium")).and_then(|v| v.as_str()),
+                    "language": va.get("languageV2").and_then(|v| v.as_str()),
+                }));
+            }
+        }
+
+        for edge in edges {
+            let Some(node) = edge.get("node") else {
+                continue;
+            };
+            if node
+                .get("format")
+                .and_then(|v| v.as_str())
+                .map(|f| f.eq_ignore_ascii_case("MUSIC"))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let Some(mid) = node.get("id").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            if !seen_appearance_ids.insert(mid) {
+                continue;
+            }
+            let title = node
+                .pointer("/title/userPreferred")
+                .or_else(|| node.pointer("/title/english"))
+                .or_else(|| node.pointer("/title/romaji"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if title.is_empty() {
+                continue;
+            }
+            let year = node
+                .get("seasonYear")
+                .and_then(|v| v.as_i64())
+                .or_else(|| node.pointer("/startDate/year").and_then(|v| v.as_i64()));
+            appearances.push(json!({
+                "id": mid,
+                "title": title,
+                "cover": node
+                    .pointer("/coverImage/large")
+                    .or_else(|| node.pointer("/coverImage/medium"))
+                    .and_then(|v| v.as_str()),
+                "year": year,
+                "role": edge.get("characterRole").and_then(|v| v.as_str()),
+            }));
+        }
+    }
+
+    let mut related_characters: Vec<serde_json::Value> = Vec::new();
+    if let Some(edges) = payload
+        .pointer("/data/Media/characters/edges")
+        .and_then(|v| v.as_array())
+    {
+        for edge in edges {
+            let Some(node) = edge.get("node") else {
+                continue;
+            };
+            let Some(cid) = node.get("id").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            let name = node
+                .pointer("/name/full")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() {
+                continue;
+            }
+            let alt: Vec<String> = node
+                .pointer("/name/alternative")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            related_characters.push(json!({
+                "id": cid,
+                "name": name,
+                "nativeName": node.pointer("/name/native").and_then(|v| v.as_str()),
+                "alternativeNames": alt,
+                "image": node.pointer("/image/large").or_else(|| node.pointer("/image/medium")).and_then(|v| v.as_str()),
+                "role": edge.get("role").and_then(|v| v.as_str()),
+            }));
+        }
+    }
+
+    let alternative_names: Vec<String> = ch
+        .pointer("/name/alternative")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let birthday = format_character_birthday(
+        ch.pointer("/dateOfBirth/year").and_then(|v| v.as_i64()),
+        ch.pointer("/dateOfBirth/month").and_then(|v| v.as_i64()),
+        ch.pointer("/dateOfBirth/day").and_then(|v| v.as_i64()),
+    );
+
+    let response = json!({
+        "ok": true,
+        "data": {
+            "id": ch.get("id").and_then(|v| v.as_i64()).unwrap_or(id as i64),
+            "name": ch.pointer("/name/full").and_then(|v| v.as_str()).unwrap_or(""),
+            "nativeName": ch.pointer("/name/native").and_then(|v| v.as_str()),
+            "alternativeNames": alternative_names,
+            "image": ch.pointer("/image/large").or_else(|| ch.pointer("/image/medium")).and_then(|v| v.as_str()),
+            "description": ch.get("description").and_then(|v| v.as_str()),
+            "gender": ch.get("gender").and_then(|v| v.as_str()),
+            "age": ch.get("age").and_then(|v| v.as_str()),
+            "bloodType": ch.get("bloodType").and_then(|v| v.as_str()),
+            "birthday": birthday,
+            "favourites": ch.get("favourites").and_then(|v| v.as_i64()),
+            "siteUrl": ch.get("siteUrl").and_then(|v| v.as_str()),
+            "role": role,
+            "voiceActor": voice_actor,
+            "relatedCharacters": related_characters,
+            "appearances": appearances,
+        }
+    });
+
+    cache_set(&key, &response, TTL_CHARACTER).await;
+    Ok(Json(response))
+}
+
+/// GET /anime/staff/:id
+pub async fn get_staff_detail(
+    Path(id): Path<i32>,
+) -> AppResult<impl IntoResponse> {
+    if id <= 0 {
+        return Err(AppError::BadRequest("Invalid staff id".into()));
+    }
+    let key = format!("v3:staff:{id}");
+
+    let _guard = match cache_get_or_lock(&key).await {
+        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
+        ResponseCacheLoad::Load(guard) => guard,
+    };
+
+    let gql = r#"
+        query ($id: Int!) {
+          Staff(id: $id) {
+            id
+            name { full native alternative }
+            image { large medium }
+            description(asHtml: false)
+            languageV2
+            gender
+            age
+            dateOfBirth { year month day }
+            dateOfDeath { year month day }
+            homeTown
+            primaryOccupations
+            favourites
+            siteUrl
+            characterMedia(sort: [START_DATE_DESC], perPage: 50) {
+              edges {
+                characterRole
+                node {
+                  id
+                  type
+                  format
+                  seasonYear
+                  startDate { year }
+                  title { romaji english userPreferred }
+                  coverImage { large medium }
+                }
+                characters {
+                  id
+                  name { full native }
+                  image { large medium }
+                }
+              }
+            }
+            staffMedia(sort: [START_DATE_DESC], type: ANIME, perPage: 50) {
+              edges {
+                staffRole
+                node {
+                  id
+                  format
+                  seasonYear
+                  startDate { year }
+                  title { romaji english userPreferred }
+                  coverImage { large medium }
+                }
+              }
+            }
+          }
+        }
+    "#;
+
+    let http = SharedHttpClient::global().await;
+    let res = http
+        .post("https://graphql.anilist.co")
+        .json(&json!({ "query": gql, "variables": { "id": id } }))
+        .send()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("AniList staff request failed: {e}")))?;
+
+    if !res.status().is_success() {
+        return Err(AppError::ExternalApi(format!(
+            "AniList staff fetch failed ({})",
+            res.status()
+        )));
+    }
+
+    let payload: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("Invalid AniList staff JSON: {e}")))?;
+
+    let Some(st) = payload.pointer("/data/Staff").filter(|v| !v.is_null()) else {
+        return Err(AppError::NotFound(format!("Staff {id} not found")));
+    };
+
+    let birthday = format_character_birthday(
+        st.pointer("/dateOfBirth/year").and_then(|v| v.as_i64()),
+        st.pointer("/dateOfBirth/month").and_then(|v| v.as_i64()),
+        st.pointer("/dateOfBirth/day").and_then(|v| v.as_i64()),
+    );
+    let occupations: Vec<String> = st
+        .get("primaryOccupations")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut works: Vec<serde_json::Value> = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    if let Some(edges) = st.pointer("/staffMedia/edges").and_then(|v| v.as_array()) {
+        for edge in edges {
+            let Some(node) = edge.get("node") else {
+                continue;
+            };
+            if node
+                .get("format")
+                .and_then(|v| v.as_str())
+                .map(|f| f.eq_ignore_ascii_case("MUSIC"))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let Some(mid) = node.get("id").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            if !seen_ids.insert(mid) {
+                continue;
+            }
+            let title = node
+                .pointer("/title/userPreferred")
+                .or_else(|| node.pointer("/title/english"))
+                .or_else(|| node.pointer("/title/romaji"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if title.is_empty() {
+                continue;
+            }
+            let year = node
+                .get("seasonYear")
+                .and_then(|v| v.as_i64())
+                .or_else(|| node.pointer("/startDate/year").and_then(|v| v.as_i64()));
+            works.push(json!({
+                "id": mid,
+                "title": title,
+                "cover": node.pointer("/coverImage/large").or_else(|| node.pointer("/coverImage/medium")).and_then(|v| v.as_str()),
+                "role": edge.get("staffRole").and_then(|v| v.as_str()),
+                "year": year,
+            }));
+        }
+    }
+
+    let mut voiced_characters: Vec<serde_json::Value> = Vec::new();
+    let mut seen_char_media = std::collections::HashSet::new();
+    if let Some(edges) = st
+        .pointer("/characterMedia/edges")
+        .and_then(|v| v.as_array())
+    {
+        for edge in edges {
+            let Some(media) = edge.get("node") else {
+                continue;
+            };
+            if media.get("type").and_then(|v| v.as_str()) != Some("ANIME") {
+                continue;
+            }
+            if media
+                .get("format")
+                .and_then(|v| v.as_str())
+                .map(|f| f.eq_ignore_ascii_case("MUSIC"))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let anime_id = media.get("id").and_then(|v| v.as_i64());
+            let anime_title = media
+                .pointer("/title/userPreferred")
+                .or_else(|| media.pointer("/title/english"))
+                .or_else(|| media.pointer("/title/romaji"))
+                .and_then(|v| v.as_str());
+            let anime_cover = media
+                .pointer("/coverImage/large")
+                .or_else(|| media.pointer("/coverImage/medium"))
+                .and_then(|v| v.as_str());
+            let year = media
+                .get("seasonYear")
+                .and_then(|v| v.as_i64())
+                .or_else(|| media.pointer("/startDate/year").and_then(|v| v.as_i64()));
+            let role = edge.get("characterRole").and_then(|v| v.as_str());
+
+            let Some(chars) = edge.get("characters").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            for ch in chars {
+                let Some(cid) = ch.get("id").and_then(|v| v.as_i64()) else {
+                    continue;
+                };
+                if !seen_char_media.insert((cid, anime_id.unwrap_or(0))) {
+                    continue;
+                }
+                let name = ch
+                    .pointer("/name/full")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if name.is_empty() {
+                    continue;
+                }
+                voiced_characters.push(json!({
+                    "id": cid,
+                    "name": name,
+                    "nativeName": ch.pointer("/name/native").and_then(|v| v.as_str()),
+                    "image": ch.pointer("/image/large").or_else(|| ch.pointer("/image/medium")).and_then(|v| v.as_str()),
+                    "role": role,
+                    "animeId": anime_id,
+                    "animeTitle": anime_title,
+                    "animeCover": anime_cover,
+                    "year": year,
+                }));
+            }
+        }
+    }
+
+    let response = json!({
+        "ok": true,
+        "data": {
+            "id": st.get("id").and_then(|v| v.as_i64()).unwrap_or(id as i64),
+            "name": st.pointer("/name/full").and_then(|v| v.as_str()).unwrap_or(""),
+            "nativeName": st.pointer("/name/native").and_then(|v| v.as_str()),
+            "image": st.pointer("/image/large").or_else(|| st.pointer("/image/medium")).and_then(|v| v.as_str()),
+            "description": st.get("description").and_then(|v| v.as_str()),
+            "language": st.get("languageV2").and_then(|v| v.as_str()),
+            "gender": st.get("gender").and_then(|v| v.as_str()),
+            "age": st.get("age").and_then(|v| v.as_i64()),
+            "birthday": birthday,
+            "homeTown": st.get("homeTown").and_then(|v| v.as_str()),
+            "occupations": occupations,
+            "favourites": st.get("favourites").and_then(|v| v.as_i64()),
+            "siteUrl": st.get("siteUrl").and_then(|v| v.as_str()),
+            "works": works,
+            "voicedCharacters": voiced_characters,
+        }
+    });
+
+    cache_set(&key, &response, TTL_CHARACTER).await;
+    Ok(Json(response))
+}
+
+/// GET /anime/studio/:id
+pub async fn get_studio_detail(
+    Path(id): Path<i32>,
+) -> AppResult<impl IntoResponse> {
+    if id <= 0 {
+        return Err(AppError::BadRequest("Invalid studio id".into()));
+    }
+    let key = format!("v2:studio:{id}");
+
+    let _guard = match cache_get_or_lock(&key).await {
+        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
+        ResponseCacheLoad::Load(guard) => guard,
+    };
+
+    let gql = r#"
+        query ($id: Int!) {
+          Studio(id: $id) {
+            id
+            name
+            isAnimationStudio
+            favourites
+            siteUrl
+            media(sort: [START_DATE_DESC], perPage: 50) {
+              nodes {
+                id
+                type
+                format
+                seasonYear
+                startDate { year }
+                title { romaji english userPreferred }
+                coverImage { large medium }
+              }
+            }
+          }
+        }
+    "#;
+
+    let http = SharedHttpClient::global().await;
+    let res = http
+        .post("https://graphql.anilist.co")
+        .json(&json!({ "query": gql, "variables": { "id": id } }))
+        .send()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("AniList studio request failed: {e}")))?;
+
+    if !res.status().is_success() {
+        return Err(AppError::ExternalApi(format!(
+            "AniList studio fetch failed ({})",
+            res.status()
+        )));
+    }
+
+    let payload: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("Invalid AniList studio JSON: {e}")))?;
+
+    let Some(studio) = payload.pointer("/data/Studio").filter(|v| !v.is_null()) else {
+        return Err(AppError::NotFound(format!("Studio {id} not found")));
+    };
+
+    let mut works: Vec<serde_json::Value> = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    if let Some(nodes) = studio.pointer("/media/nodes").and_then(|v| v.as_array()) {
+        for node in nodes {
+            if node.get("type").and_then(|v| v.as_str()) != Some("ANIME") {
+                continue;
+            }
+            if node
+                .get("format")
+                .and_then(|v| v.as_str())
+                .map(|f| f.eq_ignore_ascii_case("MUSIC"))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let Some(mid) = node.get("id").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            if !seen_ids.insert(mid) {
+                continue;
+            }
+            let title = node
+                .pointer("/title/userPreferred")
+                .or_else(|| node.pointer("/title/english"))
+                .or_else(|| node.pointer("/title/romaji"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if title.is_empty() {
+                continue;
+            }
+            let year = node
+                .get("seasonYear")
+                .and_then(|v| v.as_i64())
+                .or_else(|| node.pointer("/startDate/year").and_then(|v| v.as_i64()));
+            works.push(json!({
+                "id": mid,
+                "title": title,
+                "cover": node
+                    .pointer("/coverImage/large")
+                    .or_else(|| node.pointer("/coverImage/medium"))
+                    .and_then(|v| v.as_str()),
+                "year": year,
+                "format": node.get("format").and_then(|v| v.as_str()),
+            }));
+        }
+    }
+
+    let response = json!({
+        "ok": true,
+        "data": {
+            "id": studio.get("id").and_then(|v| v.as_i64()).unwrap_or(id as i64),
+            "name": studio.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+            "isAnimationStudio": studio.get("isAnimationStudio").and_then(|v| v.as_bool()).unwrap_or(true),
+            "favourites": studio.get("favourites").and_then(|v| v.as_i64()),
+            "siteUrl": studio.get("siteUrl").and_then(|v| v.as_str()),
+            "works": works,
+        }
+    });
+
+    cache_set(&key, &response, TTL_CHARACTER).await;
+    Ok(Json(response))
+}
+
+/// GET /anime/media-preview/:id
+pub async fn get_anime_preview(
+    Path(id): Path<i32>,
+) -> AppResult<impl IntoResponse> {
+    if id <= 0 {
+        return Err(AppError::BadRequest("Invalid anime id".into()));
+    }
+    let key = format!("v1:media_preview:{id}");
+
+    let _guard = match cache_get_or_lock(&key).await {
+        ResponseCacheLoad::Hit(cached) => return Ok(Json(cached)),
+        ResponseCacheLoad::Load(guard) => guard,
+    };
+
+    let gql = r#"
+        query ($id: Int!) {
+          Media(id: $id, type: ANIME) {
+            id
+            format
+            seasonYear
+            episodes
+            averageScore
+            title { romaji english userPreferred }
+            coverImage { large medium }
+          }
+        }
+    "#;
+
+    let http = SharedHttpClient::global().await;
+    let res = http
+        .post("https://graphql.anilist.co")
+        .json(&json!({ "query": gql, "variables": { "id": id } }))
+        .send()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("AniList preview request failed: {e}")))?;
+
+    if !res.status().is_success() {
+        return Err(AppError::ExternalApi(format!(
+            "AniList preview fetch failed ({})",
+            res.status()
+        )));
+    }
+
+    let payload: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| AppError::ExternalApi(format!("Invalid AniList preview JSON: {e}")))?;
+
+    let Some(media) = payload.pointer("/data/Media").filter(|v| !v.is_null()) else {
+        return Err(AppError::NotFound(format!("Anime {id} not found")));
+    };
+
+    let title = media
+        .pointer("/title/userPreferred")
+        .or_else(|| media.pointer("/title/english"))
+        .or_else(|| media.pointer("/title/romaji"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    let response = json!({
+        "ok": true,
+        "data": {
+            "id": media.get("id").and_then(|v| v.as_i64()).unwrap_or(id as i64),
+            "title": title,
+            "cover": media
+                .pointer("/coverImage/large")
+                .or_else(|| media.pointer("/coverImage/medium"))
+                .and_then(|v| v.as_str()),
+            "year": media.get("seasonYear").and_then(|v| v.as_i64()),
+            "format": media.get("format").and_then(|v| v.as_str()),
+            "episodes": media.get("episodes").and_then(|v| v.as_i64()),
+            "score": media.get("averageScore").and_then(|v| v.as_i64()),
+        }
+    });
+
+    cache_set(&key, &response, TTL_CHARACTER).await;
+    Ok(Json(response))
+}
+
+fn format_character_birthday(
+    year: Option<i64>,
+    month: Option<i64>,
+    day: Option<i64>,
+) -> Option<String> {
+    match (year, month, day) {
+        (Some(y), Some(m), Some(d)) => Some(format!("{d:02}/{m:02}/{y}")),
+        (None, Some(m), Some(d)) => Some(format!("{d:02}/{m:02}")),
+        (Some(y), None, None) => Some(y.to_string()),
+        _ => None,
+    }
+}
+
 /// GET /anime/:id
 pub async fn get_anime_detail(
     Path(id): Path<i32>,
@@ -1068,6 +1846,8 @@ fn anime_detail_from_summary(summary: &AnimeSummary) -> AnimeDetail {
         description: summary.synopsis.clone(),
         duration: None,
         source_material: None,
+        source_url: None,
+        source_title: None,
         country_of_origin: None,
         start_date: summary.start_date.clone(),
         end_date: None,
@@ -1193,5 +1973,18 @@ mod tests {
             stale_cache_candidates("v2:genres:v2:auto"),
             vec!["v2:genres:v2:auto"]
         );
+    }
+
+    #[test]
+    fn formats_character_birthday_variants() {
+        assert_eq!(
+            format_character_birthday(Some(1998), Some(5), Some(4)),
+            Some("04/05/1998".into())
+        );
+        assert_eq!(
+            format_character_birthday(None, Some(12), Some(25)),
+            Some("25/12".into())
+        );
+        assert_eq!(format_character_birthday(None, None, None), None);
     }
 }

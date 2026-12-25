@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "WalunaMobile"
-include(":app")
+include(":app", ":server-app")

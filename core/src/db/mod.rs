@@ -53,6 +53,9 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     sqlx::raw_sql(include_str!("../../migrations/006_library_v2.sql"))
         .execute(pool)
         .await?;
+    let m006_dismiss =
+        "ALTER TABLE library_entries ADD COLUMN continue_dismissed INTEGER NOT NULL DEFAULT 0";
+    let _ = sqlx::query(m006_dismiss).execute(pool).await; // ignore if column already exists
     sqlx::raw_sql(include_str!("../../migrations/007_sdk_v2_marketplace.sql"))
         .execute(pool)
         .await?;
@@ -64,6 +67,7 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
         "ALTER TABLE profiles ADD COLUMN pin_hash TEXT",
         "ALTER TABLE profiles ADD COLUMN top_favorites_json TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE profiles ADD COLUMN pinned_badges_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE profiles ADD COLUMN cosmetics_json TEXT NOT NULL DEFAULT '{}'",
     ] {
         let _ = sqlx::query(alter_profile).execute(pool).await;
     }
@@ -145,6 +149,7 @@ pub(crate) async fn migrate_anilist_sync_v2(pool: &SqlitePool) -> Result<()> {
     for alter_log in [
         "ALTER TABLE profile_anilist_sync_logs ADD COLUMN pulled INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE profile_anilist_sync_logs ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE profile_anilist_sync ADD COLUMN interval_minutes INTEGER",
     ] {
         let _ = sqlx::query(alter_log).execute(pool).await;
     }

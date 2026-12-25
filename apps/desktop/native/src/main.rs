@@ -915,7 +915,8 @@ fn waluna_window_set_pip<R: Runtime>(
         let mut was_fullscreen = false;
         let mut was_maximized = false;
         if slot.is_none() {
-            was_fullscreen = window.is_fullscreen().unwrap_or(false);
+            was_fullscreen =
+                NATIVE_FULLSCREEN.load(Ordering::Acquire) || window.is_fullscreen().unwrap_or(false);
             was_maximized = window.is_maximized().unwrap_or(false);
             let position = window.outer_position().ok();
             let size = window.inner_size().ok();
@@ -926,7 +927,21 @@ fn waluna_window_set_pip<R: Runtime>(
                 size,
             });
             if was_fullscreen {
-                let _ = window.set_fullscreen(false);
+                #[cfg(windows)]
+                {
+                    let win_fs = window.clone();
+                    let _ = window.run_on_main_thread(move || {
+                        if let Ok(raw) = win_fs.hwnd() {
+                            unsafe {
+                                set_windows_borderless_fullscreen(raw.0 as _, false);
+                            }
+                        }
+                    });
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = window.set_fullscreen(false);
+                }
             }
             // Only unmaximize via Tauri when activating manually; on Windows with no_activate,
             // calling window.unmaximize() triggers SW_RESTORE and steals focus from the user's app.
@@ -1113,7 +1128,11 @@ fn waluna_window_set_pip<R: Runtime>(
                     let _ = win_clone.maximize();
                 }
                 if prev.was_fullscreen {
-                    let _ = win_clone.set_fullscreen(true);
+                    if let Ok(raw) = win_clone.hwnd() {
+                        unsafe {
+                            set_windows_borderless_fullscreen(raw.0 as _, true);
+                        }
+                    }
                 }
             }
             mpv::sync_surface(win_clone.app_handle());
@@ -1170,9 +1189,7 @@ fn main() {
                 match event {
                     WindowEvent::Focused(focused) => {
                         native_cursors::wake_watcher();
-                        if *focused {
-                            mpv::sync_surface(window.app_handle());
-                        }
+                        mpv::sync_surface(window.app_handle());
                         if now_epoch_ms() < PIP_TRANSITION_UNTIL_MS.load(Ordering::Acquire) {
                             return;
                         }
@@ -1207,11 +1224,11 @@ fn main() {
                         mpv::sync_surface(window.app_handle());
                     }
                     WindowEvent::Resized(size) => {
-                        mpv::resize_surface(window.app_handle(), size.width, size.height);
                         #[cfg(windows)]
                         if let Some(webview) = window.app_handle().get_webview_window("main") {
                             apply_windows_window_corners(&webview);
                         }
+                        mpv::resize_surface(window.app_handle(), size.width, size.height);
                     }
                     WindowEvent::Destroyed => {
                         #[cfg(windows)]
@@ -1319,6 +1336,8 @@ fn main() {
             mpv::waluna_mpv_thumb,
             mpv::waluna_mpv_close,
             waluna_window_set_pip,
+            waluna_window_set_fullscreen,
+            waluna_window_is_fullscreen,
             waluna_window_start_resize_se,
             system_metrics::waluna_system_metrics,
             network_addresses::waluna_network_addresses,
@@ -1357,6 +1376,234 @@ fn main() {
     });
 }
 
+static NATIVE_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+struct SavedFullscreenState {
+    placement: windows_sys::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT,
+    style: isize,
+    ex_style: isize,
+    rect: windows_sys::Win32::Foundation::RECT,
+    was_maximized: bool,
+}
+
+#[cfg(windows)]
+static SAVED_FULLSCREEN_STATE: Mutex<Option<SavedFullscreenState>> = Mutex::new(None);
+
+#[cfg(windows)]
+unsafe fn set_windows_borderless_fullscreen(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    enabled: bool,
+) {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::{
+            Dwm::{
+                DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
+                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+            },
+            Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        },
+        UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsZoomed, SetWindowLongPtrW,
+            SetWindowPlacement, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOP, SWP_FRAMECHANGED,
+            SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+            SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+            WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
+            WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        },
+    };
+
+    let disable: i32 = 1;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+        (&disable as *const i32).cast(),
+        std::mem::size_of::<i32>() as u32,
+    );
+
+    if enabled {
+        mpv::set_fullscreen_active(true);
+        if !NATIVE_FULLSCREEN.swap(true, Ordering::AcqRel) {
+            let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+            placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+            GetWindowPlacement(hwnd, &mut placement);
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            GetWindowRect(hwnd, &mut rect);
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let was_maximized = IsZoomed(hwnd) != 0;
+            if let Ok(mut guard) = SAVED_FULLSCREEN_STATE.lock() {
+                *guard = Some(SavedFullscreenState {
+                    placement,
+                    style,
+                    ex_style,
+                    rect,
+                    was_maximized,
+                });
+            }
+        }
+
+        let no_round: u32 = DWMWCP_DONOTROUND as u32;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&no_round as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut mi) != 0 {
+            let rc = mi.rcMonitor;
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let chrome_mask = (WS_CAPTION
+                | WS_THICKFRAME
+                | WS_BORDER
+                | WS_DLGFRAME
+                | WS_MINIMIZEBOX
+                | WS_MAXIMIZEBOX
+                | WS_SYSMENU
+                | WS_MAXIMIZE) as isize;
+            let fs_style = (style & !chrome_mask) | (WS_POPUP as isize);
+            if fs_style != style {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, fs_style);
+            }
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let ex_mask =
+                (WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)
+                    as isize;
+            let fs_ex_style = ex_style & !ex_mask;
+            if fs_ex_style != ex_style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, fs_ex_style);
+            }
+            SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                rc.left,
+                rc.top,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOCOPYBITS,
+            );
+        }
+    } else {
+        NATIVE_FULLSCREEN.store(false, Ordering::Release);
+        mpv::set_fullscreen_active(false);
+        let saved = SAVED_FULLSCREEN_STATE.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut state) = saved {
+            let base_style = state.style & !(WS_MAXIMIZE as isize);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, base_style);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, state.ex_style);
+            if state.was_maximized {
+                let no_round: u32 = DWMWCP_DONOTROUND as u32;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    (&no_round as *const u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                state.placement.showCmd = SW_SHOWMAXIMIZED as u32;
+                SetWindowPlacement(hwnd, &state.placement);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                );
+            } else {
+                let round: u32 = DWMWCP_ROUND as u32;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    (&round as *const u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let r = state.rect;
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOP,
+                    r.left,
+                    r.top,
+                    (r.right - r.left).max(960),
+                    (r.bottom - r.top).max(600),
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOCOPYBITS,
+                );
+            }
+        }
+    }
+
+    let reenable: i32 = 0;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+        (&reenable as *const i32).cast(),
+        std::mem::size_of::<i32>() as u32,
+    );
+}
+
+#[tauri::command]
+fn waluna_window_is_fullscreen<R: Runtime>(window: tauri::WebviewWindow<R>) -> bool {
+    #[cfg(windows)]
+    {
+        NATIVE_FULLSCREEN.load(Ordering::Acquire) || window.is_fullscreen().unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        window.is_fullscreen().unwrap_or(false)
+    }
+}
+
+#[tauri::command]
+fn waluna_window_set_fullscreen<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    enabled: bool,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Comando disponível apenas na janela principal.".into());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::HWND;
+        let win_clone = window.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<bool, String>>(1);
+        window
+            .run_on_main_thread(move || {
+                let res = (|| -> Result<bool, String> {
+                    if let Ok(raw) = win_clone.hwnd() {
+                        // SAFETY: runs on the UI thread owning `main` with a live HWND.
+                        unsafe {
+                            set_windows_borderless_fullscreen(raw.0 as HWND, enabled);
+                        }
+                    }
+                    mpv::sync_surface(win_clone.app_handle());
+                    Ok(enabled)
+                })();
+                let _ = tx.send(res);
+            })
+            .map_err(|err| err.to_string())?;
+        return rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(Ok(enabled));
+    }
+    #[cfg(not(windows))]
+    {
+        NATIVE_FULLSCREEN.store(enabled, Ordering::Release);
+        window.set_fullscreen(enabled).map_err(|err| err.to_string())?;
+        mpv::sync_surface(window.app_handle());
+        Ok(enabled)
+    }
+}
+
 #[cfg(windows)]
 fn apply_windows_window_corners<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     use windows_sys::Win32::Graphics::Dwm::{
@@ -1367,8 +1614,9 @@ fn apply_windows_window_corners<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let flush =
-        window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false);
+    let flush = NATIVE_FULLSCREEN.load(Ordering::Acquire)
+        || window.is_maximized().unwrap_or(false)
+        || window.is_fullscreen().unwrap_or(false);
     let preference: u32 = if flush {
         DWMWCP_DONOTROUND as u32
     } else {
@@ -1948,6 +2196,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         native_cursors::set_main_hwnd(hwnd.0 as isize);
+        mpv::attach_main_window(&window);
         apply_windows_window_corners(&window);
     }
 

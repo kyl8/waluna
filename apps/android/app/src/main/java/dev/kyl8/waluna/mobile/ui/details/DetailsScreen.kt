@@ -2,7 +2,9 @@ package dev.kyl8.waluna.mobile.ui.details
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,9 +50,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -60,11 +64,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.core.design.WalunaMotion
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
 import dev.kyl8.waluna.mobile.domain.model.AnimeDetailsBundle
 import dev.kyl8.waluna.mobile.domain.model.AnimeDto
 import dev.kyl8.waluna.mobile.domain.model.AnimePersonCredit
+import dev.kyl8.waluna.mobile.domain.model.AnimeRelationItem
 import dev.kyl8.waluna.mobile.domain.model.EpisodeDto
+import dev.kyl8.waluna.mobile.domain.model.LibraryAnime
 import dev.kyl8.waluna.mobile.domain.model.LibraryProgress
 import dev.kyl8.waluna.mobile.player.resolveEpisodeTitle
 import dev.kyl8.waluna.mobile.ui.common.UiState
@@ -76,8 +83,13 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaIconButton
 import dev.kyl8.waluna.mobile.ui.components.WalunaImage
 import dev.kyl8.waluna.mobile.ui.components.WalunaSkeleton
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import org.koin.androidx.compose.koinViewModel
 import kotlin.math.roundToInt
 
@@ -102,21 +114,55 @@ fun DetailsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actionPending by viewModel.actionPending.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
+    val entitySheet by viewModel.entitySheet.collectAsStateWithLifecycle()
+    var showLibraryEditor by remember { mutableStateOf(false) }
+
     Box(Modifier.fillMaxSize().background(WalunaColors.Background)) {
         when (val value = state) {
             UiState.Loading -> DetailsSkeleton()
             UiState.Empty -> MessageState("Nenhuma informação disponível.", null, viewModel::load)
             is UiState.Error -> MessageState(value.message, "Tentar novamente", viewModel::load)
-            is UiState.Content -> DetailsContent(
-                bundle = value.value,
-                onBack = onBack,
-                onAnime = onAnime,
-                onEpisode = { episode -> onEpisode(value.value.anime.anilistId, episode) },
-                actionPending = actionPending,
-                onFavorite = viewModel::toggleFavorite,
-                onPlanned = viewModel::addToPlanned,
-            )
+            is UiState.Content -> {
+                DetailsContent(
+                    bundle = value.value,
+                    onBack = onBack,
+                    onAnime = onAnime,
+                    onEpisode = { episode -> onEpisode(value.value.anime.anilistId, episode) },
+                    actionPending = actionPending,
+                    onFavorite = viewModel::toggleFavorite,
+                    onPlanned = { showLibraryEditor = true },
+                    onCharacter = viewModel::openCharacter,
+                    onStaff = viewModel::openStaff,
+                    onStudio = viewModel::openStudio,
+                )
+                if (showLibraryEditor) {
+                    LibraryEntryEditorSheet(
+                        anime = value.value.anime,
+                        entry = value.value.libraryItem,
+                        saving = actionPending,
+                        onDismiss = { showLibraryEditor = false },
+                        onSave = { patch -> viewModel.saveLibraryEntry(patch) { showLibraryEditor = false } },
+                        onRemove = value.value.libraryItem?.let {
+                            { viewModel.removeFromLibrary { showLibraryEditor = false } }
+                        },
+                    )
+                }
+            }
         }
+        EntityDetailSheet(
+            state = entitySheet,
+            onDismiss = viewModel::dismissEntitySheet,
+            onBack = viewModel::popEntitySheet,
+            onOpenCharacter = viewModel::openCharacter,
+            onOpenStaff = viewModel::openStaff,
+            onOpenStudio = viewModel::openStudio,
+            onOpenAnime = { animeId ->
+                viewModel.dismissEntitySheet()
+                onAnime(animeId)
+            },
+            onPreviewMention = viewModel::previewMention,
+            onDismissMentionPreview = viewModel::dismissMentionPreview,
+        )
         actionError?.let { message ->
             Row(
                 Modifier
@@ -124,7 +170,6 @@ fun DetailsScreen(
                     .padding(horizontal = 16.dp, vertical = 16.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(WalunaColors.SurfaceRaised)
-                    .border(1.dp, WalunaColors.Red.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                     .walunaPressable(onClick = viewModel::clearActionError)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -176,6 +221,9 @@ internal fun DetailsContent(
     actionPending: Boolean,
     onFavorite: (() -> Unit)?,
     onPlanned: (() -> Unit)?,
+    onCharacter: ((Int) -> Unit)? = null,
+    onStaff: ((Int) -> Unit)? = null,
+    onStudio: ((Int) -> Unit)? = null,
 ) {
     var tab by remember(bundle.anime.anilistId) { mutableStateOf(DetailsTab.EPISODES) }
     var synopsisExpanded by remember(bundle.anime.anilistId) { mutableStateOf(false) }
@@ -250,12 +298,20 @@ internal fun DetailsContent(
                     item(key = "episode-empty") { MessageState("Nenhum episódio disponível.", null) {} }
                 } else {
                     itemsIndexed(episodes, key = { index, ep -> "${ep.uid.ifBlank { "${ep.seasonNumber ?: ep.season}-${ep.number}" }}:$index" }) { _, episode ->
-                        EpisodeRow(episode, bundle.libraryItem?.progress) { onEpisode(episode.number) }
+                        EpisodeRow(episode, bundle.libraryItem) { onEpisode(episode.number) }
                     }
                 }
             }
 
-            DetailsTab.DETAILS -> item(key = "details-content") { DetailsTabContent(bundle) }
+            DetailsTab.DETAILS -> item(key = "details-content") {
+                DetailsTabContent(
+                    bundle = bundle,
+                    onAnime = onAnime,
+                    onCharacter = onCharacter,
+                    onStaff = onStaff,
+                    onStudio = onStudio,
+                )
+            }
 
             DetailsTab.SIMILAR -> item(key = "similar-content") {
                 if (bundle.recommendations.isEmpty()) {
@@ -458,16 +514,40 @@ private fun HeroMetadata(bundle: AnimeDetailsBundle) {
 
 @Composable
 private fun DetailsTabs(selected: DetailsTab, onSelect: (DetailsTab) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).background(WalunaColors.Background.copy(alpha = .98f))) {
-        DetailsTab.entries.forEach { tab ->
-            Box(
-                Modifier.weight(1f).fillMaxSize().walunaPressable(pressedScale = .97f) { onSelect(tab) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tab.label, color = if (selected == tab) WalunaColors.Text else WalunaColors.TextFaint, style = WalunaTypography.CardTitle)
-                if (selected == tab) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(WalunaColors.Text))
+    val selectedIndex = DetailsTab.entries.indexOf(selected).coerceAtLeast(0)
+    val indicatorFraction by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = WalunaMotion.snappySpring(),
+        label = "details-tab-indicator",
+    )
+    Box(Modifier.fillMaxWidth().height(54.dp).background(WalunaColors.Background.copy(alpha = .98f))) {
+        Row(Modifier.fillMaxSize()) {
+            DetailsTab.entries.forEach { tab ->
+                val active = selected == tab
+                val textColor by animateColorAsState(
+                    targetValue = if (active) WalunaColors.Text else WalunaColors.TextFaint,
+                    animationSpec = WalunaMotion.enterTween(180),
+                    label = "details-tab-color",
+                )
+                Box(
+                    Modifier.weight(1f).fillMaxSize().walunaPressable { onSelect(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(tab.label, color = textColor, style = WalunaTypography.CardTitle)
+                }
             }
         }
+        // Pure GPU-translated sliding indicator bar (zero relayout)
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(1f / DetailsTab.entries.size.toFloat())
+                .height(2.dp)
+                .graphicsLayer {
+                    translationX = size.width * indicatorFraction
+                }
+                .background(WalunaColors.Text),
+        )
     }
 }
 
@@ -531,10 +611,15 @@ private fun EpisodeTools(
 }
 
 @Composable
-private fun EpisodeRow(episode: EpisodeDto, progress: LibraryProgress?, onClick: () -> Unit) {
+private fun EpisodeRow(episode: EpisodeDto, libraryItem: LibraryAnime?, onClick: () -> Unit) {
+    val progress = libraryItem?.progress
     val currentEp = progress?.currentEpisode
+    val watchedUpTo = libraryItem?.episodesWatched ?: 0
     val isCurrent = currentEp != null && kotlin.math.abs(currentEp - episode.number) < 0.01
-    val watched = currentEp != null && (episode.number < currentEp - 0.01 || (isCurrent && progress.completed))
+    val watched = (watchedUpTo > 0 && episode.number <= watchedUpTo + 0.01) ||
+        progress?.watchedEpisodes?.any { kotlin.math.abs(it - episode.number) < 0.01 } == true ||
+        (currentEp != null && (episode.number < currentEp - 0.01 || (isCurrent && progress.completed))) ||
+        libraryItem?.status == "completed"
     val ratio = if (isCurrent && !watched) {
         val current = progress?.currentTime ?: 0.0
         val total = progress?.duration ?: 0.0
@@ -609,7 +694,30 @@ private fun EpisodeRow(episode: EpisodeDto, progress: LibraryProgress?, onClick:
 }
 
 @Composable
-private fun DetailsTabContent(bundle: AnimeDetailsBundle) {
+private fun DetailsTabContent(
+    bundle: AnimeDetailsBundle,
+    onAnime: (Int) -> Unit,
+    onCharacter: ((Int) -> Unit)?,
+    onStaff: ((Int) -> Unit)?,
+    onStudio: ((Int) -> Unit)?,
+) {
+    val uriHandler = LocalUriHandler.current
+    val relations = remember(bundle.anime.relations) { parseAnimeRelations(bundle.anime.relations) }
+    val sourceLink = remember(relations) {
+        relations.firstOrNull { it.relationType == "SOURCE" || it.relationType == "ADAPTATION" && it.mediaType != "ANIME" }
+    }
+    val visibleRelations = remember(relations) {
+        relations.filter { rel ->
+            val fmt = rel.format.orEmpty().uppercase()
+            fmt != "MUSIC" && rel.relationType != "CHARACTER"
+        }
+    }
+    val translatedGenres = remember(bundle.anime.genreNames) {
+        bundle.anime.genreNames
+            .mapNotNull(::translateGenre)
+            .distinct()
+    }
+
     Column(Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
         Text("Informações", color = WalunaColors.Text, style = WalunaTypography.Section, modifier = Modifier.padding(horizontal = 16.dp))
         Row(
@@ -625,11 +733,16 @@ private fun DetailsTabContent(bundle: AnimeDetailsBundle) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             InfoCard("Temporada", bundle.anime.seasonLabel ?: bundle.anime.season ?: "—", Modifier.weight(1f))
-            InfoCard("Origem", sourceLabel(bundle.anime.sourceMaterial), Modifier.weight(1f))
+            InfoCard(
+                label = "Origem",
+                value = sourceLabel(bundle.anime.sourceMaterial),
+                modifier = Modifier.weight(1f),
+                onClick = sourceLink?.siteUrl?.let { url -> { runCatching { uriHandler.openUri(url) } } },
+            )
             InfoCard("País", countryLabel(bundle.anime.countryOfOrigin), Modifier.weight(1f))
         }
 
-        if (bundle.anime.genreNames.isNotEmpty()) {
+        if (translatedGenres.isNotEmpty()) {
             DetailLabel("Gêneros")
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -637,7 +750,7 @@ private fun DetailsTabContent(bundle: AnimeDetailsBundle) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 maxItemsInEachRow = 4,
             ) {
-                bundle.anime.genreNames.distinct().forEach { genre -> DetailChip(genre) }
+                translatedGenres.forEach { genre -> DetailChip(genre) }
             }
         }
         if (bundle.anime.studios.isNotEmpty()) {
@@ -649,19 +762,41 @@ private fun DetailsTabContent(bundle: AnimeDetailsBundle) {
                 maxItemsInEachRow = 4,
             ) {
                 bundle.anime.studios.distinctBy { it.id to it.name }.forEach { studio ->
-                    DetailChip(studio.name, emphasized = studio.isMain)
+                    DetailChip(
+                        value = studio.name,
+                        emphasized = studio.isMain,
+                        onClick = if (onStudio != null && studio.id > 0) ({ onStudio(studio.id) }) else null,
+                    )
                 }
             }
         }
-        PeopleRail("Personagens", bundle.anime.characters, limit = 15)
-        PeopleRail("Criadores e equipe", bundle.anime.staff, limit = 12)
+        PeopleRail("Personagens", bundle.anime.characters, limit = 16, onPersonClick = onCharacter)
+        PeopleRail("Criadores e equipe", bundle.anime.staff, limit = 12, onPersonClick = onStaff)
+        if (visibleRelations.isNotEmpty()) {
+            RelationsRail(
+                relations = visibleRelations,
+                onAnime = onAnime,
+                onExternalUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            )
+        }
     }
 }
 
 @Composable
-private fun InfoCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.background(WalunaColors.Surface, RoundedCornerShape(14.dp)).padding(12.dp)) {
-        Text(label.uppercase(), color = WalunaColors.TextFaint, style = WalunaTypography.Meta, maxLines = 1)
+private fun InfoCard(label: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(WalunaColors.Surface)
+            .then(if (onClick != null) Modifier.walunaPressable(pressedScale = .97f, onClick = onClick) else Modifier)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label.uppercase(), color = WalunaColors.TextFaint, style = WalunaTypography.Micro, maxLines = 1)
+            if (onClick != null) {
+                WalunaGlyph(WalunaIcon.EXTERNAL_LINK, Modifier.size(10.dp), WalunaColors.TextFaint)
+            }
+        }
         Text(value, color = WalunaColors.Text, style = WalunaTypography.CardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
     }
 }
@@ -672,18 +807,26 @@ private fun DetailLabel(value: String) {
 }
 
 @Composable
-private fun DetailChip(value: String, emphasized: Boolean = false) {
+private fun DetailChip(value: String, emphasized: Boolean = false, onClick: (() -> Unit)? = null) {
     Text(
         value,
         color = if (emphasized) WalunaColors.Background else WalunaColors.TextMuted,
         style = WalunaTypography.Meta,
-        modifier = Modifier.background(if (emphasized) WalunaColors.Text else WalunaColors.Surface, RoundedCornerShape(999.dp))
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (emphasized) WalunaColors.Accent else WalunaColors.Surface)
+            .then(if (onClick != null) Modifier.walunaPressable(pressedScale = .95f, onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }
 
 @Composable
-private fun PeopleRail(title: String, items: List<AnimePersonCredit>, limit: Int) {
+private fun PeopleRail(
+    title: String,
+    items: List<AnimePersonCredit>,
+    limit: Int,
+    onPersonClick: ((Int) -> Unit)? = null,
+) {
     if (items.isEmpty()) return
     DetailLabel(title)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -695,7 +838,18 @@ private fun PeopleRail(title: String, items: List<AnimePersonCredit>, limit: Int
             maxItemsInEachRow = 2,
         ) {
             items.take(limit).forEach { credit ->
-                Column(Modifier.width(cardWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                val clickable = onPersonClick != null && credit.node.id > 0
+                Column(
+                    Modifier
+                        .width(cardWidth)
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(
+                            if (clickable) Modifier.walunaPressable(pressedScale = .96f) { onPersonClick?.invoke(credit.node.id) }
+                            else Modifier,
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     if (hasUsablePersonImage(credit.node.image)) {
                         WalunaImage(
                             credit.node.image,
@@ -731,15 +885,63 @@ private fun PeopleRail(title: String, items: List<AnimePersonCredit>, limit: Int
 }
 
 @Composable
+private fun RelationsRail(
+    relations: List<AnimeRelationItem>,
+    onAnime: (Int) -> Unit,
+    onExternalUrl: (String) -> Unit,
+) {
+    DetailLabel("Relacionados")
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(relations, key = { "${it.id}:${it.relationType}" }) { rel ->
+            Column(
+                Modifier
+                    .width(106.dp)
+                    .walunaPressable(pressedScale = .96f) {
+                        if (rel.mediaType.equals("ANIME", ignoreCase = true) && rel.id > 0) {
+                            onAnime(rel.id)
+                        } else if (!rel.siteUrl.isNullOrBlank()) {
+                            onExternalUrl(rel.siteUrl)
+                        }
+                    },
+            ) {
+                WalunaImage(
+                    url = rel.poster,
+                    contentDescription = rel.title,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)),
+                )
+                Text(
+                    relationTypeLabel(rel.relationType),
+                    color = WalunaColors.TextFaint,
+                    style = WalunaTypography.Micro,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 7.dp),
+                )
+                Text(
+                    rel.title,
+                    color = WalunaColors.Text,
+                    style = WalunaTypography.Meta,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PersonImagePlaceholder(name: String) {
     Box(
         Modifier.size(92.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Color(0xFF30323B), Color(0xFF17191F), Color(0xFF0E0F13))))
-            .border(1.dp, Color.White.copy(alpha = .09f), CircleShape)
+            .background(Brush.linearGradient(listOf(Color(0xFF282A32), Color(0xFF15161C), Color(0xFF0E0F13))))
             .semantics { contentDescription = "Sem imagem para $name" },
         contentAlignment = Alignment.Center,
     ) {
-        WalunaGlyph(WalunaIcon.PROFILE, Modifier.size(30.dp), Color.White.copy(alpha = .34f))
+        WalunaGlyph(WalunaIcon.PROFILE, Modifier.size(30.dp), Color.White.copy(alpha = .32f))
     }
 }
 
@@ -778,13 +980,94 @@ private data class SeasonPresentation(val label: String, val icon: String, val c
 private fun seasonPresentation(season: String?, localized: String?): SeasonPresentation? {
     val normalized = (season ?: localized)?.uppercase()?.trim().orEmpty()
     return when (normalized) {
-        "WINTER", "INVERNO" -> SeasonPresentation("INVERNO", "❄", Color(0xFF66B8FF))
-        "SPRING", "PRIMAVERA" -> SeasonPresentation("PRIMAVERA", "✿", Color(0xFF72D79B))
-        "SUMMER", "VERÃO", "VERAO" -> SeasonPresentation("VERÃO", "☀", Color(0xFFFFB14A))
-        "FALL", "AUTUMN", "OUTONO" -> SeasonPresentation("OUTONO", "◆", Color(0xFFE99753))
+        "WINTER", "INVERNO" -> SeasonPresentation("INVERNO", "", Color(0xFF93C5FD))
+        "SPRING", "PRIMAVERA" -> SeasonPresentation("PRIMAVERA", "", Color(0xFF86EFAC))
+        "SUMMER", "VERÃO", "VERAO" -> SeasonPresentation("VERÃO", "", Color(0xFFFCD34D))
+        "FALL", "AUTUMN", "OUTONO" -> SeasonPresentation("OUTONO", "", Color(0xFFFDBA74))
         else -> localized?.takeIf(String::isNotBlank)?.let {
             SeasonPresentation(it.uppercase(), "", WalunaColors.TextMuted)
         }
+    }
+}
+
+private fun parseAnimeRelations(raw: JsonElement?): List<AnimeRelationItem> {
+    val array = when (raw) {
+        is JsonArray -> raw
+        is JsonObject -> (raw["edges"] as? JsonArray) ?: (raw["nodes"] as? JsonArray)
+        else -> null
+    } ?: return emptyList()
+
+    return array.mapNotNull { entry ->
+        val obj = entry as? JsonObject ?: return@mapNotNull null
+        val node = (obj["node"] as? JsonObject) ?: obj
+        val id = (node["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+        val titleObj = node["title"] as? JsonObject
+        val title = (node["title"] as? JsonPrimitive)?.contentOrNull
+            ?: (titleObj?.get("userPreferred") as? JsonPrimitive)?.contentOrNull
+            ?: (titleObj?.get("romaji") as? JsonPrimitive)?.contentOrNull
+            ?: (titleObj?.get("english") as? JsonPrimitive)?.contentOrNull
+            ?: return@mapNotNull null
+        val coverObj = node["coverImage"] as? JsonObject
+        val poster = (node["poster"] as? JsonPrimitive)?.contentOrNull
+            ?: (coverObj?.get("large") as? JsonPrimitive)?.contentOrNull
+            ?: (coverObj?.get("medium") as? JsonPrimitive)?.contentOrNull
+        val relType = (obj["relationType"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["relation"] as? JsonPrimitive)?.contentOrNull
+            ?: "OTHER"
+        val mediaType = (node["type"] as? JsonPrimitive)?.contentOrNull ?: "ANIME"
+        val format = (node["format"] as? JsonPrimitive)?.contentOrNull
+        val siteUrl = (node["siteUrl"] as? JsonPrimitive)?.contentOrNull
+            ?: if (mediaType.equals("MANGA", true)) "https://anilist.co/manga/$id" else "https://anilist.co/anime/$id"
+        AnimeRelationItem(
+            id = id,
+            title = title,
+            poster = poster,
+            relationType = relType.uppercase(),
+            mediaType = mediaType.uppercase(),
+            format = format,
+            siteUrl = siteUrl,
+        )
+    }.distinctBy { it.id to it.relationType }
+}
+
+private fun relationTypeLabel(type: String): String = when (type.uppercase()) {
+    "SEQUEL" -> "Sequência"
+    "PREQUEL" -> "Prequela"
+    "SIDE_STORY" -> "História paralela"
+    "ALTERNATIVE" -> "Alternativo"
+    "SPIN_OFF" -> "Spin-off"
+    "ADAPTATION" -> "Adaptação"
+    "SOURCE" -> "Obra original"
+    "SUMMARY" -> "Resumo"
+    "PARENT" -> "Obra principal"
+    "COMPILATION" -> "Compilação"
+    else -> "Relacionado"
+}
+
+private fun translateGenre(raw: String): String? {
+    val clean = raw.trim()
+    val lower = clean.lowercase()
+    if (lower in setOf("animation", "animação", "animacao")) return null
+    return when (lower) {
+        "action" -> "Ação"
+        "adventure" -> "Aventura"
+        "comedy" -> "Comédia"
+        "drama" -> "Drama"
+        "ecchi" -> "Ecchi"
+        "fantasy" -> "Fantasia"
+        "horror" -> "Terror"
+        "mahou shoujo" -> "Garotas mágicas"
+        "mecha" -> "Mecha"
+        "music" -> "Música"
+        "mystery" -> "Mistério"
+        "psychological" -> "Psicológico"
+        "romance" -> "Romance"
+        "sci-fi", "science fiction" -> "Ficção científica"
+        "slice of life" -> "Cotidiano"
+        "sports" -> "Esportes"
+        "supernatural" -> "Sobrenatural"
+        "thriller" -> "Suspense"
+        else -> clean
     }
 }
 

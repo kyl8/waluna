@@ -35,10 +35,10 @@ import type {
 import { ProfileAnilistConflictsModal } from "./profile-anilist-conflicts-modal";
 
 const INTERVAL_OPTIONS = [
-	{ hours: 6, label: "6h" },
-	{ hours: 12, label: "12h" },
-	{ hours: 24, label: "24h" },
-	{ hours: 72, label: "3 dias" },
+	{ minutes: 15, label: "15m" },
+	{ minutes: 30, label: "30m" },
+	{ minutes: 60, label: "1h" },
+	{ minutes: 360, label: "6h" },
 ] as const;
 
 export const DIRECTION_OPTIONS: Array<{
@@ -143,7 +143,7 @@ export function ProfileAnilistSyncPanel({
 	const [pendingAuthDirection, setPendingAuthDirection] =
 		useState<AnilistSyncDirection | null>(null);
 	const [waitingMiniBrowser, setWaitingMiniBrowser] = useState(false);
-	const [draftInterval, setDraftInterval] = useState<number>(24);
+	const [draftInterval, setDraftInterval] = useState<number>(60);
 	const [draftMode, setDraftMode] = useState<"merge" | "overwrite">("merge");
 	const [confirmUnlink, setConfirmUnlink] = useState(false);
 	const [conflictsOpen, setConflictsOpen] = useState(false);
@@ -255,7 +255,7 @@ export function ProfileAnilistSyncPanel({
 				profileId,
 				username: trimmed,
 				enabled: true,
-				intervalHours: draftInterval,
+				intervalMinutes: draftInterval,
 				mergeMode: draftMode,
 				syncDirection: "pull",
 			},
@@ -306,9 +306,6 @@ export function ProfileAnilistSyncPanel({
 			onSuccess: (res) => {
 				if (res.rateLimited) {
 					toast.error("Limite do AniList atingido. Aguarde alguns minutos.");
-				} else if (!res.ran && res.cooldownRemainingSecs > 0) {
-					const mins = Math.ceil(res.cooldownRemainingSecs / 60);
-					toast.message(`Aguarde ${mins}min antes de sincronizar novamente`);
 				} else if (res.summary) {
 					const parts: string[] = [];
 					if ((res.summary.pulled ?? 0) > 0) {
@@ -338,7 +335,7 @@ export function ProfileAnilistSyncPanel({
 
 	const handleUpdateSetting = (patch: {
 		enabled?: boolean;
-		intervalHours?: number;
+		intervalMinutes?: number;
 		mergeMode?: "merge" | "overwrite";
 		syncDirection?: AnilistSyncDirection;
 		conflictPolicy?: AnilistConflictPolicy;
@@ -364,7 +361,10 @@ export function ProfileAnilistSyncPanel({
 					patch.syncDirection === "none"
 						? false
 						: (patch.enabled ?? (nextDirection !== "none" ? true : sync.enabled)),
-				intervalHours: patch.intervalHours ?? sync.intervalHours,
+				intervalMinutes:
+					patch.intervalMinutes ??
+					sync.intervalMinutes ??
+					sync.intervalHours * 60,
 				mergeMode:
 					patch.mergeMode ??
 					(sync.mergeMode === "overwrite" ? "overwrite" : "merge"),
@@ -507,12 +507,12 @@ export function ProfileAnilistSyncPanel({
 							<div className="flex flex-wrap gap-1.5">
 								{INTERVAL_OPTIONS.map((opt) => (
 									<button
-										key={opt.hours}
+										key={opt.minutes}
 										type="button"
-										onClick={() => setDraftInterval(opt.hours)}
+										onClick={() => setDraftInterval(opt.minutes)}
 										className={cn(
 											"h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors",
-											draftInterval === opt.hours
+											draftInterval === opt.minutes
 												? "bg-zinc-200 text-zinc-950"
 												: "bg-zinc-900 text-zinc-400 hover:text-zinc-100",
 										)}
@@ -843,24 +843,28 @@ export function ProfileAnilistSyncPanel({
 					<div className="flex flex-wrap items-center justify-between gap-3 pt-1">
 						<div className="flex flex-wrap items-center gap-1.5">
 							<span className="mr-1 text-[11px] text-zinc-500">Intervalo</span>
-							{INTERVAL_OPTIONS.map((opt) => (
-								<button
-									key={opt.hours}
-									type="button"
-									disabled={upsertSync.isPending}
-									onClick={() =>
-										handleUpdateSetting({ intervalHours: opt.hours })
-									}
-									className={cn(
-										"h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors",
-										sync.intervalHours === opt.hours
-											? "bg-zinc-200 text-zinc-950"
-											: "bg-white/[0.04] text-zinc-400 hover:text-zinc-100",
-									)}
-								>
-									{opt.label}
-								</button>
-							))}
+							{INTERVAL_OPTIONS.map((opt) => {
+								const currentMinutes =
+									sync.intervalMinutes ?? sync.intervalHours * 60;
+								return (
+									<button
+										key={opt.minutes}
+										type="button"
+										disabled={upsertSync.isPending}
+										onClick={() =>
+											handleUpdateSetting({ intervalMinutes: opt.minutes })
+										}
+										className={cn(
+											"h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors",
+											currentMinutes === opt.minutes
+												? "bg-zinc-200 text-zinc-950"
+												: "bg-white/[0.04] text-zinc-400 hover:text-zinc-100",
+										)}
+									>
+										{opt.label}
+									</button>
+								);
+							})}
 						</div>
 
 						{activeDirection === "pull" && (

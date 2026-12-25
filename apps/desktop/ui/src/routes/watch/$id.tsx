@@ -1,4 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Loader2 } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { usePlayerSession } from "@/features/watch/context/player-session-store";
 import {
 	parseEnum,
 	parseOptionalNumber,
@@ -50,4 +53,34 @@ function validateWatchSearch(search: Record<string, unknown>): WatchSearch {
 
 export const Route = createFileRoute("/watch/$id")({
 	validateSearch: validateWatchSearch,
+	component: WatchPage,
 });
+
+function WatchPage() {
+	const { id } = Route.useParams();
+	const search = Route.useSearch();
+	const session = usePlayerSession();
+	const activateWatchRoute = session?.activateWatchRoute;
+	const hasSession = Boolean(session?.session);
+	const isClosing = Boolean(session?.isClosing);
+	const searchKey = JSON.stringify(search);
+	const lastActivatedKeyRef = useRef<string | null>(null);
+
+	useEffect(() => {
+		if (!activateWatchRoute || isClosing) return;
+		const key = `${id}:${searchKey}`;
+		if (lastActivatedKeyRef.current === key) return;
+		lastActivatedKeyRef.current = key;
+		activateWatchRoute(id, search);
+	}, [activateWatchRoute, id, isClosing, search, searchKey]);
+
+	if (hasSession || isClosing) {
+		return null;
+	}
+
+	return (
+		<div className="fixed inset-0 z-[190] flex items-center justify-center bg-zinc-950">
+			<Loader2 className="size-6 animate-spin text-zinc-400" />
+		</div>
+	);
+}

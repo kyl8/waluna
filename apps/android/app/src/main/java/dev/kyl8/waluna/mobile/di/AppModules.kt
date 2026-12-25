@@ -31,6 +31,7 @@ import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementViewModel
 import dev.kyl8.waluna.mobile.ui.downloads.DownloadsViewModel
 import dev.kyl8.waluna.mobile.ui.sources.SourcesViewModel
 import dev.kyl8.waluna.mobile.ui.more.MoreViewModel
+import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceViewModel
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsViewModel
 import dev.kyl8.waluna.mobile.ui.settings.SettingsViewModel
 import io.ktor.client.HttpClient
@@ -65,7 +66,7 @@ private val coreModule = module {
                 socketTimeoutMillis = 45_000
             }
             install(Logging) {
-                level = if (BuildConfig.DEBUG) LogLevel.INFO else LogLevel.NONE
+                level = LogLevel.NONE
                 sanitizeHeader { header ->
                     header.equals("Authorization", true) ||
                         header.equals("Cookie", true) ||
@@ -102,9 +103,10 @@ private val viewModelModule = module {
     viewModel { PlayerViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { parameters -> WatchViewModel(parameters.get(), parameters.get(), get(), get(), get(), get()) }
     viewModel { parameters -> ExternalWatchViewModel(parameters.get(), parameters.get(), get(), get(), get()) }
-    viewModel { ProfileManagementViewModel(get()) }
+    viewModel { ProfileManagementViewModel(get(), get()) }
     viewModel { DownloadsViewModel(get()) }
     viewModel { SourcesViewModel(get()) }
+    viewModel { MarketplaceViewModel(get()) }
     viewModel { MoreViewModel(get()) }
     viewModel { PluginsViewModel(get()) }
     viewModel { SettingsViewModel(get(), get()) }

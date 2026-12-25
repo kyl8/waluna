@@ -550,27 +550,13 @@ async fn handle_media_upload(
             // Allow setting banner/avatar directly from an existing anime cover URL
             let update = if kind == "banner" {
                 UpdateProfileRequest {
-                    name: None,
-                    avatar: None,
-                    accent_color: None,
-                    bio: None,
                     banner: Some(Some(url.to_string())),
-                    top_favorites: None,
-                    pinned_badges: None,
-                    preferences: None,
-                    playback: None,
+                    ..Default::default()
                 }
             } else {
                 UpdateProfileRequest {
-                    name: None,
                     avatar: Some(Some(url.to_string())),
-                    accent_color: None,
-                    bio: None,
-                    banner: None,
-                    top_favorites: None,
-                    pinned_badges: None,
-                    preferences: None,
-                    playback: None,
+                    ..Default::default()
                 }
             };
             let profile = state

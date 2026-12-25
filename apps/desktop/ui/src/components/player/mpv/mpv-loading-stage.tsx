@@ -12,7 +12,6 @@ import { OptimizedImage } from "@/components/ui/optimized-image";
 import { cn } from "@/lib/utils";
 import { LunaTopControls } from "../luna/luna-top-controls";
 import type { ResumePrompt } from "../player-contract";
-import { PlayerPausedTitle } from "../ui/player-overlays";
 
 const mascotLoading = "/brand/loading.webp";
 
@@ -455,17 +454,9 @@ export function MpvLoadingStage({
 					/>
 				</>
 			) : (
-				<>
-					<PlayerPausedTitle
-						title={title}
-						logo={logo}
-						episodeTitle={episodeTitle}
-						active
-					/>
-					<div className="pointer-events-none relative z-30 grid min-h-full w-full place-items-center px-4 py-16">
-						<MpvLoadingIndicator imageSrc={imageSrc} />
-					</div>
-				</>
+				<div className="pointer-events-none relative z-30 grid min-h-full w-full place-items-center px-4 py-16">
+					<MpvLoadingIndicator imageSrc={imageSrc} />
+				</div>
 			)}
 		</section>,
 		document.body,

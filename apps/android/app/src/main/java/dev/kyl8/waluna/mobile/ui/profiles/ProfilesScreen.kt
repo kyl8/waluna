@@ -4,8 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,24 +33,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
 import dev.kyl8.waluna.mobile.domain.model.ProfilesResponse
 import dev.kyl8.waluna.mobile.domain.model.UserProfile
+import dev.kyl8.waluna.mobile.ui.components.WalunaBottomSheet
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import dev.kyl8.waluna.mobile.ui.components.WalunaPrimaryPill
+import dev.kyl8.waluna.mobile.ui.components.WalunaSecondaryPill
+import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,20 +68,33 @@ fun ProfilesScreen(
     onCreate: (String, String?, String?) -> Unit,
 ) {
     var creating by remember { mutableStateOf(response.data.isEmpty()) }
-    val screenAlpha = remember { Animatable(0f) }
-    val screenScale = remember { Animatable(.992f) }
+    val screenProgress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        launch { screenAlpha.animateTo(1f, tween(420, easing = ProfileEase)) }
-        launch { screenScale.animateTo(1f, tween(420, easing = ProfileEase)) }
+        screenProgress.animateTo(1f, tween(380, easing = ProfileEase))
     }
+    val needsScroll = response.data.size > 4
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF111114)).statusBarsPadding().navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 32.dp)
-            .alpha(screenAlpha.value).scale(screenScale.value),
+        Modifier
+            .fillMaxSize()
+            .background(WalunaColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 32.dp)
+            .graphicsLayer {
+                alpha = screenProgress.value
+                val scale = .988f + .012f * screenProgress.value
+                scaleX = scale
+                scaleY = scale
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(if (response.isFirstEntry) "Crie seu perfil" else "Quem está assistindo?", color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 30.sp)
+        Text(
+            if (response.isFirstEntry) "Crie seu perfil" else "Quem está assistindo?",
+            color = WalunaColors.Text,
+            style = WalunaTypography.Display,
+        )
         Text(
             if (response.isFirstEntry) "Escolha um nome e avatar para começar" else "Selecione seu perfil para continuar",
             color = WalunaColors.TextFaint,
@@ -90,8 +103,8 @@ fun ProfilesScreen(
         )
         FlowRow(
             Modifier.fillMaxWidth().padding(top = 34.dp),
-            horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
             response.data.forEachIndexed { index, profile ->
                 AnimatedProfileChoice(profile, index, profile.id == response.activeProfileId) { onSelect(profile.id) }
@@ -99,7 +112,7 @@ fun ProfilesScreen(
             AnimatedAddChoice(response.data.size) { creating = true }
         }
     }
-    if (creating) CreateProfileDialog(
+    if (creating) CreateProfileSheet(
         canCancel = response.data.isNotEmpty(),
         avatarGroups = avatarGroups,
         onCancel = { creating = false },
@@ -109,42 +122,39 @@ fun ProfilesScreen(
 
 @Composable
 private fun AnimatedProfileChoice(profile: UserProfile, index: Int, active: Boolean, onClick: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(index * 58L + 60L); progress.animateTo(1f, tween(480, easing = ProfileEase)) }
     Column(
-        Modifier.width(140.dp).graphicsLayer {
-            alpha = progress.value
-            translationY = (1f - progress.value) * 18.dp.toPx()
-            scaleX = .965f + progress.value * .035f
-            scaleY = scaleX
-        }.clickable(onClick = onClick),
+        Modifier
+            .width(132.dp)
+            .walunaPressable(pressedScale = .95f, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 132.dp, selected = active)
-        Text(profile.name, color = WalunaColors.Text, style = WalunaTypography.Section, modifier = Modifier.padding(top = 14.dp), maxLines = 1)
+        ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 118.dp, selected = active, cosmetics = profile.cosmetics)
+        Text(
+            profile.name,
+            color = WalunaColors.Text,
+            style = WalunaTypography.Section,
+            modifier = Modifier.padding(top = 12.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun AnimatedAddChoice(index: Int, onClick: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(index * 58L + 60L); progress.animateTo(1f, tween(480, easing = ProfileEase)) }
     Column(
-        Modifier.width(140.dp).graphicsLayer {
-            alpha = progress.value
-            translationY = (1f - progress.value) * 18.dp.toPx()
-            scaleX = .965f + progress.value * .035f
-            scaleY = scaleX
-        }.clickable(onClick = onClick),
+        Modifier
+            .width(132.dp)
+            .walunaPressable(pressedScale = .95f, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(132.dp).background(Color(0xCC09090B), CircleShape)
-                .border(1.dp, WalunaColors.TextFaint, CircleShape),
+            Modifier.size(118.dp).clip(CircleShape).background(WalunaColors.Surface),
             contentAlignment = Alignment.Center,
-        ) { WalunaGlyph(WalunaIcon.PLUS, Modifier.size(30.dp), WalunaColors.TextMuted) }
-        Text("Novo perfil", color = WalunaColors.TextMuted, style = WalunaTypography.Section, modifier = Modifier.padding(top = 14.dp))
-        Text("Adicionar", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 6.dp))
+        ) {
+            WalunaGlyph(WalunaIcon.PLUS, Modifier.size(28.dp), WalunaColors.TextMuted)
+        }
+        Text("Novo perfil", color = WalunaColors.TextMuted, style = WalunaTypography.Section, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
@@ -153,15 +163,20 @@ fun ProfileWelcomeScreen(profile: UserProfile, onComplete: () -> Unit) {
     val content = remember { Animatable(0f) }
     val avatar = remember { Animatable(.92f) }
     LaunchedEffect(profile.id) {
-        launch { content.animateTo(1f, tween(420, easing = ProfileEase)) }
-        delay(80)
-        avatar.animateTo(1f, tween(520, easing = ProfileEase))
-        delay(950)
+        launch { content.animateTo(1f, tween(380, easing = ProfileEase)) }
+        delay(60)
+        avatar.animateTo(1f, tween(460, easing = ProfileEase))
+        delay(850)
         onComplete()
     }
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF08080A)).alpha(content.value)
-            .graphicsLayer { translationY = (1f - content.value) * 10.dp.toPx() },
+        Modifier
+            .fillMaxSize()
+            .background(WalunaColors.Background)
+            .graphicsLayer {
+                alpha = content.value
+                translationY = (1f - content.value) * 10.dp.toPx()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -170,16 +185,22 @@ fun ProfileWelcomeScreen(profile: UserProfile, onComplete: () -> Unit) {
             profile.avatar,
             profile.accentColor,
             112.dp,
-            Modifier.scale(avatar.value).shadow(32.dp, CircleShape),
+            Modifier
+                .graphicsLayer {
+                    scaleX = avatar.value
+                    scaleY = avatar.value
+                }
+                .shadow(28.dp, CircleShape),
             selected = false,
+            cosmetics = profile.cosmetics,
         )
-        Text("Bem-vindo(a), ${profile.name}", color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 25.sp, modifier = Modifier.padding(top = 30.dp))
-        CircularProgressIndicator(Modifier.padding(top = 26.dp).size(20.dp), color = WalunaColors.TextMuted, strokeWidth = 2.dp)
+        Text("Bem-vindo(a), ${profile.name}", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 26.dp))
+        CircularProgressIndicator(Modifier.padding(top = 22.dp).size(18.dp), color = WalunaColors.TextMuted, strokeWidth = 2.dp)
     }
 }
 
 @Composable
-private fun CreateProfileDialog(
+private fun CreateProfileSheet(
     canCancel: Boolean,
     avatarGroups: List<ProfileAvatarGroup>,
     onCancel: () -> Unit,
@@ -187,18 +208,30 @@ private fun CreateProfileDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf(ProfileAvatarSelection(null, null)) }
-    Dialog(onDismissRequest = { if (canCancel) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    WalunaBottomSheet(onDismiss = { if (canCancel) onCancel() }) {
         Column(
-            Modifier.fillMaxWidth(.86f).background(WalunaColors.SurfaceRaised, RoundedCornerShape(22.dp))
-                .verticalScroll(rememberScrollState()).padding(22.dp),
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Criar perfil", color = WalunaColors.Text, style = WalunaTypography.Title)
-            Text("Escolha um nome e um avatar", color = WalunaColors.TextMuted, style = WalunaTypography.Body, modifier = Modifier.padding(top = 7.dp))
+            Text("Escolha um nome, cor e avatar", color = WalunaColors.TextMuted, style = WalunaTypography.Body)
             ProfileNameField(name) { if (it.length <= 32) name = it }
+            WalunaColorPicker(
+                value = selection.accentColor,
+                onChange = { hex -> selection = selection.copy(accentColor = hex) },
+            )
             ProfileAvatarPicker(avatarGroups, name, selection) { selection = it }
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.End) {
-                if (canCancel) Text("Cancelar", color = WalunaColors.TextMuted, style = WalunaTypography.CardTitle, modifier = Modifier.clickable(onClick = onCancel).padding(12.dp))
-                Text("Criar", color = if (name.isBlank()) WalunaColors.TextFaint else WalunaColors.Background, style = WalunaTypography.CardTitle, modifier = Modifier.padding(start = 6.dp).background(if (name.isBlank()) WalunaColors.SurfacePressed else WalunaColors.Text, RoundedCornerShape(12.dp)).clickable(enabled = name.isNotBlank()) { onCreate(name.trim(), selection.avatar, selection.accentColor) }.padding(horizontal = 20.dp, vertical = 12.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.weight(1f))
+                if (canCancel) WalunaSecondaryPill("Cancelar", onClick = onCancel)
+                WalunaPrimaryPill(
+                    label = "Criar",
+                    enabled = name.isNotBlank(),
+                    onClick = { onCreate(name.trim(), selection.avatar, selection.accentColor) },
+                )
             }
         }
     }
@@ -206,15 +239,20 @@ private fun CreateProfileDialog(
 
 @Composable
 internal fun ProfileNameField(value: String, onChange: (String) -> Unit) {
-    Column(Modifier.padding(top = 18.dp)) {
+    Column {
         Text("Nome", color = WalunaColors.TextMuted, style = WalunaTypography.Meta)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
             cursorBrush = SolidColor(WalunaColors.Text),
-            textStyle = androidx.compose.ui.text.TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 15.sp),
-            modifier = Modifier.fillMaxWidth().padding(top = 7.dp).background(WalunaColors.Background, RoundedCornerShape(14.dp)).padding(horizontal = 15.dp, vertical = 14.dp),
+            textStyle = TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 15.sp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             decorationBox = { field -> Box { if (value.isBlank()) Text("Nome do perfil", color = WalunaColors.TextFaint, style = WalunaTypography.Body); field() } },
         )
     }

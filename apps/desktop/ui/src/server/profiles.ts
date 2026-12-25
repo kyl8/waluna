@@ -31,6 +31,34 @@ export interface ProfilePlayback {
 	subtitleDelay?: number;
 }
 
+export interface ProfileCosmetics {
+	avatarFrame?: string;
+	nameStyle?: string;
+	nameFont?: string;
+	titleStyle?: string;
+	titleFont?: string;
+	bannerEffect?: string;
+	selectedTitle?: string;
+	unlockedAll?: boolean;
+	customLevel?: number | null;
+	customLevelLabel?: string | null;
+	customTitle?: string | null;
+	customTitleColor?: string | null;
+	customTitleColorEnd?: string | null;
+	customTitleAnimated?: boolean;
+	customBadgeLabel?: string | null;
+	customBadgeColor?: string | null;
+	customBadgeColorEnd?: string | null;
+	customBadgeFont?: string | null;
+	customBadgeAnimated?: boolean;
+	customNameColor?: string | null;
+	customNameColorEnd?: string | null;
+	customNameAnimated?: boolean;
+	customFrameColor?: string | null;
+	customFrameColorEnd?: string | null;
+	customFrameStyle?: string | null;
+}
+
 export interface UserProfile {
 	id: string;
 	name: string;
@@ -41,6 +69,7 @@ export interface UserProfile {
 	hasPin?: boolean;
 	topFavorites?: string[];
 	pinnedBadges?: string[];
+	cosmetics?: ProfileCosmetics;
 	createdAt: number;
 	updatedAt: number;
 	preferences: ProfilePreferences;
@@ -128,6 +157,7 @@ export interface UpdateProfileInput {
 	banner?: string | null;
 	topFavorites?: string[];
 	pinnedBadges?: string[];
+	cosmetics?: ProfileCosmetics;
 	preferences?: ProfilePreferences;
 	playback?: ProfilePlayback;
 }
@@ -171,13 +201,38 @@ export interface ProfileHeatmapDay {
 	count: number;
 }
 
+export type ProfileBadgeRarity = "common" | "rare" | "epic" | "mythic";
+
 export interface ProfileBadge {
 	id: string;
 	name: string;
 	description: string;
+	rarity?: ProfileBadgeRarity | string;
+	animeRef?: string;
+	icon?: string;
 	unlocked: boolean;
 	progress: number;
 	target: number;
+}
+
+export interface ProfileLevelTitle {
+	id: string;
+	layerCode: string;
+	name: string;
+	requiredLevel: number;
+	unlocked: boolean;
+}
+
+export interface ProfileLevelInfo {
+	level: number;
+	xp: number;
+	currentLevelXp: number;
+	nextLevelXp: number;
+	progressPercent: number;
+	titleId: string;
+	title: string;
+	layerCode: string;
+	titles: ProfileLevelTitle[];
 }
 
 export interface ProfileStats {
@@ -194,6 +249,8 @@ export interface ProfileStats {
 	timeOfDayDistribution: ProfileTimeOfDayDistribution;
 	heatmap: ProfileHeatmapDay[];
 	badges: ProfileBadge[];
+	level?: ProfileLevelInfo;
+	watchedAnimeIds?: number[];
 }
 
 export interface ProfileTimelineEvent {
@@ -301,6 +358,7 @@ export interface AnilistSyncStatus {
 	conflictPolicy: AnilistConflictPolicy | string;
 	enabled: boolean;
 	intervalHours: number;
+	intervalMinutes?: number;
 	mergeMode: "merge" | "overwrite" | string;
 	lastSyncedAt?: number | null;
 	nextSyncAt?: number | null;
@@ -325,6 +383,7 @@ export interface UpsertAnilistSyncInput {
 	username: string;
 	enabled?: boolean;
 	intervalHours?: number;
+	intervalMinutes?: number;
 	mergeMode?: "merge" | "overwrite";
 	syncDirection?: AnilistSyncDirection;
 	conflictPolicy?: AnilistConflictPolicy;

@@ -125,7 +125,11 @@ export function DesktopLibraryScreen({
 					animeItems={library.animeItems}
 					historyItems={library.historyItems}
 					isLoading={library.isLoading}
-					onRemoveAnime={library.removeAnime}
+					onRemoveAnime={
+						activeTab === "continue"
+							? library.dismissContinueWatching
+							: library.removeAnime
+					}
 					onRemoveHistory={library.removeHistoryEntry}
 					onIncrement={library.incrementEpisode}
 					onToggleFavorite={library.toggleFavorite}

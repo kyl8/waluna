@@ -85,14 +85,6 @@
   backdrop-filter: blur(12px);
 }
 
-body:has(.home-shell) .VPNavBarMenu {
-  display: none;
-}
-
-body:has(.home-shell) .VPNavBar .wrapper {
-  padding-right: 24px;
-}
-
 .VPHome {
   margin-bottom: 0 !important;
   padding-bottom: 0;

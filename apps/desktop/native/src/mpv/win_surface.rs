@@ -15,7 +15,8 @@ use windows_sys::Win32::{
     Graphics::{
         Dwm::{
             DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+            DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+            DWMWCP_ROUND,
         },
         Gdi::{ClientToScreen, CreateRoundRectRgn, GetStockObject, SetWindowRgn, BLACK_BRUSH},
     },
@@ -27,14 +28,16 @@ use windows_sys::Win32::{
             GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
             IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW, SetCursor,
             SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync, CS_DBLCLKS, GWLP_WNDPROC,
-            GWL_EXSTYLE, GW_HWNDPREV, HTCLIENT, HTTRANSPARENT, HWND_NOTOPMOST, HWND_TOP,
-            HWND_TOPMOST, IDC_HAND, IDC_SIZEALL, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WINDOWPOS, WM_ACTIVATE,
-            WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-            WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCHITTEST,
+            GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV, HTCLIENT, HTTRANSPARENT, HWND_NOTOPMOST,
+            HWND_TOP, HWND_TOPMOST, IDC_HAND, IDC_SIZEALL, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+            SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+            SW_SHOWNA, WINDOWPOS, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CAPTURECHANGED,
+            WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST,
             WM_RBUTTONUP, WM_SETCURSOR, WM_SHOWWINDOW, WM_SIZE, WM_WINDOWPOSCHANGED,
-            WM_WINDOWPOSCHANGING, WNDCLASSW, WNDPROC, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_WINDOWPOSCHANGING,
+            WNDCLASSW, WNDPROC, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -104,6 +107,16 @@ struct AppliedCornerState {
     radius_px: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AppliedSurfacePlacement {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    floating_above: bool,
+    parent_topmost: bool,
+}
+
 type SurfaceEmitter = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
 static CLASS_REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
@@ -111,7 +124,12 @@ static VIDEO_HWND: AtomicIsize = AtomicIsize::new(0);
 static PARENT_HWND: AtomicIsize = AtomicIsize::new(0);
 static PARENT_ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 static SURFACE_VISIBLE: AtomicBool = AtomicBool::new(false);
+static FULLSCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SYNCING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_fullscreen_active(active: bool) {
+    FULLSCREEN_ACTIVE.store(active, Ordering::Release);
+}
 static LAST_ACTIVATION_KIND: AtomicU32 = AtomicU32::new(0);
 static SCALE_FACTOR_BITS: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
 
@@ -123,6 +141,7 @@ pub(crate) fn last_activation_was_click() -> bool {
 static VIEWPORT_RECT: Mutex<Option<SurfaceViewport>> = Mutex::new(None);
 static MINI_DRAG: Mutex<Option<MiniDragState>> = Mutex::new(None);
 static CORNER_STATE: Mutex<Option<AppliedCornerState>> = Mutex::new(None);
+static SURFACE_PLACEMENT: Mutex<Option<AppliedSurfacePlacement>> = Mutex::new(None);
 static EVENT_EMITTER: Mutex<Option<SurfaceEmitter>> = Mutex::new(None);
 
 fn current_viewport() -> Option<SurfaceViewport> {
@@ -237,6 +256,9 @@ unsafe fn sync_video_to_parent_on_ui_thread() {
             || IsWindowVisible(parent) == 0
             || IsIconic(parent) != 0
         {
+            if let Ok(mut guard) = SURFACE_PLACEMENT.lock() {
+                *guard = None;
+            }
             ShowWindow(video, SW_HIDE);
         } else {
             let mut rect = RECT {
@@ -296,16 +318,45 @@ unsafe fn sync_video_to_parent_on_ui_thread() {
                         SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
                     );
                 }
-                let insert_after = insert_after_for_surface(parent, video, floating_above);
-                SetWindowPos(
-                    video,
-                    insert_after,
+                let desired_placement = AppliedSurfacePlacement {
                     x,
                     y,
                     width,
                     height,
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                );
+                    floating_above,
+                    parent_topmost,
+                };
+                let prev_placement = SURFACE_PLACEMENT.lock().ok().and_then(|g| *g);
+                let bounds_changed = prev_placement.is_none_or(|p| {
+                    p.x != x || p.y != y || p.width != width || p.height != height
+                });
+                let already_visible = IsWindowVisible(video) != 0;
+                // Always verify actual Win32 Z-order adjacency so Alt+Tab or another app
+                // can never remain sandwiched between the transparent WebView2 and the video HWND.
+                let z_order_ok = if floating_above {
+                    GetWindow(parent, GW_HWNDPREV) == video
+                } else {
+                    GetWindow(parent, GW_HWNDNEXT) == video
+                };
+                let insert_after = insert_after_for_surface(parent, video, floating_above);
+                if bounds_changed
+                    || !already_visible
+                    || !z_order_ok
+                    || prev_placement != Some(desired_placement)
+                {
+                    let mut flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+                    if !bounds_changed {
+                        flags |= SWP_NOMOVE | SWP_NOSIZE;
+                    } else if !floating_above {
+                        // Prevent Windows from blitting stale centered pixels before libmpv
+                        // presents the resized D3D11 frame during windowed <-> fullscreen switches.
+                        flags |= SWP_NOCOPYBITS;
+                    }
+                    SetWindowPos(video, insert_after, x, y, width, height, flags);
+                    if let Ok(mut guard) = SURFACE_PLACEMENT.lock() {
+                        *guard = Some(desired_placement);
+                    }
+                }
                 let corner_radius = if floating_above {
                     radius_px
                 } else if parent_topmost {
@@ -374,6 +425,28 @@ unsafe extern "system" fn parent_subclass_proc(
         LAST_ACTIVATION_KIND.store((wparam & 0xffff) as u32, Ordering::Release);
     }
 
+    if msg == WM_NCCALCSIZE && FULLSCREEN_ACTIVE.load(Ordering::Acquire) {
+        // In borderless fullscreen, force the client area to match the exact monitor
+        // rect with 0px inset on every edge (preventing tao's maximized frame inset).
+        return 0;
+    }
+
+    if msg == WM_NCACTIVATE {
+        // On frameless (`decorations: false`) Windows windows, passing lparam = -1
+        // prevents DefWindowProcW from painting the native white titlebar ("Waluna Desktop")
+        // when Alt+Tabbing out of a maximized/fullscreen window.
+        let result = match orig {
+            Some(proc_fn) => unsafe { CallWindowProcW(Some(proc_fn), hwnd, msg, wparam, -1) },
+            None => unsafe { DefWindowProcW(hwnd, msg, wparam, -1) },
+        };
+        if SURFACE_VISIBLE.load(Ordering::Acquire) {
+            unsafe {
+                sync_video_to_parent_on_ui_thread();
+            }
+        }
+        return result;
+    }
+
     if msg == WM_DESTROY && orig_ptr != 0 {
         // SAFETY: restore original window proc before teardown.
         unsafe {
@@ -390,7 +463,13 @@ unsafe extern "system" fn parent_subclass_proc(
 
     if matches!(
         msg,
-        WM_WINDOWPOSCHANGED | WM_MOVE | WM_SIZE | WM_SHOWWINDOW | WM_ACTIVATE
+        WM_WINDOWPOSCHANGED
+            | WM_MOVE
+            | WM_SIZE
+            | WM_SHOWWINDOW
+            | WM_ACTIVATE
+            | WM_ACTIVATEAPP
+            | WM_NCACTIVATE
     ) && SURFACE_VISIBLE.load(Ordering::Acquire)
     {
         // SAFETY: we are running inside the UI thread's window procedure for `main`.
@@ -400,6 +479,16 @@ unsafe extern "system" fn parent_subclass_proc(
     }
 
     result
+}
+
+pub(crate) fn attach_main_window<R: Runtime>(window: &WebviewWindow<R>) {
+    if let Ok(raw) = window.hwnd() {
+        let parent = raw.0 as HWND;
+        // SAFETY: called during main window setup on the UI thread with a live HWND.
+        unsafe {
+            install_parent_subclass(parent);
+        }
+    }
 }
 
 unsafe fn install_parent_subclass(parent: HWND) {
@@ -797,7 +886,22 @@ impl WinSurface {
                     }
 
                     VIDEO_HWND.store(video as isize, Ordering::Release);
+                    // Suppress DWM window transition animations on the backing popup so it
+                    // always snaps in lockstep with `main` during maximize/fullscreen toggles.
+                    let disable_transitions: i32 = 1;
+                    // SAFETY: `video` is a live HWND created above and attribute value is a stack i32.
+                    unsafe {
+                        let _ = DwmSetWindowAttribute(
+                            video,
+                            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                            (&disable_transitions as *const i32).cast::<c_void>(),
+                            size_of::<i32>() as u32,
+                        );
+                    }
                     if let Ok(mut guard) = CORNER_STATE.lock() {
+                        *guard = None;
+                    }
+                    if let Ok(mut guard) = SURFACE_PLACEMENT.lock() {
                         *guard = None;
                     }
                     // SAFETY: parent_hwnd is live on the UI thread; subclass tracks
@@ -903,6 +1007,9 @@ impl WinSurface {
         if let Ok(mut guard) = VIEWPORT_RECT.lock() {
             *guard = None;
         }
+        if let Ok(mut guard) = SURFACE_PLACEMENT.lock() {
+            *guard = None;
+        }
         if !self.is_valid() {
             return;
         }
@@ -929,6 +1036,9 @@ impl Drop for WinSurface {
             *guard = None;
         }
         if let Ok(mut guard) = CORNER_STATE.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = SURFACE_PLACEMENT.lock() {
             *guard = None;
         }
         if !self.is_valid() {

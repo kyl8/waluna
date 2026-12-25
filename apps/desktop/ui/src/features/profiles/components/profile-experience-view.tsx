@@ -32,6 +32,7 @@ import {
 	useProfilePackSyncStatus,
 	useTriggerProfilePackSync,
 } from "@/hooks/useProfiles";
+import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import { cn } from "@/lib/utils";
 import {
 	searchProfileBannersFn,
@@ -48,7 +49,9 @@ import {
 	resolveProfileMediaUrl,
 } from "./profile-avatar-view";
 import { ProfileBannerPickerOverlay } from "./profile-banner-picker-overlay";
+import { ProfileColorPicker } from "./profile-color-picker";
 import { ProfileDashboard } from "./profile-dashboard";
+import { ProfileDisplayName } from "./profile-display-name";
 import {
 	type ProfileImageEditorKind,
 	ProfileImageEditorModal,
@@ -323,6 +326,7 @@ function ProfileChoice({
 	onEnter?: () => void;
 	onEdit?: () => void;
 }) {
+	const customizationsEnabled = useProfileCustomizationsEnabled();
 	if (placeholder || !profile) {
 		return (
 			<div
@@ -367,6 +371,8 @@ function ProfileChoice({
 						name={profile.name}
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
+						cosmetics={profile.cosmetics}
+						frameVariant="compact"
 						size="xl"
 						selected={active || loading}
 						className="group-hover:border-zinc-300"
@@ -375,7 +381,7 @@ function ProfileChoice({
 				{profile.hasPin && (
 					<span
 						title="Protegido por PIN"
-						className="pointer-events-none absolute left-1.5 top-1.5 flex size-7 items-center justify-center rounded-full bg-zinc-950/90 text-zinc-300 ring-1 ring-white/10"
+						className="pointer-events-none absolute left-1.5 top-1.5 z-30 flex size-7 items-center justify-center rounded-full bg-zinc-950/90 text-zinc-300 ring-1 ring-white/10"
 					>
 						<Lock className="size-3.5" />
 					</span>
@@ -384,14 +390,25 @@ function ProfileChoice({
 					type="button"
 					onClick={onEdit}
 					aria-label={`Editar ${profile.name}`}
-					className="absolute bottom-1 right-1 flex size-9 transform-gpu items-center justify-center rounded-full bg-zinc-900/95 text-zinc-300 opacity-100 ring-1 ring-white/10 transition-[opacity,transform,color] duration-150 hover:text-white active:scale-95 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
+					className="absolute bottom-1 right-1 z-30 flex size-9 transform-gpu items-center justify-center rounded-full bg-zinc-900/95 text-zinc-300 opacity-100 ring-1 ring-white/10 transition-[opacity,transform,color] duration-150 hover:text-white active:scale-95 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
 				>
 					<Edit3 className="size-4" />
 				</button>
 			</div>
-			<p className="mt-4 max-w-full truncate text-base font-semibold text-zinc-100">
-				{profile.name}
+			<p className="mt-4 max-w-full truncate text-base font-semibold">
+				<ProfileDisplayName
+					name={profile.name}
+					cosmetics={profile.cosmetics}
+				/>
 			</p>
+			{customizationsEnabled &&
+				(profile.cosmetics?.customTitle ||
+					profile.cosmetics?.customBadgeLabel) && (
+					<p className="mt-0.5 max-w-full truncate text-[11px] text-zinc-500">
+						{profile.cosmetics.customTitle ||
+							profile.cosmetics.customBadgeLabel}
+					</p>
+				)}
 		</div>
 	);
 }
@@ -514,6 +531,7 @@ function ProfileEditorModal({
 		<div
 			className="waluna-library-backdrop fixed inset-0 z-[220] flex items-center justify-center bg-black/75 px-4 pt-12 pb-6 backdrop-blur-sm"
 			onClick={onCancel}
+			inert={pickerOpen ? true : undefined}
 			role="dialog"
 			aria-modal="true"
 			aria-label={isNew ? "Criar perfil" : "Editar perfil"}
@@ -709,7 +727,7 @@ function ProfileEditorModal({
 						/>
 					</div>
 
-					{/* Centered Accent Swatches */}
+					{/* Centered Accent Swatches + Custom Waluna Color Picker */}
 					<div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
 						{PROFILE_ACCENTS.map((color) => {
 							const selected = draftAccent === color;
@@ -728,6 +746,11 @@ function ProfileEditorModal({
 								/>
 							);
 						})}
+						<ProfileColorPicker
+							value={draftAccent}
+							isCustomActive={!PROFILE_ACCENTS.includes(draftAccent)}
+							onChange={onAccentChange}
+						/>
 					</div>
 
 					{/* Compact Optional PIN */}

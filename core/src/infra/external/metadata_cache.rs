@@ -8,8 +8,9 @@ use crate::{config::AppConfig, db};
 pub const NAMESPACE: &str = "anime_metadata";
 pub const RESPONSE_NAMESPACE: &str = "anime_responses";
 const CACHE_KEY_VERSION: &str = "v2";
+const ANILIST_CACHE_KEY_VERSION: &str = "v3";
 const TMDB_CACHE_KEY_VERSION: &str = "v3";
-const MERGED_CACHE_KEY_VERSION: &str = "v13";
+const MERGED_CACHE_KEY_VERSION: &str = "v16";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CachePolicy {
@@ -70,7 +71,7 @@ pub fn normalize_locale(locale: Option<&str>) -> String {
 }
 
 pub fn anilist_cache_key(anilist_id: i32) -> String {
-    format!("{CACHE_KEY_VERSION}:anime:anilist:{anilist_id}")
+    format!("{ANILIST_CACHE_KEY_VERSION}:anime:anilist:{anilist_id}")
 }
 
 pub fn anizip_cache_key(anilist_id: i32) -> String {

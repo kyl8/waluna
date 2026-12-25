@@ -1,6 +1,7 @@
 package dev.kyl8.waluna.mobile.ui.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
@@ -9,8 +10,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +58,9 @@ import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
 import dev.kyl8.waluna.mobile.ui.calendar.CalendarScreen
 import dev.kyl8.waluna.mobile.ui.catalog.CatalogScreen
 import dev.kyl8.waluna.mobile.ui.components.LocalActiveProfile
+import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
 import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
+import dev.kyl8.waluna.mobile.ui.components.WalunaFpsOverlay
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
 import dev.kyl8.waluna.mobile.ui.details.DetailsScreen
@@ -66,6 +70,7 @@ import dev.kyl8.waluna.mobile.ui.details.ExternalDetailsViewModel
 import dev.kyl8.waluna.mobile.ui.downloads.DownloadsScreen
 import dev.kyl8.waluna.mobile.ui.home.HomeScreen
 import dev.kyl8.waluna.mobile.ui.library.LibraryScreen
+import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceScreen
 import dev.kyl8.waluna.mobile.ui.more.MoreScreen
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsScreen
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementScreen
@@ -105,6 +110,7 @@ fun WalunaApp(viewModel: AppViewModel = koinViewModel(), preferences: WalunaPref
         CompositionLocalProvider(
             LocalWalunaServerUrl provides nativePreferences.serverUrl,
             LocalActiveProfile provides activeProfile,
+            LocalDisablePersonalization provides nativePreferences.disableProfilePersonalization,
         ) {
             // Edge-to-edge root: screens with full-bleed artwork (Home hero, Details hero) rise behind the transparent status bar.
             Box(Modifier.fillMaxSize().background(WalunaColors.Background)) {
@@ -146,6 +152,9 @@ fun WalunaApp(viewModel: AppViewModel = koinViewModel(), preferences: WalunaPref
                         )
                     }
                 }
+                if (nativePreferences.mobileDebugMode) {
+                    WalunaFpsOverlay()
+                }
             }
         }
     }
@@ -158,67 +167,75 @@ private fun NativeNavigation(
     onProfilesChanged: () -> Unit,
 ) {
     val navController = rememberNavController()
-    val entry by navController.currentBackStackEntryAsState()
-    val route = entry?.destination?.route.orEmpty()
     val bottomRoutes = remember { bottomDestinations.mapTo(hashSetOf()) { it.route } }
-    val showBottomBar = route in bottomRoutes
-    val navigateBottom: (String) -> Unit = { destination ->
-        if (route != destination) {
-            navController.navigate(destination) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = route in bottomRoutes && route != "more"
+    val navigateBottom: (String) -> Unit = remember(navController, bottomRoutes) {
+        { destination ->
+            val currentRoute = navController.currentBackStackEntry?.destination?.route.orEmpty()
+            if (currentRoute != destination) {
+                navController.navigate(destination) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = currentRoute in bottomRoutes && currentRoute != "more"
+                    }
+                    launchSingleTop = true
+                    restoreState = destination != "more"
                 }
-                launchSingleTop = true
-                restoreState = destination != "more"
             }
         }
     }
-    val goHome = { navigateBottom("home") }
-    val goSearch = { navigateBottom("catalog") }
-    val goProfiles = { navController.navigate("profiles") { launchSingleTop = true } }
+    val bottomTabOrder = remember {
+        bottomDestinations.mapIndexed { idx, dest -> dest.route to idx }.toMap()
+    }
+    val goHome = remember(navigateBottom) { { navigateBottom("home") } }
+    val goSearch = remember(navigateBottom) { { navigateBottom("catalog") } }
+    val goProfiles = remember(navController) { { navController.navigate("profiles") { launchSingleTop = true } } }
     Box(Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = "home",
             enterTransition = {
-                if (reducedMotion) EnterTransition.None
-                else {
-                    val fromBottom = initialState.destination.route in bottomRoutes
-                    val toBottom = targetState.destination.route in bottomRoutes
-                    if (fromBottom && toBottom) {
-                        fadeIn(WalunaMotion.enterTween(160))
-                    } else {
-                        slideInHorizontally(WalunaMotion.enterTween(240)) { it / 8 } +
-                            scaleIn(WalunaMotion.enterTween(240), initialScale = .985f) +
-                            fadeIn(WalunaMotion.enterTween(180))
-                    }
+                if (reducedMotion) return@NavHost EnterTransition.None
+                val from = initialState.destination.route.orEmpty()
+                val to = targetState.destination.route.orEmpty()
+                val fromTab = bottomTabOrder[from]
+                val toTab = bottomTabOrder[to]
+                when {
+                    fromTab != null && toTab != null -> WalunaMotion.tabEnter(if (toTab >= fromTab) 1 else -1)
+                    to.contains("WatchRoute") -> WalunaMotion.sheetScreenEnter()
+                    else -> WalunaMotion.drillEnter()
                 }
             },
             exitTransition = {
-                if (reducedMotion) ExitTransition.None
-                else {
-                    val fromBottom = initialState.destination.route in bottomRoutes
-                    val toBottom = targetState.destination.route in bottomRoutes
-                    if (fromBottom && toBottom) {
-                        fadeOut(WalunaMotion.exitTween(110))
-                    } else {
-                        slideOutHorizontally(WalunaMotion.exitTween(180)) { -it / 14 } +
-                            fadeOut(WalunaMotion.exitTween(140))
-                    }
+                if (reducedMotion) return@NavHost ExitTransition.None
+                val from = initialState.destination.route.orEmpty()
+                val to = targetState.destination.route.orEmpty()
+                val fromTab = bottomTabOrder[from]
+                val toTab = bottomTabOrder[to]
+                when {
+                    fromTab != null && toTab != null -> WalunaMotion.tabExit(if (toTab >= fromTab) 1 else -1)
+                    else -> WalunaMotion.drillExit()
                 }
             },
             popEnterTransition = {
-                if (reducedMotion) EnterTransition.None
-                else {
-                    slideInHorizontally(WalunaMotion.enterTween(220)) { -it / 14 } +
-                        fadeIn(WalunaMotion.enterTween(170))
+                if (reducedMotion) return@NavHost EnterTransition.None
+                val from = initialState.destination.route.orEmpty()
+                val to = targetState.destination.route.orEmpty()
+                val fromTab = bottomTabOrder[from]
+                val toTab = bottomTabOrder[to]
+                when {
+                    fromTab != null && toTab != null -> WalunaMotion.tabEnter(if (toTab >= fromTab) 1 else -1)
+                    else -> WalunaMotion.drillPopEnter()
                 }
             },
             popExitTransition = {
-                if (reducedMotion) ExitTransition.None
-                else {
-                    slideOutHorizontally(WalunaMotion.exitTween(180)) { it / 8 } +
-                        fadeOut(WalunaMotion.exitTween(130))
+                if (reducedMotion) return@NavHost ExitTransition.None
+                val from = initialState.destination.route.orEmpty()
+                val to = targetState.destination.route.orEmpty()
+                val fromTab = bottomTabOrder[from]
+                val toTab = bottomTabOrder[to]
+                when {
+                    fromTab != null && toTab != null -> WalunaMotion.tabExit(if (toTab >= fromTab) 1 else -1)
+                    from.contains("WatchRoute") -> WalunaMotion.sheetScreenPopExit()
+                    else -> WalunaMotion.drillPopExit()
                 }
             },
         ) {
@@ -307,6 +324,11 @@ private fun NativeNavigation(
                     DownloadsScreen(onBack = { navController.popBackStack() })
                 }
             }
+            composable("marketplace") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    MarketplaceScreen(onBack = { navController.popBackStack() })
+                }
+            }
             composable("sources") {
                 Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
                     SourcesScreen(onBack = { navController.popBackStack() })
@@ -331,40 +353,71 @@ private fun NativeNavigation(
                 }
             }
         }
-        if (showBottomBar) {
-            Box(Modifier.align(Alignment.BottomCenter)) {
-                BottomBar(route) { destination ->
-                    navigateBottom(destination)
-                }
-            }
-        }
+        // Isolate backstack observation so tab transitions never recompose the NavHost container.
+        BottomBarOverlay(
+            navController = navController,
+            bottomRoutes = bottomRoutes,
+            reducedMotion = reducedMotion,
+            onNavigate = navigateBottom,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun BottomBarOverlay(
+    navController: androidx.navigation.NavHostController,
+    bottomRoutes: Set<String>,
+    reducedMotion: Boolean,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route.orEmpty()
+    val visible = route in bottomRoutes
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (reducedMotion) EnterTransition.None else slideInVertically(WalunaMotion.enterTween(240)) { it } + fadeIn(WalunaMotion.enterTween(200)),
+        exit = if (reducedMotion) ExitTransition.None else slideOutVertically(WalunaMotion.exitTween(190)) { it } + fadeOut(WalunaMotion.exitTween(150)),
+    ) {
+        BottomBar(route, onNavigate)
     }
 }
 
 @Composable
 private fun BottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
+    // Solid opaque monochrome bar — crisp contrast, smooth GPU pill/icon feedback, zero shadow cost.
     Column(
         Modifier
             .fillMaxWidth()
-            .background(WalunaColors.Navigation)
+            .background(WalunaColors.Sheet)
             .navigationBarsPadding(),
     ) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(WalunaColors.Border.copy(alpha = 0.6f)))
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(WalunaColors.Hairline))
         Row(
-            Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             bottomDestinations.forEach { destination ->
                 val active = currentRoute == destination.route
                 val tint by animateColorAsState(
                     targetValue = if (active) WalunaColors.Text else WalunaColors.TextFaint,
-                    animationSpec = WalunaMotion.enterTween(170),
+                    animationSpec = WalunaMotion.enterTween(200),
                     label = "nav-tint",
                 )
-                val pillProgress by animateFloatAsState(
-                    targetValue = if (active) 1f else 0f,
-                    animationSpec = WalunaMotion.snappySpring(),
+                val pillBg by animateColorAsState(
+                    targetValue = if (active) Color.White.copy(alpha = 0.09f) else Color.Transparent,
+                    animationSpec = WalunaMotion.enterTween(200),
                     label = "nav-pill",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (active) 1.08f else 1.0f,
+                    animationSpec = WalunaMotion.snappySpring(),
+                    label = "nav-scale",
                 )
                 Column(
                     Modifier
@@ -379,23 +432,22 @@ private fun BottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
                 ) {
                     Box(
                         Modifier
-                            .width(50.dp)
-                            .height(28.dp),
+                            .width(48.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (pillProgress > 0.01f) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        alpha = pillProgress
-                                        scaleX = 0.72f + 0.28f * pillProgress
-                                    }
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.11f)),
-                            )
-                        }
-                        WalunaGlyph(destination.icon, Modifier.size(19.dp), tint)
+                        WalunaGlyph(
+                            destination.icon,
+                            Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                            tint,
+                        )
                     }
                     Text(
                         destination.label,

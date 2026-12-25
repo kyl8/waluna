@@ -11,11 +11,17 @@ import {
 	type LucideIcon,
 	Shapes,
 } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { formatAnimeSeason } from "@/lib/anime-season";
+import { formatInformativeGenres } from "@/lib/genre-icons";
 import type { UnifiedStudio } from "@/server/anime-adapter";
 import type { InfoAnime } from "../types/info.types";
+import {
+	AniListEntityHoverPortal,
+	type HoveredAniListEntity,
+} from "./anilist-references";
+import type { SelectedStudioSeed } from "./StudioModal";
 
 const ANILIST_ICON_PATH =
 	"M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101zM11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z";
@@ -182,8 +188,22 @@ const COUNTRY_NAMES: Record<string, string> = {
 	US: "Estados Unidos",
 };
 
-export function AboutAnime({ anime }: { anime: InfoAnime }) {
+export function AboutAnime({
+	anime,
+	onSelectStudio,
+}: {
+	anime: InfoAnime;
+	onSelectStudio?: (studio: SelectedStudioSeed) => void;
+}) {
 	const headingId = useId();
+	const [hoveredStudio, setHoveredStudio] =
+		useState<HoveredAniListEntity | null>(null);
+
+	useEffect(() => {
+		const clearHover = () => setHoveredStudio(null);
+		window.addEventListener("scroll", clearHover, true);
+		return () => window.removeEventListener("scroll", clearHover, true);
+	}, []);
 	const seasonLabel = formatAnimeSeason(
 		anime.seasonLabel || anime.season,
 		anime.year,
@@ -195,6 +215,8 @@ export function AboutAnime({ anime }: { anime: InfoAnime }) {
 	const studios = resolveStudios(anime);
 	const externalLinks = resolveExternalLinks(anime);
 	const duration = formatDuration(anime.duration);
+	const sourceLabel = formatSourceMaterial(anime.source);
+	const displayGenres = formatInformativeGenres(anime.genres);
 	const titleVariants = [
 		{
 			label: "Japonês",
@@ -241,6 +263,31 @@ export function AboutAnime({ anime }: { anime: InfoAnime }) {
 									<StudioIdentity
 										key={`${studio.id || studio.name}-${index}`}
 										studio={studio}
+										onHoverStart={(el) => {
+											if (!studio.id || studio.id <= 0) return;
+											setHoveredStudio({
+												entity: {
+													kind: "studio",
+													id: studio.id,
+													label: studio.name,
+													image: studio.logo,
+												},
+												rect: el.getBoundingClientRect(),
+											});
+										}}
+										onHoverEnd={() => setHoveredStudio(null)}
+										onSelect={
+											studio.id && studio.id > 0 && onSelectStudio
+												? () => {
+														setHoveredStudio(null);
+														onSelectStudio({
+															id: studio.id!,
+															name: studio.name,
+															logo: studio.logo,
+														});
+													}
+												: undefined
+										}
 									/>
 								))}
 							</div>
@@ -271,9 +318,34 @@ export function AboutAnime({ anime }: { anime: InfoAnime }) {
 						<AboutFact
 							icon={BookOpen}
 							label="Origem"
-							value={knownValue(anime.source)}
 							className="sm:border-r"
-						/>
+						>
+							{sourceLabel ? (
+								anime.sourceUrl ? (
+									<a
+										href={anime.sourceUrl}
+										target="_blank"
+										rel="noreferrer"
+										title={
+											anime.sourceTitle
+												? `${anime.sourceTitle} no AniList`
+												: "Abrir obra original no AniList"
+										}
+										className="group inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+									>
+										<span>{sourceLabel}</span>
+										<ExternalLink
+											className="size-3.5 text-white/45 transition-colors group-hover:text-white/85"
+											aria-hidden="true"
+										/>
+									</a>
+								) : (
+									sourceLabel
+								)
+							) : (
+								<UnknownValue />
+							)}
+						</AboutFact>
 						<AboutFact icon={Globe2} label="País">
 							{countryName ? (
 								<span className="inline-flex items-center gap-2.5">
@@ -287,9 +359,9 @@ export function AboutAnime({ anime }: { anime: InfoAnime }) {
 					</div>
 
 					<AboutWideRow icon={Shapes} label="Gêneros">
-						{anime.genres.length > 0 ? (
+						{displayGenres.length > 0 ? (
 							<span className="text-sm leading-6 text-foreground">
-								{anime.genres.join(" · ")}
+								{displayGenres.join(" · ")}
 							</span>
 						) : (
 							<UnknownValue />
@@ -316,6 +388,7 @@ export function AboutAnime({ anime }: { anime: InfoAnime }) {
 					)}
 				</dl>
 			</div>
+			<AniListEntityHoverPortal hovered={hoveredStudio} />
 		</section>
 	);
 }
@@ -401,9 +474,19 @@ function AboutWideRow({
 	);
 }
 
-function StudioIdentity({ studio }: { studio: UnifiedStudio }) {
-	return (
-		<span className="inline-flex min-h-9 items-center gap-2.5 text-sm font-semibold text-foreground">
+function StudioIdentity({
+	studio,
+	onHoverStart,
+	onHoverEnd,
+	onSelect,
+}: {
+	studio: UnifiedStudio;
+	onHoverStart?: (el: HTMLElement) => void;
+	onHoverEnd?: () => void;
+	onSelect?: () => void;
+}) {
+	const content = (
+		<>
 			{studio.logo && (
 				<OptimizedImage
 					src={studio.logo}
@@ -414,7 +497,36 @@ function StudioIdentity({ studio }: { studio: UnifiedStudio }) {
 					placeholder="none"
 				/>
 			)}
-			{studio.name}
+			<span>{studio.name}</span>
+		</>
+	);
+
+	if (studio.id && studio.id > 0) {
+		return (
+			<button
+				type="button"
+				onMouseEnter={(e) => onHoverStart?.(e.currentTarget)}
+				onMouseLeave={() => onHoverEnd?.()}
+				onFocus={(e) => {
+					if (e.currentTarget.matches?.(":focus-visible")) {
+						onHoverStart?.(e.currentTarget);
+					}
+				}}
+				onBlur={() => onHoverEnd?.()}
+				onClick={(e) => {
+					e.currentTarget.blur();
+					onSelect?.();
+				}}
+				className="-mx-2 inline-flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50"
+			>
+				{content}
+			</button>
+		);
+	}
+
+	return (
+		<span className="inline-flex min-h-9 items-center gap-2.5 text-sm font-semibold text-foreground">
+			{content}
 		</span>
 	);
 }
@@ -505,6 +617,31 @@ function formatDuration(value?: string) {
 	const duration = knownValue(value);
 	if (!duration) return undefined;
 	return /^\d+$/u.test(duration) ? `${duration} min` : duration;
+}
+
+const SOURCE_LABELS_PT: Record<string, string> = {
+	MANGA: "Mangá",
+	LIGHT_NOVEL: "Light Novel",
+	VISUAL_NOVEL: "Visual Novel",
+	WEB_NOVEL: "Web Novel",
+	NOVEL: "Novel",
+	VIDEO_GAME: "Jogo",
+	GAME: "Jogo",
+	ORIGINAL: "Original",
+	DOUJINSHI: "Doujinshi",
+	ANIME: "Anime",
+	LIVE_ACTION: "Live-action",
+	COMIC: "HQ / Comic",
+	MULTIMEDIA_PROJECT: "Projeto multimídia",
+	PICTURE_BOOK: "Livro ilustrado",
+	OTHER: "Outro",
+};
+
+function formatSourceMaterial(value?: string) {
+	const cleaned = knownValue(value);
+	if (!cleaned) return undefined;
+	const key = cleaned.toUpperCase().replace(/[\s-]+/g, "_");
+	return SOURCE_LABELS_PT[key] ?? cleaned;
 }
 
 function resolveExternalLinks(anime: InfoAnime) {

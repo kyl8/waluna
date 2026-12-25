@@ -424,6 +424,9 @@ impl LibraryManager {
         };
 
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        if saved.status == "WATCHING" {
+            lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
+        }
         tx.commit().await?;
         self.enqueue_anilist_upsert(&profile_id, &saved).await;
         Ok(row_to_anime(saved))
@@ -484,6 +487,7 @@ impl LibraryManager {
         if let Some(mal_id) = patch.mal_id {
             row.mal_id = (mal_id > 0).then_some(mal_id);
         }
+        let has_progress_obj = base.progress.is_some();
         if let Some(progress_obj) = base.progress {
             if let Some(ep) = progress_obj.current_episode {
                 row.current_episode = ep.round().max(0.0) as i64;
@@ -510,6 +514,14 @@ impl LibraryManager {
                 row.duration_ms = (dur.max(0.0) * 1000.0).round() as i64;
             }
         }
+        let explicit_list_save = patch.episodes_watched.is_some()
+            || base.status.is_some()
+            || patch.score.is_some()
+            || patch.rewatch_count.is_some()
+            || patch.notes.is_some()
+            || patch.started_at.is_some()
+            || patch.completed_at.is_some();
+
         if let Some(ep_watched) = patch.episodes_watched {
             let clamped = if let Some(tot) = row.total_episodes.filter(|&v| v > 0) {
                 (ep_watched.max(0) as i64).min(tot)
@@ -517,7 +529,11 @@ impl LibraryManager {
                 ep_watched.max(0) as i64
             };
             row.progress = clamped;
-            if row.current_episode < clamped {
+            if !has_progress_obj && patch.last_position_ms.is_none() && clamped >= row.current_episode {
+                row.current_episode = clamped;
+                row.last_position_ms = 0;
+                row.duration_ms = 0;
+            } else if row.current_episode < clamped {
                 row.current_episode = clamped;
             }
             if clamped > 0 && row.started_at.is_none() {
@@ -591,6 +607,11 @@ impl LibraryManager {
 
         row.updated_at = now;
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        if base.status == Some(LibraryStatus::Watching)
+            || patch.last_position_ms.is_some_and(|v| v > 0)
+        {
+            lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
+        }
         tx.commit().await?;
 
         let list_fields_changed = saved.status != prev_status
@@ -600,7 +621,7 @@ impl LibraryManager {
             || saved.notes != prev_notes
             || saved.started_at != prev_started
             || saved.completed_at != prev_completed;
-        if list_fields_changed {
+        if list_fields_changed || explicit_list_save {
             self.enqueue_anilist_upsert(&profile_id, &saved).await;
         }
         Ok(Some(row_to_anime(saved)))
@@ -643,6 +664,7 @@ impl LibraryManager {
         row.updated_at = now;
 
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
         if advanced {
             let _ = prog_repo::append_completed_history_tx(
                 &mut tx,
@@ -659,6 +681,11 @@ impl LibraryManager {
         tx.commit().await?;
         self.enqueue_anilist_upsert(&profile_id, &saved).await;
         Ok(Some(row_to_anime(saved)))
+    }
+
+    pub async fn dismiss_continue_watching(&self, id: i32) -> Result<bool> {
+        let profile_id = self.profile_id().await;
+        lib_repo::dismiss_continue_watching(&self.pool, &profile_id, id as i64).await
     }
 
     pub async fn delete_anime(&self, id: i32) -> Result<bool> {
@@ -850,6 +877,7 @@ impl LibraryManager {
         };
 
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+        lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
 
         let mut scrobbled = false;
         if threshold_reached {
@@ -1546,5 +1574,126 @@ mod tests {
         assert_eq!(payload.notes.as_deref(), Some("Muito bom"));
         assert_eq!(payload.started_at, Some(start_ms));
         assert_eq!(payload.completed_at, Some(finish_ms));
+    }
+
+    #[tokio::test]
+    async fn dismiss_continue_watching_keeps_completed_anime_and_skips_anilist() {
+        let mgr = setup_manager().await;
+        let pool = mgr.pool.clone();
+        let profile_id = mgr.profile_id().await;
+        let now = now_ms();
+
+        sqlx::query("INSERT OR IGNORE INTO profiles (id, name, created_at, updated_at) VALUES (?, 'Default', ?, ?)")
+            .bind(&profile_id)
+            .bind(now)
+            .bind(now)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            r#"
+            INSERT INTO profile_anilist_sync (
+                profile_id, anilist_username, anilist_user_id, access_token,
+                sync_direction, conflict_policy, enabled, interval_hours, merge_mode,
+                last_status, updated_at
+            )
+            VALUES (?, 'alice', 42, 'tok_secret', 'both', 'ask', 1, 24, 'merge', 'idle', ?)
+            "#,
+        )
+        .bind(&profile_id)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Add a COMPLETED anime (12/12) and clear the initial upsert outbox
+        mgr.upsert_anime(UpsertLibraryAnimeRequest {
+            anilist_id: 901,
+            mal_id: None,
+            title: "Mushishi".to_string(),
+            poster: "poster.jpg".to_string(),
+            banner: None,
+            total_episodes: Some(12),
+            source_id: None,
+            status: Some(LibraryStatus::Completed),
+            favorite: Some(true),
+            score: Some(9.5),
+            episodes_watched: Some(12),
+            rewatch_count: None,
+            notes: Some("Obra prima".to_string()),
+            started_at: None,
+            completed_at: None,
+        })
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM profile_anilist_outbox")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Open episode 3 locally (partial playback) -> appears in Continue Watching while still COMPLETED
+        mgr.scrobble_progress(LibraryProgressRequest {
+            anilist_id: 901,
+            mal_id: None,
+            title: "Mushishi".to_string(),
+            poster: "poster.jpg".to_string(),
+            banner: None,
+            total_episodes: Some(12),
+            source_id: None,
+            source_episode: None,
+            episode_number: 3.0,
+            episode_title: None,
+            current_time: Some(240.0),
+            duration: Some(1440.0),
+            position_ms: None,
+            duration_ms: None,
+            completed: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(mgr.continue_watching().await.len(), 1);
+        assert_eq!(mgr.counts().await.unwrap().continue_watching, 1);
+
+        // Dismiss from local Continue Watching
+        assert!(mgr.dismiss_continue_watching(901).await.unwrap());
+        assert!(mgr.continue_watching().await.is_empty());
+        assert_eq!(mgr.counts().await.unwrap().continue_watching, 0);
+
+        // Anime MUST remain intact in COMPLETED locally
+        let kept = mgr.get_anime(901).await.expect("anime must stay in library");
+        assert_eq!(kept.status, LibraryStatus::Completed);
+        assert_eq!(kept.episodes_watched, 12);
+        assert_eq!(kept.last_position_ms, 0);
+        assert!(kept.favorite);
+        assert_eq!(kept.notes.as_deref(), Some("Obra prima"));
+
+        // AniList outbox MUST stay completely empty (no delete, no upsert)
+        let outbox_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profile_anilist_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(outbox_count, 0);
+
+        // Playing again brings it back into Continue Watching
+        mgr.scrobble_progress(LibraryProgressRequest {
+            anilist_id: 901,
+            mal_id: None,
+            title: "Mushishi".to_string(),
+            poster: "poster.jpg".to_string(),
+            banner: None,
+            total_episodes: Some(12),
+            source_id: None,
+            source_episode: None,
+            episode_number: 4.0,
+            episode_title: None,
+            current_time: Some(120.0),
+            duration: Some(1440.0),
+            position_ms: None,
+            duration_ms: None,
+            completed: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(mgr.continue_watching().await.len(), 1);
     }
 }

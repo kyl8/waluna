@@ -42,9 +42,9 @@ describe("PreviewBody", () => {
 		expect(screen.getByText("2026")).toBeTruthy();
 		expect(screen.queryByText("12 eps")).toBeNull();
 		expect(screen.getByRole("img", { name: "Comédia" })).toBeTruthy();
-		expect(screen.getByRole("img", { name: "Slice of Life" })).toBeTruthy();
+		expect(screen.getByRole("img", { name: "Cotidiano" })).toBeTruthy();
 		expect(screen.queryByText("Comédia")).toBeNull();
-		expect(screen.queryByText("Slice of Life")).toBeNull();
+		expect(screen.queryByText("Cotidiano")).toBeNull();
 		expect(
 			screen.getByRole("button", { name: "Assistir Chainsmoker Cat agora" }),
 		).toBeTruthy();
@@ -78,14 +78,13 @@ describe("PreviewBody", () => {
 			/>,
 		);
 
-		expect(screen.getByRole("img", { name: "Sci-Fi & Fantasy" })).toBeTruthy();
-		expect(
-			screen.getByRole("img", { name: "Action & Adventure" }),
-		).toBeTruthy();
-		expect(screen.queryByText("Sci-Fi & Fantasy")).toBeNull();
-		expect(screen.queryByText("Action & Adventure")).toBeNull();
+		expect(screen.getByRole("img", { name: "Ficção Científica" })).toBeTruthy();
+		expect(screen.getByRole("img", { name: "Fantasia" })).toBeTruthy();
+		expect(screen.getByRole("img", { name: "Ação" })).toBeTruthy();
+		expect(screen.queryByText("Ficção Científica")).toBeNull();
+		expect(screen.queryByText("Ação")).toBeNull();
 		expect(screen.queryByRole("img", { name: /Animation/ })).toBeNull();
 		expect(screen.getAllByRole("img")).toHaveLength(3);
-		expect(screen.queryByRole("img", { name: "Music" })).toBeNull();
+		expect(screen.queryByRole("img", { name: "Música" })).toBeNull();
 	});
 });

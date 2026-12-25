@@ -15,6 +15,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -468,46 +469,50 @@ export function MpvMiniplayerShell({
 		target: HTMLElement | null;
 	} | null>(null);
 
+	const publishNativeViewport = useCallback(() => {
+		if (!isTauriDesktop || !isWidMode || nativeDraggingRef.current) return;
+		const box = videoBoxRef.current;
+		if (!box) return;
+		const rect = box.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) return;
+		const viewport = getViewport();
+		const cardSize = miniplayerSizeForWidth(widthRef.current, viewport);
+		const topLeftMin = clampMiniplayerPosition(
+			{ x: -99999, y: -99999 },
+			cardSize,
+			viewport,
+		);
+		const bottomRightMax = clampMiniplayerPosition(
+			{ x: 99999, y: 99999 },
+			cardSize,
+			viewport,
+		);
+		void invoke("waluna_mpv_set_viewport", {
+			rect: {
+				x: rect.left,
+				y: rect.top,
+				width: rect.width,
+				height: rect.height,
+				minX: topLeftMin.x + FRAME_PADDING_PX,
+				minY: topLeftMin.y + FRAME_PADDING_PX,
+				maxX: bottomRightMax.x + FRAME_PADDING_PX,
+				maxY: bottomRightMax.y + FRAME_PADDING_PX,
+				radius: VIDEO_CORNER_RADIUS_PX,
+			},
+		}).catch(() => {});
+	}, [isTauriDesktop, isWidMode]);
+
 	const syncNativeViewport = useCallback(() => {
 		if (!isTauriDesktop || !isWidMode || nativeDraggingRef.current) return;
 		window.cancelAnimationFrame(rafViewportRef.current);
 		rafViewportRef.current = window.requestAnimationFrame(() => {
-			if (nativeDraggingRef.current) return;
-			const box = videoBoxRef.current;
-			if (!box) return;
-			const rect = box.getBoundingClientRect();
-			if (rect.width <= 0 || rect.height <= 0) return;
-			const viewport = getViewport();
-			const cardSize = miniplayerSizeForWidth(widthRef.current, viewport);
-			const topLeftMin = clampMiniplayerPosition(
-				{ x: -99999, y: -99999 },
-				cardSize,
-				viewport,
-			);
-			const bottomRightMax = clampMiniplayerPosition(
-				{ x: 99999, y: 99999 },
-				cardSize,
-				viewport,
-			);
-			void invoke("waluna_mpv_set_viewport", {
-				rect: {
-					x: rect.left,
-					y: rect.top,
-					width: rect.width,
-					height: rect.height,
-					minX: topLeftMin.x + FRAME_PADDING_PX,
-					minY: topLeftMin.y + FRAME_PADDING_PX,
-					maxX: bottomRightMax.x + FRAME_PADDING_PX,
-					maxY: bottomRightMax.y + FRAME_PADDING_PX,
-					radius: VIDEO_CORNER_RADIUS_PX,
-				},
-			}).catch(() => {});
+			publishNativeViewport();
 		});
-	}, [isTauriDesktop, isWidMode]);
+	}, [isTauriDesktop, isWidMode, publishNativeViewport]);
 
-	useEffect(() => {
-		syncNativeViewport();
-	}, [position.x, position.y, size.width, size.height, syncNativeViewport]);
+	useLayoutEffect(() => {
+		publishNativeViewport();
+	}, [position.x, position.y, size.width, size.height, publishNativeViewport]);
 
 	useEffect(() => {
 		const handleResize = () => {
@@ -780,7 +785,7 @@ export function MpvMiniplayerShell({
 				}
 			}}
 			className={cn(
-				"group/mini fixed z-[180] flex flex-col overflow-hidden rounded-[14px] bg-[#0b0b0d]/96 p-1.5 text-zinc-100 shadow-[0_22px_56px_rgba(0,0,0,0.85)] select-none touch-none",
+				"group/mini pointer-events-auto fixed z-[280] flex flex-col overflow-hidden rounded-[14px] bg-[#0b0b0d]/96 p-1.5 text-zinc-100 shadow-[0_22px_56px_rgba(0,0,0,0.85)] select-none touch-none",
 				dragging ? "cursor-grabbing" : "cursor-grab",
 			)}
 			style={{

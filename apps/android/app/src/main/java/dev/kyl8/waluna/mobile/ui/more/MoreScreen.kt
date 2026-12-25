@@ -2,8 +2,7 @@ package dev.kyl8.waluna.mobile.ui.more
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -38,6 +38,7 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
 import dev.kyl8.waluna.mobile.ui.components.WalunaTopBar
 import dev.kyl8.waluna.mobile.ui.components.WalunaWordmark
+import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileAvatarView
 import org.koin.androidx.compose.koinViewModel
 
@@ -46,16 +47,17 @@ private const val WALUNA_GITHUB_URL = "https://github.com/kyl8/waluna"
 data class MoreDestination(val label: String, val description: String, val icon: WalunaIcon, val route: String)
 
 private val groups = listOf(
-    "Conta" to listOf(MoreDestination("Perfis", "Gerencie quem está assistindo", WalunaIcon.PROFILE, "profiles")),
+    "Conta" to listOf(
+        MoreDestination("Perfil e Sincronização", "Estatísticas, personalização e AniList", WalunaIcon.PROFILE, "profiles"),
+    ),
     "Biblioteca" to listOf(
-        MoreDestination("Histórico", "Episódios vistos e progresso", WalunaIcon.LIBRARY, "library"),
-        MoreDestination("Downloads", "Downloads e torrents ativos", WalunaIcon.DOWNLOAD, "downloads"),
-        MoreDestination("Calendário", "Próximos episódios", WalunaIcon.CALENDAR, "calendar"),
+        MoreDestination("Biblioteca", "Continuar assistindo, listas e histórico", WalunaIcon.LIBRARY, "library"),
+        MoreDestination("Torrents", "Downloads, seeding, magnet e peers", WalunaIcon.DOWNLOAD, "downloads"),
+        MoreDestination("Calendário", "Próximos episódios e releases", WalunaIcon.CALENDAR, "calendar"),
     ),
     "Sistema" to listOf(
-        MoreDestination("Sources", "Catálogos e streaming", WalunaIcon.SEARCH, "sources"),
-        MoreDestination("Plugins", "Extensões do Waluna", WalunaIcon.MORE, "plugins"),
-        MoreDestination("Configurações", "Player e servidor", WalunaIcon.SETTINGS, "settings"),
+        MoreDestination("Marketplace", "Catálogo, sources, plugins e repositórios", WalunaIcon.STORE, "marketplace"),
+        MoreDestination("Configurações", "Player, conteúdo e servidor", WalunaIcon.SETTINGS, "settings"),
     ),
 )
 
@@ -71,26 +73,45 @@ fun MoreScreen(
     val profile = LocalActiveProfile.current ?: vmProfile
     Column(Modifier.fillMaxSize().background(WalunaColors.Background)) {
         WalunaTopBar(title = "Mais", avatar = profile?.avatar, onHome = onHome, onSearch = onSearch, onProfile = onProfile)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 88.dp)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 108.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 6.dp).background(WalunaColors.Surface, RoundedCornerShape(16.dp)).clickable(onClick = onProfile).padding(14.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(WalunaColors.Surface)
+                        .walunaPressable(pressedScale = .98f, onClick = onProfile)
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ProfileAvatarView(
                         name = profile?.name ?: "Waluna",
                         avatar = profile?.avatar,
                         accentColor = profile?.accentColor,
-                        size = 56.dp,
+                        size = 54.dp,
+                        cosmetics = profile?.cosmetics,
                     )
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("PERFIL ATIVO", color = WalunaColors.TextFaint, style = WalunaTypography.Meta)
-                        Text(profile?.name ?: "Waluna", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 4.dp))
+                        Text("PERFIL ATIVO", color = WalunaColors.TextFaint, style = WalunaTypography.Micro)
+                        Text(profile?.name ?: "Waluna", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 3.dp))
                     }
+                    WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(14.dp), WalunaColors.TextFaint)
                 }
             }
             groups.forEach { (title, entries) ->
-                item { Text(title, color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 20.dp, bottom = 9.dp)) }
+                item {
+                    Text(
+                        title,
+                        color = WalunaColors.TextFaint,
+                        style = WalunaTypography.Meta,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp),
+                    )
+                }
                 items(entries, key = { it.route }) { entry -> MoreRow(entry) { onNavigate(entry.route) } }
             }
             item(key = "about-waluna") {
@@ -98,7 +119,7 @@ fun MoreScreen(
                     "Sobre",
                     color = WalunaColors.TextFaint,
                     style = WalunaTypography.Meta,
-                    modifier = Modifier.padding(top = 20.dp, bottom = 9.dp),
+                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp),
                 )
                 AboutWalunaCard()
             }
@@ -112,17 +133,16 @@ private fun AboutWalunaCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(WalunaColors.Surface, RoundedCornerShape(16.dp))
-            .border(1.dp, WalunaColors.Border.copy(alpha = .55f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(WalunaColors.Surface)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(52.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(WalunaColors.SurfaceRaised)
-                    .border(1.dp, WalunaColors.Border.copy(alpha = .6f), CircleShape),
+                    .background(WalunaColors.SurfaceRaised),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Image(
@@ -138,7 +158,7 @@ private fun AboutWalunaCard() {
                     "Versão ${BuildConfig.VERSION_NAME}",
                     color = WalunaColors.TextFaint,
                     style = WalunaTypography.Meta,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 3.dp),
                 )
             }
         }
@@ -153,13 +173,13 @@ private fun AboutWalunaCard() {
                 .padding(top = 14.dp, bottom = 12.dp)
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(WalunaColors.Border.copy(alpha = .6f)),
+                .background(WalunaColors.Hairline),
         )
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { runCatching { uriHandler.openUri(WALUNA_GITHUB_URL) } }
+                .walunaPressable(pressedScale = .98f) { runCatching { uriHandler.openUri(WALUNA_GITHUB_URL) } }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -167,19 +187,33 @@ private fun AboutWalunaCard() {
                 Text("GitHub", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
                 Text("github.com/kyl8/waluna", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 2.dp))
             }
-            WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(14.dp), WalunaColors.TextFaint)
+            WalunaGlyph(WalunaIcon.EXTERNAL_LINK, Modifier.size(14.dp), WalunaColors.TextFaint)
         }
     }
 }
 
 @Composable
 private fun MoreRow(entry: MoreDestination, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).background(WalunaColors.SurfaceRaised, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) { WalunaGlyph(entry.icon, Modifier.size(19.dp), WalunaColors.TextMuted) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(WalunaColors.Surface)
+            .walunaPressable(pressedScale = .985f, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            WalunaGlyph(entry.icon, Modifier.size(18.dp), WalunaColors.TextSecondary)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text(entry.label, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
-            Text(entry.description, color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 4.dp))
+            Text(entry.description, color = WalunaColors.TextFaint, style = WalunaTypography.Micro, modifier = Modifier.padding(top = 2.dp))
         }
-        WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(14.dp), WalunaColors.TextFaint)
+        WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(13.dp), WalunaColors.TextFaint)
     }
 }

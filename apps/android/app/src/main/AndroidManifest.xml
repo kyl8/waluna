@@ -5,6 +5,8 @@
 
     <application
         android:name=".WalunaApplication"
+        android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
@@ -33,6 +35,10 @@
 
                 <data
                     android:host="source-auth"
+                    android:path="/callback"
+                    android:scheme="waluna" />
+                <data
+                    android:host="auth"
                     android:path="/callback"
                     android:scheme="waluna" />
             </intent-filter>

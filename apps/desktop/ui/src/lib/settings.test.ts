@@ -33,6 +33,9 @@ describe("settings audit contracts", () => {
 		backend.update.mockReset();
 		localStorage.clear();
 		document.documentElement.removeAttribute("data-waluna-animations");
+		document.documentElement.removeAttribute(
+			"data-waluna-profile-customizations",
+		);
 		document.documentElement.removeAttribute("data-waluna-scrollbars");
 		document.documentElement.style.removeProperty("--waluna-font-scale");
 	});
@@ -86,12 +89,16 @@ describe("settings audit contracts", () => {
 		const next = updateAppearancePreferences({
 			theme: "dark",
 			animations: false,
+			profileCustomizations: false,
 			fontScale: 1.1,
 			showScrollbars: true,
 		});
 
 		expect(getAppearancePreferences()).toEqual(next);
 		expect(document.documentElement.dataset.walunaAnimations).toBe("off");
+		expect(document.documentElement.dataset.walunaProfileCustomizations).toBe(
+			"off",
+		);
 		expect(document.documentElement.dataset.walunaScrollbars).toBe("on");
 		expect(
 			document.documentElement.style.getPropertyValue("--waluna-font-scale"),
@@ -185,6 +192,9 @@ describe("settings audit contracts", () => {
 			showScrollbars: false,
 		});
 		expect(document.documentElement.dataset.walunaAnimations).toBe("on");
+		expect(document.documentElement.dataset.walunaProfileCustomizations).toBe(
+			"on",
+		);
 	});
 
 	it("enables window scrollbars by default so long episode lists stay scrollable", () => {

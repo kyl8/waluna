@@ -420,3 +420,117 @@ export const clearSourceCacheFn = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		return sourceRequest(sourcePath(data, "/cache"), "DELETE");
 	});
+
+export interface SourceFileEntry {
+	path: string;
+	size: number;
+	hasDraft: boolean;
+	isEntry: boolean;
+}
+
+export interface SourceCodeResponse {
+	ok: boolean;
+	error?: string;
+	sourceId: string;
+	sourceName: string;
+	version: string;
+	entry: string;
+	file: string;
+	draftFileName: string;
+	installedCode: string;
+	draftCode?: string | null;
+	hasDraft: boolean;
+	files: SourceFileEntry[];
+}
+
+export interface SourceDraftSaveResponse {
+	ok: boolean;
+	error?: string;
+	sourceId?: string;
+	file?: string;
+	draftFileName?: string;
+}
+
+export interface SourceCodeApplyResponse {
+	ok: boolean;
+	error?: string;
+	sourceId?: string;
+	file?: string;
+	reloaded?: boolean;
+	source?: SourceInfo | null;
+	reloadError?: string | null;
+}
+
+export const getSourceCodeFn = createServerFn({ method: "GET" })
+	.inputValidator((params: string | { id: string; file?: string }) => params)
+	.handler(async ({ data }): Promise<SourceCodeResponse> => {
+		const id = typeof data === "string" ? data : data.id;
+		const file = typeof data === "string" ? undefined : data.file;
+		const query = file ? `?file=${encodeURIComponent(file)}` : "";
+		return sourceRequest(sourcePath(id, `/code${query}`), "GET");
+	});
+
+export const saveSourceCodeDraftFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(params: { id: string; code: string; file?: string }) => params,
+	)
+	.handler(async ({ data }): Promise<SourceDraftSaveResponse> => {
+		const res = await fetch(
+			`${getApiUrl()}/sources${sourcePath(data.id, "/code/draft")}`,
+			{
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					code: data.code,
+					...(data.file ? { file: data.file } : {}),
+				}),
+			},
+		);
+		if (!res.ok && res.status !== 400) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} saving source draft`);
+		}
+		return (await res.json()) as SourceDraftSaveResponse;
+	});
+
+export const discardSourceCodeDraftFn = createServerFn({ method: "POST" })
+	.inputValidator((params: string | { id: string; file?: string }) => params)
+	.handler(async ({ data }): Promise<{ ok: boolean; removed?: boolean }> => {
+		const id = typeof data === "string" ? data : data.id;
+		const file = typeof data === "string" ? undefined : data.file;
+		const query = file ? `?file=${encodeURIComponent(file)}` : "";
+		const res = await fetch(
+			`${getApiUrl()}/sources${sourcePath(id, `/code/draft${query}`)}`,
+			{ method: "DELETE" },
+		);
+		if (!res.ok) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} discarding source draft`);
+		}
+		return (await res.json()) as { ok: boolean; removed?: boolean };
+	});
+
+export const applySourceCodeFn = createServerFn({ method: "POST" })
+	.inputValidator(
+		(params: { id: string; code: string; file?: string; confirm: boolean }) =>
+			params,
+	)
+	.handler(async ({ data }): Promise<SourceCodeApplyResponse> => {
+		const res = await fetch(
+			`${getApiUrl()}/sources${sourcePath(data.id, "/code/apply")}`,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					code: data.code,
+					confirm: data.confirm,
+					...(data.file ? { file: data.file } : {}),
+				}),
+			},
+		);
+		if (!res.ok && res.status !== 400) {
+			res.body?.cancel();
+			throw new Error(`HTTP ${res.status} applying source code`);
+		}
+		return (await res.json()) as SourceCodeApplyResponse;
+	});

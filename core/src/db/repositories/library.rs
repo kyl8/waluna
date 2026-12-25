@@ -47,7 +47,7 @@ pub enum LibraryPageKind {
 impl LibraryPageKind {
     pub fn predicate(self) -> &'static str {
         match self {
-            Self::Continue => "(status = 'WATCHING' OR last_position_ms > 0)",
+            Self::Continue => "(continue_dismissed = 0 AND (status = 'WATCHING' OR last_position_ms > 0))",
             Self::Watching => "status = 'WATCHING'",
             Self::Planned => "status = 'PLANNING'",
             Self::Completed => "status = 'COMPLETED'",
@@ -184,6 +184,7 @@ pub async fn get_continue_watching(
     let sql = format!(
         "SELECT {LIBRARY_ENTRY_COLUMNS} FROM library_entries
          WHERE profile_id = ?
+           AND continue_dismissed = 0
            AND (status = 'WATCHING' OR last_position_ms > 0)
          ORDER BY updated_at DESC, id DESC"
     );
@@ -459,7 +460,7 @@ pub async fn get_aggregates(pool: &SqlitePool, profile_id: &str) -> Result<Libra
            COALESCE(SUM(progress), 0) AS total_episodes,
            COALESCE(SUM(CASE WHEN score > 0.0 THEN score ELSE 0.0 END), 0.0) AS score_sum,
            COALESCE(SUM(CASE WHEN score > 0.0 THEN 1 ELSE 0 END), 0) AS scored_count,
-           COALESCE(SUM(CASE WHEN status = 'WATCHING' OR last_position_ms > 0 THEN 1 ELSE 0 END), 0) AS continue_watching,
+           COALESCE(SUM(CASE WHEN continue_dismissed = 0 AND (status = 'WATCHING' OR last_position_ms > 0) THEN 1 ELSE 0 END), 0) AS continue_watching,
            COALESCE(SUM(CASE WHEN status = 'WATCHING' THEN 1 ELSE 0 END), 0) AS watching,
            COALESCE(SUM(CASE WHEN status = 'PLANNING' THEN 1 ELSE 0 END), 0) AS planned,
            COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed,
@@ -499,6 +500,44 @@ pub async fn delete_item(pool: &SqlitePool, profile_id: &str, id: i64) -> Result
     record_query(started, true);
     let result = result?;
     Ok(result.rows_affected() > 0)
+}
+
+pub async fn dismiss_continue_watching(
+    pool: &SqlitePool,
+    profile_id: &str,
+    id: i64,
+) -> Result<bool> {
+    let started = Instant::now();
+    let result = sqlx::query(
+        "UPDATE library_entries
+         SET last_position_ms = 0, duration_ms = 0, continue_dismissed = 1
+         WHERE profile_id = ? AND (anilist_id = ? OR id = ?)",
+    )
+    .bind(profile_id)
+    .bind(id)
+    .bind(id)
+    .execute(pool)
+    .await;
+    record_query(started, true);
+    let result = result?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn set_continue_dismissed_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile_id: &str,
+    entry_id: i64,
+    dismissed: bool,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE library_entries SET continue_dismissed = ? WHERE id = ? AND profile_id = ?",
+    )
+    .bind(if dismissed { 1 } else { 0 })
+    .bind(entry_id)
+    .bind(profile_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 fn escaped_like_pattern(search: &str) -> String {

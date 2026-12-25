@@ -14,13 +14,21 @@ use crate::db::repositories::library as lib_repo;
 use super::backup::{self, AnilistFetchError, ImportMode, ImportedEntry, ParsedImportBundle};
 use super::types::now_ms;
 
-pub const MANUAL_COOLDOWN_SECS: i64 = 15 * 60;
+pub const MANUAL_COOLDOWN_SECS: i64 = 0;
+pub const ALLOWED_INTERVAL_MINUTES: &[i64] = &[15, 30, 60, 360];
+pub const DEFAULT_INTERVAL_MINUTES: i64 = 60;
 pub const ALLOWED_INTERVAL_HOURS: &[i64] = &[6, 12, 24, 72];
-pub const DEFAULT_INTERVAL_HOURS: i64 = 24;
-pub const OUTBOX_DEBOUNCE_MS: i64 = 10 * 1000;
-const WORKER_POLL_SECS: u64 = 10 * 60;
-const OUTBOX_WORKER_POLL_SECS: u64 = 5;
+pub const DEFAULT_INTERVAL_HOURS: i64 = 1;
+pub const OUTBOX_DEBOUNCE_MS: i64 = 0;
+const WORKER_POLL_SECS: u64 = 60;
+const OUTBOX_WORKER_POLL_SECS: u64 = 2;
 const MAX_LOGS_PER_PROFILE: i64 = 10;
+
+static OUTBOX_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+
+fn outbox_notify() -> &'static tokio::sync::Notify {
+    OUTBOX_NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
 
 static ACTIVE_SYNC_LOCKS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
@@ -237,6 +245,7 @@ pub struct AnilistSyncStatus {
     pub conflict_policy: String,
     pub enabled: bool,
     pub interval_hours: i64,
+    pub interval_minutes: i64,
     pub merge_mode: String,
     pub last_synced_at: Option<i64>,
     pub next_sync_at: Option<i64>,
@@ -257,6 +266,8 @@ pub struct UpsertAnilistSyncRequest {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub interval_hours: Option<i64>,
+    #[serde(default)]
+    pub interval_minutes: Option<i64>,
     #[serde(default)]
     pub merge_mode: Option<String>,
     #[serde(default)]
@@ -373,6 +384,18 @@ struct SyncAuthRow {
 // Pure scheduling / normalization / conflict helpers
 // ============================================================================
 
+pub fn normalize_interval_minutes(minutes: Option<i64>, fallback_hours: Option<i64>) -> i64 {
+    let raw = minutes.or_else(|| fallback_hours.map(|h| h * 60));
+    match raw {
+        Some(m) if ALLOWED_INTERVAL_MINUTES.contains(&m) => m,
+        Some(m) if m <= 15 => 15,
+        Some(m) if m <= 30 => 30,
+        Some(m) if m <= 60 => 60,
+        Some(_) => 360,
+        None => DEFAULT_INTERVAL_MINUTES,
+    }
+}
+
 pub fn normalize_interval_hours(hours: Option<i64>) -> i64 {
     match hours {
         Some(h) if ALLOWED_INTERVAL_HOURS.contains(&h) => h,
@@ -383,6 +406,18 @@ pub fn normalize_interval_hours(hours: Option<i64>) -> i64 {
         Some(_) => 72,
         None => DEFAULT_INTERVAL_HOURS,
     }
+}
+
+pub fn compute_next_sync_at_minutes(
+    now_ms_val: i64,
+    enabled: bool,
+    interval_minutes: i64,
+) -> Option<i64> {
+    if !enabled {
+        return None;
+    }
+    let mins = normalize_interval_minutes(Some(interval_minutes), None);
+    Some(now_ms_val.saturating_add(mins * 60 * 1000))
 }
 
 pub fn normalize_merge_mode(raw: Option<&str>) -> &'static str {
@@ -638,7 +673,7 @@ pub async fn get_sync_status(pool: &SqlitePool, profile_id: &str) -> Result<Anil
         SELECT profile_id, anilist_username, anilist_user_id, anilist_avatar_url, anilist_site_url,
                access_token IS NOT NULL AND LENGTH(TRIM(access_token)) > 0 AS has_auth_token,
                token_expires_at, sync_direction, conflict_policy,
-               enabled, interval_hours, merge_mode, last_synced_at, next_sync_at,
+               enabled, interval_hours, interval_minutes, merge_mode, last_synced_at, next_sync_at,
                last_status, last_error, last_summary_json
         FROM profile_anilist_sync
         WHERE profile_id = ?
@@ -684,6 +719,7 @@ pub async fn get_sync_status(pool: &SqlitePool, profile_id: &str) -> Result<Anil
             conflict_policy: ConflictPolicy::Ask.as_str().to_string(),
             enabled: false,
             interval_hours: DEFAULT_INTERVAL_HOURS,
+            interval_minutes: DEFAULT_INTERVAL_MINUTES,
             merge_mode: "merge".to_string(),
             last_synced_at: None,
             next_sync_at: None,
@@ -703,11 +739,10 @@ pub async fn get_sync_status(pool: &SqlitePool, profile_id: &str) -> Result<Anil
     let last_summary = last_summary_json
         .as_deref()
         .and_then(|raw| serde_json::from_str::<AnilistSyncSummary>(raw).ok());
-    let cooldown_remaining_secs = if last_status == "ok" {
-        compute_cooldown_remaining_secs(now_ms(), last_synced_at)
-    } else {
-        0
-    };
+    let cooldown_remaining_secs = 0;
+    let raw_hours: i64 = row.get("interval_hours");
+    let raw_minutes: Option<i64> = row.get("interval_minutes");
+    let interval_minutes = normalize_interval_minutes(raw_minutes, Some(raw_hours));
 
     Ok(AnilistSyncStatus {
         linked: true,
@@ -723,7 +758,8 @@ pub async fn get_sync_status(pool: &SqlitePool, profile_id: &str) -> Result<Anil
         sync_direction: row.get("sync_direction"),
         conflict_policy: row.get("conflict_policy"),
         enabled: row.get::<i64, _>("enabled") != 0,
-        interval_hours: row.get("interval_hours"),
+        interval_hours: raw_hours,
+        interval_minutes,
         merge_mode: row.get("merge_mode"),
         last_synced_at,
         next_sync_at: row.get("next_sync_at"),
@@ -833,11 +869,14 @@ pub async fn upsert_sync_config(
         requested_direction
     };
 
-    let interval_hours = normalize_interval_hours(req.interval_hours.or(if existing.linked {
-        Some(existing.interval_hours)
+    let interval_minutes = if req.interval_minutes.is_some() || req.interval_hours.is_some() {
+        normalize_interval_minutes(req.interval_minutes, req.interval_hours)
+    } else if existing.linked {
+        existing.interval_minutes
     } else {
-        None
-    }));
+        DEFAULT_INTERVAL_MINUTES
+    };
+    let interval_hours = ((interval_minutes + 59) / 60).max(1);
     let merge_mode = normalize_merge_mode(req.merge_mode.as_deref().or(if existing.linked {
         Some(existing.merge_mode.as_str())
     } else {
@@ -847,9 +886,9 @@ pub async fn upsert_sync_config(
     let next_sync_at = if !enabled || final_direction == SyncDirection::None {
         None
     } else if let Some(last_at) = existing.last_synced_at.filter(|_| !username_changed) {
-        Some(last_at.saturating_add(interval_hours * 3600 * 1000))
+        Some(last_at.saturating_add(interval_minutes * 60 * 1000))
     } else {
-        compute_next_sync_at(now, true, interval_hours)
+        compute_next_sync_at_minutes(now, true, interval_minutes)
     };
 
     sqlx::query(
@@ -857,10 +896,10 @@ pub async fn upsert_sync_config(
         INSERT INTO profile_anilist_sync (
             profile_id, anilist_username, anilist_user_id, anilist_avatar_url, anilist_site_url,
             sync_direction, conflict_policy,
-            enabled, interval_hours, merge_mode, last_synced_at, next_sync_at,
+            enabled, interval_hours, interval_minutes, merge_mode, last_synced_at, next_sync_at,
             last_status, last_error, last_summary_json, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', NULL, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', NULL, NULL, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
             anilist_username = excluded.anilist_username,
             anilist_user_id = excluded.anilist_user_id,
@@ -870,6 +909,7 @@ pub async fn upsert_sync_config(
             conflict_policy = excluded.conflict_policy,
             enabled = excluded.enabled,
             interval_hours = excluded.interval_hours,
+            interval_minutes = excluded.interval_minutes,
             merge_mode = excluded.merge_mode,
             next_sync_at = excluded.next_sync_at,
             updated_at = excluded.updated_at
@@ -884,6 +924,7 @@ pub async fn upsert_sync_config(
     .bind(conflict_policy.as_str())
     .bind(if enabled { 1_i64 } else { 0_i64 })
     .bind(interval_hours)
+    .bind(interval_minutes)
     .bind(merge_mode)
     .bind(if username_changed {
         None
@@ -956,27 +997,28 @@ async fn save_validated_auth(
         None => ConflictPolicy::Ask,
     };
     let enabled = direction != SyncDirection::None;
-    let interval_hours = if existing.linked {
-        existing.interval_hours
+    let interval_minutes = if existing.linked {
+        existing.interval_minutes
     } else {
-        DEFAULT_INTERVAL_HOURS
+        DEFAULT_INTERVAL_MINUTES
     };
+    let interval_hours = ((interval_minutes + 59) / 60).max(1);
     let merge_mode = if existing.linked {
         existing.merge_mode.clone()
     } else {
         "merge".to_string()
     };
-    let next_sync_at = compute_next_sync_at(now, enabled, interval_hours);
+    let next_sync_at = compute_next_sync_at_minutes(now, enabled, interval_minutes);
 
     sqlx::query(
         r#"
         INSERT INTO profile_anilist_sync (
             profile_id, anilist_username, anilist_user_id, anilist_avatar_url, anilist_site_url,
             access_token, token_expires_at, sync_direction, conflict_policy,
-            enabled, interval_hours, merge_mode, last_synced_at, next_sync_at,
+            enabled, interval_hours, interval_minutes, merge_mode, last_synced_at, next_sync_at,
             last_status, last_error, last_summary_json, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'idle', NULL, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'idle', NULL, NULL, ?)
         ON CONFLICT(profile_id) DO UPDATE SET
             anilist_username = excluded.anilist_username,
             anilist_user_id = COALESCE(excluded.anilist_user_id, profile_anilist_sync.anilist_user_id),
@@ -1004,6 +1046,7 @@ async fn save_validated_auth(
     .bind(conflict_policy.as_str())
     .bind(if enabled { 1_i64 } else { 0_i64 })
     .bind(interval_hours)
+    .bind(interval_minutes)
     .bind(&merge_mode)
     .bind(next_sync_at)
     .bind(now)
@@ -1140,6 +1183,8 @@ pub async fn enqueue_library_change(
     if let Ok(status) = get_sync_status(pool, profile_id).await {
         emit_sync_updated(&status);
     }
+    // Wake the background outbox worker immediately so local saves push without waiting.
+    outbox_notify().notify_one();
     Ok(true)
 }
 
@@ -1311,6 +1356,12 @@ pub async fn flush_outbox_with_transport(
                     .execute(pool)
                     .await?;
                 result.pushed += 1;
+                info!(
+                    profile_id = %profile_id,
+                    anilist_id = item.anilist_id,
+                    action = %item.action,
+                    "AniList outbox item pushed"
+                );
             }
             Err(AnilistFetchError::Unauthorized { message }) => {
                 let ts = now_ms();
@@ -1377,6 +1428,12 @@ pub async fn flush_outbox_with_transport(
             Err(AnilistFetchError::Other(err)) => {
                 let ts = now_ms();
                 let msg = err.to_string();
+                warn!(
+                    profile_id = %profile_id,
+                    anilist_id = item.anilist_id,
+                    error = %msg,
+                    "AniList outbox push failed; will retry"
+                );
                 let backoff_ms = compute_outbox_backoff_ms(item.attempts, None);
                 sqlx::query(
                     r#"
@@ -2055,18 +2112,8 @@ pub async fn run_sync_now(
     }
 
     let now = now_ms();
-    if !from_scheduler && current.last_status == "ok" && direction.allows_pull() {
-        let remaining = compute_cooldown_remaining_secs(now, current.last_synced_at);
-        if remaining > 0 {
-            return Ok(RunAnilistSyncResponse {
-                ran: false,
-                rate_limited: false,
-                cooldown_remaining_secs: remaining,
-                summary: current.last_summary.clone(),
-                status: current,
-            });
-        }
-    }
+    // Manual sync runs immediately (still protected by per-profile SyncProfileGuard & HTTP 429 backoff).
+    let _ = from_scheduler;
 
     let Some(_guard) = SyncProfileGuard::try_acquire(profile_id) else {
         return Ok(RunAnilistSyncResponse {
@@ -2150,7 +2197,7 @@ pub async fn run_sync_now(
         };
         let summary_json = serde_json::to_string(&summary).ok();
         let next_sync_at =
-            compute_next_sync_at(finished_at, current.enabled, current.interval_hours);
+            compute_next_sync_at_minutes(finished_at, current.enabled, current.interval_minutes);
         sqlx::query(
             r#"
             UPDATE profile_anilist_sync
@@ -2259,7 +2306,7 @@ pub async fn run_sync_now(
                 Ok(summary) => {
                     let summary_json = serde_json::to_string(&summary).ok();
                     let next_sync_at =
-                        compute_next_sync_at(finished_at, current.enabled, current.interval_hours);
+                        compute_next_sync_at_minutes(finished_at, current.enabled, current.interval_minutes);
 
                     sqlx::query(
                         r#"
@@ -2316,7 +2363,7 @@ pub async fn run_sync_now(
                 Err(err) => {
                     let msg = err.to_string();
                     let next_sync_at =
-                        compute_next_sync_at(finished_at, current.enabled, current.interval_hours);
+                        compute_next_sync_at_minutes(finished_at, current.enabled, current.interval_minutes);
                     sqlx::query(
                         r#"
                         UPDATE profile_anilist_sync
@@ -2542,14 +2589,17 @@ pub fn spawn_anilist_sync_worker(pool: SqlitePool) {
         }
     });
 
-    // 2. Short-debounce outbox push worker (5s poll; respects 10s item debounce & 429/401)
+    // 2. Immediate event-driven outbox push worker (wakes via Notify on save, 2s fallback poll)
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(10)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
         let mut ticker = tokio::time::interval(Duration::from_secs(OUTBOX_WORKER_POLL_SECS));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
-            ticker.tick().await;
+            tokio::select! {
+                _ = ticker.tick() => {},
+                _ = outbox_notify().notified() => {},
+            }
             let now = now_ms();
             let due_profiles = sqlx::query_scalar::<_, String>(
                 r#"
@@ -2740,18 +2790,16 @@ mod tests {
     fn computes_schedule_cooldown_and_rate_limit_backoff() {
         let now = 1_700_000_000_000_i64;
         assert_eq!(
-            compute_next_sync_at(now, true, 24),
-            Some(now + 24 * 3600 * 1000)
+            compute_next_sync_at_minutes(now, true, 30),
+            Some(now + 30 * 60 * 1000)
         );
-        assert_eq!(compute_next_sync_at(now, false, 24), None);
+        assert_eq!(compute_next_sync_at_minutes(now, false, 30), None);
+        assert_eq!(normalize_interval_minutes(Some(15), None), 15);
+        assert_eq!(normalize_interval_minutes(Some(999), None), 360);
         assert_eq!(normalize_interval_hours(Some(6)), 6);
         assert_eq!(normalize_interval_hours(Some(999)), 72);
         assert_eq!(
             compute_cooldown_remaining_secs(now, Some(now - 5 * 60 * 1000)),
-            10 * 60
-        );
-        assert_eq!(
-            compute_cooldown_remaining_secs(now, Some(now - 20 * 60 * 1000)),
             0
         );
         assert_eq!(compute_rate_limit_next_sync_at(now, 30), now + 120 * 1000);
@@ -2813,6 +2861,7 @@ mod tests {
                 username: "alice_al".to_string(),
                 enabled: Some(true),
                 interval_hours: Some(24),
+                interval_minutes: None,
                 merge_mode: Some("merge".to_string()),
                 sync_direction: Some("pull".to_string()),
                 conflict_policy: None,

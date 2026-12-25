@@ -75,7 +75,11 @@ import {
 	InstallPermissionsModal,
 	UpdateDiffModal,
 } from "./MarketplaceModals";
-import { PlaygroundTab } from "./PlaygroundTab";
+import {
+	type OpenExtensionDraftRequest,
+	PlaygroundTab,
+} from "./PlaygroundTab";
+import type { PluginInfo } from "@/server/plugins";
 import { RepoCard } from "./RepoCard";
 import { SourceSettingsModal } from "./SourceSettingsModal";
 
@@ -248,6 +252,7 @@ const SourceRow = memo(function SourceRow({
 	onHealthcheck,
 	onSettings,
 	onLogs,
+	onEdit,
 	onUninstall,
 	onToggle,
 }: {
@@ -258,6 +263,7 @@ const SourceRow = memo(function SourceRow({
 	onHealthcheck: (id: string) => void;
 	onSettings: (source: SourceInfo) => void;
 	onLogs: (source: SourceInfo) => void;
+	onEdit: (source: SourceInfo) => void;
 	onUninstall: (id: string) => void;
 	onToggle: (source: SourceInfo, enabled: boolean) => void;
 }) {
@@ -336,6 +342,15 @@ const SourceRow = memo(function SourceRow({
 				)}
 				<button
 					type="button"
+					onClick={() => onEdit(source)}
+					aria-label={`Editar ${source.name}`}
+					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
+				>
+					<Code2 className="size-3.5" />
+					<span>Editar</span>
+				</button>
+				<button
+					type="button"
 					onClick={() => onUninstall(source.id)}
 					aria-label={`Remover ${source.name}`}
 					className="inline-flex size-8 items-center justify-center rounded-lg bg-zinc-950 text-zinc-500 transition hover:bg-zinc-800/60 hover:text-red-400"
@@ -369,6 +384,20 @@ export function MarketplaceView({
 	const [playgroundMounted, setPlaygroundMounted] = useState(
 		defaultTab === "playground",
 	);
+	const [editExtensionRequest, setEditExtensionRequest] =
+		useState<OpenExtensionDraftRequest | null>(null);
+
+	const handleEditPlugin = useCallback((plugin: PluginInfo) => {
+		setPlaygroundMounted(true);
+		setTab("playground");
+		setEditExtensionRequest({ kind: "plugin", plugin, nonce: Date.now() });
+	}, []);
+
+	const handleEditSource = useCallback((source: SourceInfo) => {
+		setPlaygroundMounted(true);
+		setTab("playground");
+		setEditExtensionRequest({ kind: "source", source, nonce: Date.now() });
+	}, []);
 	const queryClient = useQueryClient();
 	const authStatuses = useSourceAuthStatuses();
 	const authGroups = useMemo(
@@ -439,6 +468,7 @@ export function MarketplaceView({
 	const [confirmRepoAuto, setConfirmRepoAuto] =
 		useState<MarketplaceRepoRecord | null>(null);
 	const [savingRepoAuto, setSavingRepoAuto] = useState(false);
+	const [playgroundCustomHeight, setPlaygroundCustomHeight] = useState(false);
 	const [checkingUpdates, setCheckingUpdates] = useState(false);
 	const [backupBundle, setBackupBundle] = useState<BackupBundle | null>(null);
 	const [backupPreview, setBackupPreview] =
@@ -926,14 +956,19 @@ export function MarketplaceView({
 			className={cn(
 				"waluna-marketplace overflow-x-hidden bg-zinc-950 text-zinc-100",
 				isPlayground
-					? "flex min-h-[calc(100dvh-var(--waluna-nav-space,5rem)-var(--waluna-titlebar-height,0px))] flex-col lg:h-[calc(100dvh-var(--waluna-nav-space,5rem)-var(--waluna-titlebar-height,0px))] lg:overflow-hidden"
+					? playgroundCustomHeight
+						? "flex min-h-[calc(100dvh-var(--waluna-titlebar-height,0px))] flex-col pb-8"
+						: "flex min-h-[calc(100dvh-var(--waluna-titlebar-height,0px)-1.5rem)] flex-col lg:h-[calc(100dvh-var(--waluna-titlebar-height,0px)-1.5rem)] lg:overflow-hidden"
 					: "min-h-[calc(100dvh-var(--waluna-nav-space,5rem))] pb-6",
 			)}
 		>
 			<main
 				className={cn(
 					"waluna-page-gutter mx-auto flex w-full max-w-[1440px] flex-col gap-4 pt-6",
-					isPlayground && "min-h-0 flex-1 pb-3 lg:overflow-hidden",
+					isPlayground &&
+						(playgroundCustomHeight
+							? "flex-1"
+							: "min-h-0 flex-1 pb-1 lg:overflow-hidden"),
 				)}
 			>
 				<header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -1263,7 +1298,11 @@ export function MarketplaceView({
 						{installedKind === "plugins" ? (
 							<div className="min-w-0 divide-y divide-white/[0.04]">
 								{filteredPlugins.map((plugin) => (
-									<PluginCard key={plugin.id} plugin={plugin} />
+									<PluginCard
+										key={plugin.id}
+										plugin={plugin}
+										onEdit={handleEditPlugin}
+									/>
 								))}
 								{!pluginsQuery.isLoading && filteredPlugins.length === 0 && (
 									<p className="waluna-market-empty py-10 text-center text-xs text-zinc-500">
@@ -1301,6 +1340,7 @@ export function MarketplaceView({
 										onLogs={(s) =>
 											setLogsTarget({ kind: "source", id: s.id, name: s.name })
 										}
+										onEdit={handleEditSource}
 										onUninstall={(id) => void handleUninstall("source", id)}
 										onToggle={(s, checked) =>
 											void handleToggleSource(s, checked)
@@ -1395,11 +1435,25 @@ export function MarketplaceView({
 					<div
 						className={cn(
 							tab === "playground"
-								? "waluna-panel-enter flex min-h-0 flex-1 flex-col lg:overflow-hidden"
+								? cn(
+										"waluna-panel-enter flex flex-1 flex-col",
+										!playgroundCustomHeight && "min-h-0 lg:overflow-hidden",
+									)
 								: "hidden",
 						)}
 					>
-						<PlaygroundTab />
+						<PlaygroundTab
+							openExtensionRequest={editExtensionRequest}
+							onCustomHeightChange={setPlaygroundCustomHeight}
+							onInstalledExtensionApplied={(kind) => {
+								if (kind === "plugin") {
+									void queryClient.invalidateQueries({ queryKey: ["plugins"] });
+								} else {
+									void loadSources();
+									void queryClient.invalidateQueries({ queryKey: ["sources"] });
+								}
+							}}
+						/>
 					</div>
 				)}
 			</main>

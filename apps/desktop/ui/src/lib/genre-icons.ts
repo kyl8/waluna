@@ -26,6 +26,63 @@ import {
 
 const GENERIC_GENRES = new Set(["animacao", "animation", "anime"]);
 
+const COMPOUND_GENRE_SPLITS_PT: Record<string, readonly string[]> = {
+	"action & adventure": ["Ação", "Aventura"],
+	"sci-fi & fantasy": ["Ficção Científica", "Fantasia"],
+	"war & politics": ["Guerra", "Política"],
+};
+
+const GENRE_TRANSLATIONS_PT: Record<string, string> = {
+	action: "Ação",
+	acao: "Ação",
+	adventure: "Aventura",
+	aventura: "Aventura",
+	comedy: "Comédia",
+	comedia: "Comédia",
+	drama: "Drama",
+	ecchi: "Ecchi",
+	fantasy: "Fantasia",
+	fantasia: "Fantasia",
+	horror: "Terror",
+	terror: "Terror",
+	"mahou shoujo": "Mahou Shoujo",
+	mecha: "Mecha",
+	music: "Música",
+	musica: "Música",
+	mystery: "Mistério",
+	misterio: "Mistério",
+	psychological: "Psicológico",
+	psicologico: "Psicológico",
+	romance: "Romance",
+	"sci-fi": "Ficção Científica",
+	scifi: "Ficção Científica",
+	"science fiction": "Ficção Científica",
+	"ficcao cientifica": "Ficção Científica",
+	"slice of life": "Cotidiano",
+	cotidiano: "Cotidiano",
+	sports: "Esportes",
+	esportes: "Esportes",
+	supernatural: "Sobrenatural",
+	sobrenatural: "Sobrenatural",
+	thriller: "Suspense",
+	suspense: "Suspense",
+	crime: "Crime",
+	family: "Família",
+	familia: "Família",
+	history: "Histórico",
+	historico: "Histórico",
+	kids: "Infantil",
+	infantil: "Infantil",
+	war: "Guerra",
+	guerra: "Guerra",
+	politics: "Política",
+	politica: "Política",
+	western: "Faroeste",
+	documentary: "Documentário",
+	documentario: "Documentário",
+	hentai: "Hentai",
+};
+
 const GENRE_ICON_RULES: ReadonlyArray<
 	readonly [keywords: readonly string[], icon: LucideIcon]
 > = [
@@ -70,13 +127,40 @@ export function resolveGenreIcon(genre: string): LucideIcon {
 	return Tag;
 }
 
+export function formatInformativeGenres(genres: readonly string[]): string[] {
+	const result: string[] = [];
+	const seen = new Set<string>();
+
+	const push = (label: string) => {
+		const trimmed = label.trim();
+		if (!trimmed) return;
+		const key = normalizeGenreName(trimmed);
+		if (!key || GENERIC_GENRES.has(key) || seen.has(key)) return;
+		seen.add(key);
+		result.push(trimmed);
+	};
+
+	for (const raw of genres) {
+		const trimmed = raw.trim();
+		if (!trimmed) continue;
+		const normalized = normalizeGenreName(trimmed);
+		if (GENERIC_GENRES.has(normalized)) continue;
+
+		const split = COMPOUND_GENRE_SPLITS_PT[normalized];
+		if (split) {
+			for (const item of split) push(item);
+			continue;
+		}
+
+		push(GENRE_TRANSLATIONS_PT[normalized] ?? trimmed);
+	}
+
+	return result;
+}
+
 export function selectInformativeGenres(
 	genres: readonly string[],
 	limit: number,
 ) {
-	return genres
-		.filter(
-			(genre) => genre.trim() && !GENERIC_GENRES.has(normalizeGenreName(genre)),
-		)
-		.slice(0, limit);
+	return formatInformativeGenres(genres).slice(0, limit);
 }

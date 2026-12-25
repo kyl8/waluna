@@ -114,4 +114,14 @@ describe("PluginCard overhaul", () => {
 		renderCard(<PluginCard plugin={makePlugin({ hasLogs: true })} />);
 		expect(screen.getByText("Erros/Logs")).toBeTruthy();
 	});
+
+	it("shows minimal Editar button next to toggle and invokes onEdit", () => {
+		const onEdit = vi.fn();
+		const plugin = makePlugin();
+		renderCard(<PluginCard plugin={plugin} onEdit={onEdit} />);
+
+		const editBtn = screen.getByRole("button", { name: "Editar Discord RPC" });
+		fireEvent.click(editBtn);
+		expect(onEdit).toHaveBeenCalledWith(plugin);
+	});
 });

@@ -13,6 +13,7 @@ import {
 import {
 	profileKeys,
 	profilesQueryOptions,
+	useActiveProfile,
 } from "@/hooks/useProfiles";
 import { resolveClearLogo } from "@/lib/artwork";
 import { getAnimeDetailsFn } from "@/server/anime";
@@ -27,8 +28,22 @@ import {
 } from "@/server/profiles";
 
 const PROFILE_CACHE_STALE_MS = 1000 * 60 * 5;
+const MAX_RETAINED_IMAGES = 32;
 const loadedBannerUrls = new Set<string>();
-const inflightPreloads = new Set<string>();
+const inflightPreloads = new Map<string, Promise<void>>();
+// Pin decoded HTMLImageElement instances in an LRU map so Chromium/WebView2
+// never evicts the decoded bitmap from MemoryCache before ProfileDashboard mounts.
+const retainedDecodedImages = new Map<string, HTMLImageElement>();
+
+function retainDecodedImage(url: string, img: HTMLImageElement) {
+	retainedDecodedImages.delete(url);
+	retainedDecodedImages.set(url, img);
+	while (retainedDecodedImages.size > MAX_RETAINED_IMAGES) {
+		const oldest = retainedDecodedImages.keys().next().value;
+		if (!oldest) break;
+		retainedDecodedImages.delete(oldest);
+	}
+}
 
 export function isProfileBannerLoaded(url?: string | null): boolean {
 	return Boolean(url && loadedBannerUrls.has(url));
@@ -42,21 +57,32 @@ export function markProfileBannerLoaded(url?: string | null) {
 export function preloadRawImage(
 	url?: string | null,
 	onLoaded?: (src: string) => void,
+	priority: "high" | "auto" = "auto",
 ): Promise<void> {
 	if (typeof window === "undefined" || !url) return Promise.resolve();
-	if (inflightPreloads.has(url)) return Promise.resolve();
-	if (loadedBannerUrls.has(url) || isProfileAvatarLoaded(url)) {
+	const inflight = inflightPreloads.get(url);
+	if (inflight) return inflight;
+	if (
+		retainedDecodedImages.has(url) &&
+		(loadedBannerUrls.has(url) || isProfileAvatarLoaded(url))
+	) {
 		onLoaded?.(url);
 		return Promise.resolve();
 	}
 
-	inflightPreloads.add(url);
-	return new Promise((resolve) => {
+	const promise = new Promise<void>((resolve) => {
 		const img = new Image();
 		img.decoding = "async";
+		if ("fetchPriority" in img) {
+			(img as HTMLImageElement & { fetchPriority?: string }).fetchPriority =
+				priority;
+		}
 		const finish = (ok: boolean) => {
 			inflightPreloads.delete(url);
-			if (ok) onLoaded?.(url);
+			if (ok) {
+				retainDecodedImage(url, img);
+				onLoaded?.(url);
+			}
 			resolve();
 		};
 		img.onload = () => {
@@ -72,6 +98,29 @@ export function preloadRawImage(
 		img.onerror = () => finish(false);
 		img.src = url;
 	});
+
+	inflightPreloads.set(url, promise);
+	return promise;
+}
+
+/**
+ * Immediately fetches and decodes the active profile's banner & avatar into
+ * pinned memory so opening `/profiles` paints on frame 0 with zero pop-in.
+ */
+export function preloadProfilePrimaryMedia(
+	profile?: Pick<UserProfile, "avatar" | "banner"> | null,
+): Promise<void[]> {
+	if (!profile) return Promise.resolve([]);
+	const tasks: Promise<void>[] = [];
+	const bannerUrl = resolveProfileMediaUrl(profile.banner);
+	const avatarUrl = resolveProfileMediaUrl(profile.avatar);
+	if (bannerUrl) {
+		tasks.push(preloadRawImage(bannerUrl, markProfileBannerLoaded, "high"));
+	}
+	if (avatarUrl) {
+		tasks.push(preloadRawImage(avatarUrl, markProfileAvatarLoaded, "high"));
+	}
+	return Promise.all(tasks);
 }
 
 export function prefetchProfileChunk() {
@@ -89,18 +138,22 @@ export async function prefetchActiveProfileAssets(
 	const avatarUrl = resolveProfileMediaUrl(activeProfile.avatar);
 	const bannerUrl = resolveProfileMediaUrl(activeProfile.banner);
 
-	// 1. Highest priority: active profile avatar + banner + other profile avatars.
+	// 1. Highest priority: active profile banner + avatar + other profile avatars.
 	const mediaWarm: Promise<void>[] = [];
-	if (avatarUrl) {
-		mediaWarm.push(preloadRawImage(avatarUrl, markProfileAvatarLoaded));
-	}
 	if (bannerUrl) {
-		mediaWarm.push(preloadRawImage(bannerUrl, markProfileBannerLoaded));
+		mediaWarm.push(preloadRawImage(bannerUrl, markProfileBannerLoaded, "high"));
+	}
+	if (avatarUrl) {
+		mediaWarm.push(preloadRawImage(avatarUrl, markProfileAvatarLoaded, "high"));
 	}
 	for (const p of allProfiles.slice(0, 8)) {
 		if (p.id === activeProfile.id) continue;
 		const src = resolveProfileMediaUrl(p.avatar);
 		if (src) mediaWarm.push(preloadRawImage(src, markProfileAvatarLoaded));
+		const otherBanner = resolveProfileMediaUrl(p.banner);
+		if (otherBanner) {
+			mediaWarm.push(preloadRawImage(otherBanner, markProfileBannerLoaded));
+		}
 	}
 
 	// 2. Warm dashboard queries (5 min staleTime so revisiting /profiles is instant).
@@ -256,6 +309,13 @@ export async function prefetchActiveProfileAssets(
  */
 export function usePreloadProfile() {
 	const queryClient = useQueryClient();
+	const { data: activeProfile } = useActiveProfile();
+
+	// Whenever the active profile or its banner/avatar changes, warm immediately.
+	useEffect(() => {
+		if (typeof window === "undefined" || !activeProfile) return;
+		void preloadProfilePrimaryMedia(activeProfile);
+	}, [activeProfile]);
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;

@@ -123,6 +123,16 @@ export interface UnifiedStudio {
 	countryCode?: string;
 }
 
+export interface UnifiedRelation {
+	id: number;
+	relationType: string;
+	title: string;
+	poster: string;
+	format?: string;
+	year?: number | string;
+	episodes?: number;
+}
+
 export interface UnifiedAnime {
 	id: string | number;
 	title: string;
@@ -178,6 +188,8 @@ export interface UnifiedAnime {
 	episodes?: number;
 	seasonOptions: AnimeSeasonOption[];
 	source: string;
+	sourceUrl?: string;
+	sourceTitle?: string;
 	countryOfOrigin?: string;
 	year: string | number;
 	season: string;
@@ -193,6 +205,7 @@ export interface UnifiedAnime {
 	licensors: string[];
 	characters: UnifiedPerson[];
 	staff: UnifiedPerson[];
+	relations: UnifiedRelation[];
 	trailerUrl?: string;
 	trailer?: {
 		site: "youtube";
@@ -587,7 +600,9 @@ export function normalizeAnimeData(
 					)
 			: [],
 		formatLabel: rawData.formatLabel,
-		source: rawData.source || "Original",
+		source: rawData.sourceMaterial || rawData.source || "",
+		sourceUrl: rawData.sourceUrl || undefined,
+		sourceTitle: rawData.sourceTitle || undefined,
 		countryOfOrigin: rawData.countryOfOrigin || undefined,
 		year: rawData.year || rawData.seasonYear || "?",
 		season: rawData.season || "",
@@ -650,6 +665,44 @@ export function normalizeAnimeData(
 							: edge.node?.image?.large,
 				}),
 			) || [],
+		relations: (Array.isArray(rawData.relations)
+			? rawData.relations
+			: Array.isArray(rawData.relations?.edges)
+				? rawData.relations.edges
+				: []
+		)
+			.map(
+				// biome-ignore lint/suspicious/noExplicitAny: legacy compatibility adapter for mixed payloads during migration
+				(edge: any): UnifiedRelation | null => {
+					const node = edge?.node;
+					const relId = Number(node?.ids?.anilist || node?.id || 0);
+					if (!Number.isFinite(relId) || relId <= 0) return null;
+					const nodeTitles = resolveNormalizedTitles(node);
+					const nodeArtwork = resolveNormalizedArtwork(node);
+					return {
+						id: relId,
+						relationType: String(
+							edge?.relationType || edge?.relation_type || "OTHER",
+						).toUpperCase(),
+						title: nodeTitles.display,
+						poster:
+							nodeArtwork.coverLarge ||
+							nodeArtwork.coverMedium ||
+							nodeArtwork.coverSmall ||
+							nodeArtwork.poster ||
+							nodeArtwork.banner ||
+							"",
+						format: node?.format || undefined,
+						year: node?.year || node?.seasonYear || node?.startDate?.year,
+						episodes: Number.isFinite(Number(node?.episodes))
+							? Number(node.episodes)
+							: undefined,
+					};
+				},
+			)
+			.filter((rel: UnifiedRelation | null): rel is UnifiedRelation =>
+				Boolean(rel),
+			),
 		trailerUrl:
 			rawData.trailer?.embed_url ||
 			(trailer?.site === "youtube"

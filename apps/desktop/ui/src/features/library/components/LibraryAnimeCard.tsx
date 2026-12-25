@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, Pencil, Play, Plus, Star, Trash2 } from "lucide-react";
+import { Heart, Pencil, Play, Plus, Star, Trash2, X } from "lucide-react";
 import { memo } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +27,7 @@ interface LibraryAnimeCardProps {
 	onEdit?: (item: LibraryAnime) => void;
 	onFocusIndex?: (index: number) => void;
 	preferWatchLink?: boolean;
+	removeMode?: "delete" | "dismiss-continue";
 	viewMode: ViewMode;
 	loading?: boolean;
 }
@@ -40,6 +41,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	onEdit,
 	onFocusIndex,
 	preferWatchLink = false,
+	removeMode = "delete",
 	viewMode,
 }: LibraryAnimeCardProps) {
 	if (!item) {
@@ -100,6 +102,13 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 		!item.totalEpisodes ||
 		item.totalEpisodes <= 0 ||
 		watched < item.totalEpisodes;
+	const isDismissContinue = removeMode === "dismiss-continue";
+	const removeAriaLabel = isDismissContinue
+		? "Remover de Continuar assistindo"
+		: "Remover da biblioteca";
+	const removeTitle = isDismissContinue
+		? "Tirar de Continuar assistindo"
+		: "Remover";
 	const canWatchDirectly = preferWatchLink && Boolean(item.sourceId?.trim());
 
 	const renderPrimaryLink = (
@@ -203,10 +212,14 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								onRemove?.(item);
 							}}
 							className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/90 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
-							aria-label="Remover da biblioteca"
-							title="Remover"
+							aria-label={removeAriaLabel}
+							title={removeTitle}
 						>
-							<Trash2 className="size-3.5" />
+							{isDismissContinue ? (
+								<X className="size-3.5" />
+							) : (
+								<Trash2 className="size-3.5" />
+							)}
 						</button>
 					</div>
 
@@ -357,9 +370,14 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 						type="button"
 						onClick={() => onRemove?.(item)}
 						className="inline-flex size-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-white"
-						aria-label="Remover da biblioteca"
+						aria-label={removeAriaLabel}
+						title={removeTitle}
 					>
-						<Trash2 className="size-4" />
+						{isDismissContinue ? (
+							<X className="size-4" />
+						) : (
+							<Trash2 className="size-4" />
+						)}
 					</button>
 				</div>
 			</div>

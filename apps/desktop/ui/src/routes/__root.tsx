@@ -196,14 +196,43 @@ function RootComponent() {
 						setStartupUiChunks((prev) => ({ ...prev, profile: true }));
 				},
 			);
-			void import("@/hooks/useProfiles").then(({ profilesQueryOptions }) =>
-				queryClient.prefetchQuery(profilesQueryOptions()),
+			void Promise.all([
+				import("@/hooks/useProfiles"),
+				import("@/features/profiles/hooks/usePreloadProfile"),
+			]).then(([{ profilesQueryOptions }, { preloadProfilePrimaryMedia }]) =>
+				queryClient
+					.ensureQueryData(profilesQueryOptions())
+					.then((res) => {
+						const list = res?.data ?? [];
+						const current =
+							list.find((p) => p.id === res?.activeProfileId) ?? list[0];
+						if (current) void preloadProfilePrimaryMedia(current);
+					})
+					.catch(() => undefined),
 			);
 		} else {
 			setStartupUiChunks((prev) => ({ ...prev, profile: true }));
 			void import("@/hooks/useLibrary").then(
 				({ continueWatchingQueryOptions }) =>
 					queryClient.prefetchQuery(continueWatchingQueryOptions()),
+			);
+			// Warm active profile banner + avatar immediately at boot (don't wait for idle)
+			void Promise.all([
+				import("@/hooks/useProfiles"),
+				import("@/features/profiles/hooks/usePreloadProfile"),
+			]).then(
+				([{ profileKeys, profilesQueryOptions }, { preloadProfilePrimaryMedia }]) =>
+					queryClient
+						.ensureQueryData(profilesQueryOptions())
+						.then((res) => {
+							const list = res?.data ?? [];
+							const current =
+								list.find((p) => p.id === res?.activeProfileId) ?? list[0];
+							if (!current) return;
+							queryClient.setQueryData(profileKeys.active, current);
+							void preloadProfilePrimaryMedia(current);
+						})
+						.catch(() => undefined),
 			);
 		}
 		void import("@/hooks/useTrending").then(({ prefetchHomeFeeds }) =>
@@ -245,6 +274,23 @@ function RootComponent() {
 		const homeWarm = import("@/hooks/useTrending").then(
 			({ prefetchHomeFeeds }) => prefetchHomeFeeds(queryClient),
 		);
+		const profileMediaWarm = Promise.all([
+			import("@/hooks/useProfiles"),
+			import("@/features/profiles/hooks/usePreloadProfile"),
+		]).then(
+			([{ profileKeys, profilesQueryOptions }, { preloadProfilePrimaryMedia }]) =>
+				queryClient
+					.ensureQueryData(profilesQueryOptions())
+					.then((res) => {
+						const list = res?.data ?? [];
+						const current =
+							list.find((p) => p.id === res?.activeProfileId) ?? list[0];
+						if (!current) return;
+						queryClient.setQueryData(profileKeys.active, current);
+						return preloadProfilePrimaryMedia(current);
+					})
+					.catch(() => undefined),
+		);
 		const shellWarm = Promise.all([
 			import("@/components/layout/sidebar"),
 			import("@/features/home/components/DesktopHomeScreen"),
@@ -252,6 +298,7 @@ function RootComponent() {
 		const readinessGate = Promise.allSettled([
 			homeWarm,
 			continueWatchingWarm,
+			profileMediaWarm,
 			shellWarm,
 		]);
 		void Promise.race([

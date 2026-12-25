@@ -193,27 +193,27 @@ html:not([data-waluna-scrollbars="on"]) body::-webkit-scrollbar {
 }
 
 /* Inner scrollable panels & modals always use Waluna's thin dark scrollbar (never native Windows arrows) */
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll) {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar) {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar)::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-button {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar)::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
 }
 
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-track {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar)::-webkit-scrollbar-track {
   background: transparent;
 }
 
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-thumb {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar)::-webkit-scrollbar-thumb {
   min-height: 28px;
   border: 1.5px solid transparent;
   border-radius: 999px;
@@ -221,9 +221,37 @@ html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollb
   background-clip: padding-box;
 }
 
-html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll)::-webkit-scrollbar-thumb:hover {
+html:not([data-waluna-scrollbars="on"]) *:not(.home-row-scroll):not(.no-scrollbar)::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
   background-clip: padding-box;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Pure GPU-composited hover tooltip entrance (zero backdrop-filter readback) */
+@keyframes waluna-hover-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.waluna-hover-pop {
+  will-change: opacity, transform;
+  animation: waluna-hover-pop 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* GPU-accelerated profile transitions */
@@ -1858,6 +1886,56 @@ html[data-waluna-fullscreen="on"] .waluna-desktop-chrome {
 	display: none !important;
 }
 
+@keyframes waluna-fs-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes waluna-fs-exit {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+html[data-waluna-fs-transition="hiding"] .waluna-desktop-chrome,
+html[data-waluna-fs-transition="hiding"] [data-desktop-mpv-player] [data-controls],
+html[data-waluna-fs-transition="hiding"] [data-desktop-mpv-player] .waluna-paused-title {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: none !important;
+}
+
+html[data-waluna-fs-transition="entering"] [data-desktop-mpv-player] [data-controls],
+html[data-waluna-fs-transition="entering"] [data-desktop-mpv-player] .waluna-paused-title {
+  animation: waluna-fs-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+html[data-waluna-fs-transition="exiting"] .waluna-desktop-chrome,
+html[data-waluna-fs-transition="exiting"] [data-desktop-mpv-player] [data-controls],
+html[data-waluna-fs-transition="exiting"] [data-desktop-mpv-player] .waluna-paused-title {
+  animation: waluna-fs-exit 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+html[data-waluna-animations="off"][data-waluna-fs-transition] .waluna-desktop-chrome,
+html[data-waluna-animations="off"][data-waluna-fs-transition] [data-desktop-mpv-player] [data-controls],
+html[data-waluna-animations="off"][data-waluna-fs-transition] [data-desktop-mpv-player] .waluna-paused-title {
+  animation: none !important;
+  transition: none !important;
+}
+
 @keyframes waluna-settings-panel-in {
   from {
     opacity: 0;
@@ -1960,6 +2038,400 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
   .waluna-catalog-card,
   .waluna-catalog-panel,
   .waluna-wizard-card {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   Profile Cosmetics: Local anime display fonts + GPU frames, names & foil
+   ============================================================================ */
+
+@font-face {
+  font-family: "WalunaLainOrbitron";
+  src: url("/profile-fonts/lain-orbitron.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaLainTech";
+  src: url("/profile-fonts/lain-tech.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaFrierenCinzel";
+  src: url("/profile-fonts/frieren-cinzel.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaShonenBangers";
+  src: url("/profile-fonts/shonen-bangers.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaPirateOne";
+  src: url("/profile-fonts/pirate-one.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaGothicDeath";
+  src: url("/profile-fonts/gothic-death.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaPopFredoka";
+  src: url("/profile-fonts/pop-fredoka.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaMangaMarker";
+  src: url("/profile-fonts/manga-marker.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaScriptKaushan";
+  src: url("/profile-fonts/script-kaushan.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WalunaPixelSilkscreen";
+  src: url("/profile-fonts/pixel-silkscreen.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@keyframes waluna-frame-spin {
+  from {
+    transform: rotate(0deg) translateZ(0);
+  }
+  to {
+    transform: rotate(360deg) translateZ(0);
+  }
+}
+
+@keyframes waluna-frame-spin-reverse {
+  from {
+    transform: rotate(360deg) translateZ(0);
+  }
+  to {
+    transform: rotate(0deg) translateZ(0);
+  }
+}
+
+@keyframes waluna-frame-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1) translateZ(0);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.018) translateZ(0);
+  }
+}
+
+@keyframes waluna-name-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes waluna-badge-sheen {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+  }
+}
+
+.waluna-frame-conic {
+  background: conic-gradient(
+    from 0deg,
+    var(--wf-c1, #e4e4e7) 0deg,
+    var(--wf-c2, #52525b) 110deg,
+    transparent 200deg,
+    var(--wf-c1, #e4e4e7) 360deg
+  );
+  animation: waluna-frame-spin 9s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-conic-soft {
+  background: conic-gradient(
+    from 0deg,
+    var(--wf-c1, #e4e4e7),
+    var(--wf-c2, #52525b),
+    var(--wf-c1, #e4e4e7)
+  );
+  animation: waluna-frame-spin 12s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-eclipse {
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.95) 0deg,
+    rgba(255, 255, 255, 0.14) 80deg,
+    rgba(255, 255, 255, 0.04) 180deg,
+    rgba(255, 255, 255, 0.7) 295deg,
+    rgba(255, 255, 255, 0.95) 360deg
+  );
+  animation: waluna-frame-spin 7.5s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-wired {
+  background: conic-gradient(
+    from 0deg,
+    var(--wf-c1, #38bdf8) 0deg 65deg,
+    transparent 65deg 115deg,
+    var(--wf-c2, #818cf8) 115deg 185deg,
+    transparent 185deg 235deg,
+    var(--wf-c1, #38bdf8) 235deg 310deg,
+    transparent 310deg 360deg
+  );
+  animation: waluna-frame-spin 10s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-prism {
+  background: conic-gradient(
+    from 0deg,
+    #f9a8d4,
+    #fde68a,
+    #6ee7b7,
+    #38bdf8,
+    #c084fc,
+    #f9a8d4
+  );
+  animation: waluna-frame-spin 8s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-pulse {
+  background: linear-gradient(135deg, var(--wf-c1, #e4e4e7), var(--wf-c2, #71717a));
+  animation: waluna-frame-breathe 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.waluna-frame-orbit-svg {
+  animation: waluna-frame-spin-reverse 11s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.waluna-name-gradient,
+.waluna-name-silver-shimmer,
+.waluna-name-wired-cyan,
+.waluna-name-sakura,
+.waluna-name-pop-outline,
+.waluna-name-abyss,
+.waluna-name-frieren,
+.waluna-name-tempest,
+.waluna-name-amber,
+.waluna-name-amethyst,
+.waluna-name-aurora,
+.waluna-name-crimson,
+.waluna-name-rainbow,
+.waluna-name-prism {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-size: 200% auto;
+}
+
+.waluna-name-silver-shimmer {
+  background-image: linear-gradient(100deg, #a1a1aa 0%, #ffffff 45%, #e4e4e7 55%, #a1a1aa 100%);
+  animation: waluna-name-flow 5.5s linear infinite;
+}
+
+.waluna-name-wired-cyan {
+  background-image: linear-gradient(100deg, #bae6fd 0%, #38bdf8 40%, #818cf8 75%, #bae6fd 100%);
+  animation: waluna-name-flow 6s linear infinite;
+}
+
+.waluna-name-pop-outline {
+  background-image: linear-gradient(180deg, #ffe4f3 0%, #f472b6 55%, #db2777 100%);
+  background-size: 100% 100%;
+  -webkit-text-stroke: 1px rgba(40, 10, 26, 0.85);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 1px 4px rgba(244, 114, 182, 0.32));
+}
+
+.waluna-name-sakura {
+  background-image: linear-gradient(100deg, #fce7f3 0%, #f9a8d4 45%, #f472b6 75%, #fce7f3 100%);
+  animation: waluna-name-flow 6.5s linear infinite;
+}
+
+.waluna-name-abyss {
+  background-image: linear-gradient(100deg, #99f6e4 0%, #2dd4bf 40%, #fbbf24 75%, #99f6e4 100%);
+  animation: waluna-name-flow 6s linear infinite;
+}
+
+.waluna-name-frieren {
+  background-image: linear-gradient(100deg, #f8fafc 0%, #93c5fd 42%, #c4b5fd 76%, #f8fafc 100%);
+  animation: waluna-name-flow 6.5s linear infinite;
+}
+
+.waluna-name-tempest {
+  background-image: linear-gradient(100deg, #7dd3fc 0%, #38bdf8 42%, #fde047 78%, #7dd3fc 100%);
+  animation: waluna-name-flow 5.5s linear infinite;
+}
+
+.waluna-name-amber {
+  background-image: linear-gradient(100deg, #fef3c7 0%, #fbbf24 45%, #f97316 78%, #fef3c7 100%);
+  animation: waluna-name-flow 6s linear infinite;
+}
+
+.waluna-name-amethyst {
+  background-image: linear-gradient(100deg, #ede9fe 0%, #c084fc 45%, #818cf8 78%, #ede9fe 100%);
+  animation: waluna-name-flow 6.5s linear infinite;
+}
+
+.waluna-name-aurora {
+  background-image: linear-gradient(100deg, #6ee7b7 0%, #38bdf8 40%, #c084fc 75%, #6ee7b7 100%);
+  animation: waluna-name-flow 5.5s linear infinite;
+}
+
+.waluna-name-crimson {
+  background-image: linear-gradient(100deg, #fecdd3 0%, #fb7185 45%, #be123c 78%, #fecdd3 100%);
+  animation: waluna-name-flow 6s linear infinite;
+}
+
+.waluna-name-rainbow {
+  background-image: linear-gradient(
+    90deg,
+    #ff6b9d 0%,
+    #ffd166 20%,
+    #5eead4 40%,
+    #60a5fa 60%,
+    #c084fc 80%,
+    #ff6b9d 100%
+  );
+  background-size: 200% auto;
+  animation: waluna-name-flow 3.6s linear infinite;
+}
+
+.waluna-name-prism {
+  background-image: linear-gradient(100deg, #f9a8d4 0%, #fde68a 28%, #67e8f9 58%, #c4b5fd 82%, #f9a8d4 100%);
+  animation: waluna-name-flow 5s linear infinite;
+}
+
+.waluna-name-custom-animated {
+  animation: waluna-name-flow 5.5s linear infinite;
+}
+
+.waluna-badge-card {
+  position: relative;
+  overflow: hidden;
+  contain: layout paint style;
+}
+
+.waluna-badge-card::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.085),
+    transparent
+  );
+  transform: translate3d(-140%, 0, 0) skewX(-18deg);
+  will-change: transform, opacity;
+}
+
+.waluna-badge-card[data-unlocked="true"]:hover::after {
+  opacity: 1;
+  animation: waluna-badge-sheen 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.waluna-badge-mythic[data-unlocked="true"] {
+  background: linear-gradient(155deg, rgba(251, 191, 36, 0.075) 0%, rgba(255, 255, 255, 0.02) 60%);
+}
+
+.waluna-badge-epic[data-unlocked="true"] {
+  background: linear-gradient(155deg, rgba(192, 132, 252, 0.065) 0%, rgba(255, 255, 255, 0.02) 60%);
+}
+
+.waluna-badge-rare[data-unlocked="true"] {
+  background: linear-gradient(155deg, rgba(56, 189, 248, 0.055) 0%, rgba(255, 255, 255, 0.02) 60%);
+}
+
+html[data-waluna-animations="off"] .waluna-avatar-frame,
+html[data-waluna-animations="off"] .waluna-name-silver-shimmer,
+html[data-waluna-animations="off"] .waluna-name-wired-cyan,
+html[data-waluna-animations="off"] .waluna-name-sakura,
+html[data-waluna-animations="off"] .waluna-name-abyss,
+html[data-waluna-animations="off"] .waluna-name-frieren,
+html[data-waluna-animations="off"] .waluna-name-tempest,
+html[data-waluna-animations="off"] .waluna-name-amber,
+html[data-waluna-animations="off"] .waluna-name-amethyst,
+html[data-waluna-animations="off"] .waluna-name-aurora,
+html[data-waluna-animations="off"] .waluna-name-crimson,
+html[data-waluna-animations="off"] .waluna-name-rainbow,
+html[data-waluna-animations="off"] .waluna-name-prism,
+html[data-waluna-animations="off"] .waluna-name-custom-animated,
+html[data-waluna-animations="off"] .waluna-badge-card::after {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waluna-avatar-frame,
+  .waluna-name-silver-shimmer,
+  .waluna-name-wired-cyan,
+  .waluna-name-sakura,
+  .waluna-name-abyss,
+  .waluna-name-frieren,
+  .waluna-name-tempest,
+  .waluna-name-amber,
+  .waluna-name-amethyst,
+  .waluna-name-aurora,
+  .waluna-name-crimson,
+  .waluna-name-rainbow,
+  .waluna-name-prism,
+  .waluna-name-custom-animated,
+  .waluna-badge-card::after {
     animation: none;
   }
 }

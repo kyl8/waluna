@@ -53,7 +53,7 @@ import {
 	type ImportReport,
 } from "@/server/library";
 
-type ModalSection = "import" | "sync" | "export" | "backup";
+type ModalSection = "import" | "sync" | "backup";
 
 interface LibraryTransferModalProps {
 	open: boolean;
@@ -362,13 +362,12 @@ export function LibraryTransferModal({
 				</div>
 
 				<div className="flex justify-center px-6 pb-3">
-					<div className="inline-flex flex-wrap justify-center gap-1 rounded-lg bg-zinc-900/70 p-1">
+					<div className="inline-flex flex-nowrap items-center justify-center gap-1 rounded-lg bg-zinc-900/70 p-1">
 						{(
 							[
 								{ id: "import", label: "Importar", icon: Upload },
 								{ id: "sync", label: "Sincronização", icon: ArrowLeftRight },
-								{ id: "export", label: "Exportar", icon: Download },
-								{ id: "backup", label: "Backup", icon: FolderArchive },
+								{ id: "backup", label: "Exportar & Backup", icon: FolderArchive },
 							] as const
 						).map((tab) => {
 							const Icon = tab.icon;
@@ -383,13 +382,13 @@ export function LibraryTransferModal({
 									type="button"
 									onClick={() => setSection(tab.id)}
 									className={cn(
-										"relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors",
+										"relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors",
 										active
 											? "bg-zinc-800 text-zinc-100"
 											: "text-zinc-500 hover:text-zinc-100",
 									)}
 								>
-									<Icon className="size-3.5" />
+									<Icon className="size-3.5 shrink-0" />
 									{tab.label}
 									{hasSyncAlert && (
 										<span
@@ -802,292 +801,300 @@ export function LibraryTransferModal({
 						<ProfileAnilistSyncPanel profileId={activeProfile.id} />
 					)}
 
-					{section === "export" && (
-						<div className="space-y-2">
-							{(
-								[
-									{
-										format: "mal_xml" as const,
-										label: "MyAnimeList",
-										ext: ".xml",
-										Icon: MalIcon,
-									},
-									{
-										format: "mal_xml_gz" as const,
-										label: "MyAnimeList",
-										ext: ".xml.gz",
-										Icon: MalIcon,
-									},
-									{
-										format: "anilist_json" as const,
-										label: "AniList",
-										ext: ".json",
-										Icon: AniListIcon,
-									},
-								] as const
-							).map(({ format, label, ext, Icon }) => (
-								<button
-									key={format}
-									type="button"
-									disabled={exportingFormat !== null}
-									onClick={() => handleExport(format)}
-									className="flex h-12 w-full items-center justify-between rounded-lg bg-zinc-900/70 px-4 text-left transition-colors hover:bg-zinc-800/80 disabled:opacity-50"
-								>
-									<span className="flex items-center gap-2.5 text-xs font-semibold text-zinc-100">
-										<Icon className="size-4 text-zinc-300" />
-										<span>{label}</span>
-										<span className="font-mono text-[11px] font-normal text-zinc-500">
-											{ext}
-										</span>
-									</span>
-									<Download className="size-4 text-zinc-400" />
-								</button>
-							))}
-						</div>
-					)}
-
 					{section === "backup" && (
-						<div className="space-y-3">
-							{backupConfigQuery.isLoading || !backup ? (
-								<p className="py-6 text-center text-xs text-zinc-500">
-									Carregando...
+						<div className="space-y-4">
+							<div className="space-y-2">
+								<p className="text-center text-[11px] font-medium text-zinc-500">
+									Exportar biblioteca
 								</p>
-							) : (
-								<>
-									<div className="flex items-center justify-between rounded-lg bg-zinc-900/70 px-4 py-3">
-										<span className="text-xs font-semibold text-zinc-100">
-											Backup automático
-										</span>
+								<div className="grid grid-cols-3 gap-2">
+									{(
+										[
+											{
+												format: "mal_xml" as const,
+												label: "MAL",
+												ext: ".xml",
+												Icon: MalIcon,
+											},
+											{
+												format: "mal_xml_gz" as const,
+												label: "MAL",
+												ext: ".xml.gz",
+												Icon: MalIcon,
+											},
+											{
+												format: "anilist_json" as const,
+												label: "AniList",
+												ext: ".json",
+												Icon: AniListIcon,
+											},
+										] as const
+									).map(({ format, label, ext, Icon }) => (
+										<button
+											key={format}
+											type="button"
+											disabled={exportingFormat !== null}
+											onClick={() => handleExport(format)}
+											className="flex flex-col items-center justify-center gap-1 rounded-xl bg-zinc-900/70 px-2.5 py-3 text-center transition-colors hover:bg-zinc-800/80 disabled:opacity-50"
+										>
+											<span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+												<Icon className="size-3.5 text-zinc-300" />
+												{label}
+											</span>
+											<span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-zinc-500">
+												<Download className="size-2.5" />
+												{ext}
+											</span>
+										</button>
+									))}
+								</div>
+							</div>
+
+							<div className="h-px bg-white/[0.06]" />
+
+							<div className="space-y-3">
+								{backupConfigQuery.isLoading || !backup ? (
+									<p className="py-6 text-center text-xs text-zinc-500">
+										Carregando...
+									</p>
+								) : (
+									<>
+										<div className="flex items-center justify-between rounded-lg bg-zinc-900/70 px-4 py-3">
+											<span className="text-xs font-semibold text-zinc-100">
+												Backup automático
+											</span>
+											<button
+												type="button"
+												role="switch"
+												aria-checked={backup.enabled}
+												onClick={() =>
+													updateBackupConfig.mutate({
+														enabled: !backup.enabled,
+													})
+												}
+												className={cn(
+													"relative inline-flex h-6 w-10 items-center rounded-full transition-colors",
+													backup.enabled ? "bg-zinc-300" : "bg-zinc-800",
+												)}
+											>
+												<span
+													className={cn(
+														"inline-block size-4 rounded-full transition-[translate,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+														backup.enabled
+															? "translate-x-5 bg-zinc-950"
+															: "translate-x-1 bg-zinc-400",
+													)}
+												/>
+											</button>
+										</div>
+
+										<div className="grid grid-cols-3 gap-2">
+											<Select
+												value={backup.interval}
+												onValueChange={(value) =>
+													updateBackupConfig.mutate({
+														interval: value as BackupInterval,
+													})
+												}
+											>
+												<SelectTrigger
+													aria-label="Frequência"
+													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
+												>
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent
+													position="popper"
+													className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
+												>
+													<SelectItem
+														value="daily"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														Diário
+													</SelectItem>
+													<SelectItem
+														value="weekly"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														Semanal
+													</SelectItem>
+												</SelectContent>
+											</Select>
+
+											<Select
+												value={backup.format}
+												onValueChange={(value) =>
+													updateBackupConfig.mutate({
+														format: value as BackupFormat,
+													})
+												}
+											>
+												<SelectTrigger
+													aria-label="Formato"
+													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
+												>
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent
+													position="popper"
+													className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
+												>
+													<SelectItem
+														value="both"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														XML + JSON
+													</SelectItem>
+													<SelectItem
+														value="mal_xml"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														MAL XML
+													</SelectItem>
+													<SelectItem
+														value="anilist_json"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														AniList JSON
+													</SelectItem>
+												</SelectContent>
+											</Select>
+
+											<Select
+												value={String(backup.maxFiles)}
+												onValueChange={(value) =>
+													updateBackupConfig.mutate({
+														maxFiles: Number(value),
+													})
+												}
+											>
+												<SelectTrigger
+													aria-label="Retenção"
+													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
+												>
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent
+													position="popper"
+													className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
+												>
+													<SelectItem
+														value="5"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														5 backups
+													</SelectItem>
+													<SelectItem
+														value="6"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														6 backups
+													</SelectItem>
+													<SelectItem
+														value="7"
+														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
+													>
+														7 backups
+													</SelectItem>
+												</SelectContent>
+											</Select>
+										</div>
+
 										<button
 											type="button"
-											role="switch"
-											aria-checked={backup.enabled}
+											disabled={runBackup.isPending}
 											onClick={() =>
-												updateBackupConfig.mutate({
-													enabled: !backup.enabled,
+												runBackup.mutate(undefined, {
+													onSuccess: (res) =>
+														toast.success(
+															res.files.length > 0
+																? `Backup salvo (${res.files.length})`
+																: "Backup concluído",
+														),
+													onError: () =>
+														toast.error("Não foi possível executar o backup"),
 												})
 											}
-											className={cn(
-												"relative inline-flex h-6 w-10 items-center rounded-full transition-colors",
-												backup.enabled ? "bg-zinc-300" : "bg-zinc-800",
-											)}
+											className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 										>
-											<span
+											<RefreshCw
 												className={cn(
-													"inline-block size-4 rounded-full transition-[translate,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
-													backup.enabled
-														? "translate-x-5 bg-zinc-950"
-														: "translate-x-1 bg-zinc-400",
+													"size-3.5",
+													runBackup.isPending && "animate-spin",
 												)}
 											/>
+											Fazer backup agora
 										</button>
-									</div>
 
-									<div className="grid grid-cols-3 gap-2">
-										<Select
-											value={backup.interval}
-											onValueChange={(value) =>
-												updateBackupConfig.mutate({
-													interval: value as BackupInterval,
-												})
-											}
-										>
-											<SelectTrigger
-												aria-label="Frequência"
-												className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent
-												position="popper"
-												className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
-											>
-												<SelectItem
-													value="daily"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													Diário
-												</SelectItem>
-												<SelectItem
-													value="weekly"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													Semanal
-												</SelectItem>
-											</SelectContent>
-										</Select>
+										<p className="truncate text-center font-mono text-[11px] text-zinc-500">
+											{backup.backupsDir}
+										</p>
 
-										<Select
-											value={backup.format}
-											onValueChange={(value) =>
-												updateBackupConfig.mutate({
-													format: value as BackupFormat,
-												})
-											}
-										>
-											<SelectTrigger
-												aria-label="Formato"
-												className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent
-												position="popper"
-												className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
-											>
-												<SelectItem
-													value="both"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													XML + JSON
-												</SelectItem>
-												<SelectItem
-													value="mal_xml"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													MAL XML
-												</SelectItem>
-												<SelectItem
-													value="anilist_json"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													AniList JSON
-												</SelectItem>
-											</SelectContent>
-										</Select>
-
-										<Select
-											value={String(backup.maxFiles)}
-											onValueChange={(value) =>
-												updateBackupConfig.mutate({
-													maxFiles: Number(value),
-												})
-											}
-										>
-											<SelectTrigger
-												aria-label="Retenção"
-												className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent
-												position="popper"
-												className="waluna-library-popover border-0 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-md data-[state=open]:animate-none data-[state=closed]:animate-none"
-											>
-												<SelectItem
-													value="5"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													5 backups
-												</SelectItem>
-												<SelectItem
-													value="6"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													6 backups
-												</SelectItem>
-												<SelectItem
-													value="7"
-													className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
-												>
-													7 backups
-												</SelectItem>
-											</SelectContent>
-										</Select>
-									</div>
-
-									<button
-										type="button"
-										disabled={runBackup.isPending}
-										onClick={() =>
-											runBackup.mutate(undefined, {
-												onSuccess: (res) =>
-													toast.success(
-														res.files.length > 0
-															? `Backup salvo (${res.files.length})`
-															: "Backup concluído",
-													),
-												onError: () =>
-													toast.error("Não foi possível executar o backup"),
-											})
-										}
-										className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
-									>
-										<RefreshCw
-											className={cn(
-												"size-3.5",
-												runBackup.isPending && "animate-spin",
-											)}
-										/>
-										Fazer backup agora
-									</button>
-
-									<p className="truncate text-center font-mono text-[11px] text-zinc-500">
-										{backup.backupsDir}
-									</p>
-
-									{backup.files.length > 0 && (
-										<div className="profile-scrollbar max-h-28 space-y-1 overflow-y-auto rounded-lg bg-zinc-900/60 p-2">
-											{backup.files.map((file) => (
-												<div
-													key={file.name}
-													className="flex items-center justify-between px-2 py-1 text-[11px] text-zinc-400"
-												>
-													<span className="truncate font-mono text-zinc-300">
-														{file.name}
-													</span>
-													<span className="shrink-0 tabular-nums text-zinc-500">
-														{Math.max(1, Math.round(file.sizeBytes / 1024))} KB
-													</span>
-												</div>
-											))}
-										</div>
-									)}
-
-									{hasItems && (
-										<div className="pt-1">
-											{!confirmClear ? (
-												<div className="flex justify-center">
-													<button
-														type="button"
-														onClick={() => setConfirmClear(true)}
-														className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+										{backup.files.length > 0 && (
+											<div className="profile-scrollbar max-h-28 space-y-1 overflow-y-auto rounded-lg bg-zinc-900/60 p-2">
+												{backup.files.map((file) => (
+													<div
+														key={file.name}
+														className="flex items-center justify-between px-2 py-1 text-[11px] text-zinc-400"
 													>
-														<Trash2 className="size-3.5" />
-														Limpar toda a biblioteca
-													</button>
-												</div>
-											) : (
-												<div className="waluna-library-popover flex items-center justify-between gap-2 rounded-xl bg-zinc-900/90 px-3.5 py-2.5">
-													<span className="text-xs font-medium text-zinc-200">
-														Apagar toda a lista e histórico?
-													</span>
-													<div className="flex shrink-0 items-center gap-1.5">
+														<span className="truncate font-mono text-zinc-300">
+															{file.name}
+														</span>
+														<span className="shrink-0 tabular-nums text-zinc-500">
+															{Math.max(1, Math.round(file.sizeBytes / 1024))}{" "}
+															KB
+														</span>
+													</div>
+												))}
+											</div>
+										)}
+
+										{hasItems && (
+											<div className="pt-1">
+												{!confirmClear ? (
+													<div className="flex justify-center">
 														<button
 															type="button"
-															disabled={clearLibrary.isPending}
-															onClick={() => setConfirmClear(false)}
-															className="h-7 rounded-md px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+															onClick={() => setConfirmClear(true)}
+															className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
 														>
-															Cancelar
-														</button>
-														<button
-															type="button"
-															disabled={clearLibrary.isPending}
-															onClick={handleClearLibrary}
-															className="h-7 rounded-md bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
-														>
-															{clearLibrary.isPending
-																? "Limpando..."
-																: "Confirmar"}
+															<Trash2 className="size-3.5" />
+															Limpar toda a biblioteca
 														</button>
 													</div>
-												</div>
-											)}
-										</div>
-									)}
-								</>
-							)}
+												) : (
+													<div className="waluna-library-popover flex items-center justify-between gap-2 rounded-xl bg-zinc-900/90 px-3.5 py-2.5">
+														<span className="text-xs font-medium text-zinc-200">
+															Apagar toda a lista e histórico?
+														</span>
+														<div className="flex shrink-0 items-center gap-1.5">
+															<button
+																type="button"
+																disabled={clearLibrary.isPending}
+																onClick={() => setConfirmClear(false)}
+																className="h-7 rounded-md px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+															>
+																Cancelar
+															</button>
+															<button
+																type="button"
+																disabled={clearLibrary.isPending}
+																onClick={handleClearLibrary}
+																className="h-7 rounded-md bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
+															>
+																{clearLibrary.isPending
+																	? "Limpando..."
+																	: "Confirmar"}
+															</button>
+														</div>
+													</div>
+												)}
+											</div>
+										)}
+									</>
+								)}
+							</div>
 						</div>
 					)}
 				</div>

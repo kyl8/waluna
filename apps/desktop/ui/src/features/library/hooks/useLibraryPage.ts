@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
 	useDeleteLibraryAnime,
 	useDeleteLibraryHistoryEntry,
+	useDismissContinueWatching,
 	useIncrementLibraryEpisode,
 	useLibraryCounts,
 	useLibraryPageWindow,
@@ -50,6 +51,7 @@ export function useLibraryPage(activeTab: LibraryTab) {
 	const patchAnime = usePatchLibraryAnime();
 	const incrementEpisodeMutation = useIncrementLibraryEpisode();
 	const deleteAnime = useDeleteLibraryAnime();
+	const dismissContinue = useDismissContinueWatching();
 	const deleteHistory = useDeleteLibraryHistoryEntry();
 
 	const animeItems = useMemo(
@@ -66,10 +68,23 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		: animeItems;
 
 	const deleteAnimeMutate = deleteAnime.mutate;
+	const dismissContinueMutate = dismissContinue.mutate;
 	const upsertAnimeMutate = upsertAnime.mutate;
 	const patchAnimeMutate = patchAnime.mutate;
 	const incrementMutate = incrementEpisodeMutation.mutate;
 	const deleteHistoryMutate = deleteHistory.mutate;
+
+	const dismissContinueWatching = useCallback(
+		(item: LibraryAnime | HistoryCardItem) => {
+			dismissContinueMutate(item.anilistId, {
+				onSuccess: () =>
+					toast.success("Removido de Continuar assistindo"),
+				onError: () =>
+					toast.error("Não foi possível remover de Continuar assistindo"),
+			});
+		},
+		[dismissContinueMutate],
+	);
 
 	const removeAnime = useCallback(
 		(item: LibraryAnime | HistoryCardItem) => {
@@ -213,6 +228,7 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		hasMore,
 		isLoadingMore,
 		loadMore,
+		dismissContinueWatching,
 		removeAnime,
 		removeHistoryEntry,
 		incrementEpisode,

@@ -187,9 +187,37 @@ pub struct ProfileBadge {
     pub id: String,
     pub name: String,
     pub description: String,
+    pub rarity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anime_ref: Option<String>,
+    pub icon: String,
     pub unlocked: bool,
     pub progress: i64,
     pub target: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileLevelTitle {
+    pub id: String,
+    pub layer_code: String,
+    pub name: String,
+    pub required_level: i64,
+    pub unlocked: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileLevelInfo {
+    pub level: i64,
+    pub xp: i64,
+    pub current_level_xp: i64,
+    pub next_level_xp: i64,
+    pub progress_percent: i64,
+    pub title_id: String,
+    pub title: String,
+    pub layer_code: String,
+    pub titles: Vec<ProfileLevelTitle>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -208,6 +236,9 @@ pub struct ProfileStats {
     pub time_of_day_distribution: TimeOfDayDistribution,
     pub heatmap: Vec<HeatmapDay>,
     pub badges: Vec<ProfileBadge>,
+    pub level: ProfileLevelInfo,
+    #[serde(default)]
+    pub watched_anime_ids: Vec<i64>,
 }
 
 // ============================================================================
@@ -1126,58 +1157,183 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
     top_genres.truncate(10);
 
     let max_eps_same_day = daily_counts.values().copied().max().unwrap_or(0);
-    let reviews_count = reviews.len() as i64;
+    let rated_count = scored_total.max(reviews.len() as i64);
+
+    // Check if owner debug mode unlocked everything on this profile
+    let unlocked_all: bool = sqlx::query_scalar::<_, String>(
+        "SELECT cosmetics_json FROM profiles WHERE id = ?",
+    )
+    .bind(profile_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|raw| serde_json::from_str::<super::types::ProfileCosmetics>(&raw).ok())
+    .map(|c| c.unlocked_all)
+    .unwrap_or(false);
+
+    let mk_badge = |id: &str,
+                    name: &str,
+                    description: &str,
+                    rarity: &str,
+                    anime_ref: &str,
+                    icon: &str,
+                    progress: i64,
+                    target: i64| ProfileBadge {
+        id: id.to_string(),
+        name: name.to_string(),
+        description: description.to_string(),
+        rarity: rarity.to_string(),
+        anime_ref: Some(anime_ref.to_string()),
+        icon: icon.to_string(),
+        unlocked: unlocked_all || progress >= target,
+        progress: if unlocked_all {
+            target
+        } else {
+            progress.min(target)
+        },
+        target,
+    };
 
     let badges = vec![
-        ProfileBadge {
-            id: "marathon".to_string(),
-            name: "Maratonista".to_string(),
-            description: "Assistiu 5 ou mais episódios no mesmo dia".to_string(),
-            unlocked: max_eps_same_day >= 5,
-            progress: max_eps_same_day.min(5),
-            target: 5,
-        },
-        ProfileBadge {
-            id: "night_owl".to_string(),
-            name: "Coruja".to_string(),
-            description: "Assistiu episódios durante a madrugada (00h–06h)".to_string(),
-            unlocked: dawn >= 1,
-            progress: dawn.min(1),
-            target: 1,
-        },
-        ProfileBadge {
-            id: "century".to_string(),
-            name: "Centurião".to_string(),
-            description: "Alcançou 100 episódios assistidos".to_string(),
-            unlocked: episodes_watched >= 100,
-            progress: episodes_watched.min(100),
-            target: 100,
-        },
-        ProfileBadge {
-            id: "completionist".to_string(),
-            name: "Completista".to_string(),
-            description: "Concluiu 10 ou mais animes na biblioteca".to_string(),
-            unlocked: completed_anime_count >= 10,
-            progress: completed_anime_count.min(10),
-            target: 10,
-        },
-        ProfileBadge {
-            id: "genre_explorer".to_string(),
-            name: "Explorador".to_string(),
-            description: "Assistiu animes de 6 ou mais gêneros diferentes".to_string(),
-            unlocked: unique_genre_count >= 6,
-            progress: unique_genre_count.min(6),
-            target: 6,
-        },
-        ProfileBadge {
-            id: "critic".to_string(),
-            name: "Crítico".to_string(),
-            description: "Registrou 5 ou mais notas no diário".to_string(),
-            unlocked: reviews_count >= 5,
-            progress: reviews_count.min(5),
-            target: 5,
-        },
+        mk_badge(
+            "first_dive",
+            "Apito Vermelho",
+            "Assistiu 10 episódios e iniciou a descida ao Abismo",
+            "common",
+            "Made in Abyss",
+            "compass",
+            episodes_watched,
+            10,
+        ),
+        mk_badge(
+            "night_owl",
+            "Hellsalem's Lot",
+            "Assistiu episódios durante a madrugada (00h–06h)",
+            "common",
+            "Kekkai Sensen",
+            "moon",
+            dawn,
+            1,
+        ),
+        mk_badge(
+            "marathon",
+            "Mach 20",
+            "Maratonou 5 ou mais episódios no mesmo dia",
+            "rare",
+            "Assassination Classroom",
+            "zap",
+            max_eps_same_day,
+            5,
+        ),
+        mk_badge(
+            "genre_explorer",
+            "Labirinto de Magi",
+            "Explorou 6 ou mais gêneros diferentes",
+            "rare",
+            "Magi: The Labyrinth of Magic",
+            "sparkles",
+            unique_genre_count,
+            6,
+        ),
+        mk_badge(
+            "critic",
+            "Caderno da Morte",
+            "Avaliou 15 ou mais animes na biblioteca",
+            "rare",
+            "Death Note",
+            "feather",
+            rated_count,
+            15,
+        ),
+        mk_badge(
+            "completionist",
+            "Troca Equivalente",
+            "Concluiu 10 ou mais animes na biblioteca",
+            "rare",
+            "Fullmetal Alchemist: Brotherhood",
+            "flame",
+            completed_anime_count,
+            10,
+        ),
+        mk_badge(
+            "century",
+            "Licença Hunter",
+            "Alcançou 100 episódios assistidos",
+            "epic",
+            "Hunter × Hunter",
+            "star",
+            episodes_watched,
+            100,
+        ),
+        mk_badge(
+            "tempest",
+            "Federação Tempest",
+            "Reuniu 50 ou mais obras na biblioteca",
+            "epic",
+            "Tensei Shitara Slime",
+            "crown",
+            total_anime_count,
+            50,
+        ),
+        mk_badge(
+            "spiral_power",
+            "Perfure os Céus",
+            "Manteve uma sequência de 7 dias seguidos assistindo",
+            "epic",
+            "Tengen Toppa Gurren Lagann",
+            "orbit",
+            longest_streak_days,
+            7,
+        ),
+        mk_badge(
+            "ergastulum",
+            "Tag de Ergastulum",
+            "Concluiu 50 ou mais animes na biblioteca",
+            "epic",
+            "GANGSTA.",
+            "shield",
+            completed_anime_count,
+            50,
+        ),
+        mk_badge(
+            "quindecim",
+            "Árbitro de Quindecim",
+            "Atingiu 500 episódios assistidos",
+            "mythic",
+            "Death Parade",
+            "gem",
+            episodes_watched,
+            500,
+        ),
+        mk_badge(
+            "frieren_journey",
+            "Além do Fim da Jornada",
+            "Acumulou 500 horas assistidas",
+            "mythic",
+            "Sousou no Frieren",
+            "infinity",
+            total_watch_minutes / 60,
+            500,
+        ),
     ];
+
+    let unlocked_badge_count = badges.iter().filter(|b| b.unlocked).count() as i64;
+    let level = compute_level_info(
+        episodes_watched,
+        completed_anime_count,
+        longest_streak_days,
+        unlocked_badge_count,
+        unlocked_all,
+    );
+
+    let mut watched_anime_ids: Vec<i64> = entries
+        .iter()
+        .filter(|e| e.progress > 0 || e.status == "COMPLETED")
+        .filter_map(|e| e.anilist_id)
+        .collect();
+    watched_anime_ids.sort_unstable();
+    watched_anime_ids.dedup();
 
     Ok(ProfileStats {
         profile_id: profile_id.to_string(),
@@ -1200,7 +1356,86 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
         },
         heatmap,
         badges,
+        level,
+        watched_anime_ids,
     })
+}
+
+const LAIN_LEVEL_TITLES: &[(&str, &str, &str, i64)] = &[
+    ("layer_00", "Layer 00", "Weird", 1),
+    ("layer_01", "Layer 01", "Navi", 3),
+    ("layer_02", "Layer 02", "Psyche", 6),
+    ("layer_03", "Layer 03", "Accela", 10),
+    ("layer_04", "Layer 04", "Protocol 7", 15),
+    ("layer_05", "Layer 05", "Distortion", 22),
+    ("layer_06", "Layer 06", "Knights", 30),
+    ("layer_07", "Layer 07", "Cyberia", 40),
+    ("layer_08", "Layer 08", "Wired", 52),
+    ("layer_09", "Layer 09", "Present Day, Present Time", 65),
+    ("layer_10", "Layer 10", "Close the World", 80),
+    ("layer_11", "Layer 11", "God of the Wired", 100),
+];
+
+pub fn xp_needed_for_level(level: i64) -> i64 {
+    let lvl = level.max(1);
+    120 + (lvl - 1) * 55
+}
+
+pub fn compute_level_info(
+    episodes_watched: i64,
+    completed_anime_count: i64,
+    longest_streak_days: i64,
+    unlocked_badge_count: i64,
+    unlocked_all: bool,
+) -> ProfileLevelInfo {
+    let xp = (episodes_watched.max(0) * 15)
+        + (completed_anime_count.max(0) * 75)
+        + (longest_streak_days.max(0) * 40)
+        + (unlocked_badge_count.max(0) * 120);
+
+    let mut level = 1_i64;
+    let mut remaining = xp;
+    while level < 999 {
+        let needed = xp_needed_for_level(level);
+        if remaining >= needed {
+            remaining -= needed;
+            level += 1;
+        } else {
+            break;
+        }
+    }
+
+    let next_level_xp = xp_needed_for_level(level);
+    let progress_percent = ((remaining * 100) / next_level_xp.max(1)).clamp(0, 100);
+
+    let titles: Vec<ProfileLevelTitle> = LAIN_LEVEL_TITLES
+        .iter()
+        .map(|(id, layer_code, name, req)| ProfileLevelTitle {
+            id: (*id).to_string(),
+            layer_code: (*layer_code).to_string(),
+            name: (*name).to_string(),
+            required_level: *req,
+            unlocked: unlocked_all || level >= *req,
+        })
+        .collect();
+
+    let current_title = titles
+        .iter()
+        .rev()
+        .find(|t| t.unlocked)
+        .unwrap_or(&titles[0]);
+
+    ProfileLevelInfo {
+        level,
+        xp,
+        current_level_xp: remaining,
+        next_level_xp,
+        progress_percent,
+        title_id: current_title.id.clone(),
+        title: current_title.name.clone(),
+        layer_code: current_title.layer_code.clone(),
+        titles,
+    }
 }
 
 pub fn compute_streaks(daily_counts: &BTreeMap<NaiveDate, i64>, today: NaiveDate) -> (i64, i64) {
@@ -1693,5 +1928,22 @@ mod tests {
 
         let timeline = get_timeline(&pool, "p1", None, 20).await.unwrap();
         assert!(timeline.iter().any(|e| e.kind == "review" && e.anime_id == "100"));
+    }
+
+    #[test]
+    fn level_system_uses_serial_experiments_lain_titles_and_unlock_all() {
+        let starter = compute_level_info(0, 0, 0, 0, false);
+        assert_eq!(starter.level, 1);
+        assert_eq!(starter.title, "Weird");
+        assert_eq!(starter.layer_code, "Layer 00");
+        assert!(starter.titles.iter().any(|t| t.id == "layer_11" && !t.unlocked));
+
+        let veteran = compute_level_info(1500, 80, 14, 10, false);
+        assert!(veteran.level >= 25);
+        assert!(veteran.titles.iter().any(|t| t.id == "layer_04" && t.unlocked));
+
+        let owner_unlocked = compute_level_info(0, 0, 0, 0, true);
+        assert!(owner_unlocked.titles.iter().all(|t| t.unlocked));
+        assert_eq!(owner_unlocked.title, "God of the Wired");
     }
 }

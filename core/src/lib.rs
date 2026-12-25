@@ -5,11 +5,15 @@ pub mod db;
 pub mod debug_telemetry;
 pub mod domain;
 pub mod error;
+pub mod human_logs;
 pub mod infra;
+#[cfg(feature = "mobile")]
+pub mod jni;
 pub mod logging;
 pub mod network;
 pub mod observability;
 pub mod perf;
 pub mod plugins;
 pub mod process;
+pub mod server_identity;
 pub mod services;

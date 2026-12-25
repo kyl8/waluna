@@ -9,6 +9,7 @@ import {
 	clearLibraryFn,
 	deleteLibraryAnimeFn,
 	deleteLibraryHistoryEntryFn,
+	dismissContinueWatchingFn,
 	getContinueWatchingFn,
 	getLibraryAnimeFn,
 	getLibraryBackupConfigFn,
@@ -234,6 +235,14 @@ export function useIncrementLibraryEpisode() {
 	return useMutation({
 		mutationFn: (id: number) => incrementLibraryEpisodeFn({ data: id }),
 		onSuccess: (anime) => invalidateLibrary(queryClient, anime.anilistId),
+	});
+}
+
+export function useDismissContinueWatching() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: number) => dismissContinueWatchingFn({ data: id }),
+		onSuccess: (_dismissed, id) => invalidateLibrary(queryClient, id),
 	});
 }
 

@@ -282,6 +282,12 @@ pub struct AnimeDetail {
     pub source_material: Option<String>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_title: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub country_of_origin: Option<String>,
 
     #[serde(skip_serializing_if = "Option::is_none")]

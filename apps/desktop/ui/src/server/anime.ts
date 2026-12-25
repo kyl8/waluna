@@ -532,3 +532,192 @@ export const getCatalogAnimeFn = createServerFn({ method: "GET" })
 			return null;
 		}
 	});
+
+export interface CharacterMentionRef {
+	id: number;
+	name: string;
+	nativeName?: string;
+	alternativeNames?: string[];
+	image?: string;
+	role?: string;
+}
+
+export interface CharacterVoiceActor {
+	id?: number;
+	name: string;
+	nativeName?: string;
+	image?: string;
+	language?: string;
+}
+
+export interface CharacterAppearanceRef {
+	id: number;
+	title: string;
+	cover?: string | null;
+	year?: number | null;
+	role?: string | null;
+}
+
+export interface CharacterDetail {
+	id: number;
+	name: string;
+	nativeName?: string | null;
+	alternativeNames?: string[];
+	image?: string | null;
+	description?: string | null;
+	gender?: string | null;
+	age?: string | null;
+	bloodType?: string | null;
+	birthday?: string | null;
+	favourites?: number | null;
+	siteUrl?: string | null;
+	role?: string | null;
+	voiceActor?: CharacterVoiceActor | null;
+	relatedCharacters?: CharacterMentionRef[];
+	appearances?: CharacterAppearanceRef[];
+}
+
+export interface CharacterDetailResponse {
+	ok: boolean;
+	data?: CharacterDetail;
+}
+
+export const getCharacterDetailsFn = createServerFn({ method: "GET" })
+	.inputValidator((params: { id: number; mediaId?: number }) => params)
+	.handler(async ({ data }): Promise<CharacterDetail | null> => {
+		try {
+			const url = new URL(`${getApiUrl()}/anime/character/${data.id}`);
+			if (data.mediaId && data.mediaId > 0) {
+				url.searchParams.set("mediaId", String(data.mediaId));
+			}
+			const res = await fetch(url.toString());
+			if (!res.ok) return null;
+			const payload = (await res.json()) as CharacterDetailResponse;
+			return payload?.ok ? (payload.data ?? null) : null;
+		} catch (err) {
+			console.error("Error getCharacterDetailsFn:", err);
+			return null;
+		}
+	});
+
+export interface StaffWorkRef {
+	id: number;
+	title: string;
+	cover?: string | null;
+	role?: string | null;
+	year?: number | null;
+}
+
+export interface StaffVoicedCharacterRef {
+	id: number;
+	name: string;
+	nativeName?: string | null;
+	image?: string | null;
+	role?: string | null;
+	animeId?: number | null;
+	animeTitle?: string | null;
+	animeCover?: string | null;
+	year?: number | null;
+}
+
+export interface StaffDetail {
+	id: number;
+	name: string;
+	nativeName?: string | null;
+	image?: string | null;
+	description?: string | null;
+	language?: string | null;
+	gender?: string | null;
+	age?: number | null;
+	birthday?: string | null;
+	homeTown?: string | null;
+	occupations?: string[];
+	favourites?: number | null;
+	siteUrl?: string | null;
+	works?: StaffWorkRef[];
+	voicedCharacters?: StaffVoicedCharacterRef[];
+}
+
+export interface StaffDetailResponse {
+	ok: boolean;
+	data?: StaffDetail;
+}
+
+export const getStaffDetailsFn = createServerFn({ method: "GET" })
+	.inputValidator((params: { id: number }) => params)
+	.handler(async ({ data }): Promise<StaffDetail | null> => {
+		try {
+			const res = await fetch(`${getApiUrl()}/anime/staff/${data.id}`);
+			if (!res.ok) return null;
+			const payload = (await res.json()) as StaffDetailResponse;
+			return payload?.ok ? (payload.data ?? null) : null;
+		} catch (err) {
+			console.error("Error getStaffDetailsFn:", err);
+			return null;
+		}
+	});
+
+export interface StudioWorkRef {
+	id: number;
+	title: string;
+	cover?: string | null;
+	year?: number | null;
+	format?: string | null;
+}
+
+export interface StudioDetail {
+	id: number;
+	name: string;
+	isAnimationStudio?: boolean;
+	favourites?: number | null;
+	siteUrl?: string | null;
+	works?: StudioWorkRef[];
+}
+
+export interface StudioDetailResponse {
+	ok: boolean;
+	data?: StudioDetail;
+}
+
+export const getStudioDetailsFn = createServerFn({ method: "GET" })
+	.inputValidator((params: { id: number }) => params)
+	.handler(async ({ data }): Promise<StudioDetail | null> => {
+		try {
+			const res = await fetch(`${getApiUrl()}/anime/studio/${data.id}`);
+			if (!res.ok) return null;
+			const payload = (await res.json()) as StudioDetailResponse;
+			return payload?.ok ? (payload.data ?? null) : null;
+		} catch (err) {
+			console.error("Error getStudioDetailsFn:", err);
+			return null;
+		}
+	});
+
+export interface AnimePreviewRef {
+	id: number;
+	title: string;
+	cover?: string | null;
+	year?: number | null;
+	format?: string | null;
+	episodes?: number | null;
+	score?: number | null;
+}
+
+export interface AnimePreviewResponse {
+	ok: boolean;
+	data?: AnimePreviewRef;
+}
+
+export const getAnimePreviewFn = createServerFn({ method: "GET" })
+	.inputValidator((params: { id: number }) => params)
+	.handler(async ({ data }): Promise<AnimePreviewRef | null> => {
+		try {
+			const res = await fetch(`${getApiUrl()}/anime/media-preview/${data.id}`);
+			if (!res.ok) return null;
+			const payload = (await res.json()) as AnimePreviewResponse;
+			return payload?.ok ? (payload.data ?? null) : null;
+		} catch (err) {
+			console.error("Error getAnimePreviewFn:", err);
+			return null;
+		}
+	});

@@ -117,6 +117,8 @@ export function MpvPlayer(props: PlayerProps) {
 	const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const hudTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const fullscreenPendingRef = useRef<boolean | null>(null);
+	const fullscreenAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const windowFocusRef = useRef(INITIAL_WINDOW_FOCUS_STATE);
 	const appliedLangSrcRef = useRef<string>("");
 	const popupRef = useRef(popup);
@@ -428,18 +430,62 @@ export function MpvPlayer(props: PlayerProps) {
 		}
 		window.dispatchEvent(new Event("waluna:fullscreen-change"));
 	}, []);
+	const setFsTransitionAttr = useCallback(
+		(phase: "hiding" | "entering" | "exiting" | null) => {
+			if (typeof document === "undefined") return;
+			if (phase) {
+				document.documentElement.dataset.walunaFsTransition = phase;
+			} else {
+				delete document.documentElement.dataset.walunaFsTransition;
+			}
+		},
+		[],
+	);
 	const toggleFullscreen = useCallback(() => {
 		if (isTauriDesktop) {
-			void import("@tauri-apps/api/window")
-				.then(async ({ getCurrentWindow }) => {
-					const win = getCurrentWindow();
-					const current = await win.isFullscreen();
-					const next = !current;
-					await win.setFullscreen(next);
-					setFullscreen(next);
-					setNativeFullscreenFlag(next);
-				})
-				.catch(() => {});
+			const current =
+				fullscreenPendingRef.current ??
+				(document.documentElement.dataset.walunaNativeFullscreen === "true" ||
+					fullscreen);
+			const next = !current;
+			fullscreenPendingRef.current = next;
+			if (fullscreenAnimTimer.current) {
+				clearTimeout(fullscreenAnimTimer.current);
+				fullscreenAnimTimer.current = null;
+			}
+			// Hide both topbar and player controls on the exact same compositor frame
+			// before snapping the native HWND (no staggered flicker, no stale progressbar).
+			setFsTransitionAttr("hiding");
+			window.requestAnimationFrame(() => {
+				setFullscreen(next);
+				setNativeFullscreenFlag(next);
+				void import("@tauri-apps/api/core")
+					.then(({ invoke }) =>
+						invoke<boolean>("waluna_window_set_fullscreen", {
+							enabled: next,
+						}),
+					)
+					.catch(async () => {
+						const { getCurrentWindow } = await import(
+							"@tauri-apps/api/window"
+						);
+						await getCurrentWindow().setFullscreen(next);
+						return next;
+					})
+					.finally(() => {
+						// Wait for WebView2 to settle on the new bounds, then glide
+						// controls (and topbar on exit) in together via GPU transform/opacity.
+						window.requestAnimationFrame(() => {
+							setFsTransitionAttr(next ? "entering" : "exiting");
+							fullscreenAnimTimer.current = setTimeout(() => {
+								setFsTransitionAttr(null);
+								if (fullscreenPendingRef.current === next) {
+									fullscreenPendingRef.current = null;
+								}
+							}, 190);
+						});
+					});
+			});
 			return;
 		}
 		const transition =
@@ -447,7 +493,7 @@ export function MpvPlayer(props: PlayerProps) {
 				? document.exitFullscreen()
 				: container.current?.requestFullscreen();
 		void transition?.catch(() => {});
-	}, [isTauriDesktop, setNativeFullscreenFlag]);
+	}, [fullscreen, isTauriDesktop, setFsTransitionAttr, setNativeFullscreenFlag]);
 	const resetIdle = useCallback(() => {
 		setVisible(true);
 		if (idle.current) clearTimeout(idle.current);
@@ -481,12 +527,17 @@ export function MpvPlayer(props: PlayerProps) {
 		if (!isTauriDesktop) return;
 		let cancelled = false;
 		const sync = () => {
-			void import("@tauri-apps/api/window")
-				.then(({ getCurrentWindow }) => getCurrentWindow().isFullscreen())
+			if (fullscreenPendingRef.current !== null) return;
+			void import("@tauri-apps/api/core")
+				.then(({ invoke }) => invoke<boolean>("waluna_window_is_fullscreen"))
+				.catch(async () => {
+					const { getCurrentWindow } = await import("@tauri-apps/api/window");
+					return getCurrentWindow().isFullscreen();
+				})
 				.then((value) => {
-					if (!cancelled) {
-						setFullscreen(value);
-						setNativeFullscreenFlag(value);
+					if (!cancelled && fullscreenPendingRef.current === null) {
+						setFullscreen(Boolean(value));
+						setNativeFullscreenFlag(Boolean(value));
 					}
 				})
 				.catch(() => {});
@@ -645,8 +696,11 @@ export function MpvPlayer(props: PlayerProps) {
 		() => () => {
 			if (flashTimer.current) clearTimeout(flashTimer.current);
 			if (hudTimer.current) clearTimeout(hudTimer.current);
+			if (fullscreenAnimTimer.current)
+				clearTimeout(fullscreenAnimTimer.current);
+			setFsTransitionAttr(null);
 		},
-		[],
+		[setFsTransitionAttr],
 	);
 	useEffect(() => {
 		if (state.loaded)

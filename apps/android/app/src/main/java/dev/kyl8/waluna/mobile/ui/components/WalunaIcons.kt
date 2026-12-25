@@ -399,6 +399,213 @@ internal object WalunaVectors {
             moveTo(20f, 14f); verticalLineTo(20f); horizontalLineTo(14f)
         }
     }
+
+    val Edit: ImageVector by lazy {
+        stroked("edit") {
+            moveTo(12f, 20f); horizontalLineTo(21f)
+            moveTo(16.5f, 3.5f); lineTo(20.5f, 7.5f); lineTo(7.5f, 20.5f); lineTo(3.5f, 20.5f); lineTo(3.5f, 16.5f); close()
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        stroked("trash") {
+            moveTo(3f, 6f); horizontalLineTo(21f)
+            moveTo(8f, 6f); verticalLineTo(4f); horizontalLineTo(16f); verticalLineTo(6f)
+            moveTo(19f, 6f); lineTo(18f, 20f); horizontalLineTo(6f); lineTo(5f, 6f)
+            moveTo(10f, 11f); verticalLineTo(16f)
+            moveTo(14f, 11f); verticalLineTo(16f)
+        }
+    }
+
+    val Sync: ImageVector by lazy {
+        stroked("sync") {
+            moveTo(7f, 7f); horizontalLineTo(20f)
+            moveTo(16f, 3f); lineTo(20f, 7f); lineTo(16f, 11f)
+            moveTo(17f, 17f); horizontalLineTo(4f)
+            moveTo(8f, 13f); lineTo(4f, 17f); lineTo(8f, 21f)
+        }
+    }
+
+    val Key: ImageVector by lazy {
+        stroked("key") {
+            moveTo(7.5f, 15.5f)
+            arcTo(4.5f, 4.5f, 0f, true, false, 7.5f, 6.5f)
+            arcTo(4.5f, 4.5f, 0f, true, false, 7.5f, 15.5f)
+            moveTo(12f, 11f); horizontalLineTo(21f)
+            moveTo(18f, 11f); verticalLineTo(15f)
+            moveTo(15f, 11f); verticalLineTo(14f)
+        }
+    }
+
+    val Upload: ImageVector by lazy {
+        stroked("upload") {
+            moveTo(12f, 20f); verticalLineTo(9f)
+            moveTo(7.5f, 13f); lineTo(12f, 8.5f); lineTo(16.5f, 13f)
+            moveTo(4f, 5f); horizontalLineTo(20f)
+        }
+    }
+
+    val Peers: ImageVector by lazy {
+        stroked("peers") {
+            moveTo(9f, 7f); arcTo(3f, 3f, 0f, true, false, 9f, 13f); arcTo(3f, 3f, 0f, true, false, 9f, 7f)
+            moveTo(3f, 20f); curveTo(3f, 17f, 5.7f, 15.5f, 9f, 15.5f); curveTo(12.3f, 15.5f, 15f, 17f, 15f, 20f)
+            moveTo(16.5f, 8f); arcTo(2.5f, 2.5f, 0f, true, false, 16.5f, 13f)
+            moveTo(16.5f, 15.8f); curveTo(19f, 16.2f, 21f, 17.6f, 21f, 20f)
+        }
+    }
+
+    val Star: ImageVector by lazy {
+        filled("star") {
+            moveTo(12f, 2.6f)
+            lineTo(14.9f, 8.5f)
+            lineTo(21.4f, 9.4f)
+            lineTo(16.7f, 14f)
+            lineTo(17.8f, 20.4f)
+            lineTo(12f, 17.3f)
+            lineTo(6.2f, 20.4f)
+            lineTo(7.3f, 14f)
+            lineTo(2.6f, 9.4f)
+            lineTo(9.1f, 8.5f)
+            close()
+        }
+    }
+
+    val Sparkles: ImageVector by lazy {
+        stroked("sparkles") {
+            moveTo(12f, 3f); lineTo(13.8f, 8.6f); lineTo(19.5f, 10.5f); lineTo(13.8f, 12.4f); lineTo(12f, 18f); lineTo(10.2f, 12.4f); lineTo(4.5f, 10.5f); lineTo(10.2f, 8.6f); close()
+            moveTo(19f, 16f); verticalLineTo(20f); moveTo(17f, 18f); horizontalLineTo(21f)
+        }
+    }
+
+    val Store: ImageVector by lazy {
+        stroked("store") {
+            moveTo(3f, 9f); lineTo(5f, 4f); horizontalLineTo(19f); lineTo(21f, 9f)
+            moveTo(3f, 9f); curveTo(3f, 10.7f, 4.3f, 12f, 6f, 12f); curveTo(7.7f, 12f, 9f, 10.7f, 9f, 9f)
+            curveTo(9f, 10.7f, 10.3f, 12f, 12f, 12f); curveTo(13.7f, 12f, 15f, 10.7f, 15f, 9f)
+            curveTo(15f, 10.7f, 16.3f, 12f, 18f, 12f); curveTo(19.7f, 12f, 21f, 10.7f, 21f, 9f)
+            moveTo(5f, 12f); verticalLineTo(20f); horizontalLineTo(19f); verticalLineTo(12f)
+        }
+    }
+
+    val ExternalLink: ImageVector by lazy {
+        stroked("external-link") {
+            moveTo(14f, 4f); horizontalLineTo(20f); verticalLineTo(10f)
+            moveTo(10f, 14f); lineTo(20f, 4f)
+            moveTo(18f, 14f); verticalLineTo(19f); horizontalLineTo(5f); verticalLineTo(6f); horizontalLineTo(10f)
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        stroked("chevron-down") {
+            moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+        }
+    }
+
+    val Male: ImageVector by lazy {
+        stroked("male") {
+            moveTo(10f, 19f); arcTo(5f, 5f, 0f, true, false, 10f, 9f); arcTo(5f, 5f, 0f, true, false, 10f, 19f)
+            moveTo(13.6f, 10.4f); lineTo(19.5f, 4.5f)
+            moveTo(14.5f, 4.5f); horizontalLineTo(19.5f); verticalLineTo(9.5f)
+        }
+    }
+
+    val Female: ImageVector by lazy {
+        stroked("female") {
+            moveTo(12f, 14f); arcTo(5f, 5f, 0f, true, false, 12f, 4f); arcTo(5f, 5f, 0f, true, false, 12f, 14f)
+            moveTo(12f, 14f); verticalLineTo(21f)
+            moveTo(9f, 18f); horizontalLineTo(15f)
+        }
+    }
+
+    val Cake: ImageVector by lazy {
+        stroked("cake") {
+            moveTo(4f, 13f); horizontalLineTo(20f); verticalLineTo(20f); horizontalLineTo(4f); close()
+            moveTo(6f, 13f); verticalLineTo(9f); horizontalLineTo(18f); verticalLineTo(13f)
+            moveTo(12f, 5f); verticalLineTo(9f)
+        }
+    }
+
+    val Palette: ImageVector by lazy {
+        stroked("palette") {
+            moveTo(12f, 3f)
+            arcTo(9f, 9f, 0f, true, false, 15.5f, 20.3f)
+            curveTo(16.6f, 19.8f, 16.5f, 18f, 15.5f, 17f)
+            curveTo(14.7f, 16.2f, 15.2f, 14.5f, 16.6f, 14.5f)
+            horizontalLineTo(18.5f)
+            arcTo(2.5f, 2.5f, 0f, false, false, 21f, 12f)
+            arcTo(9f, 9f, 0f, false, false, 12f, 3f)
+        }
+    }
+
+    val Warning: ImageVector by lazy {
+        stroked("warning") {
+            moveTo(12f, 3.5f); lineTo(21f, 19.5f); horizontalLineTo(3f); close()
+            moveTo(12f, 9.5f); verticalLineTo(14f)
+            moveTo(12f, 17f); verticalLineTo(17.2f)
+        }
+    }
+
+    val Shuffle: ImageVector by lazy {
+        stroked("shuffle") {
+            moveTo(16f, 4f); horizontalLineTo(20f); verticalLineTo(8f)
+            moveTo(4f, 20f); lineTo(20f, 4f)
+            moveTo(16f, 20f); horizontalLineTo(20f); verticalLineTo(16f)
+            moveTo(14f, 14f); lineTo(20f, 20f)
+            moveTo(4f, 4f); lineTo(9.5f, 9.5f)
+        }
+    }
+
+    val Globe: ImageVector by lazy {
+        stroked("globe") {
+            moveTo(12f, 3f); arcTo(9f, 9f, 0f, true, false, 12f, 21f); arcTo(9f, 9f, 0f, true, false, 12f, 3f)
+            moveTo(3f, 12f); horizontalLineTo(21f)
+            moveTo(12f, 3f); curveTo(14.5f, 6f, 15.5f, 9f, 15.5f, 12f); curveTo(15.5f, 15f, 14.5f, 18f, 12f, 21f)
+            moveTo(12f, 3f); curveTo(9.5f, 6f, 8.5f, 9f, 8.5f, 12f); curveTo(8.5f, 15f, 9.5f, 18f, 12f, 21f)
+        }
+    }
+
+    val Info: ImageVector by lazy {
+        stroked("info") {
+            moveTo(12f, 3f); arcTo(9f, 9f, 0f, true, false, 12f, 21f); arcTo(9f, 9f, 0f, true, false, 12f, 3f)
+            moveTo(12f, 11f); verticalLineTo(16f)
+            moveTo(12f, 8f); verticalLineTo(8.2f)
+        }
+    }
+
+    /** Official geometric AniList 'AL' monogram on a 24x24 canvas. */
+    val Anilist: ImageVector by lazy {
+        filled("anilist") {
+            // Slanted 'A' bar
+            moveTo(7.1f, 4.5f)
+            horizontalLineTo(10.3f)
+            lineTo(15.2f, 19.5f)
+            horizontalLineTo(11.9f)
+            lineTo(10.9f, 16.2f)
+            horizontalLineTo(6.3f)
+            lineTo(5.3f, 19.5f)
+            horizontalLineTo(2.0f)
+            close()
+            moveTo(7.1f, 13.5f)
+            horizontalLineTo(10.1f)
+            lineTo(8.6f, 8.3f)
+            close()
+            // Angular 'L' mark
+            moveTo(14.5f, 4.5f)
+            horizontalLineTo(17.7f)
+            verticalLineTo(16.6f)
+            horizontalLineTo(22.0f)
+            verticalLineTo(19.5f)
+            horizontalLineTo(14.5f)
+            close()
+        }
+    }
+
+    val Scrobble: ImageVector by lazy {
+        stroked("scrobble") {
+            moveTo(6f, 4f); horizontalLineTo(18f); verticalLineTo(20f); lineTo(12f, 16f); lineTo(6f, 20f); close()
+            moveTo(9.2f, 10.2f); lineTo(11.2f, 12.2f); lineTo(15f, 8.2f)
+        }
+    }
 }
 
 internal fun WalunaIcon.toImageVector(): ImageVector = when (this) {
@@ -435,4 +642,25 @@ internal fun WalunaIcon.toImageVector(): ImageVector = when (this) {
     WalunaIcon.CHECK -> WalunaVectors.Check
     WalunaIcon.DESKTOP -> WalunaVectors.Desktop
     WalunaIcon.QR_CODE -> WalunaVectors.QrCode
+    WalunaIcon.EDIT -> WalunaVectors.Edit
+    WalunaIcon.TRASH -> WalunaVectors.Trash
+    WalunaIcon.SYNC -> WalunaVectors.Sync
+    WalunaIcon.KEY -> WalunaVectors.Key
+    WalunaIcon.UPLOAD -> WalunaVectors.Upload
+    WalunaIcon.PEERS -> WalunaVectors.Peers
+    WalunaIcon.STAR -> WalunaVectors.Star
+    WalunaIcon.SPARKLES -> WalunaVectors.Sparkles
+    WalunaIcon.STORE -> WalunaVectors.Store
+    WalunaIcon.EXTERNAL_LINK -> WalunaVectors.ExternalLink
+    WalunaIcon.CHEVRON_DOWN -> WalunaVectors.ChevronDown
+    WalunaIcon.MALE -> WalunaVectors.Male
+    WalunaIcon.FEMALE -> WalunaVectors.Female
+    WalunaIcon.CAKE -> WalunaVectors.Cake
+    WalunaIcon.PALETTE -> WalunaVectors.Palette
+    WalunaIcon.WARNING -> WalunaVectors.Warning
+    WalunaIcon.SHUFFLE -> WalunaVectors.Shuffle
+    WalunaIcon.GLOBE -> WalunaVectors.Globe
+    WalunaIcon.INFO -> WalunaVectors.Info
+    WalunaIcon.ANILIST -> WalunaVectors.Anilist
+    WalunaIcon.SCROBBLE -> WalunaVectors.Scrobble
 }

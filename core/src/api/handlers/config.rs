@@ -1,8 +1,10 @@
-use axum::{response::IntoResponse, Json};
+use axum::{extract::Query, response::IntoResponse, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::config::AppConfig;
+use crate::human_logs::{clear_human_logs, recent_human_logs};
+use crate::server_identity::current_server_identity;
 
 use crate::infra::{
     external::{fanarttv::FanartTvClient, tmdb::TmdbClient},
@@ -23,11 +25,19 @@ pub async fn get_config() -> impl IntoResponse {
 
 pub async fn health_check() -> impl IntoResponse {
     let config = AppConfig::active();
+    let identity = current_server_identity();
 
     Json(json!({
         "ok": true,
-        "message": "Waluna Backend v2 is running",
-        "version": "2.0.0",
+        "status": "ok",
+        "serverId": identity.server_id,
+        "name": identity.name,
+        "platform": identity.platform,
+        "version": identity.version,
+        "port": config.server.port,
+        "allowLan": identity.allow_lan,
+        "startedAtMs": identity.started_at_ms,
+        "message": "Waluna Backend is running",
         "server": {
             "host": config.server.host,
             "port": config.server.port
@@ -36,9 +46,31 @@ pub async fn health_check() -> impl IntoResponse {
             "anime_search": true,
             "torrent_downloads": true,
             "hls_streaming": true,
-            "multiple_sources": true
+            "multiple_sources": true,
+            "plugins": cfg!(feature = "plugins")
         }
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerLogsQuery {
+    #[serde(default)]
+    pub since: u64,
+}
+
+pub async fn get_server_logs(Query(query): Query<ServerLogsQuery>) -> impl IntoResponse {
+    let logs = recent_human_logs(query.since);
+    Json(json!({
+        "ok": true,
+        "count": logs.len(),
+        "data": logs
+    }))
+}
+
+pub async fn clear_server_logs() -> impl IntoResponse {
+    clear_human_logs();
+    Json(json!({ "ok": true }))
 }
 
 pub async fn get_api_key_status() -> impl IntoResponse {

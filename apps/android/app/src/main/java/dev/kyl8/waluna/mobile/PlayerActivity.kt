@@ -30,8 +30,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -62,6 +62,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +74,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -102,6 +105,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaMotion
 import dev.kyl8.waluna.mobile.core.design.WalunaTheme
+import dev.kyl8.waluna.mobile.data.local.NativePreferences
+import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
 import dev.kyl8.waluna.mobile.player.NativeEpisode
 import dev.kyl8.waluna.mobile.player.NativePlayerOpenPayload
 import dev.kyl8.waluna.mobile.player.NativeQualityOption
@@ -109,16 +114,20 @@ import dev.kyl8.waluna.mobile.player.PlaybackEngine
 import dev.kyl8.waluna.mobile.player.PlaybackMediaSource
 import dev.kyl8.waluna.mobile.player.PlaybackState
 import dev.kyl8.waluna.mobile.player.PlaybackStats
+import dev.kyl8.waluna.mobile.player.PlayerScrobbleTelemetry
 import dev.kyl8.waluna.mobile.player.PlayerStatsSection
 import dev.kyl8.waluna.mobile.player.PlaybackTrack
 import dev.kyl8.waluna.mobile.player.PlayerLoadState
 import dev.kyl8.waluna.mobile.player.PlayerViewModel
+import dev.kyl8.waluna.mobile.player.ScrobbleState
 import dev.kyl8.waluna.mobile.player.VideoScaleMode
 import dev.kyl8.waluna.mobile.player.formatEpisodeNumber
 import dev.kyl8.waluna.mobile.player.SkipSegment
 import dev.kyl8.waluna.mobile.player.formatPlayerEpisodeSubtitle
 import dev.kyl8.waluna.mobile.player.mergeSkipSegments
 import dev.kyl8.waluna.mobile.player.meaningfulEpisodeTitle
+import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
+import dev.kyl8.waluna.mobile.ui.components.WalunaFpsOverlay
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
 import dev.kyl8.waluna.mobile.ui.components.WalunaImage
@@ -126,6 +135,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -167,19 +177,29 @@ class PlayerActivity : ComponentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         pipReceiverRegistered = true
+        requestHighestRefreshRate()
         enterImmersiveMode()
         setContent {
             WalunaTheme {
-                PlayerRoute(
-                    payload = payload,
-                    inPipMode = inPipMode,
-                    onBindViewModel = { activeViewModel = it },
-                    onPlaybackPlayingChanged = ::updatePlaybackState,
-                    onClose = ::finish,
-                    onPictureInPicture = ::enterPip,
-                    onRotate = ::rotateScreen,
-                    onEpisode = ::selectEpisode,
-                )
+                val preferences: WalunaPreferences = koinInject()
+                val nativePrefs by preferences.state.collectAsStateWithLifecycle(initialValue = NativePreferences())
+                CompositionLocalProvider(LocalWalunaServerUrl provides nativePrefs.serverUrl) {
+                    Box(Modifier.fillMaxSize()) {
+                        PlayerRoute(
+                            payload = payload,
+                            inPipMode = inPipMode,
+                            onBindViewModel = { activeViewModel = it },
+                            onPlaybackPlayingChanged = ::updatePlaybackState,
+                            onClose = ::finish,
+                            onPictureInPicture = ::enterPip,
+                            onRotate = ::rotateScreen,
+                            onEpisode = ::selectEpisode,
+                        )
+                        if (nativePrefs.mobileDebugMode && !inPipMode) {
+                            WalunaFpsOverlay()
+                        }
+                    }
+                }
             }
         }
     }
@@ -224,6 +244,19 @@ class PlayerActivity : ComponentActivity() {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         applyPictureInPictureParams(isPlaying)
+    }
+
+    private fun requestHighestRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+            val modes = activeDisplay?.supportedModes ?: return
+            val best = modes.maxByOrNull { it.refreshRate } ?: return
+            if (best.refreshRate > 61f) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = best.modeId
+                }
+            }
+        }
     }
 
     private fun enterImmersiveMode() {
@@ -303,14 +336,14 @@ class PlayerActivity : ComponentActivity() {
     }
 }
 
-private val PlayerSurface = Color(0xFF05070C)
-private val PlayerPanel = Color(0xFF0E1118)
-private val PlayerPanelSoft = Color(0xFF242934)
-private val PlayerText = Color(0xFFEFF2F7)
-private val PlayerTextSoft = Color(0xFFCFD7E2)
-private val PlayerMuted = Color(0xFF8F99A9)
-private val PlayerAccent = Color(0xFF74C1FF)
-private val PlayerCurrent = Color(0xFF3DDC84)
+private val PlayerSurface = Color(0xFF08080A)
+private val PlayerPanel = Color(0xFF0E0E11)
+private val PlayerPanelSoft = Color(0xFF1C1C20)
+private val PlayerText = Color(0xFFF4F4F5)
+private val PlayerTextSoft = Color(0xFFD4D4D8)
+private val PlayerMuted = Color(0xFF8C8C96)
+private val PlayerAccent = Color(0xFFF4F4F5)
+private val PlayerCurrent = Color(0xFF34D399)
 
 private enum class PlayerSheet { EPISODES, SETTINGS, AUDIO, SUBTITLES, QUALITY }
 
@@ -329,6 +362,9 @@ private fun PlayerRoute(
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
     val remoteSkipSegments by viewModel.remoteSkipSegments.collectAsStateWithLifecycle()
     val activePayload by viewModel.activePayload.collectAsStateWithLifecycle()
+    val scrobbleTelemetry by viewModel.scrobbleTelemetry.collectAsStateWithLifecycle()
+    val scrobbleNotice by viewModel.scrobbleNotice.collectAsStateWithLifecycle()
+    val nativePrefs by viewModel.nativePrefs.collectAsStateWithLifecycle()
     val effectivePayload = activePayload ?: payload
     DisposableEffect(viewModel) {
         onBindViewModel(viewModel)
@@ -359,6 +395,9 @@ private fun PlayerRoute(
             load = load,
             payload = effectivePayload,
             remoteSkipSegments = remoteSkipSegments,
+            scrobbleTelemetry = scrobbleTelemetry,
+            scrobbleNotice = scrobbleNotice,
+            nativePrefs = nativePrefs,
             inPipMode = inPipMode,
             onPlaybackPlayingChanged = onPlaybackPlayingChanged,
             onPrepare = viewModel::prepare,
@@ -366,8 +405,15 @@ private fun PlayerRoute(
             onClose = onClose,
             onPictureInPicture = onPictureInPicture,
             onRotate = onRotate,
-            onEpisode = onEpisode,
+            onEpisode = { idx ->
+                viewModel.persistProgress(force = true)
+                onEpisode(idx)
+            },
             onSelectQuality = viewModel::selectQuality,
+            onForceScrobble = viewModel::forceScrobble,
+            onToggleAutoSkipIntro = { viewModel.setAutoSkipIntro(!nativePrefs.autoSkipIntro) },
+            onToggleAutoSkipOutro = { viewModel.setAutoSkipOutro(!nativePrefs.autoSkipOutro) },
+            onToggleAutoplayNext = { viewModel.setAutoplayNext(!nativePrefs.autoplayNext) },
             onPlayerDispose = { viewModel.persistProgress(force = true) },
         )
     }
@@ -375,8 +421,31 @@ private fun PlayerRoute(
 
 @Composable
 private fun PlayerLoading() {
-    Box(Modifier.fillMaxSize().background(PlayerSurface), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(34.dp), color = PlayerAccent, strokeWidth = 3.dp)
+    Column(
+        Modifier.fillMaxSize().background(PlayerSurface),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.waluna_mascot_sleepy),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(96.dp),
+        )
+        Row(
+            Modifier.padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = PlayerAccent, strokeWidth = 2.dp)
+            Text(
+                "Carregando...",
+                color = PlayerTextSoft,
+                fontFamily = PublicaSansRound,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+            )
+        }
     }
 }
 
@@ -452,6 +521,9 @@ private fun PlayerReady(
     load: PlayerLoadState.Ready,
     payload: NativePlayerOpenPayload,
     remoteSkipSegments: List<SkipSegment>,
+    scrobbleTelemetry: PlayerScrobbleTelemetry,
+    scrobbleNotice: String?,
+    nativePrefs: NativePreferences,
     inPipMode: Boolean,
     onPlaybackPlayingChanged: (Boolean) -> Unit,
     onPrepare: (PlaybackEngine, PlaybackMediaSource) -> Unit,
@@ -461,6 +533,10 @@ private fun PlayerReady(
     onRotate: () -> Unit,
     onEpisode: (Int) -> Unit,
     onSelectQuality: (NativeQualityOption) -> Unit,
+    onForceScrobble: () -> Unit,
+    onToggleAutoSkipIntro: () -> Unit,
+    onToggleAutoSkipOutro: () -> Unit,
+    onToggleAutoplayNext: () -> Unit,
     onPlayerDispose: () -> Unit,
 ) {
     val playback by load.engine.state.collectAsStateWithLifecycle()
@@ -473,9 +549,14 @@ private fun PlayerReady(
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var controlsBarHeightPx by remember { mutableIntStateOf(0) }
-    var scaleFeedback by remember { mutableStateOf<String?>(null) }
+    var hudFeedback by remember { mutableStateOf<String?>(null) }
     var showStats by remember { mutableStateOf(false) }
+    var showScrobble by remember { mutableStateOf(false) }
     var stats by remember(load.engine) { mutableStateOf<PlaybackStats?>(null) }
+    var autoplayCancelled by remember(payload.playbackId) { mutableStateOf(false) }
+    var autoplaySecondsLeft by remember(payload.playbackId) { mutableStateOf<Int?>(null) }
+    val hasNextEpisode = payload.currentEpisodeIndex < payload.episodes.lastIndex
+    val effectiveAutoplay = payload.autoplay && nativePrefs.autoplayNext
     val showChrome = controlsVisible && !locked && !inPipMode
 
     AndroidBackHandler(
@@ -510,9 +591,16 @@ private fun PlayerReady(
     LaunchedEffect(surfaceReady, load.media.uri) {
         if (surfaceReady) onPrepare(load.engine, load.media)
     }
-    LaunchedEffect(playback.ended) {
-        if (playback.ended && payload.autoplay && payload.currentEpisodeIndex < payload.episodes.lastIndex) {
+    LaunchedEffect(playback.ended, effectiveAutoplay, hasNextEpisode, autoplayCancelled) {
+        if (playback.ended && effectiveAutoplay && hasNextEpisode && !autoplayCancelled) {
+            for (sec in 5 downTo 1) {
+                autoplaySecondsLeft = sec
+                delay(1_000)
+            }
+            autoplaySecondsLeft = null
             onEpisode(payload.currentEpisodeIndex + 1)
+        } else {
+            autoplaySecondsLeft = null
         }
     }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -531,10 +619,10 @@ private fun PlayerReady(
             unlockVisible = false
         }
     }
-    LaunchedEffect(scaleFeedback) {
-        if (scaleFeedback != null) {
-            delay(1_200)
-            scaleFeedback = null
+    LaunchedEffect(hudFeedback) {
+        if (hudFeedback != null) {
+            delay(1_400)
+            hudFeedback = null
         }
     }
     LaunchedEffect(showStats, load.engine) {
@@ -546,6 +634,11 @@ private fun PlayerReady(
             stats = withContext(Dispatchers.IO) { load.engine.collectStats() }
             delay(1_000)
         }
+    }
+
+    val mergedSkips = remember(remoteSkipSegments, payload.sourceSkips, playback.skipSegments) {
+        val sourceSkips = payload.sourceSkips.map { it.toSkipSegment() }
+        mergeSkipSegments(remoteSkipSegments.ifEmpty { sourceSkips }, playback.skipSegments)
     }
 
     Box(
@@ -585,13 +678,20 @@ private fun PlayerReady(
                     payload = payload,
                     state = playback,
                     engine = load.engine,
+                    skipSegments = mergedSkips,
+                    scrobbleTelemetry = scrobbleTelemetry,
                     onControlsBarMeasured = { controlsBarHeightPx = it },
                     onScrubbingChanged = { isScrubbing = it },
                     onToggleScale = {
                         val next = playback.videoScaleMode.next()
                         load.engine.setVideoScaleMode(next)
-                        scaleFeedback = "Proporção: ${next.label}"
+                        hudFeedback = "Proporção: ${next.label}"
                     },
+                    onQuickSkip85 = {
+                        load.engine.seekTo(clampSeek(playback.positionMs + 85_000L, playback.durationMs))
+                        hudFeedback = "+85s"
+                    },
+                    onToggleScrobble = { showScrobble = !showScrobble },
                     onClose = onClose,
                     onRotate = onRotate,
                     onEpisodes = { sheet = PlayerSheet.EPISODES },
@@ -620,29 +720,67 @@ private fun PlayerReady(
                 }
             }
             AnimatedVisibility(
-                visible = scaleFeedback != null,
+                visible = showScrobble,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                PlayerScrobbleOverlay(
+                    state = playback,
+                    telemetry = scrobbleTelemetry,
+                    viewportWidthPx = viewportWidthPx,
+                    viewportHeightPx = viewportHeightPx,
+                    onForceScrobble = onForceScrobble,
+                    onDismiss = { showScrobble = false },
+                )
+            }
+            AnimatedVisibility(
+                visible = hudFeedback != null,
                 enter = fadeIn(tween(120)),
                 exit = fadeOut(tween(180)),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
             ) {
                 Text(
-                    scaleFeedback.orEmpty(),
+                    hudFeedback.orEmpty(),
                     color = PlayerText,
                     fontFamily = PublicaSansRound,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black.copy(alpha = .72f))
+                        .background(PlayerPanel.copy(alpha = .86f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+            // Subtle Waluna Scrobble Confirmation Pill (shown once when episode crosses 85% / ends)
+            AnimatedVisibility(
+                visible = scrobbleNotice != null && hudFeedback == null,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 2 },
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
+            ) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(PlayerPanel.copy(alpha = .92f))
+                        .clickable { showScrobble = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(PlayerCurrent))
+                    WalunaGlyph(WalunaIcon.SCROBBLE, Modifier.size(13.dp), PlayerCurrent)
+                    Text(
+                        scrobbleNotice.orEmpty(),
+                        color = PlayerText,
+                        fontFamily = PublicaSansRound,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
             // Floating Skip Intro/Outro & Next Episode pills (glides smoothly above bottom progress bar)
             var dismissedSkipKey by remember(payload.playbackId) { mutableStateOf<String?>(null) }
-            val mergedSkips = remember(remoteSkipSegments, payload.sourceSkips, playback.skipSegments) {
-                val sourceSkips = payload.sourceSkips.map { it.toSkipSegment() }
-                mergeSkipSegments(remoteSkipSegments.ifEmpty { sourceSkips }, playback.skipSegments)
-            }
             val currentChapterSkip = remember(mergedSkips, playback.positionMs) {
                 mergedSkips.firstOrNull { playback.positionMs in it.startMs until (it.endMs - 1_500L) }
             }
@@ -650,11 +788,27 @@ private fun PlayerReady(
             LaunchedEffect(currentChapterSkip) {
                 if (currentChapterSkip == null) dismissedSkipKey = null
             }
+            // Auto-Skip Intro / Outro matching Desktop playback preferences
+            LaunchedEffect(activeSkip, nativePrefs.autoSkipIntro, nativePrefs.autoSkipOutro) {
+                val skip = activeSkip ?: return@LaunchedEffect
+                val shouldAuto = (skip.kind.equals("op", true) && nativePrefs.autoSkipIntro) ||
+                    (skip.kind.equals("ed", true) && nativePrefs.autoSkipOutro)
+                if (shouldAuto) {
+                    dismissedSkipKey = "${skip.kind}:${skip.startMs}"
+                    load.engine.seekTo(skip.endMs + 500L)
+                    hudFeedback = if (skip.kind.equals("ed", true)) "Encerramento pulado" else "Abertura pulada"
+                }
+            }
             val showNextEpisode = activeSkip == null &&
-                playback.prepared &&
-                playback.durationMs > 90_000L &&
-                (playback.durationMs - playback.positionMs) in 1_000L..45_000L &&
-                payload.currentEpisodeIndex < payload.episodes.lastIndex
+                hasNextEpisode &&
+                (
+                    autoplaySecondsLeft != null ||
+                        (
+                            playback.prepared &&
+                                playback.durationMs > 90_000L &&
+                                (playback.durationMs - playback.positionMs) in 1_000L..45_000L
+                            )
+                    )
             val actionBottomPadding by animateDpAsState(
                 targetValue = if (showChrome) 118.dp else 28.dp,
                 animationSpec = WalunaMotion.snappySpring(),
@@ -703,23 +857,76 @@ private fun PlayerReady(
                     .align(Alignment.BottomEnd)
                     .padding(end = 22.dp, bottom = actionBottomPadding),
             ) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(PlayerText)
-                        .clickable { onEpisode(payload.currentEpisodeIndex + 1) }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Próximo episódio",
-                        color = PlayerSurface,
-                        fontFamily = PublicaSansRound,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                    )
-                    WalunaGlyph(WalunaIcon.FORWARD, Modifier.size(13.dp), PlayerSurface)
+                val countdown = autoplaySecondsLeft
+                if (countdown != null) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(PlayerPanel.copy(alpha = 0.94f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "Próximo ep. em ${countdown}s",
+                            color = PlayerText,
+                            fontFamily = PublicaSansRound,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                        )
+                        Text(
+                            "Cancelar",
+                            color = PlayerMuted,
+                            fontFamily = PublicaSansRound,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PlayerPanelSoft)
+                                .clickable {
+                                    autoplayCancelled = true
+                                    autoplaySecondsLeft = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PlayerText)
+                                .clickable { onEpisode(payload.currentEpisodeIndex + 1) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                "Assistir",
+                                color = PlayerSurface,
+                                fontFamily = PublicaSansRound,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                            )
+                            WalunaGlyph(WalunaIcon.FORWARD, Modifier.size(11.dp), PlayerSurface)
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(PlayerText)
+                            .clickable { onEpisode(payload.currentEpisodeIndex + 1) }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "Próximo episódio",
+                            color = PlayerSurface,
+                            fontFamily = PublicaSansRound,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        WalunaGlyph(WalunaIcon.FORWARD, Modifier.size(13.dp), PlayerSurface)
+                    }
                 }
             }
             AnimatedVisibility(
@@ -765,6 +972,7 @@ private fun PlayerReady(
             PlayerEpisodePanel(
                 visible = sheet == PlayerSheet.EPISODES,
                 payload = payload,
+                watchedCount = scrobbleTelemetry.libraryProgress ?: 0,
                 onDismiss = { sheet = null },
                 onEpisode = onEpisode,
             )
@@ -774,7 +982,14 @@ private fun PlayerReady(
                 state = playback,
                 engine = load.engine,
                 showStats = showStats,
+                showScrobble = showScrobble,
+                scrobbleTelemetry = scrobbleTelemetry,
+                nativePrefs = nativePrefs,
                 onToggleStats = { showStats = !showStats },
+                onToggleScrobble = { showScrobble = !showScrobble },
+                onToggleAutoSkipIntro = onToggleAutoSkipIntro,
+                onToggleAutoSkipOutro = onToggleAutoSkipOutro,
+                onToggleAutoplayNext = onToggleAutoplayNext,
                 onSelectQuality = onSelectQuality,
                 onDismiss = { sheet = null },
                 onOpen = { sheet = it },
@@ -1090,9 +1305,13 @@ private fun PlayerChrome(
     payload: NativePlayerOpenPayload,
     state: PlaybackState,
     engine: PlaybackEngine,
+    skipSegments: List<SkipSegment>,
+    scrobbleTelemetry: PlayerScrobbleTelemetry,
     onControlsBarMeasured: (Int) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
     onToggleScale: () -> Unit,
+    onQuickSkip85: () -> Unit,
+    onToggleScrobble: () -> Unit,
     onClose: () -> Unit,
     onRotate: () -> Unit,
     onEpisodes: () -> Unit,
@@ -1149,8 +1368,7 @@ private fun PlayerChrome(
             PlayerRoundButton(WalunaIcon.FORWARD, "Avançar 10 segundos", { engine.seekTo(clampSeek(state.positionMs + 10_000, state.durationMs)) }, Modifier.size(54.dp))
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 120.dp)) {
-            Text("VOCÊ ESTÁ ASSISTINDO", color = PlayerMuted, fontFamily = PublicaSansRound, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.2.sp)
-            Text(payload.title, color = PlayerText, fontFamily = PublicaSansRound, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+            Text(payload.title, color = PlayerText, fontFamily = PublicaSansRound, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 episodeSubtitle,
                 color = PlayerTextSoft,
@@ -1176,6 +1394,7 @@ private fun PlayerChrome(
                     position = shownPosition,
                     buffered = state.bufferedPositionMs,
                     duration = state.durationMs,
+                    skipSegments = skipSegments,
                     onScrub = { target ->
                         scrubMs = target
                         onScrubbingChanged(target != null)
@@ -1190,11 +1409,34 @@ private fun PlayerChrome(
             }
             Row(Modifier.fillMaxWidth().height(46.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlayerChip(WalunaIcon.FIT, state.videoScaleMode.label, onToggleScale)
+                Spacer(Modifier.width(6.dp))
+                PlayerChip(WalunaIcon.FORWARD, "+85s", onQuickSkip85)
                 if (engine.capabilities.pictureInPicture) {
                     Spacer(Modifier.width(6.dp))
                     PlayerRoundButton(WalunaIcon.PIP, "Picture-in-picture", onPip, Modifier.size(42.dp))
                 }
                 Spacer(Modifier.weight(1f))
+                // Scrobble live indicator button (matching Desktop MpvPlayer bookmark-check)
+                if (scrobbleTelemetry.state != ScrobbleState.UNAVAILABLE) {
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onToggleScrobble,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WalunaGlyph(
+                            WalunaIcon.SCROBBLE,
+                            Modifier.size(20.dp),
+                            if (scrobbleTelemetry.state == ScrobbleState.SCROBBLED) PlayerCurrent else PlayerText,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 PlayerRoundButton(WalunaIcon.SETTINGS, "Opções", onSettings, Modifier.size(42.dp))
             }
         }
@@ -1206,6 +1448,7 @@ private fun PlayerTimeline(
     position: Long,
     buffered: Long,
     duration: Long,
+    skipSegments: List<SkipSegment>,
     onScrub: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier,
@@ -1256,9 +1499,20 @@ private fun PlayerTimeline(
             },
     ) {
         val y = size.height / 2f
-        drawLine(Color.White.copy(alpha = .28f), Offset(0f, y), Offset(size.width, y), 4.dp.toPx(), StrokeCap.Round)
-        drawLine(Color.White.copy(alpha = .38f), Offset(0f, y), Offset(size.width * bufferedProgress.coerceIn(0f, 1f), y), 4.dp.toPx(), StrokeCap.Round)
-        drawLine(PlayerAccent, Offset(0f, y), Offset(size.width * progress.coerceIn(0f, 1f), y), 4.dp.toPx(), StrokeCap.Round)
+        val stroke = 4.dp.toPx()
+        drawLine(Color.White.copy(alpha = .24f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+        drawLine(Color.White.copy(alpha = .36f), Offset(0f, y), Offset(size.width * bufferedProgress.coerceIn(0f, 1f), y), stroke, StrokeCap.Round)
+        if (duration > 0L && skipSegments.isNotEmpty()) {
+            skipSegments.forEach { seg ->
+                val startX = size.width * (seg.startMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                val endX = size.width * (seg.endMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                if (endX > startX) {
+                    val segColor = if (seg.kind.equals("ed", true)) Color(0xFFFBBF24).copy(alpha = .75f) else PlayerCurrent.copy(alpha = .78f)
+                    drawLine(segColor, Offset(startX, y), Offset(endX, y), stroke, StrokeCap.Butt)
+                }
+            }
+        }
+        drawLine(PlayerAccent, Offset(0f, y), Offset(size.width * progress.coerceIn(0f, 1f), y), stroke, StrokeCap.Round)
         drawCircle(PlayerText, 7.dp.toPx(), Offset(size.width * progress.coerceIn(0f, 1f), y))
     }
 }
@@ -1270,7 +1524,14 @@ private fun PlayerBottomSheet(
     state: PlaybackState,
     engine: PlaybackEngine,
     showStats: Boolean,
+    showScrobble: Boolean,
+    scrobbleTelemetry: PlayerScrobbleTelemetry,
+    nativePrefs: NativePreferences,
     onToggleStats: () -> Unit,
+    onToggleScrobble: () -> Unit,
+    onToggleAutoSkipIntro: () -> Unit,
+    onToggleAutoSkipOutro: () -> Unit,
+    onToggleAutoplayNext: () -> Unit,
     onSelectQuality: (NativeQualityOption) -> Unit,
     onDismiss: () -> Unit,
     onOpen: (PlayerSheet) -> Unit,
@@ -1286,7 +1547,7 @@ private fun PlayerBottomSheet(
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Column(
-                Modifier.fillMaxWidth().fillMaxHeight(.72f).background(PlayerPanel, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).clickable(
+                Modifier.fillMaxWidth().fillMaxHeight(.74f).background(PlayerPanel, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).clickable(
                     interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {},
                 ).padding(top = 18.dp),
             ) {
@@ -1296,7 +1557,22 @@ private fun PlayerBottomSheet(
                     PlayerRoundButton(WalunaIcon.CLOSE, "Fechar", onDismiss, Modifier.size(40.dp))
                 }
                 when (sheet) {
-                    PlayerSheet.SETTINGS -> SettingsSheet(payload, state, engine, showStats, onToggleStats, onOpen, onDismiss)
+                    PlayerSheet.SETTINGS -> SettingsSheet(
+                        payload = payload,
+                        state = state,
+                        engine = engine,
+                        showStats = showStats,
+                        showScrobble = showScrobble,
+                        scrobbleTelemetry = scrobbleTelemetry,
+                        nativePrefs = nativePrefs,
+                        onToggleStats = onToggleStats,
+                        onToggleScrobble = onToggleScrobble,
+                        onToggleAutoSkipIntro = onToggleAutoSkipIntro,
+                        onToggleAutoSkipOutro = onToggleAutoSkipOutro,
+                        onToggleAutoplayNext = onToggleAutoplayNext,
+                        onOpen = onOpen,
+                        onDismiss = onDismiss,
+                    )
                     PlayerSheet.AUDIO -> TrackSheet(state.audioTracks, state.selectedAudioTrack) { engine.selectAudioTrack(it); onDismiss() }
                     PlayerSheet.SUBTITLES -> SubtitleSheet(state, engine, onDismiss)
                     PlayerSheet.QUALITY -> QualitySheet(payload, state, engine, onSelectQuality, onDismiss)
@@ -1311,6 +1587,7 @@ private fun PlayerBottomSheet(
 private fun PlayerEpisodePanel(
     visible: Boolean,
     payload: NativePlayerOpenPayload,
+    watchedCount: Int,
     onDismiss: () -> Unit,
     onEpisode: (Int) -> Unit,
 ) {
@@ -1368,9 +1645,11 @@ private fun PlayerEpisodePanel(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         itemsIndexed(payload.episodes, key = { index, episode -> "$index:${episode.id}" }) { index, episode ->
+                            val epNum = episode.number.roundToInt()
                             PlayerEpisodeCard(
                                 episode = episode,
                                 selected = index == payload.currentEpisodeIndex,
+                                watched = watchedCount > 0 && epNum in 1..watchedCount,
                                 onClick = { onEpisode(index) },
                             )
                         }
@@ -1385,6 +1664,7 @@ private fun PlayerEpisodePanel(
 private fun PlayerEpisodeCard(
     episode: NativeEpisode,
     selected: Boolean,
+    watched: Boolean,
     onClick: () -> Unit,
 ) {
     val number = episode.numberDisplay?.takeIf(String::isNotBlank) ?: formatEpisodeNumber(episode.number)
@@ -1457,11 +1737,11 @@ private fun PlayerEpisodeCard(
                 )
             }
         }
-        if (selected) {
+        if (selected || watched) {
             WalunaGlyph(
                 WalunaIcon.CHECK,
                 Modifier.align(Alignment.TopEnd).padding(10.dp).size(13.dp),
-                PlayerCurrent,
+                if (selected) PlayerCurrent else PlayerTextSoft.copy(alpha = 0.6f),
             )
         }
     }
@@ -1474,7 +1754,14 @@ private fun SettingsSheet(
     state: PlaybackState,
     engine: PlaybackEngine,
     showStats: Boolean,
+    showScrobble: Boolean,
+    scrobbleTelemetry: PlayerScrobbleTelemetry,
+    nativePrefs: NativePreferences,
     onToggleStats: () -> Unit,
+    onToggleScrobble: () -> Unit,
+    onToggleAutoSkipIntro: () -> Unit,
+    onToggleAutoSkipOutro: () -> Unit,
+    onToggleAutoplayNext: () -> Unit,
     onOpen: (PlayerSheet) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1484,6 +1771,16 @@ private fun SettingsSheet(
             ?: "Automático"
     } else {
         selectedTrackLabel(state.videoTracks, state.selectedVideoTrack)
+    }
+    val scrobbleSubtitle = when (scrobbleTelemetry.state) {
+        ScrobbleState.SCROBBLED -> "Concluído · Ep. ${scrobbleTelemetry.episodeNumber}"
+        ScrobbleState.SAVING -> "Salvando..."
+        ScrobbleState.UNAVAILABLE -> "Indisponível"
+        ScrobbleState.ERROR -> "Erro ao salvar"
+        ScrobbleState.MONITORING -> {
+            val pct = if (state.durationMs > 0L) ((state.positionMs * 100L) / state.durationMs).coerceIn(0L, 100L) else 0L
+            "Monitorando · $pct%"
+        }
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -1495,6 +1792,15 @@ private fun SettingsSheet(
         if (engine.capabilities.audioTracks) SettingRow("Áudio", selectedTrackLabel(state.audioTracks, state.selectedAudioTrack), { onOpen(PlayerSheet.AUDIO) })
         if (engine.capabilities.subtitles) SettingRow("Legendas", selectedTrackLabel(state.subtitleTracks, state.selectedSubtitleTrack, "Desativadas"), { onOpen(PlayerSheet.SUBTITLES) })
         SettingRow(
+            title = "Monitor de scrobbling",
+            subtitle = if (showScrobble) "Visível na tela · $scrobbleSubtitle" else scrobbleSubtitle,
+            onClick = {
+                onToggleScrobble()
+                onDismiss()
+            },
+            selected = showScrobble,
+        )
+        SettingRow(
             title = "Estatísticas de vídeo",
             subtitle = if (showStats) "Visível na tela" else "Oculta",
             onClick = {
@@ -1502,6 +1808,25 @@ private fun SettingsSheet(
                 onDismiss()
             },
             selected = showStats,
+        )
+        Text("Automação", color = PlayerMuted, fontFamily = PublicaSansRound, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        SettingRow(
+            title = "Pular abertura automaticamente",
+            subtitle = if (nativePrefs.autoSkipIntro) "Ativado" else "Desativado",
+            onClick = onToggleAutoSkipIntro,
+            selected = nativePrefs.autoSkipIntro,
+        )
+        SettingRow(
+            title = "Pular encerramento automaticamente",
+            subtitle = if (nativePrefs.autoSkipOutro) "Ativado" else "Desativado",
+            onClick = onToggleAutoSkipOutro,
+            selected = nativePrefs.autoSkipOutro,
+        )
+        SettingRow(
+            title = "Próximo episódio automático",
+            subtitle = if (nativePrefs.autoplayNext) "Ativado (contagem de 5s)" else "Desativado",
+            onClick = onToggleAutoplayNext,
+            selected = nativePrefs.autoplayNext,
         )
         if (engine.capabilities.playbackSpeed) {
             Text("Velocidade", color = PlayerMuted, fontFamily = PublicaSansRound, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
@@ -1523,6 +1848,225 @@ private fun SettingsSheet(
             }
         }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun PlayerScrobbleOverlay(
+    state: PlaybackState,
+    telemetry: PlayerScrobbleTelemetry,
+    viewportWidthPx: Int,
+    viewportHeightPx: Int,
+    onForceScrobble: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val marginPx = with(density) { 12.dp.toPx() }
+    val minWidthPx = with(density) { 264.dp.toPx() }
+    val minHeightPx = with(density) { 210.dp.toPx() }
+    val maxWidthPx = (viewportWidthPx - marginPx * 2f).coerceAtLeast(minWidthPx)
+    val maxHeightPx = (viewportHeightPx - marginPx * 2f).coerceAtLeast(minHeightPx)
+    val defaultWidthPx = with(density) { 336.dp.toPx() }.coerceIn(minWidthPx, maxWidthPx)
+    val defaultHeightPx = with(density) { 268.dp.toPx() }.coerceIn(minHeightPx, maxHeightPx)
+
+    var widthPx by remember { mutableFloatStateOf(defaultWidthPx) }
+    var heightPx by remember { mutableFloatStateOf(defaultHeightPx) }
+    var offsetX by remember { mutableFloatStateOf(marginPx) }
+    var offsetY by remember { mutableFloatStateOf(with(density) { 58.dp.toPx() }) }
+
+    LaunchedEffect(viewportWidthPx, viewportHeightPx) {
+        if (viewportWidthPx > 0 && viewportHeightPx > 0) {
+            widthPx = widthPx.coerceIn(minWidthPx, maxWidthPx)
+            heightPx = heightPx.coerceIn(minHeightPx, maxHeightPx)
+            offsetX = offsetX.coerceIn(0f, (viewportWidthPx - widthPx).coerceAtLeast(0f))
+            offsetY = offsetY.coerceIn(0f, (viewportHeightPx - heightPx).coerceAtLeast(0f))
+        }
+    }
+
+    val durationSec = state.durationMs / 1000.0
+    val percentNow = if (state.durationMs > 0L) {
+        ((state.positionMs.toDouble() / state.durationMs.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+    } else 0
+    val pctTargetSec = if (durationSec > 0.0) durationSec * (telemetry.thresholdPercent / 100.0) else null
+    val remTargetSec = if (durationSec > telemetry.minDurationForRemaining) {
+        (durationSec - telemetry.thresholdRemainingSeconds).coerceAtLeast(0.0)
+    } else null
+    val effectiveTargetSec = when {
+        pctTargetSec != null && remTargetSec != null -> minOf(pctTargetSec, remTargetSec)
+        else -> pctTargetSec ?: remTargetSec
+    }
+    val targetPercent = if (durationSec > 0.0 && effectiveTargetSec != null) {
+        ((effectiveTargetSec / durationSec) * 100.0).roundToInt().coerceIn(0, 100)
+    } else telemetry.thresholdPercent
+
+    val isScrobbled = telemetry.state == ScrobbleState.SCROBBLED
+    val isSaving = telemetry.state == ScrobbleState.SAVING
+    val isUnavailable = telemetry.state == ScrobbleState.UNAVAILABLE
+    val isError = telemetry.state == ScrobbleState.ERROR
+    val barFill = if (isScrobbled) 1f else (percentNow / 100f).coerceIn(0f, 1f)
+
+    val statusLabel = when (telemetry.state) {
+        ScrobbleState.SCROBBLED -> "Scrobble concluído"
+        ScrobbleState.SAVING -> "Salvando..."
+        ScrobbleState.UNAVAILABLE -> "Indisponível"
+        ScrobbleState.ERROR -> "Erro ao salvar"
+        ScrobbleState.MONITORING -> if (state.isPlaying) "Monitorando" else "Monitorando (pausado)"
+    }
+    val epLabel = telemetry.totalEpisodes?.takeIf { it > 0 }?.let {
+        "Ep. ${telemetry.episodeNumber} / $it"
+    } ?: "Ep. ${telemetry.episodeNumber}"
+    val triggerLabel = if (isUnavailable) {
+        "—"
+    } else {
+        val targetText = effectiveTargetSec?.let {
+            "$targetPercent% (${formatTime((it * 1000.0).toLong())})"
+        } ?: "${telemetry.thresholdPercent}% ou <2m"
+        if (isScrobbled) "Atingido · alvo $targetText" else "$percentNow% · dispara em $targetText"
+    }
+    val lastSyncLabel = telemetry.lastSavedPositionMs?.let { pos ->
+        formatTime(pos)
+    } ?: "Aguardando reprodução"
+    val libraryStatusPt = when (telemetry.libraryStatus?.lowercase()) {
+        "watching" -> "Assistindo"
+        "completed" -> "Completo"
+        "planned", "planning" -> "Planejado"
+        "paused" -> "Pausado"
+        "dropped" -> "Dropado"
+        else -> null
+    }
+    val watchedText = telemetry.libraryProgress?.let { p ->
+        telemetry.totalEpisodes?.takeIf { it > 0 }?.let { "$p/$it vistos" } ?: "$p vistos"
+    }
+    val librarySummary = listOfNotNull(libraryStatusPt, watchedText).joinToString(" · ").ifBlank { "—" }
+
+    val widthDp = with(density) { widthPx.toDp() }
+    val heightDp = with(density) { heightPx.toDp() }
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .width(widthDp)
+                .height(heightDp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(PlayerPanel.copy(alpha = .94f)),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.White.copy(alpha = .04f))
+                        .pointerInput(viewportWidthPx, viewportHeightPx) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val maxX = (viewportWidthPx - widthPx).coerceAtLeast(0f)
+                                val maxY = (viewportHeightPx - heightPx).coerceAtLeast(0f)
+                                offsetX = (offsetX + dragAmount.x).coerceIn(0f, maxX)
+                                offsetY = (offsetY + dragAmount.y).coerceIn(0f, maxY)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isUnavailable -> PlayerMuted
+                                    isError -> Color(0xFFEF4444)
+                                    else -> PlayerCurrent
+                                },
+                            ),
+                    )
+                    Text(
+                        "Scrobbling",
+                        color = PlayerText,
+                        fontFamily = PublicaSansRound,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WalunaGlyph(WalunaIcon.CLOSE, Modifier.size(12.dp), PlayerTextSoft)
+                    }
+                }
+
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    // Progress bar with 85% trigger marker (matching Desktop MpvScrobbleOverlay)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.12f)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(barFill)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isScrobbled) PlayerCurrent else PlayerText),
+                        )
+                        Canvas(Modifier.fillMaxSize()) {
+                            val markerX = size.width * (targetPercent / 100f).coerceIn(0f, 1f)
+                            drawLine(
+                                PlayerCurrent.copy(alpha = 0.9f),
+                                Offset(markerX, 0f),
+                                Offset(markerX, size.height),
+                                2.dp.toPx(),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    StatsLine("Estado", statusLabel)
+                    StatsLine("Episódio", epLabel)
+                    StatsLine("Gatilho", triggerLabel)
+                    StatsLine("Último sync", lastSyncLabel)
+                    StatsLine("Biblioteca local", librarySummary)
+                    telemetry.lastError?.let { StatsLine("Erro", it) }
+                    telemetry.reason?.let { StatsLine("Detalhe", it) }
+                }
+
+                if (!isUnavailable) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isScrobbled) PlayerPanelSoft else PlayerText)
+                            .clickable(enabled = !isSaving, onClick = onForceScrobble),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            when {
+                                isSaving -> "Salvando..."
+                                isScrobbled -> "Forçar scrobble novamente"
+                                else -> "Marcar episódio como visto"
+                            },
+                            color = if (isScrobbled) PlayerTextSoft else PlayerSurface,
+                            fontFamily = PublicaSansRound,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1567,8 +2111,7 @@ private fun PlayerStatsOverlay(
                 .width(widthDp)
                 .height(heightDp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0A0C12).copy(alpha = .90f))
-                .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(14.dp)),
+                .background(PlayerPanel.copy(alpha = .94f)),
         ) {
             Column(Modifier.fillMaxSize()) {
                 // Draggable header bar

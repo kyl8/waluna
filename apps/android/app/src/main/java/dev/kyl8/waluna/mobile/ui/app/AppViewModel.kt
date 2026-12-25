@@ -130,19 +130,38 @@ class AppViewModel(
     }
 
     private suspend fun discoverAndConnect(initial: Boolean, silent: Boolean = false) {
-        val saved = preferences.state.first().serverUrl
+        val prefs = preferences.state.first()
+        val saved = prefs.serverUrl
         if (initial) {
             _state.value = AppState.Discovering
         } else if (!silent) {
             _state.value = AppState.ServerOffline(retrying = true, lastAddress = saved)
         }
 
-        val foundUrl = discovery.discover(saved)
+        val allSaved = buildSet {
+            addAll(prefs.savedServerUrls)
+            if (saved.isNotBlank()) add(saved)
+        }
+        val discovered = discovery.discoverAll(savedUrls = allSaved)
+        val best = dev.kyl8.waluna.mobile.core.network.ServerSelectionPolicy.chooseBest(
+            candidates = discovered,
+            mode = prefs.serverSelectionMode,
+            preferredUrl = saved,
+        )
+        val foundUrl = best?.url ?: discovery.discover(saved, mode = prefs.serverSelectionMode, savedUrls = allSaved)
         if (foundUrl == null) {
             if (_state.value is AppState.Discovering || _state.value is AppState.ServerOffline) {
                 _state.value = AppState.ServerOffline(retrying = false, lastAddress = saved)
             }
             return
+        }
+        if (best != null) {
+            preferences.setActiveServerMeta(
+                url = best.url,
+                name = best.name,
+                origin = best.origin.shortLabel,
+                pingMs = best.pingMs?.toInt(),
+            )
         }
         bootstrap(foundUrl)
     }
@@ -158,7 +177,13 @@ class AppViewModel(
             settingsStore.clearSession()
             externalStore.clear()
             val target = validateOrProbeManual(parsed, allowHostProbe)
-            preferences.setServer(target)
+            val health = discovery.probeHealth(target, saved = true)
+            preferences.setActiveServerMeta(
+                url = target,
+                name = health.name,
+                origin = health.origin.shortLabel,
+                pingMs = health.pingMs?.toInt(),
+            )
             coroutineScope {
                 val profiles = async { repository.profiles() }
                 val avatars = async { runCatching { repository.profileAvatars().data }.getOrDefault(emptyList()) }

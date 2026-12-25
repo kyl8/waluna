@@ -61,6 +61,45 @@ function resetNativeMpvViewport() {
 		.catch(() => {});
 }
 
+function exitNativeFullscreenIfActive() {
+	if (typeof document === "undefined") return;
+	const wasFullscreen =
+		document.documentElement.dataset.walunaNativeFullscreen === "true";
+	if (wasFullscreen) {
+		delete document.documentElement.dataset.walunaNativeFullscreen;
+		window.dispatchEvent(new Event("waluna:fullscreen-change"));
+	}
+	if (!isTauriDesktop()) return;
+	if (!wasFullscreen) {
+		void import("@tauri-apps/api/window")
+			.then(async ({ getCurrentWindow }) => {
+				if (await getCurrentWindow().isFullscreen()) {
+					const { invoke } = await import("@tauri-apps/api/core");
+					await invoke("waluna_window_set_fullscreen", { enabled: false });
+				}
+			})
+			.catch(() => {});
+		return;
+	}
+	void import("@tauri-apps/api/core")
+		.then(({ invoke }) =>
+			invoke("waluna_window_set_fullscreen", { enabled: false }),
+		)
+		.catch(async () => {
+			const { getCurrentWindow } = await import("@tauri-apps/api/window");
+			await getCurrentWindow().setFullscreen(false);
+		});
+}
+
+function setMiniModeAttr(enabled: boolean) {
+	if (typeof document === "undefined") return;
+	if (enabled) {
+		document.documentElement.setAttribute("data-waluna-mpv-mini", "true");
+	} else {
+		document.documentElement.removeAttribute("data-waluna-mpv-mini");
+	}
+}
+
 export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 	const navigate = useNavigate();
 	const pathname = useRouterState({
@@ -74,12 +113,14 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 	const sessionRef = useRef<ActiveWatchSession | null>(session);
 	sessionRef.current = session;
 	const modeBeforePipRef = useRef<"full" | "mini">("full");
+	const exitingToMiniRef = useRef(false);
 	const lastNonWatchPathRef = useRef<string>("/");
 	const prevPathnameRef = useRef<string>(pathname);
 
 	useEffect(() => {
 		if (!pathname.startsWith("/watch/")) {
 			lastNonWatchPathRef.current = pathname || "/";
+			exitingToMiniRef.current = false;
 			setIsClosing(false);
 		}
 	}, [pathname]);
@@ -103,10 +144,14 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 
 	const activateWatchRoute = useCallback(
 		(routeId: string, search: WatchSearch) => {
+			if (exitingToMiniRef.current) {
+				return;
+			}
 			setIsClosing(false);
 			if (modeRef.current === "pip") {
 				setNativeWindowPip(false);
 			}
+			setMiniModeAttr(false);
 			resetNativeMpvViewport();
 			modeRef.current = "full";
 			setMode("full");
@@ -134,9 +179,14 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 		if (modeRef.current === "pip") {
 			setNativeWindowPip(false);
 		}
+		exitNativeFullscreenIfActive();
+		exitingToMiniRef.current = true;
+		setMiniModeAttr(true);
 		modeRef.current = "mini";
 		setMode("mini");
-		if (pathname.startsWith("/watch/")) {
+		const currentPath =
+			typeof window !== "undefined" ? window.location.pathname : pathname;
+		if (currentPath.startsWith("/watch/") || pathname.startsWith("/watch/")) {
 			const infoId =
 				active.search.animeId ||
 				(active.search.type !== "torrent" ? active.routeId : "");
@@ -148,7 +198,10 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 					replace: true,
 				});
 			} else {
-				void navigate({ to: (lastNonWatchPathRef.current || "/") as never });
+				void navigate({
+					to: (lastNonWatchPathRef.current || "/") as never,
+					replace: true,
+				});
 			}
 		}
 	}, [navigate, pathname]);
@@ -156,9 +209,11 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 	const expandToFull = useCallback(() => {
 		const active = sessionRef.current;
 		if (!active) return;
+		exitingToMiniRef.current = false;
 		if (modeRef.current === "pip") {
 			setNativeWindowPip(false);
 		}
+		setMiniModeAttr(false);
 		resetNativeMpvViewport();
 		modeRef.current = "full";
 		setMode("full");
@@ -205,12 +260,18 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 	const closeSession = useCallback(
 		(options?: { navigateAway?: boolean }) => {
 			const active = sessionRef.current;
-			const shouldNavigateAway =
-				options?.navigateAway !== false && pathname.startsWith("/watch/");
-			if (pathname.startsWith("/watch/")) {
+			exitingToMiniRef.current = false;
+			const currentPath =
+				typeof window !== "undefined" ? window.location.pathname : pathname;
+			const onWatch =
+				currentPath.startsWith("/watch/") || pathname.startsWith("/watch/");
+			const shouldNavigateAway = options?.navigateAway !== false && onWatch;
+			if (onWatch) {
 				setIsClosing(true);
 			}
+			exitNativeFullscreenIfActive();
 			setNativeWindowPip(false);
+			setMiniModeAttr(false);
 			resetNativeMpvViewport();
 			modeRef.current = "full";
 			setMode("full");

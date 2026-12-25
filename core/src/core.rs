@@ -207,6 +207,20 @@ impl CoreRuntimePaths {
             sources_dir: None,
         }
     }
+
+    pub fn mobile(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        let sources_dir = data_dir.join("sources");
+        Self {
+            database_path: data_dir.join("waluna.db"),
+            plugins_dir: data_dir.join("plugins"),
+            plugin_storage_dir: data_dir.join("plugin-storage"),
+            plugin_log_dir: cache_dir.join("logs").join("plugins"),
+            bundled_plugins_dir: None,
+            data_dir,
+            cache_dir,
+            sources_dir: Some(sources_dir),
+        }
+    }
 }
 
 impl CoreOptions {
@@ -232,6 +246,27 @@ impl CoreOptions {
             config,
             paths,
             desktop: true,
+            allow_port_fallback: true,
+            browser_inspector: None,
+        }
+    }
+
+    pub fn mobile(mut config: AppConfig, paths: CoreRuntimePaths, allow_lan: bool) -> Self {
+        config.server.host = if allow_lan {
+            "0.0.0.0".to_string()
+        } else {
+            "127.0.0.1".to_string()
+        };
+        config.cache.base_dir = paths.cache_dir.to_string_lossy().to_string();
+        config.cache.downloads_dir = paths
+            .cache_dir
+            .join("downloads")
+            .to_string_lossy()
+            .to_string();
+        Self {
+            config,
+            paths,
+            desktop: false,
             allow_port_fallback: true,
             browser_inspector: None,
         }
@@ -293,8 +328,23 @@ pub async fn serve_integrated_http(mut options: CoreOptions) -> anyhow::Result<(
     std::env::set_var("WALUNA_API_URL", &api_url);
     options.config.server.host = addr.ip().to_string();
     options.config.server.port = addr.port();
+    let allow_lan = addr.ip().is_unspecified();
+    crate::server_identity::init_server_identity(
+        &options.paths.data_dir,
+        options.desktop,
+        addr.port(),
+        allow_lan,
+    );
+    crate::human_logs::emit_human_log(
+        crate::human_logs::HumanLogTag::OK,
+        format!("Servidor iniciado na porta {}", addr.port()),
+    );
     let app = build_router(initialize_core(options).await?).await;
-    let _discovery_handle = spawn_lan_discovery_responder(addr.port());
+    let _discovery_handle = if allow_lan {
+        spawn_lan_discovery_responder(addr.port())
+    } else {
+        None
+    };
     info!("Waluna core HTTP running at http://{}/", addr);
     axum::serve(
         listener,
@@ -319,13 +369,28 @@ pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<C
     std::env::set_var("WALUNA_API_URL", &api_url);
     options.config.server.host = addr.ip().to_string();
     options.config.server.port = addr.port();
+    let allow_lan = addr.ip().is_unspecified();
+    crate::server_identity::init_server_identity(
+        &options.paths.data_dir,
+        options.desktop,
+        addr.port(),
+        allow_lan,
+    );
+    crate::human_logs::emit_human_log(
+        crate::human_logs::HumanLogTag::OK,
+        format!("Servidor iniciado na porta {}", addr.port()),
+    );
     let core_state = initialize_core(options).await?;
     let plugin_ui_registry = core_state.plugin_ui_registry.clone();
     let app = build_router(core_state).await;
     let native_api = NativeApiRouter {
         router: app.clone(),
     };
-    let _discovery_handle = spawn_lan_discovery_responder(addr.port());
+    let _discovery_handle = if allow_lan {
+        spawn_lan_discovery_responder(addr.port())
+    } else {
+        None
+    };
     tokio::spawn(async move {
         if let Err(err) = axum::serve(
             listener,
@@ -345,6 +410,63 @@ pub async fn spawn_integrated_http(mut options: CoreOptions) -> anyhow::Result<C
         native_api,
         plugin_ui_registry,
     })
+}
+
+pub async fn spawn_mobile_http(
+    mut options: CoreOptions,
+    shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+) -> anyhow::Result<SocketAddr> {
+    let listener = bind_listener(&options).await?;
+    let addr = listener.local_addr()?;
+    let api_url = local_connect_url(addr);
+    std::env::set_var("WALUNA_API_URL", &api_url);
+    options.config.server.host = addr.ip().to_string();
+    options.config.server.port = addr.port();
+    let allow_lan = addr.ip().is_unspecified();
+    crate::server_identity::init_server_identity(
+        &options.paths.data_dir,
+        false,
+        addr.port(),
+        allow_lan,
+    );
+    let core_state = initialize_core(options).await?;
+    let app = build_router(core_state).await;
+    let discovery_handle = if allow_lan {
+        spawn_lan_discovery_responder(addr.port())
+    } else {
+        None
+    };
+    crate::human_logs::emit_human_log(
+        crate::human_logs::HumanLogTag::OK,
+        format!("Servidor iniciado na porta {}", addr.port()),
+    );
+    if allow_lan {
+        crate::human_logs::emit_human_log(
+            crate::human_logs::HumanLogTag::NET,
+            "Descoberta na rede local ativada",
+        );
+    }
+    tokio::spawn(async move {
+        let serve_result = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = shutdown_rx.await;
+            if let Some(handle) = discovery_handle {
+                handle.abort();
+            }
+            crate::api::handlers::torrent::shutdown().await;
+        })
+        .await;
+        if let Err(err) = serve_result {
+            crate::human_logs::emit_human_log(
+                crate::human_logs::HumanLogTag::ERR,
+                format!("Erro no servidor HTTP: {err}"),
+            );
+        }
+    });
+    Ok(addr)
 }
 
 fn is_native_control_route(path: &str, _method: &Method) -> bool {
@@ -871,6 +993,10 @@ async fn build_router(state: CoreState) -> Router {
         .merge(torrent_provider_routes)
         .route("/", get(handlers::config::health_check))
         .route("/health", get(handlers::config::health_check))
+        .route(
+            "/server/logs",
+            get(handlers::config::get_server_logs).delete(handlers::config::clear_server_logs),
+        )
         .route("/ws", get(handlers::ws::websocket_handler))
         .route(
             "/native/playback-ticket",
@@ -917,6 +1043,13 @@ async fn build_router(state: CoreState) -> Router {
         .route("/anime/alltime", get(handlers::anime::get_alltime))
         .route("/anime/calendar", get(handlers::anime::get_calendar))
         .route("/anime/genres", get(handlers::anime::get_genres))
+        .route("/anime/character/:id", get(handlers::anime::get_character_detail))
+        .route("/anime/staff/:id", get(handlers::anime::get_staff_detail))
+        .route("/anime/studio/:id", get(handlers::anime::get_studio_detail))
+        .route(
+            "/anime/media-preview/:id",
+            get(handlers::anime::get_anime_preview),
+        )
         .route("/anime/:id", get(handlers::anime::get_anime_detail))
         .route(
             "/anime/:id/recommendations",
@@ -1014,14 +1147,93 @@ fn plugin_settings_defaults(options: &CoreOptions) -> serde_json::Value {
     crate::api::handlers::settings::default_settings()
 }
 
+fn record_connected_client_if_new(ip: IpAddr) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<IpAddr>>> = OnceLock::new();
+    let set = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    let is_new = set.lock().map(|mut g| g.insert(ip)).unwrap_or(false);
+    if is_new {
+        let label = if ip.is_loopback() {
+            "Cliente local conectado (127.0.0.1)".to_string()
+        } else {
+            format!("Cliente conectado ({ip})")
+        };
+        crate::human_logs::emit_human_log(crate::human_logs::HumanLogTag::NET, label);
+    }
+}
+
+fn emit_human_http_log(path: &str, status: u16, duration_ms: u64) {
+    use crate::human_logs::{emit_human_log, HumanLogTag};
+    if path == "/health" || path == "/" || path == "/server/logs" || path.starts_with("/images/") || path.starts_with("/api/images/") {
+        return;
+    }
+    if status >= 500 {
+        emit_human_log(
+            HumanLogTag::ERR,
+            format!("Erro interno em {path} (HTTP {status})"),
+        );
+        return;
+    }
+    if let Some(rest) = path.strip_prefix("/sources/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() >= 2 {
+            let source_id = parts[0];
+            match parts[1] {
+                "search" | "candidates" => {
+                    emit_human_log(
+                        HumanLogTag::SRC,
+                        format!("Busca em {source_id} concluída ({duration_ms}ms)"),
+                    );
+                }
+                "episodes" => {
+                    emit_human_log(
+                        HumanLogTag::SRC,
+                        format!("Episódios de {source_id} carregados ({duration_ms}ms)"),
+                    );
+                }
+                "resolve" | "streams" => {
+                    let tag = if status < 400 { HumanLogTag::SRC } else { HumanLogTag::WARN };
+                    emit_human_log(
+                        tag,
+                        format!("Stream de {source_id} resolvido ({duration_ms}ms)"),
+                    );
+                }
+                "auth" => {
+                    let tag = if status < 400 { HumanLogTag::OK } else { HumanLogTag::WARN };
+                    emit_human_log(
+                        tag,
+                        format!("Autenticação de {source_id} atualizada"),
+                    );
+                }
+                _ => {}
+            }
+        }
+    } else if path == "/sources/search" {
+        emit_human_log(
+            HumanLogTag::SRC,
+            format!("Busca global nas sources concluída ({duration_ms}ms)"),
+        );
+    } else if path.starts_with("/library/progress") && status < 400 {
+        emit_human_log(HumanLogTag::INFO, "Progresso da biblioteca sincronizado");
+    } else if path.starts_with("/anime/search") && status >= 400 {
+        emit_human_log(HumanLogTag::ERR, "Falha ao atualizar catálogo");
+    }
+}
+
 async fn log_http_requests(
     req: Request,
     next: middleware::Next,
 ) -> axum::response::Response {
+    let mut remote_ip_opt: Option<IpAddr> = None;
     if let Some(ConnectInfo(remote)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
         if !is_private_ip(remote.ip()) {
             return (StatusCode::FORBIDDEN, "Private LAN clients only").into_response();
         }
+        remote_ip_opt = Some(remote.ip());
+    }
+    if let Some(ip) = remote_ip_opt {
+        record_connected_client_if_new(ip);
     }
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
@@ -1066,6 +1278,7 @@ async fn log_http_requests(
     };
     let duration_ms = start.elapsed().as_millis() as u64;
     let status = response.status().as_u16();
+    emit_human_http_log(&path, status, duration_ms);
     let response_bytes = response
         .headers()
         .get(axum::http::header::CONTENT_LENGTH)

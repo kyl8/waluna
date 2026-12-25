@@ -1,37 +1,36 @@
 package dev.kyl8.waluna.mobile.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -42,12 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,9 +53,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bumptech.glide.integration.compose.CrossFade
-import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
 import dev.kyl8.waluna.mobile.R
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
@@ -69,8 +67,6 @@ import dev.kyl8.waluna.mobile.domain.model.AnimeDto
 import dev.kyl8.waluna.mobile.domain.model.UserProfile
 import dev.kyl8.waluna.mobile.ui.common.UiState
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileAvatarView
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import java.net.URI
 import java.net.URLEncoder
 
@@ -78,64 +74,33 @@ enum class WalunaIcon {
     HOME, SEARCH, FILTER, LIBRARY, FOLDER, MORE, BACK, PROFILE, CALENDAR, DOWNLOAD,
     SETTINGS, PLAY, PAUSE, REWIND, FORWARD, ROTATE, FIT, PIP, LOCK, UNLOCK, PLUS,
     SHARE, CLOSE, REFRESH, CHEVRON_LEFT, CHEVRON_RIGHT, ARROW_UP, ARROW_DOWN, HEART,
-    LIST, CHECK, DESKTOP, QR_CODE,
+    LIST, CHECK, DESKTOP, QR_CODE, EDIT, TRASH, SYNC, KEY, UPLOAD, PEERS, STAR,
+    SPARKLES, STORE, EXTERNAL_LINK, CHEVRON_DOWN, MALE, FEMALE, CAKE, PALETTE,
+    WARNING, SHUFFLE, GLOBE, INFO, ANILIST, SCROBBLE,
 }
 
 val LocalWalunaServerUrl = compositionLocalOf { "" }
 val LocalActiveProfile = compositionLocalOf<UserProfile?> { null }
+val LocalDisablePersonalization = compositionLocalOf { false }
 
-private data class WalunaPressIndication(private val pressedScale: Float) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode =
-        WalunaPressIndicationNode(interactionSource, pressedScale)
-}
+private val WalunaRipple = ripple(bounded = true, color = Color.White.copy(alpha = 0.14f))
 
-private class WalunaPressIndicationNode(
-    private val interactionSource: InteractionSource,
-    private val pressedScale: Float,
-) : Modifier.Node(), DrawModifierNode {
-    private val scaleAnim = Animatable(1f)
-
-    override fun onAttach() {
-        coroutineScope.launch {
-            interactionSource.interactions.collectLatest { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> scaleAnim.animateTo(pressedScale, tween(80))
-                    is PressInteraction.Release, is PressInteraction.Cancel ->
-                        scaleAnim.animateTo(1f, spring(stiffness = 700f, dampingRatio = .78f))
-                }
-            }
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        val current = scaleAnim.value
-        if (current == 1f) {
-            drawContent()
-        } else {
-            scale(current, current) {
-                this@draw.drawContent()
-            }
-        }
-    }
-}
-
-private val DefaultPressIndication = WalunaPressIndication(.985f)
-
+/**
+ * Zero-allocation Material 3 hardware ripple click handler — avoids spawning
+ * per-card coroutines and Animatable instances during fast 120Hz scrolling.
+ */
 fun Modifier.walunaPressable(
     enabled: Boolean = true,
-    pressedScale: Float = .985f,
+    @Suppress("UNUSED_PARAMETER") pressedScale: Float = .985f,
     onClick: () -> Unit,
-): Modifier {
-    val indication = if (pressedScale == .985f) DefaultPressIndication else WalunaPressIndication(pressedScale)
-    return this
-        .then(if (!enabled) Modifier.graphicsLayer { alpha = .55f } else Modifier)
-        .clickable(
-            interactionSource = null,
-            indication = indication,
-            enabled = enabled,
-            onClick = onClick,
-        )
-}
+): Modifier = this
+    .then(if (!enabled) Modifier.graphicsLayer { alpha = .55f } else Modifier)
+    .clickable(
+        interactionSource = null,
+        indication = WalunaRipple,
+        enabled = enabled,
+        onClick = onClick,
+    )
 
 @Composable
 fun WalunaGlyph(
@@ -152,7 +117,6 @@ fun WalunaGlyph(
 }
 
 @Composable
-@OptIn(ExperimentalGlideComposeApi::class)
 fun WalunaImage(
     url: String?,
     contentDescription: String?,
@@ -166,21 +130,47 @@ fun WalunaImage(
     val resolvedUrl = remember(url, serverUrl, proxyRemote) {
         WalunaAssetResolver.resolve(url, serverUrl, proxyRemote)
     }
-    Box(modifier.background(backgroundColor)) {
-        if (!resolvedUrl.isNullOrBlank()) {
-            GlideImage(
-                model = resolvedUrl,
-                contentDescription = contentDescription,
-                contentScale = contentScale,
-                alignment = alignment,
-                transition = CrossFade,
-                modifier = Modifier.fillMaxSize(),
-            )
+    if (resolvedUrl.isNullOrBlank()) {
+        if (backgroundColor != Color.Transparent) {
+            Box(modifier.background(backgroundColor))
+        } else {
+            Box(modifier)
         }
+        return
     }
+    val context = LocalContext.current
+    val placeholderPainter = remember(backgroundColor) {
+        if (backgroundColor == Color.Transparent) null else ColorPainter(backgroundColor)
+    }
+    val request = remember(resolvedUrl, context) {
+        ImageRequest.Builder(context)
+            .data(resolvedUrl)
+            .precision(Precision.INEXACT)
+            .crossfade(false)
+            .build()
+    }
+    // Use Coil placeholder/error painters instead of Modifier.background() to eliminate 2x overdraw once loaded.
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        placeholder = placeholderPainter,
+        error = placeholderPainter,
+        contentScale = contentScale,
+        alignment = alignment,
+        modifier = modifier,
+    )
 }
 
 object WalunaAssetResolver {
+    private val PROXY_REQUIRED_HOST_SUFFIXES = listOf(
+        "fanart.tv",
+        "thetvdb.com",
+        "thetvdb.org",
+    )
+
+    private fun requiresProxy(host: String): Boolean =
+        PROXY_REQUIRED_HOST_SUFFIXES.any { suffix -> host == suffix || host.endsWith(".$suffix") }
+
     fun resolve(url: String?, serverUrl: String, proxyRemote: Boolean = false): String? {
         if (url.isNullOrBlank() || serverUrl.isBlank()) return url
         if (url.startsWith('/')) {
@@ -191,7 +181,7 @@ object WalunaAssetResolver {
         val parsed = runCatching { URI(url) }.getOrNull() ?: return url
         val host = parsed.host?.lowercase().orEmpty()
         if (host !in setOf("127.0.0.1", "localhost", "0.0.0.0")) {
-            if (!proxyRemote) return url
+            if (!proxyRemote && !requiresProxy(host)) return url
             val encoded = URLEncoder.encode(url, Charsets.UTF_8.name()).replace("+", "%20")
             return serverUrl.trimEnd('/') + "/api/images/proxy?url=$encoded"
         }
@@ -324,19 +314,8 @@ fun LandscapeCard(anime: AnimeDto, width: Dp = 262.dp, onClick: () -> Unit) {
 
 @Composable
 fun WalunaSkeleton(modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = .38f,
-        targetValue = .78f,
-        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "alpha",
-    )
-    // Read animated alpha in draw/layer phase only to avoid per-frame recompositions.
-    Box(
-        modifier
-            .graphicsLayer { this.alpha = alpha }
-            .background(WalunaColors.SurfaceRaised, CardShape),
-    )
+    // Static tonal surface avoids running N simultaneous infinite Choreographer animations.
+    Box(modifier.background(WalunaColors.SurfaceRaised, CardShape))
 }
 
 @Composable
@@ -389,8 +368,7 @@ fun MessageState(
                     .padding(bottom = 14.dp)
                     .size(84.dp)
                     .clip(CircleShape)
-                    .background(WalunaColors.SurfaceRaised.copy(alpha = .75f))
-                    .border(1.dp, WalunaColors.Border.copy(alpha = .55f), CircleShape),
+                    .background(WalunaColors.SurfaceRaised),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
@@ -413,14 +391,191 @@ fun MessageState(
         if (action != null) {
             Text(
                 action,
-                color = WalunaColors.Text,
+                color = WalunaColors.Background,
                 style = WalunaTypography.CardTitle,
                 modifier = Modifier
-                    .padding(top = 14.dp)
-                    .border(1.dp, WalunaColors.Border, RoundedCornerShape(16.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(top = 16.dp)
+                    .clip(RoundedCornerShape(WalunaShapes.Pill))
+                    .background(WalunaColors.Accent)
+                    .walunaPressable(pressedScale = .96f, onClick = onAction)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
             )
         }
+    }
+}
+
+/** Unified minimalist sub-page header used across all secondary screens. */
+@Composable
+fun WalunaSubHeader(
+    title: String,
+    onBack: () -> Unit,
+    subtitle: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WalunaIconButton(WalunaIcon.BACK, "Voltar", onBack, size = 44.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            Text(
+                title,
+                color = WalunaColors.Text,
+                style = WalunaTypography.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    color = WalunaColors.TextFaint,
+                    style = WalunaTypography.Meta,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (trailing != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                content = trailing,
+            )
+        }
+    }
+}
+
+/** GPU-animated monochrome toggle switch matching Waluna Desktop aesthetic. */
+@Composable
+fun WalunaSwitch(
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val thumbProgress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f),
+        label = "waluna-switch-thumb",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) WalunaColors.Text else WalunaColors.SurfacePressed,
+        animationSpec = tween(160),
+        label = "waluna-switch-track",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) WalunaColors.Background else WalunaColors.TextMuted,
+        animationSpec = tween(160),
+        label = "waluna-switch-knob",
+    )
+    Box(
+        Modifier
+            .size(width = 44.dp, height = 24.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .walunaPressable(enabled = enabled, pressedScale = .94f) { onCheckedChange(!checked) }
+            .padding(3.dp),
+    ) {
+        Box(
+            Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    translationX = thumbProgress * 20.dp.toPx()
+                }
+                .clip(CircleShape)
+                .background(thumbColor),
+        )
+    }
+}
+
+/** Borderless dark bottom sheet matching Waluna Desktop modal identity (#0b0b0d). */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun WalunaBottomSheet(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = WalunaColors.Sheet,
+        contentColor = WalunaColors.Text,
+        scrimColor = Color.Black.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = WalunaShapes.Sheet, topEnd = WalunaShapes.Sheet),
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f)),
+            )
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun WalunaPrimaryPill(
+    label: String,
+    enabled: Boolean = true,
+    icon: WalunaIcon? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(WalunaShapes.Control))
+            .background(if (enabled) WalunaColors.Accent else WalunaColors.SurfacePressed)
+            .walunaPressable(enabled = enabled, pressedScale = .96f, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) {
+            WalunaGlyph(icon, Modifier.size(14.dp), if (enabled) WalunaColors.Background else WalunaColors.TextFaint)
+        }
+        Text(
+            label,
+            color = if (enabled) WalunaColors.Background else WalunaColors.TextFaint,
+            style = WalunaTypography.CardTitle,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun WalunaSecondaryPill(
+    label: String,
+    enabled: Boolean = true,
+    icon: WalunaIcon? = null,
+    tint: Color = WalunaColors.TextSecondary,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(WalunaShapes.Control))
+            .background(Color.White.copy(alpha = 0.06f))
+            .walunaPressable(enabled = enabled, pressedScale = .96f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) {
+            WalunaGlyph(icon, Modifier.size(14.dp), tint)
+        }
+        Text(label, color = tint, style = WalunaTypography.CardTitle, maxLines = 1)
     }
 }

@@ -2,6 +2,20 @@ import { applyPalette, GIFEncoder, quantize } from "gifenc";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
 import type { ProfileStats, UserProfile } from "@/server/profiles";
 import { getClientApiUrl } from "@/server/utils";
+import {
+	getFontFamilyString,
+	getFrameColors,
+	getNameStylePresentation,
+	getOwnerBadgePresentation,
+	getTitleStylePresentation,
+	normalizeBadgeRarity,
+	RARITY_META,
+	resolveProfileAppearance,
+} from "../constants/profile-cosmetics";
+import {
+	parseProfileMediaFraming,
+	type ProfileMediaFraming,
+} from "../utils/profile-media-framing";
 import { resolveProfileMediaUrl } from "./profile-avatar-view";
 
 export interface WrappedFavoriteItem {
@@ -18,35 +32,37 @@ export const WRAPPED_GIF_FPS = 10;
 
 const FONT_STACK =
 	'"Inter", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif';
-const BANNER_HEIGHT = 368;
-const PAD = 48;
-const RIGHT_COL_W = 688;
+const MONO_STACK =
+	'"JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace';
+const BANNER_HEIGHT = 310;
+const PAD = 44;
+const RIGHT_COL_W = 684;
 const RIGHT_X = WRAPPED_CARD_WIDTH - PAD - RIGHT_COL_W;
 const LEFT_W = RIGHT_X - 24 - PAD;
-const HEADER_AVATAR_SIZE = 96;
+const HEADER_AVATAR_SIZE = 94;
 const HEADER_AVATAR_X = PAD;
 const HEADER_AVATAR_Y = 38;
-const HEADER_TEXT_X = HEADER_AVATAR_X + HEADER_AVATAR_SIZE + 22;
-const DIVIDER_Y = 156;
-const MAIN_Y = 176;
+const HEADER_TEXT_X = HEADER_AVATAR_X + HEADER_AVATAR_SIZE + 24;
+const DIVIDER_Y = 160;
+const MAIN_Y = 180;
 const KPI_GAP_X = 10;
 const KPI_GAP_Y = 10;
-const KPI_CARD_H = 76;
+const KPI_CARD_H = 74;
 const KPI_CARD_W = Math.floor((LEFT_W - KPI_GAP_X * 2) / 3);
-const CHARTS_Y = 352;
+const CHARTS_Y = 354;
 const CHARTS_H = 204;
 const CHARTS_GAP = 12;
-const SCORE_CHART_W = 220;
+const SCORE_CHART_W = 216;
 const TOD_CHART_W = LEFT_W - SCORE_CHART_W - CHARTS_GAP;
-const FAV_Y = 200;
+const FAV_Y = 204;
 const FAV_W = 128;
-const FAV_H = 192;
-const FAV_GAP = 12;
+const FAV_H = 190;
+const FAV_GAP = 11;
 const FAV_LOGO_TOP = FAV_Y + FAV_H + 12;
-const FAV_LOGO_H = 44;
-const GENRE_LABEL_Y = 476;
-const GENRE_PILL_Y = 488;
-const FOOTER_DIVIDER_Y = 566;
+const FAV_LOGO_H = 42;
+const GENRE_LABEL_Y = 478;
+const GENRE_PILL_Y = 490;
+const FOOTER_DIVIDER_Y = 572;
 
 const PERIOD_LABELS: Record<string, string> = {
 	dawn: "Madrugada",
@@ -98,8 +114,6 @@ async function loadCanvasImage(
 	objectUrls: string[],
 ): Promise<HTMLImageElement | null> {
 	if (!src) return null;
-	// Fetch into a blob URL so the canvas stays untainted even when the
-	// upstream host does not send usable CORS headers inside the desktop WebView.
 	try {
 		const response = await fetch(src, {
 			mode: "cors",
@@ -114,7 +128,7 @@ async function loadCanvasImage(
 			if (img) return img;
 		}
 	} catch {
-		// Fall back to a CORS-enabled image element below.
+		// Fall back to direct CORS image element.
 	}
 	return loadImageElement(src, true);
 }
@@ -164,8 +178,10 @@ export async function loadWrappedCardAssets(
 	};
 }
 
-function resolveAccentRgb(color: string | undefined): Rgb {
-	const fallback: Rgb = [125, 167, 255];
+function resolveColorRgb(
+	color: string | undefined,
+	fallback: Rgb = [228, 228, 231],
+): Rgb {
 	const raw = color?.trim();
 	if (!raw || typeof document === "undefined") return fallback;
 	const probe = document.createElement("canvas");
@@ -178,13 +194,8 @@ function resolveAccentRgb(color: string | undefined): Rgb {
 	ctx.fillStyle = raw;
 	ctx.fillRect(0, 0, 1, 1);
 	const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-	if (a === 0) return fallback;
-	if (r === 1 && g === 2 && b === 3) return fallback;
+	if (a === 0 || (r === 1 && g === 2 && b === 3)) return fallback;
 	return [r, g, b];
-}
-
-function rgb(color: Rgb) {
-	return `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
 }
 
 function rgba(color: Rgb, alpha: number) {
@@ -234,14 +245,31 @@ function drawCoverImage(
 	y: number,
 	w: number,
 	h: number,
+	framing?: ProfileMediaFraming,
+	extraZoom = 1,
+	panX = 0,
+	panY = 0,
 ) {
 	const iw = img.naturalWidth || img.width || w;
 	const ih = img.naturalHeight || img.height || h;
 	if (!iw || !ih) return;
-	const scale = Math.max(w / iw, h / ih);
-	const dw = iw * scale;
-	const dh = ih * scale;
-	ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+	const zoom = (framing?.zoom ?? 1) * extraZoom;
+	const baseScale = Math.max(w / iw, h / ih);
+	const dw = iw * baseScale * zoom;
+	const dh = ih * baseScale * zoom;
+	const fx = (framing?.x ?? 50) / 100;
+	const fy = (framing?.y ?? 50) / 100;
+	const dx = x - (dw - w) * fx + panX;
+	const dy = y - (dh - h) * fy + panY;
+
+	ctx.save();
+	if (framing?.flipX || framing?.flipY) {
+		ctx.translate(x + w / 2, y + h / 2);
+		ctx.scale(framing.flipX ? -1 : 1, framing.flipY ? -1 : 1);
+		ctx.translate(-(x + w / 2), -(y + h / 2));
+	}
+	ctx.drawImage(img, dx, dy, dw, dh);
+	ctx.restore();
 }
 
 function drawContainImage(
@@ -336,6 +364,29 @@ function createLayer() {
 	return { canvas, ctx };
 }
 
+function drawGlassSurface(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	radius = 16,
+	alpha = 0.042,
+) {
+	ctx.save();
+	ctx.fillStyle = `rgba(18, 18, 22, 0.72)`;
+	drawRoundedRect(ctx, x, y, w, h, radius);
+	ctx.fill();
+	ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+	drawRoundedRect(ctx, x, y, w, h, radius);
+	ctx.fill();
+	ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+	ctx.lineWidth = 1;
+	drawRoundedRect(ctx, x, y, w, h, radius);
+	ctx.stroke();
+	ctx.restore();
+}
+
 function drawAvatar(
 	ctx: CanvasRenderingContext2D,
 	assets: WrappedCardAssets,
@@ -345,6 +396,7 @@ function drawAvatar(
 	const cx = HEADER_AVATAR_X + HEADER_AVATAR_SIZE / 2;
 	const cy = HEADER_AVATAR_Y + HEADER_AVATAR_SIZE / 2;
 	const radius = HEADER_AVATAR_SIZE / 2;
+	const avatarFraming = parseProfileMediaFraming(profile.avatar).framing;
 
 	ctx.save();
 	ctx.beginPath();
@@ -359,6 +411,7 @@ function drawAvatar(
 			HEADER_AVATAR_Y,
 			HEADER_AVATAR_SIZE,
 			HEADER_AVATAR_SIZE,
+			avatarFraming,
 		);
 	} else {
 		const gradient = ctx.createLinearGradient(
@@ -367,16 +420,9 @@ function drawAvatar(
 			HEADER_AVATAR_X + HEADER_AVATAR_SIZE,
 			HEADER_AVATAR_Y + HEADER_AVATAR_SIZE,
 		);
-		gradient.addColorStop(0, rgba(accent, 0.9));
+		gradient.addColorStop(0, rgba(accent, 0.75));
 		gradient.addColorStop(1, "#18181b");
 		ctx.fillStyle = gradient;
-		ctx.fillRect(
-			HEADER_AVATAR_X,
-			HEADER_AVATAR_Y,
-			HEADER_AVATAR_SIZE,
-			HEADER_AVATAR_SIZE,
-		);
-		ctx.fillStyle = "rgba(9,9,11,0.35)";
 		ctx.fillRect(
 			HEADER_AVATAR_X,
 			HEADER_AVATAR_Y,
@@ -392,72 +438,195 @@ function drawAvatar(
 	ctx.restore();
 }
 
+function drawPill(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	text: string,
+	options: {
+		bg?: string;
+		textColor?: string;
+		dotColor?: string;
+		font?: string;
+		height?: number;
+		px?: number;
+	} = {},
+): number {
+	const height = options.height ?? 24;
+	const px = options.px ?? 10;
+	const font = options.font ?? `600 10.5px ${FONT_STACK}`;
+	ctx.save();
+	ctx.font = font;
+	const textW = ctx.measureText(text).width;
+	const dotExtra = options.dotColor ? 11 : 0;
+	const w = textW + px * 2 + dotExtra;
+
+	ctx.fillStyle = options.bg ?? "rgba(255, 255, 255, 0.075)";
+	drawRoundedRect(ctx, x, y, w, height, height / 2);
+	ctx.fill();
+	ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+	ctx.lineWidth = 1;
+	drawRoundedRect(ctx, x, y, w, height, height / 2);
+	ctx.stroke();
+
+	if (options.dotColor) {
+		ctx.fillStyle = options.dotColor;
+		ctx.beginPath();
+		ctx.arc(x + px + 3, y + height / 2, 2.5, 0, Math.PI * 2);
+		ctx.fill();
+	}
+
+	ctx.fillStyle = options.textColor ?? "#e4e4e7";
+	ctx.textAlign = "left";
+	ctx.textBaseline = "middle";
+	ctx.fillText(text, x + px + dotExtra, y + height / 2 + 0.5);
+	ctx.restore();
+	return w;
+}
+
 function drawHeader(
 	ctx: CanvasRenderingContext2D,
 	assets: WrappedCardAssets,
 	profile: UserProfile,
+	stats: ProfileStats | undefined,
 	accent: Rgb,
 ) {
 	drawAvatar(ctx, assets, profile, accent);
 
-	const logoX = WRAPPED_CARD_WIDTH - PAD - 210;
+	// Waluna brand mark (refined monochrome, top right)
+	const logoReservedW = 190;
 	if (assets.brandLogo) {
-		const logoH = 84;
+		const logoH = 58;
 		const ratio =
 			(assets.brandLogo.naturalWidth || 686) /
 			Math.max(1, assets.brandLogo.naturalHeight || 274);
-		const logoW = Math.min(220, logoH * ratio);
+		const logoW = Math.min(180, logoH * ratio);
 		ctx.save();
-		ctx.shadowColor = "rgba(0,0,0,0.55)";
-		ctx.shadowBlur = 18;
-		ctx.shadowOffsetY = 4;
-		ctx.globalAlpha = 0.98;
+		ctx.globalAlpha = 0.92;
 		ctx.drawImage(
 			assets.brandLogo,
 			WRAPPED_CARD_WIDTH - PAD - logoW,
-			28,
+			38,
 			logoW,
 			logoH,
 		);
 		ctx.restore();
 	} else {
 		ctx.save();
-		ctx.fillStyle = "#fafafa";
-		ctx.font = `800 38px ${FONT_STACK}`;
+		ctx.fillStyle = "#f4f4f5";
+		ctx.font = `700 28px ${FONT_STACK}`;
 		ctx.textAlign = "right";
 		ctx.textBaseline = "alphabetic";
-		ctx.shadowColor = "rgba(0,0,0,0.55)";
-		ctx.shadowBlur = 14;
-		ctx.fillText("waluna", logoX + 210, 92);
+		ctx.fillText("waluna", WRAPPED_CARD_WIDTH - PAD, 76);
 		ctx.restore();
 	}
 
-	const maxTextW = WRAPPED_CARD_WIDTH - PAD - 210 - 24 - HEADER_TEXT_X;
+	const appearance = resolveProfileAppearance(profile, stats);
+	const nameStyle = getNameStylePresentation(profile.cosmetics);
+	const titleStyle = getTitleStylePresentation(profile.cosmetics);
+	const ownerBadgeStyle = getOwnerBadgePresentation(profile.cosmetics);
+	const nameFontFamily = getFontFamilyString(profile.cosmetics?.nameFont);
+	const titleFontFamily = getFontFamilyString(profile.cosmetics?.titleFont);
+	const badgeFontFamily = getFontFamilyString(
+		profile.cosmetics?.customBadgeFont,
+	);
+	const maxTextW =
+		WRAPPED_CARD_WIDTH - PAD - logoReservedW - 24 - HEADER_TEXT_X;
+
 	ctx.save();
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.shadowColor = "rgba(0,0,0,0.6)";
-	ctx.shadowBlur = 14;
-	ctx.shadowOffsetY = 2;
-	ctx.fillStyle = "#fafafa";
-	ctx.font = `700 34px ${FONT_STACK}`;
-	ctx.fillText(
-		fitText(ctx, profile.name.slice(0, 32), maxTextW),
-		HEADER_TEXT_X,
-		82,
-	);
+	ctx.font = `700 32px ${nameFontFamily}`;
+	const displayName = fitText(ctx, profile.name.slice(0, 32), maxTextW - 110);
+	const nameWidth = ctx.measureText(displayName).width;
 
-	ctx.fillStyle = "rgba(235,235,240,0.86)";
-	ctx.font = `400 15px ${FONT_STACK}`;
-	const bioText =
-		profile.bio?.trim() || "Resumo da biblioteca • Waluna Desktop";
-	const bioLines = wrapText(ctx, bioText, maxTextW, 2);
-	bioLines.forEach((line, index) => {
-		ctx.fillText(line, HEADER_TEXT_X, 111 + index * 20);
-	});
+	if (nameStyle.colors.length >= 2) {
+		const grad = ctx.createLinearGradient(
+			HEADER_TEXT_X,
+			46,
+			HEADER_TEXT_X + Math.max(120, nameWidth),
+			78,
+		);
+		const stops = nameStyle.colors;
+		stops.forEach((col, i) => {
+			grad.addColorStop(i / Math.max(1, stops.length - 1), col);
+		});
+		ctx.fillStyle = grad;
+	} else {
+		ctx.fillStyle = nameStyle.colors[0] || "#fafafa";
+	}
+	ctx.fillText(displayName, HEADER_TEXT_X, 72);
 	ctx.restore();
 
-	ctx.strokeStyle = "rgba(255,255,255,0.1)";
+	// Owner tag pill right next to the name (respects exact casing + custom color/font)
+	if (appearance.ownerBadge) {
+		drawPill(ctx, HEADER_TEXT_X + nameWidth + 12, 50, appearance.ownerBadge, {
+			bg: "rgba(255, 255, 255, 0.08)",
+			textColor: ownerBadgeStyle.colors[0] || "#fafafa",
+			dotColor: profile.cosmetics?.customBadgeColor || "#fbbf24",
+			font: `600 10.5px ${badgeFontFamily}`,
+			height: 23,
+			px: 9,
+		});
+	}
+
+	// Level + Serial Experiments Lain / Custom Title + Pinned Achievements row
+	let pillX = HEADER_TEXT_X;
+	const pillY = 84;
+	pillX +=
+		drawPill(ctx, pillX, pillY, appearance.levelLabel, {
+			bg: "rgba(255, 255, 255, 0.075)",
+			textColor: "#e4e4e7",
+			font: `600 10.5px ${MONO_STACK}`,
+			height: 24,
+			px: 9,
+		}) + 6;
+	const titleText = appearance.layerCode
+		? `${appearance.layerCode} · ${appearance.title}`
+		: appearance.title;
+	pillX +=
+		drawPill(ctx, pillX, pillY, titleText, {
+			bg: "rgba(255, 255, 255, 0.055)",
+			textColor: titleStyle.colors[0] || "#e4e4e7",
+			font: `600 11px ${titleFontFamily}`,
+			height: 24,
+			px: 10,
+		}) + 8;
+
+	const pinnedSet = new Set(profile.pinnedBadges ?? []);
+	const pinnedBadges = (stats?.badges ?? [])
+		.filter((b) => b.unlocked && pinnedSet.has(b.id))
+		.slice(0, 3);
+	for (const badge of pinnedBadges) {
+		const rarity = normalizeBadgeRarity(badge.rarity);
+		const color = RARITY_META[rarity].color;
+		ctx.font = `600 10px ${FONT_STACK}`;
+		const approxW = ctx.measureText(badge.name).width + 32;
+		if (pillX + approxW > WRAPPED_CARD_WIDTH - PAD - logoReservedW) break;
+		pillX +=
+			drawPill(ctx, pillX, pillY, badge.name, {
+				bg: "rgba(255, 255, 255, 0.05)",
+				textColor: "#d4d4d8",
+				dotColor: color,
+				font: `600 10px ${FONT_STACK}`,
+				height: 24,
+				px: 9,
+			}) + 6;
+	}
+
+	// Bio line
+	const bioText = profile.bio?.trim();
+	if (bioText) {
+		ctx.save();
+		ctx.textAlign = "left";
+		ctx.textBaseline = "alphabetic";
+		ctx.fillStyle = "rgba(212, 212, 216, 0.78)";
+		ctx.font = `400 13.5px ${FONT_STACK}`;
+		ctx.fillText(fitText(ctx, bioText, maxTextW), HEADER_TEXT_X, 132);
+		ctx.restore();
+	}
+
+	ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
 	ctx.lineWidth = 1;
 	ctx.beginPath();
 	ctx.moveTo(PAD, DIVIDER_Y);
@@ -472,7 +641,7 @@ function drawKpiGrid(
 	const hours = Math.round(((stats?.totalWatchMinutes ?? 0) / 60) * 10) / 10;
 	const kpis = [
 		{
-			label: "HORAS ASSISTIDAS",
+			label: "HORAS",
 			value: `${formatNumber(hours, hours % 1 === 0 ? 0 : 1)}h`,
 		},
 		{ label: "EPISÓDIOS", value: formatNumber(stats?.episodesWatched ?? 0) },
@@ -485,11 +654,11 @@ function drawKpiGrid(
 			value: `${formatNumber(stats?.currentStreakDays ?? 0)}d`,
 		},
 		{
-			label: "MELHOR SEQUÊNCIA",
+			label: "RECORDE",
 			value: `${formatNumber(stats?.longestStreakDays ?? 0)}d`,
 		},
 		{
-			label: "NOTA MÉDIA",
+			label: "MÉDIA",
 			value:
 				stats && stats.meanScore > 0 ? formatNumber(stats.meanScore, 1) : "—",
 		},
@@ -502,40 +671,18 @@ function drawKpiGrid(
 		const by = MAIN_Y + row * (KPI_CARD_H + KPI_GAP_Y);
 		const cx = bx + KPI_CARD_W / 2;
 
-		ctx.fillStyle = "rgba(255,255,255,0.045)";
-		drawRoundedRect(ctx, bx, by, KPI_CARD_W, KPI_CARD_H, 14);
-		ctx.fill();
-		ctx.strokeStyle = "rgba(255,255,255,0.08)";
-		ctx.lineWidth = 1;
-		drawRoundedRect(ctx, bx, by, KPI_CARD_W, KPI_CARD_H, 14);
-		ctx.stroke();
+		drawGlassSurface(ctx, bx, by, KPI_CARD_W, KPI_CARD_H, 14, 0.036);
 
 		ctx.textAlign = "center";
 		ctx.textBaseline = "alphabetic";
-		ctx.fillStyle = "#9d9daa";
+		ctx.fillStyle = "#8f8f9b";
 		ctx.font = `600 9px ${FONT_STACK}`;
-		ctx.fillText(fitText(ctx, kpi.label, KPI_CARD_W - 16), cx, by + 29);
+		ctx.fillText(fitText(ctx, kpi.label, KPI_CARD_W - 16), cx, by + 27);
 
-		ctx.fillStyle = "#f5f5f6";
-		ctx.font = `700 25px ${FONT_STACK}`;
-		ctx.fillText(fitText(ctx, kpi.value, KPI_CARD_W - 14), cx, by + 58);
+		ctx.fillStyle = "#f4f4f5";
+		ctx.font = `700 24px ${FONT_STACK}`;
+		ctx.fillText(fitText(ctx, kpi.value, KPI_CARD_W - 14), cx, by + 56);
 	});
-}
-
-function drawPanel(
-	ctx: CanvasRenderingContext2D,
-	x: number,
-	y: number,
-	w: number,
-	h: number,
-) {
-	ctx.fillStyle = "rgba(255,255,255,0.035)";
-	drawRoundedRect(ctx, x, y, w, h, 16);
-	ctx.fill();
-	ctx.strokeStyle = "rgba(255,255,255,0.075)";
-	ctx.lineWidth = 1;
-	drawRoundedRect(ctx, x, y, w, h, 16);
-	ctx.stroke();
 }
 
 function drawScoreChart(
@@ -547,18 +694,18 @@ function drawScoreChart(
 	const y = CHARTS_Y;
 	const w = SCORE_CHART_W;
 	const h = CHARTS_H;
-	drawPanel(ctx, x, y, w, h);
+	drawGlassSurface(ctx, x, y, w, h, 16, 0.032);
 
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.fillStyle = "#9d9daa";
-	ctx.font = `600 10px ${FONT_STACK}`;
+	ctx.fillStyle = "#8f8f9b";
+	ctx.font = `600 9.5px ${FONT_STACK}`;
 	ctx.fillText("NOTAS", x + 14, y + 24);
 
 	if (stats && stats.meanScore > 0) {
 		ctx.textAlign = "right";
-		ctx.fillStyle = "#8b8b96";
-		ctx.font = `500 10px ${FONT_STACK}`;
+		ctx.fillStyle = "#71717a";
+		ctx.font = `500 9.5px ${FONT_STACK}`;
 		ctx.fillText(
 			`média ${formatNumber(stats.meanScore, 1)}`,
 			x + w - 14,
@@ -581,10 +728,10 @@ function drawScoreChart(
 	const innerW = w - 28;
 	const gap = 3;
 	const barW = (innerW - gap * 9) / 10;
-	const baselineY = y + 160;
+	const baselineY = y + 162;
 	const maxBarH = 102;
 
-	ctx.strokeStyle = "rgba(255,255,255,0.08)";
+	ctx.strokeStyle = "rgba(255,255,255,0.06)";
 	ctx.lineWidth = 1;
 	ctx.beginPath();
 	ctx.moveTo(innerX, baselineY + 0.5);
@@ -598,11 +745,11 @@ function drawScoreChart(
 		const by = baselineY - barH;
 
 		if (bucket.count === 0) {
-			ctx.fillStyle = "rgba(255,255,255,0.07)";
+			ctx.fillStyle = "rgba(255,255,255,0.06)";
 		} else {
 			const gradient = ctx.createLinearGradient(0, by, 0, baselineY);
-			gradient.addColorStop(0, rgba(accent, 0.95));
-			gradient.addColorStop(1, rgba(accent, 0.6));
+			gradient.addColorStop(0, rgba(accent, 0.92));
+			gradient.addColorStop(1, rgba(accent, 0.42));
 			ctx.fillStyle = gradient;
 		}
 		drawTopRoundedRect(ctx, bx, by, barW, barH, 4);
@@ -617,7 +764,7 @@ function drawScoreChart(
 		}
 		ctx.fillStyle = "#71717a";
 		ctx.font = `500 9px ${FONT_STACK}`;
-		ctx.fillText(String(bucket.score), bx + barW / 2, y + 180);
+		ctx.fillText(String(bucket.score), bx + barW / 2, y + 182);
 	});
 }
 
@@ -630,7 +777,7 @@ function drawTimeOfDayChart(
 	const y = CHARTS_Y;
 	const w = TOD_CHART_W;
 	const h = CHARTS_H;
-	drawPanel(ctx, x, y, w, h);
+	drawGlassSurface(ctx, x, y, w, h, 16, 0.032);
 
 	const tod = stats?.timeOfDayDistribution;
 	const rows = [
@@ -644,12 +791,12 @@ function drawTimeOfDayChart(
 
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.fillStyle = "#9d9daa";
-	ctx.font = `600 10px ${FONT_STACK}`;
+	ctx.fillStyle = "#8f8f9b";
+	ctx.font = `600 9.5px ${FONT_STACK}`;
 	ctx.fillText("HORÁRIO", x + 14, y + 24);
 
 	ctx.textAlign = "right";
-	ctx.fillStyle = "#8b8b96";
+	ctx.fillStyle = "#71717a";
 	ctx.font = `500 9.5px ${FONT_STACK}`;
 	ctx.fillText(
 		total > 0 ? (PERIOD_LABELS[favoritePeriod] ?? "Noite") : "Sem dados",
@@ -665,12 +812,12 @@ function drawTimeOfDayChart(
 
 		ctx.textAlign = "left";
 		ctx.textBaseline = "alphabetic";
-		ctx.fillStyle = isFavorite ? "#ececf0" : "#a1a1aa";
+		ctx.fillStyle = isFavorite ? "#f4f4f5" : "#a1a1aa";
 		ctx.font = `500 10.5px ${FONT_STACK}`;
 		ctx.fillText(row.label, innerX, rowY + 11);
 
 		ctx.textAlign = "right";
-		ctx.fillStyle = "#8b8b96";
+		ctx.fillStyle = "#71717a";
 		ctx.font = `600 10px ${FONT_STACK}`;
 		ctx.fillText(String(row.value), innerX + innerW, rowY + 11);
 
@@ -681,7 +828,7 @@ function drawTimeOfDayChart(
 
 		if (row.value > 0 && total > 0) {
 			const fillW = Math.max(5, (row.value / total) * innerW);
-			ctx.fillStyle = rgba(accent, isFavorite ? 0.95 : 0.45);
+			ctx.fillStyle = rgba(accent, isFavorite ? 0.92 : 0.42);
 			drawRoundedRect(ctx, innerX, trackY, fillW, 5, 2.5);
 			ctx.fill();
 		}
@@ -698,33 +845,23 @@ function drawFavorites(
 
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.fillStyle = "#9d9daa";
-	ctx.font = `600 10px ${FONT_STACK}`;
+	ctx.fillStyle = "#8f8f9b";
+	ctx.font = `600 9.5px ${FONT_STACK}`;
 	ctx.fillText("TOP 5 FAVORITOS", RIGHT_X, MAIN_Y + 14);
 
 	if (items.length === 0) {
-		ctx.fillStyle = "rgba(255,255,255,0.03)";
-		drawRoundedRect(ctx, RIGHT_X, FAV_Y, RIGHT_COL_W, FAV_H, 16);
-		ctx.fill();
-		ctx.save();
-		ctx.setLineDash([8, 8]);
-		ctx.strokeStyle = "rgba(255,255,255,0.1)";
-		ctx.lineWidth = 1;
-		drawRoundedRect(ctx, RIGHT_X, FAV_Y, RIGHT_COL_W, FAV_H, 16);
-		ctx.stroke();
-		ctx.restore();
-
+		drawGlassSurface(ctx, RIGHT_X, FAV_Y, RIGHT_COL_W, FAV_H, 16, 0.025);
 		ctx.textAlign = "center";
 		ctx.textBaseline = "alphabetic";
 		ctx.fillStyle = "#a1a1aa";
-		ctx.font = `600 16px ${FONT_STACK}`;
+		ctx.font = `600 15px ${FONT_STACK}`;
 		ctx.fillText(
 			"Sem favoritos definidos",
 			RIGHT_X + RIGHT_COL_W / 2,
-			FAV_Y + FAV_H / 2 - 6,
+			FAV_Y + FAV_H / 2 - 4,
 		);
 		ctx.fillStyle = "#71717a";
-		ctx.font = `400 13px ${FONT_STACK}`;
+		ctx.font = `400 12px ${FONT_STACK}`;
 		ctx.fillText(
 			"Escolha até 5 animes na aba Visão Geral",
 			RIGHT_X + RIGHT_COL_W / 2,
@@ -743,16 +880,16 @@ function drawFavorites(
 		const cover = assets.covers[index];
 
 		ctx.save();
-		ctx.shadowColor = "rgba(0,0,0,0.5)";
-		ctx.shadowBlur = 18;
-		ctx.shadowOffsetY = 8;
-		ctx.fillStyle = "#18181b";
-		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 14);
+		ctx.shadowColor = "rgba(0,0,0,0.55)";
+		ctx.shadowBlur = 16;
+		ctx.shadowOffsetY = 6;
+		ctx.fillStyle = "#141418";
+		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 13);
 		ctx.fill();
 		ctx.restore();
 
 		ctx.save();
-		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 14);
+		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 13);
 		ctx.clip();
 		if (cover) {
 			drawCoverImage(ctx, cover, cx, FAV_Y, FAV_W, FAV_H);
@@ -763,8 +900,8 @@ function drawFavorites(
 				cx + FAV_W,
 				FAV_Y + FAV_H,
 			);
-			placeholder.addColorStop(0, rgba(accent, 0.35));
-			placeholder.addColorStop(1, "#18181b");
+			placeholder.addColorStop(0, rgba(accent, 0.28));
+			placeholder.addColorStop(1, "#141418");
 			ctx.fillStyle = placeholder;
 			ctx.fillRect(cx, FAV_Y, FAV_W, FAV_H);
 			ctx.fillStyle = "#d4d4d8";
@@ -780,16 +917,16 @@ function drawFavorites(
 		}
 		ctx.restore();
 
-		ctx.strokeStyle = "rgba(255,255,255,0.12)";
+		ctx.strokeStyle = "rgba(255,255,255,0.09)";
 		ctx.lineWidth = 1;
-		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 14);
+		drawRoundedRect(ctx, cx, FAV_Y, FAV_W, FAV_H, 13);
 		ctx.stroke();
 
 		const logo = assets.logos[index];
 		if (logo) {
 			ctx.save();
-			ctx.shadowColor = "rgba(0,0,0,0.9)";
-			ctx.shadowBlur = 10;
+			ctx.shadowColor = "rgba(0,0,0,0.85)";
+			ctx.shadowBlur = 8;
 			ctx.shadowOffsetY = 2;
 			drawContainImage(ctx, logo, centerX, logoCenterY, FAV_W - 4, FAV_LOGO_H);
 			ctx.restore();
@@ -819,43 +956,42 @@ function drawGenres(
 
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.fillStyle = "#9d9daa";
-	ctx.font = `600 10px ${FONT_STACK}`;
+	ctx.fillStyle = "#8f8f9b";
+	ctx.font = `600 9.5px ${FONT_STACK}`;
 	ctx.fillText("TOP GÊNEROS", RIGHT_X, GENRE_LABEL_Y);
 
 	if (topGenres.length === 0) return;
 
 	let gx = RIGHT_X;
-	const pillH = 30;
+	const pillH = 29;
 	for (const genre of topGenres) {
-		ctx.font = `500 11.5px ${FONT_STACK}`;
-		const label = fitText(ctx, genre.genre, 160);
+		ctx.font = `500 11px ${FONT_STACK}`;
+		const label = fitText(ctx, genre.genre, 155);
 		const textW = ctx.measureText(label).width;
-		const pillW = textW + 35;
+		const pillW = textW + 34;
 		if (gx + pillW > RIGHT_X + RIGHT_COL_W) break;
 
-		ctx.fillStyle = "rgba(255,255,255,0.055)";
-		drawRoundedRect(ctx, gx, GENRE_PILL_Y, pillW, pillH, 10);
-		ctx.fill();
-		ctx.strokeStyle = "rgba(255,255,255,0.07)";
-		ctx.lineWidth = 1;
-		drawRoundedRect(ctx, gx, GENRE_PILL_Y, pillW, pillH, 10);
-		ctx.stroke();
+		drawGlassSurface(ctx, gx, GENRE_PILL_Y, pillW, pillH, 10, 0.045);
 
-		ctx.fillStyle = rgba(accent, 0.95);
+		ctx.fillStyle = rgba(accent, 0.9);
 		ctx.beginPath();
-		ctx.arc(gx + 14.5, GENRE_PILL_Y + pillH / 2, 2.5, 0, Math.PI * 2);
+		ctx.arc(gx + 14, GENRE_PILL_Y + pillH / 2, 2.3, 0, Math.PI * 2);
 		ctx.fill();
 
 		ctx.fillStyle = "#e4e4e7";
 		ctx.textBaseline = "middle";
-		ctx.fillText(label, gx + 23, GENRE_PILL_Y + pillH / 2 + 0.5);
+		ctx.fillText(label, gx + 22, GENRE_PILL_Y + pillH / 2 + 0.5);
 		ctx.textBaseline = "alphabetic";
 		gx += pillW + 8;
 	}
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D, profile: UserProfile) {
+function drawFooter(
+	ctx: CanvasRenderingContext2D,
+	profile: UserProfile,
+	stats: ProfileStats | undefined,
+) {
+	const appearance = resolveProfileAppearance(profile, stats);
 	ctx.strokeStyle = "rgba(255,255,255,0.06)";
 	ctx.lineWidth = 1;
 	ctx.beginPath();
@@ -865,46 +1001,31 @@ function drawFooter(ctx: CanvasRenderingContext2D, profile: UserProfile) {
 
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = "#71717a";
-	ctx.font = `400 11px ${FONT_STACK}`;
+	ctx.font = `500 11px ${FONT_STACK}`;
 	ctx.textAlign = "left";
-	ctx.fillText(`Perfil de ${profile.name}`, PAD, 594);
+	ctx.fillText(
+		`waluna · ${profile.name} · ${appearance.levelLabel}`,
+		PAD,
+		598,
+	);
 	ctx.textAlign = "right";
 	ctx.fillText(
-		`Gerado em ${new Date().toLocaleDateString("pt-BR")}`,
+		new Date().toLocaleDateString("pt-BR"),
 		WRAPPED_CARD_WIDTH - PAD,
-		594,
+		598,
 	);
 }
 
 function buildOverlayLayer() {
 	const { canvas, ctx } = createLayer();
 	const gradient = ctx.createLinearGradient(0, 0, 0, BANNER_HEIGHT);
-	gradient.addColorStop(0, "rgba(9,9,11,0.46)");
-	gradient.addColorStop(0.16, "rgba(9,9,11,0.14)");
-	gradient.addColorStop(0.34, "rgba(9,9,11,0.02)");
-	gradient.addColorStop(0.5, "rgba(9,9,11,0.28)");
-	gradient.addColorStop(0.68, "rgba(9,9,11,0.72)");
-	gradient.addColorStop(0.84, "rgba(9,9,11,0.96)");
+	gradient.addColorStop(0, "rgba(9,9,11,0.42)");
+	gradient.addColorStop(0.25, "rgba(9,9,11,0.22)");
+	gradient.addColorStop(0.55, "rgba(9,9,11,0.58)");
+	gradient.addColorStop(0.82, "rgba(9,9,11,0.92)");
 	gradient.addColorStop(1, "rgba(9,9,11,1)");
 	ctx.fillStyle = gradient;
 	ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
-	return canvas;
-}
-
-function buildGlowLayer(accent: Rgb) {
-	const { canvas, ctx } = createLayer();
-	const gradient = ctx.createRadialGradient(
-		WRAPPED_CARD_WIDTH * 0.5,
-		-40,
-		20,
-		WRAPPED_CARD_WIDTH * 0.5,
-		-40,
-		760,
-	);
-	gradient.addColorStop(0, rgba(accent, 1));
-	gradient.addColorStop(1, rgba(accent, 0));
-	ctx.fillStyle = gradient;
-	ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
 	return canvas;
 }
 
@@ -914,116 +1035,187 @@ export function createWrappedCardRenderer(
 	stats: ProfileStats | undefined,
 	favorites: WrappedFavoriteItem[],
 ): WrappedCardRenderer {
-	const accent = resolveAccentRgb(profile.accentColor);
+	const accent = resolveColorRgb(profile.accentColor, [212, 212, 216]);
+	const frame = getFrameColors(profile.cosmetics, profile.accentColor);
+	const framePrimary = resolveColorRgb(frame.primary, accent);
+	const frameSecondary = resolveColorRgb(frame.secondary, [113, 113, 122]);
+	const appearance = resolveProfileAppearance(profile, stats);
+	const bannerFraming = parseProfileMediaFraming(profile.banner).framing;
 	const overlayLayer = buildOverlayLayer();
-	const glowLayer = buildGlowLayer(accent);
 
-	// Static content layer. Future animated frames, covers, achievements and
-	// decorations can be added as separate layers drawn per frame in drawFrame.
+	// Precompute deterministic subtle particles for the exported card
+	const particleSeeds = Array.from({ length: 26 }, (_, i) => ({
+		x: ((i * 197 + 41) % WRAPPED_CARD_WIDTH),
+		y: ((i * 73 + 19) % (BANNER_HEIGHT - 30)),
+		size: 1.3 + (i % 4) * 0.75,
+		phase: (i * 0.7) % (Math.PI * 2),
+	}));
+
 	const content = createLayer();
-	drawHeader(content.ctx, assets, profile, accent);
+	drawHeader(content.ctx, assets, profile, stats, accent);
 	drawKpiGrid(content.ctx, stats);
 	drawScoreChart(content.ctx, stats, accent);
 	drawTimeOfDayChart(content.ctx, stats, accent);
 	drawFavorites(content.ctx, assets, favorites, accent);
 	drawGenres(content.ctx, stats, accent);
-	drawFooter(content.ctx, profile);
+	drawFooter(content.ctx, profile, stats);
 
-	content.ctx.strokeStyle = "rgba(255,255,255,0.09)";
-	content.ctx.lineWidth = 1.5;
+	// Crisp subtle outer Waluna frame line
+	content.ctx.strokeStyle = "rgba(255,255,255,0.075)";
+	content.ctx.lineWidth = 1;
 	drawRoundedRect(
 		content.ctx,
-		14,
-		14,
-		WRAPPED_CARD_WIDTH - 28,
-		WRAPPED_CARD_HEIGHT - 28,
-		26,
+		12,
+		12,
+		WRAPPED_CARD_WIDTH - 24,
+		WRAPPED_CARD_HEIGHT - 24,
+		24,
 	);
 	content.ctx.stroke();
 
 	const avatarCx = HEADER_AVATAR_X + HEADER_AVATAR_SIZE / 2;
 	const avatarCy = HEADER_AVATAR_Y + HEADER_AVATAR_SIZE / 2;
-	const avatarRingRadius = HEADER_AVATAR_SIZE / 2 + 1.5;
-
-	const drawBanner = (ctx: CanvasRenderingContext2D, phase: number) => {
-		if (!assets.banner) return;
-		const iw = assets.banner.naturalWidth || assets.banner.width || 0;
-		const ih = assets.banner.naturalHeight || assets.banner.height || 0;
-		if (!iw || !ih) return;
-		const zoom = 1.075 + 0.025 * Math.sin(phase);
-		const panX = 10 * Math.cos(phase);
-		const panY = 3 * Math.sin(phase);
-		const scale = Math.max(WRAPPED_CARD_WIDTH / iw, BANNER_HEIGHT / ih) * zoom;
-		const dw = iw * scale;
-		const dh = ih * scale;
-		const dx = (WRAPPED_CARD_WIDTH - dw) / 2 + panX;
-		const dy = (BANNER_HEIGHT - dh) / 2 + panY;
-		ctx.save();
-		ctx.beginPath();
-		ctx.rect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
-		ctx.clip();
-		ctx.drawImage(assets.banner, dx, dy, dw, dh);
-		ctx.restore();
-	};
+	const avatarRingRadius = HEADER_AVATAR_SIZE / 2 + 2.5;
 
 	const drawBackdrop = (ctx: CanvasRenderingContext2D, phase: number) => {
 		ctx.fillStyle = "#09090b";
 		ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
 
 		if (assets.banner) {
-			drawBanner(ctx, phase);
+			const zoom = 1.03 + 0.015 * Math.sin(phase);
+			const panX = 6 * Math.cos(phase);
+			const panY = 2 * Math.sin(phase);
+			ctx.save();
+			ctx.beginPath();
+			ctx.rect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
+			ctx.clip();
+			drawCoverImage(
+				ctx,
+				assets.banner,
+				0,
+				0,
+				WRAPPED_CARD_WIDTH,
+				BANNER_HEIGHT,
+				bannerFraming,
+				zoom,
+				panX,
+				panY,
+			);
+			ctx.restore();
 			ctx.drawImage(overlayLayer, 0, 0);
 		} else {
-			const bg = ctx.createLinearGradient(0, 0, 0, WRAPPED_CARD_HEIGHT);
-			bg.addColorStop(0, "#131316");
+			const bg = ctx.createLinearGradient(0, 0, 0, BANNER_HEIGHT);
+			bg.addColorStop(0, "#121216");
 			bg.addColorStop(1, "#09090b");
 			ctx.fillStyle = bg;
-			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
 
-			const fallbackGlow = ctx.createRadialGradient(
+			const glow = ctx.createRadialGradient(
 				WRAPPED_CARD_WIDTH * 0.5,
-				-20,
-				10,
+				-30,
+				20,
 				WRAPPED_CARD_WIDTH * 0.5,
-				-20,
-				640,
+				-30,
+				560,
 			);
-			fallbackGlow.addColorStop(0, rgba(accent, 0.32));
-			fallbackGlow.addColorStop(1, rgba(accent, 0));
-			ctx.fillStyle = fallbackGlow;
-			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+			glow.addColorStop(0, rgba(accent, 0.22));
+			glow.addColorStop(1, rgba(accent, 0));
+			ctx.fillStyle = glow;
+			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
 		}
 
-		const pulse = 0.5 + 0.5 * Math.sin(phase - Math.PI / 2);
+		// Subtle ambient particles matching profile's bannerEffect
+		if (appearance.bannerEffect !== "none") {
+			ctx.save();
+			for (const p of particleSeeds) {
+				const py =
+					(p.y + (phase / (Math.PI * 2)) * 34) % Math.max(40, BANNER_HEIGHT - 20);
+				const fade = Math.max(0, 1 - py / BANNER_HEIGHT);
+				const twinkle = 0.55 + 0.45 * Math.sin(phase + p.phase);
+				if (appearance.bannerEffect === "sakura") {
+					ctx.fillStyle = `rgba(249, 168, 212, ${(0.35 * fade * twinkle).toFixed(3)})`;
+					ctx.beginPath();
+					ctx.ellipse(p.x, py, p.size * 1.6, p.size * 0.9, p.phase, 0, Math.PI * 2);
+					ctx.fill();
+				} else if (appearance.bannerEffect === "rain") {
+					ctx.strokeStyle = `rgba(186, 230, 253, ${(0.28 * fade).toFixed(3)})`;
+					ctx.lineWidth = 1;
+					ctx.beginPath();
+					ctx.moveTo(p.x, py);
+					ctx.lineTo(p.x - 3, py - 12);
+					ctx.stroke();
+				} else if (appearance.bannerEffect === "wired_grid") {
+					ctx.fillStyle = `rgba(125, 211, 252, ${(0.26 * fade * twinkle).toFixed(3)})`;
+					ctx.fillRect(p.x, py, 28, 1);
+				} else {
+					ctx.fillStyle = `rgba(244, 244, 245, ${(0.36 * fade * twinkle).toFixed(3)})`;
+					ctx.beginPath();
+					ctx.arc(p.x, py, p.size, 0, Math.PI * 2);
+					ctx.fill();
+				}
+			}
+			ctx.restore();
+		}
+	};
+
+	const drawAvatarFrame = (ctx: CanvasRenderingContext2D, phase: number) => {
+		if (frame.id === "none") {
+			ctx.save();
+			ctx.strokeStyle = "rgba(255,255,255,0.16)";
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.arc(avatarCx, avatarCy, avatarRingRadius, 0, Math.PI * 2);
+			ctx.stroke();
+			ctx.restore();
+			return;
+		}
+
+		const ringGrad = ctx.createLinearGradient(
+			avatarCx - avatarRingRadius * Math.cos(phase),
+			avatarCy - avatarRingRadius * Math.sin(phase),
+			avatarCx + avatarRingRadius * Math.cos(phase),
+			avatarCy + avatarRingRadius * Math.sin(phase),
+		);
+		if (frame.id === "prism" || frame.customStyle === "prism") {
+			ringGrad.addColorStop(0, "#f9a8d4");
+			ringGrad.addColorStop(0.35, "#fde68a");
+			ringGrad.addColorStop(0.7, "#38bdf8");
+			ringGrad.addColorStop(1, "#c084fc");
+		} else {
+			ringGrad.addColorStop(0, rgba(framePrimary, 0.96));
+			ringGrad.addColorStop(1, rgba(frameSecondary, 0.72));
+		}
+
 		ctx.save();
-		ctx.globalAlpha = assets.banner ? 0.1 + pulse * 0.1 : 0.22 + pulse * 0.16;
-		ctx.drawImage(glowLayer, 0, 0);
+		ctx.strokeStyle = ringGrad;
+		ctx.lineWidth = 3;
+		ctx.shadowColor = rgba(framePrimary, 0.55);
+		ctx.shadowBlur = 12;
+		ctx.beginPath();
+		ctx.arc(avatarCx, avatarCy, avatarRingRadius, 0, Math.PI * 2);
+		ctx.stroke();
 		ctx.restore();
+
+		// Orbit dot for orbital / constellation / custom orbital
+		const styleKey = frame.id === "custom" ? frame.customStyle : frame.id;
+		if (styleKey === "orbital" || styleKey === "constellation") {
+			const orbitR = avatarRingRadius + 4.5;
+			const ox = avatarCx + Math.cos(phase) * orbitR;
+			const oy = avatarCy + Math.sin(phase) * orbitR;
+			ctx.save();
+			ctx.fillStyle = rgba(framePrimary, 0.95);
+			ctx.beginPath();
+			ctx.arc(ox, oy, 3, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+		}
 	};
 
 	const drawFrame = (ctx: CanvasRenderingContext2D, timeSeconds: number) => {
 		const phase = (timeSeconds / WRAPPED_GIF_DURATION_SECONDS) * Math.PI * 2;
 		drawBackdrop(ctx, phase);
 		ctx.drawImage(content.canvas, 0, 0);
-
-		const ringPulse = 0.5 + 0.5 * Math.sin(phase - Math.PI / 2);
-		ctx.save();
-		ctx.strokeStyle = rgb(accent);
-		ctx.lineWidth = 3;
-		ctx.shadowColor = rgba(accent, 0.9);
-		ctx.shadowBlur = 14 + ringPulse * 14;
-		ctx.beginPath();
-		ctx.arc(avatarCx, avatarCy, avatarRingRadius, 0, Math.PI * 2);
-		ctx.stroke();
-		ctx.restore();
-
-		ctx.save();
-		ctx.strokeStyle = rgba(accent, 0.16 + ringPulse * 0.18);
-		ctx.lineWidth = 1.5;
-		ctx.beginPath();
-		ctx.arc(avatarCx, avatarCy, avatarRingRadius + 6, 0, Math.PI * 2);
-		ctx.stroke();
-		ctx.restore();
+		drawAvatarFrame(ctx, phase);
 	};
 
 	return {

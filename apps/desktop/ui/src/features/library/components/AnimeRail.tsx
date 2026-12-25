@@ -18,6 +18,7 @@ interface AnimeRailProps {
 	onEdit?: (item: LibraryAnime) => void;
 	onCardFocusIndex?: (index: number) => void;
 	preferWatchLink?: boolean;
+	removeMode?: "delete" | "dismiss-continue";
 	viewMode: ViewMode;
 	hasMore?: boolean;
 	isLoadingMore?: boolean;
@@ -34,6 +35,7 @@ export function AnimeRail({
 	onEdit,
 	onCardFocusIndex,
 	preferWatchLink = false,
+	removeMode = "delete",
 	viewMode,
 	hasMore,
 	isLoadingMore,
@@ -62,6 +64,7 @@ export function AnimeRail({
 						onEdit={onEdit}
 						onFocusIndex={onCardFocusIndex}
 						preferWatchLink={preferWatchLink}
+						removeMode={removeMode}
 						viewMode={viewMode}
 					/>
 				)}
@@ -87,6 +90,7 @@ export function AnimeRail({
 						onEdit={onEdit}
 						onFocusIndex={onCardFocusIndex}
 						preferWatchLink={preferWatchLink}
+						removeMode={removeMode}
 						viewMode={viewMode}
 					/>
 				))}

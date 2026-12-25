@@ -1,31 +1,30 @@
 package dev.kyl8.waluna.mobile.ui.profiles
 
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,97 +36,552 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.core.design.WalunaShapes
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
+import dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto
+import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
+import dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto
 import dev.kyl8.waluna.mobile.domain.model.UserProfile
+import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
+import dev.kyl8.waluna.mobile.ui.components.WalunaBottomSheet
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import dev.kyl8.waluna.mobile.ui.components.WalunaImage
+import dev.kyl8.waluna.mobile.ui.components.WalunaPrimaryPill
+import dev.kyl8.waluna.mobile.ui.components.WalunaSecondaryPill
 import dev.kyl8.waluna.mobile.ui.components.WalunaSkeleton
+import dev.kyl8.waluna.mobile.ui.components.WalunaSubHeader
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
+import java.util.Locale
+
+private val ManageProfileEase = CubicBezierEasing(.16f, 1f, .3f, 1f)
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<UserProfile?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var showSyncSheet by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().background(WalunaColors.Background)) {
-        Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).walunaPressable(onClick = onBack), contentAlignment = Alignment.Center) { WalunaGlyph(WalunaIcon.BACK, Modifier.size(18.dp), WalunaColors.Text) }
-            Text("Perfis", color = WalunaColors.Text, style = WalunaTypography.Title)
-        }
-        state.error?.let { Text(it, color = WalunaColors.Red, style = WalunaTypography.Meta, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-        when {
-            state.loading -> ProfileGridSkeleton()
-            state.response != null -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(138.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Quem está assistindo?", color = WalunaColors.Text, style = WalunaTypography.Title)
-                        Text("Escolha, edite ou crie um perfil", color = WalunaColors.TextFaint, style = WalunaTypography.Body, modifier = Modifier.padding(top = 6.dp))
+        WalunaSubHeader(
+            title = "Perfil",
+            onBack = onBack,
+            trailing = {
+                state.activeProfile?.let { profile ->
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(WalunaShapes.Pill))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .walunaPressable(pressedScale = .95f) { showSyncSheet = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WalunaGlyph(WalunaIcon.SYNC, Modifier.size(13.dp), WalunaColors.TextSecondary)
+                        Text("Sincronização", color = WalunaColors.TextSecondary, style = WalunaTypography.Meta)
+                        if ((state.anilistSync?.pendingConflictCount ?: 0) > 0 || state.anilistSync?.lastStatus == "auth_expired") {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(WalunaColors.Amber))
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .walunaPressable(pressedScale = .92f) { editing = profile },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WalunaGlyph(WalunaIcon.EDIT, Modifier.size(15.dp), WalunaColors.TextSecondary)
                     }
                 }
-                itemsIndexed(state.response!!.data, key = { _, profile -> profile.id }) { index, profile ->
-                    ManagedProfileChoice(
-                        profile = profile,
-                        active = profile.id == state.response!!.activeProfileId,
-                        index = index,
-                        enabled = !state.busy,
-                        onActivate = { viewModel.activate(profile.id) },
-                        onEdit = { editing = profile },
-                    )
-                }
-                item {
-                    AddManagedProfile(state.response!!.data.size) { creating = true }
+            },
+        )
+
+        state.error?.let {
+            Text(
+                it,
+                color = WalunaColors.Red,
+                style = WalunaTypography.Meta,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+
+        when {
+            state.loading -> ProfileGridSkeleton()
+            state.response != null -> {
+                val activeProfile = state.activeProfile
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    if (activeProfile != null) {
+                        item(key = "active-hero") {
+                            ActiveProfileBannerCard(
+                                profile = activeProfile,
+                                stats = state.activeStats,
+                                sync = state.anilistSync,
+                                onEdit = { editing = activeProfile },
+                                onOpenSync = { showSyncSheet = true },
+                            )
+                        }
+                        state.activeStats?.let { stats ->
+                            item(key = "stats") {
+                                ProfileStatsSection(stats)
+                            }
+                            if (stats.badges.isNotEmpty()) {
+                                item(key = "badges") {
+                                    ProfileBadgesSection(stats.badges)
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "switch-profiles") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text("Perfis", color = WalunaColors.Text, style = WalunaTypography.Section)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                state.response!!.data.forEachIndexed { index, profile ->
+                                    ManagedProfileChoice(
+                                        profile = profile,
+                                        active = profile.id == state.response!!.activeProfileId,
+                                        index = index,
+                                        enabled = !state.busy,
+                                        onActivate = { viewModel.activate(profile.id) },
+                                        onEdit = { editing = profile },
+                                    )
+                                }
+                                AddManagedProfile(state.response!!.data.size) { creating = true }
+                            }
+                        }
+                    }
+
+                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
             else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Tentar novamente",
-                    color = WalunaColors.Text,
-                    style = WalunaTypography.CardTitle,
-                    modifier = Modifier.walunaPressable(onClick = viewModel::load).padding(16.dp),
-                )
+                WalunaSecondaryPill("Tentar novamente", onClick = viewModel::load)
             }
         }
     }
-    if (creating) ProfileEditor(null, state.avatarGroups, { creating = false }, { name, avatar, accent -> creating = false; viewModel.create(name, avatar, accent) }, null)
+
+    if (creating) {
+        ProfileEditorSheet(
+            profile = null,
+            avatarGroups = state.avatarGroups,
+            onDismiss = { creating = false },
+            onSave = { name, avatar, accent, _ ->
+                creating = false
+                viewModel.create(name, avatar, accent)
+            },
+            onDelete = null,
+        )
+    }
+
     editing?.let { profile ->
-        ProfileEditor(profile, state.avatarGroups, { editing = null }, { name, avatar, accent -> editing = null; viewModel.update(profile, name, avatar, accent) }, { editing = null; viewModel.delete(profile) })
+        ProfileEditorSheet(
+            profile = profile,
+            avatarGroups = state.avatarGroups,
+            onDismiss = { editing = null },
+            onSave = { name, avatar, accent, bio ->
+                editing = null
+                viewModel.update(profile, name, avatar, accent, bio)
+            },
+            onDelete = if ((state.response?.data?.size ?: 0) > 1) {
+                { editing = null; viewModel.delete(profile) }
+            } else null,
+        )
+    }
+
+    if (showSyncSheet) {
+        AnilistSyncSheet(
+            status = state.anilistSync,
+            conflicts = state.anilistConflicts,
+            busy = state.syncBusy,
+            error = state.syncError,
+            onDismiss = { showSyncSheet = false },
+            onSaveConfig = viewModel::saveAnilistSync,
+            onRunNow = viewModel::runAnilistSyncNow,
+            onConnectToken = viewModel::connectAnilistToken,
+            onDisconnectToken = viewModel::disconnectAnilistToken,
+            onUnlink = viewModel::unlinkAnilistSync,
+            onResolveConflicts = viewModel::resolveAnilistConflicts,
+        )
     }
 }
 
 @Composable
-private fun ProfileGridSkeleton() {
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        WalunaSkeleton(Modifier.width(190.dp).height(24.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            repeat(2) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    WalunaSkeleton(Modifier.size(108.dp).clip(CircleShape))
-                    WalunaSkeleton(Modifier.padding(top = 14.dp).width(88.dp).height(16.dp))
+private fun ActiveProfileBannerCard(
+    profile: UserProfile,
+    stats: ProfileStatsDto?,
+    sync: AnilistSyncStatusDto?,
+    onEdit: () -> Unit,
+    onOpenSync: () -> Unit,
+) {
+    val disablePersonalization = LocalDisablePersonalization.current
+    val customBadge = if (!disablePersonalization) profile.cosmetics?.customBadgeLabel?.takeIf(String::isNotBlank) else null
+    val customTitle = if (!disablePersonalization) {
+        profile.cosmetics?.customTitle?.takeIf(String::isNotBlank)
+            ?: profile.cosmetics?.selectedTitle?.takeIf(String::isNotBlank)
+    } else null
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(WalunaColors.Surface),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            parseProfileAccent(profile.accentColor).copy(alpha = 0.25f),
+                            WalunaColors.SurfaceRaised,
+                            WalunaColors.Surface,
+                        ),
+                    ),
+                ),
+        ) {
+            profile.banner?.takeIf(String::isNotBlank)?.let { bannerUrl ->
+                WalunaImage(
+                    url = bannerUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    proxyRemote = true,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, WalunaColors.Surface.copy(alpha = 0.72f), WalunaColors.Surface),
+                        ),
+                    ),
+            )
+        }
+
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ProfileAvatarView(
+                    name = profile.name,
+                    avatar = profile.avatar,
+                    accentColor = profile.accentColor,
+                    size = 66.dp,
+                    cosmetics = profile.cosmetics,
+                )
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            profile.name,
+                            color = WalunaColors.Text,
+                            style = WalunaTypography.Title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        customBadge?.let { badge ->
+                            Text(
+                                badge,
+                                color = WalunaColors.Text,
+                                style = WalunaTypography.Micro,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.1f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    customTitle?.let { title ->
+                        Text(title, color = WalunaColors.TextMuted, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    sync?.takeIf { it.linked && !it.anilistUsername.isNullOrBlank() }?.let { linked ->
+                        Row(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .walunaPressable(pressedScale = .96f, onClick = onOpenSync)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            WalunaGlyph(WalunaIcon.ANILIST, Modifier.size(13.dp), WalunaColors.Text)
+                            Text(
+                                linked.anilistUsername.orEmpty(),
+                                color = WalunaColors.Text,
+                                style = WalunaTypography.Micro,
+                            )
+                            val dir = directionSymbol(linked.syncDirection)
+                            if (dir.isNotBlank()) {
+                                Text(
+                                    dir,
+                                    color = WalunaColors.TextFaint,
+                                    style = WalunaTypography.Micro,
+                                )
+                            }
+                            if (linked.pendingConflictCount > 0) {
+                                Text("· ${linked.pendingConflictCount} conflitos", color = WalunaColors.Amber, style = WalunaTypography.Micro)
+                            }
+                        }
+                    }
+                }
+            }
+
+            profile.bio?.takeIf(String::isNotBlank)?.let { bio ->
+                Text(bio, color = WalunaColors.TextMuted, style = WalunaTypography.Body, modifier = Modifier.padding(top = 12.dp))
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WalunaSecondaryPill("Editar perfil", icon = WalunaIcon.EDIT, modifier = Modifier.weight(1f), onClick = onEdit)
+                WalunaSecondaryPill("Sincronização", icon = WalunaIcon.SYNC, modifier = Modifier.weight(1f), onClick = onOpenSync)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatsSection(stats: ProfileStatsDto) {
+    val hours = stats.totalWatchMinutes / 60
+    val topGenres = remember(stats.topGenres) {
+        stats.topGenres
+            .filterNot { it.genre.equals("Animation", true) || it.genre.equals("Animação", true) }
+            .take(5)
+    }
+    val maxGenreCount = topGenres.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatCard("Animes", stats.totalAnimeCount.toString(), Modifier.weight(1f))
+            StatCard("Episódios", stats.episodesWatched.toString(), Modifier.weight(1f))
+            StatCard("Horas", "${hours}h", Modifier.weight(1f))
+            StatCard(
+                "Nota",
+                if (stats.meanScore > 0.0) String.format(Locale.ROOT, "%.1f", stats.meanScore) else "—",
+                Modifier.weight(1f),
+            )
+        }
+        if (topGenres.isNotEmpty()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(WalunaColors.Surface)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Gêneros mais assistidos", color = WalunaColors.Text, style = WalunaTypography.Section)
+                topGenres.forEach { item ->
+                    val fraction = (item.count.toFloat() / maxGenreCount.toFloat()).coerceIn(0.06f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                translateProfileGenre(item.genre),
+                                color = WalunaColors.TextSecondary,
+                                style = WalunaTypography.Meta,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                item.count.toString(),
+                                color = WalunaColors.TextFaint,
+                                style = WalunaTypography.Micro,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                .background(Color.White.copy(alpha = 0.06f)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(fraction)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                    .background(WalunaColors.Accent.copy(alpha = 0.85f)),
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-private val ManageProfileEase = CubicBezierEasing(.16f, 1f, .3f, 1f)
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(WalunaColors.Surface)
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, color = WalunaColors.Text, style = WalunaTypography.Section)
+        Text(label, color = WalunaColors.TextFaint, style = WalunaTypography.Micro, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+@Composable
+private fun ProfileBadgesSection(badges: List<dev.kyl8.waluna.mobile.domain.model.ProfileBadgeDto>) {
+    var showAll by remember(badges.size) { mutableStateOf(false) }
+    val unlocked = remember(badges) { badges.filter { it.unlocked } }
+    val ordered = remember(badges) { badges.sortedWith(compareByDescending<dev.kyl8.waluna.mobile.domain.model.ProfileBadgeDto> { it.unlocked }.thenByDescending { it.progress }) }
+    val visible = if (showAll) ordered else ordered.take(4)
+    val totalRatio = if (badges.isNotEmpty()) (unlocked.size.toFloat() / badges.size.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(WalunaColors.Surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Conquistas", color = WalunaColors.Text, style = WalunaTypography.Section, modifier = Modifier.weight(1f))
+            Text("${unlocked.size} / ${badges.size}", color = WalunaColors.TextFaint, style = WalunaTypography.Meta)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                .background(Color.White.copy(alpha = 0.06f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(totalRatio)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(WalunaShapes.Pill))
+                    .background(WalunaColors.Accent),
+            )
+        }
+        visible.forEach { badge ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = if (badge.unlocked) 0.045f else 0.02f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (badge.unlocked) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WalunaGlyph(
+                        if (badge.unlocked) WalunaIcon.CHECK else WalunaIcon.SPARKLES,
+                        Modifier.size(15.dp),
+                        if (badge.unlocked) WalunaColors.Text else WalunaColors.TextFaint,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        badge.name,
+                        color = if (badge.unlocked) WalunaColors.Text else WalunaColors.TextMuted,
+                        style = WalunaTypography.CardTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        badge.description,
+                        color = WalunaColors.TextFaint,
+                        style = WalunaTypography.Micro,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (!badge.unlocked && badge.target > 0) {
+                    Text(
+                        "${badge.progress}/${badge.target}",
+                        color = WalunaColors.TextFaint,
+                        style = WalunaTypography.Micro,
+                    )
+                }
+            }
+        }
+        if (ordered.size > 4) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .walunaPressable(pressedScale = .98f) { showAll = !showAll }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (showAll) "Mostrar menos" else "Ver todas (${ordered.size})",
+                    color = WalunaColors.TextSecondary,
+                    style = WalunaTypography.Meta,
+                )
+            }
+        }
+    }
+}
+
+private fun translateProfileGenre(raw: String): String = when (raw.trim().lowercase()) {
+    "action" -> "Ação"
+    "adventure" -> "Aventura"
+    "comedy" -> "Comédia"
+    "drama" -> "Drama"
+    "fantasy" -> "Fantasia"
+    "horror" -> "Terror"
+    "mystery" -> "Mistério"
+    "psychological" -> "Psicológico"
+    "romance" -> "Romance"
+    "sci-fi", "science fiction" -> "Ficção científica"
+    "slice of life" -> "Cotidiano"
+    "sports" -> "Esportes"
+    "supernatural" -> "Sobrenatural"
+    "thriller" -> "Suspense"
+    else -> raw.trim()
+}
+
+@Composable
+private fun ProfileGridSkeleton() {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        WalunaSkeleton(Modifier.fillMaxWidth().height(210.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(4) { WalunaSkeleton(Modifier.weight(1f).height(64.dp)) }
+        }
+    }
+}
 
 @Composable
 private fun ManagedProfileChoice(
@@ -138,73 +592,106 @@ private fun ManagedProfileChoice(
     onActivate: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(profile.id) {
-        delay(index * 55L)
-        progress.animateTo(1f, tween(430, easing = ManageProfileEase))
-    }
     Column(
-        Modifier.fillMaxWidth().alpha(progress.value).scale(.97f + .03f * progress.value),
+        Modifier.width(104.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
-            Box(Modifier.walunaPressable(enabled = enabled, pressedScale = .96f, onClick = onActivate)) {
-                ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 108.dp, selected = active)
+            Box(Modifier.walunaPressable(enabled = enabled, pressedScale = .95f, onClick = onActivate)) {
+                ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 84.dp, selected = active, cosmetics = profile.cosmetics)
             }
             Box(
-                Modifier.size(34.dp).background(WalunaColors.Background.copy(alpha = .96f), CircleShape)
-                    .border(1.dp, WalunaColors.Border, CircleShape)
-                    .walunaPressable(pressedScale = .92f, onClick = onEdit),
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(WalunaColors.SurfaceRaised)
+                    .walunaPressable(pressedScale = .9f, onClick = onEdit),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("✎", color = WalunaColors.Text, fontSize = 17.sp)
+                WalunaGlyph(WalunaIcon.EDIT, Modifier.size(12.dp), WalunaColors.Text)
             }
         }
-        Text(profile.name, color = WalunaColors.Text, style = WalunaTypography.Section, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
-        Text(if (active) "Perfil ativo" else "Usar perfil", color = if (active) WalunaColors.Green else WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 5.dp))
+        Text(profile.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            if (active) "Ativo" else "Trocar",
+            color = if (active) WalunaColors.Green else WalunaColors.TextFaint,
+            style = WalunaTypography.Micro,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 
 @Composable
 private fun AddManagedProfile(index: Int, onClick: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 55L)
-        progress.animateTo(1f, tween(430, easing = ManageProfileEase))
-    }
     Column(
-        Modifier.fillMaxWidth().alpha(progress.value).scale(.97f + .03f * progress.value)
-            .walunaPressable(pressedScale = .96f, onClick = onClick),
+        Modifier
+            .width(104.dp)
+            .walunaPressable(pressedScale = .95f, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(108.dp).background(WalunaColors.Surface, CircleShape)
-                .border(1.dp, WalunaColors.Border, CircleShape),
+            Modifier.size(84.dp).clip(CircleShape).background(WalunaColors.Surface),
             contentAlignment = Alignment.Center,
-        ) { WalunaGlyph(WalunaIcon.PLUS, Modifier.size(26.dp), WalunaColors.TextMuted) }
-        Text("Novo perfil", color = WalunaColors.TextMuted, style = WalunaTypography.Section, modifier = Modifier.padding(top = 12.dp))
-        Text("Adicionar", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 5.dp))
+        ) {
+            WalunaGlyph(WalunaIcon.PLUS, Modifier.size(24.dp), WalunaColors.TextMuted)
+        }
+        Text("Novo perfil", color = WalunaColors.TextMuted, style = WalunaTypography.CardTitle, modifier = Modifier.padding(top = 8.dp))
+        Text("Adicionar", color = WalunaColors.TextFaint, style = WalunaTypography.Micro, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun ProfileEditor(profile: UserProfile?, avatarGroups: List<dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup>, onDismiss: () -> Unit, onSave: (String, String?, String?) -> Unit, onDelete: (() -> Unit)?) {
+private fun ProfileEditorSheet(
+    profile: UserProfile?,
+    avatarGroups: List<ProfileAvatarGroup>,
+    onDismiss: () -> Unit,
+    onSave: (String, String?, String?, String?) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
     var name by remember(profile?.id) { mutableStateOf(profile?.name.orEmpty()) }
+    var bio by remember(profile?.id) { mutableStateOf(profile?.bio.orEmpty()) }
     var selection by remember(profile?.id) { mutableStateOf(ProfileAvatarSelection(profile?.avatar, profile?.accentColor)) }
     var customAvatar by remember(profile?.id) { mutableStateOf(profile?.avatar.orEmpty()) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxWidth(.86f).widthIn(max = 620.dp).heightIn(max = 500.dp).background(WalunaColors.SurfaceRaised, RoundedCornerShape(22.dp)).verticalScroll(rememberScrollState()).padding(22.dp)) {
-            Text(if (profile == null) "Adicionar perfil" else "Editar perfil", color = WalunaColors.Text, style = WalunaTypography.Title)
+
+    WalunaBottomSheet(onDismiss = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(if (profile == null) "Novo perfil" else "Editar perfil", color = WalunaColors.Text, style = WalunaTypography.Title)
             ProfileNameField(name) { if (it.length <= 32) name = it }
+            EditorField("Bio", bio) { if (it.length <= 140) bio = it }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Cor de destaque", color = WalunaColors.TextMuted, style = WalunaTypography.Meta)
+                WalunaColorPicker(
+                    value = selection.accentColor,
+                    onChange = { hex -> selection = selection.copy(accentColor = hex) },
+                )
+            }
             ProfileAvatarPicker(avatarGroups, name, selection) { selection = it; customAvatar = it.avatar.orEmpty() }
-            EditorField("Avatar personalizado", customAvatar) {
+            EditorField("URL do avatar", customAvatar) {
                 customAvatar = it
                 selection = selection.copy(avatar = it.trim().ifBlank { null })
             }
-            Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.End) {
-                onDelete?.let { Text("Excluir", color = WalunaColors.Red, style = WalunaTypography.CardTitle, modifier = Modifier.clickable(onClick = it).padding(12.dp)) }
-                Text("Cancelar", color = WalunaColors.TextMuted, style = WalunaTypography.CardTitle, modifier = Modifier.clickable(onClick = onDismiss).padding(12.dp))
-                Text("Salvar", color = WalunaColors.Background, style = WalunaTypography.CardTitle, modifier = Modifier.padding(start = 6.dp).background(WalunaColors.Text, RoundedCornerShape(12.dp)).clickable(enabled = name.isNotBlank()) { onSave(name.trim(), selection.avatar?.trim()?.ifBlank { null }, selection.accentColor) }.padding(horizontal = 18.dp, vertical = 12.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                onDelete?.let { WalunaSecondaryPill("Excluir", tint = WalunaColors.Red, onClick = it) }
+                Spacer(Modifier.weight(1f))
+                WalunaSecondaryPill("Cancelar", onClick = onDismiss)
+                WalunaPrimaryPill(
+                    label = "Salvar",
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        onSave(
+                            name.trim(),
+                            selection.avatar?.trim()?.ifBlank { null },
+                            selection.accentColor,
+                            bio.trim().ifBlank { null },
+                        )
+                    },
+                )
             }
         }
     }
@@ -212,8 +699,20 @@ private fun ProfileEditor(profile: UserProfile?, avatarGroups: List<dev.kyl8.wal
 
 @Composable
 private fun EditorField(label: String, value: String, onChange: (String) -> Unit) {
-    Column(Modifier.padding(top = 14.dp)) {
+    Column {
         Text(label, color = WalunaColors.TextMuted, style = WalunaTypography.Meta)
-        BasicTextField(value, onChange, singleLine = true, cursorBrush = SolidColor(WalunaColors.Text), textStyle = androidx.compose.ui.text.TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp).background(WalunaColors.Background, RoundedCornerShape(13.dp)).padding(horizontal = 14.dp, vertical = 13.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            cursorBrush = SolidColor(WalunaColors.Text),
+            textStyle = TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 14.sp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
     }
 }

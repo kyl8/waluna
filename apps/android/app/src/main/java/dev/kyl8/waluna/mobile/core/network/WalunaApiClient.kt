@@ -61,6 +61,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -190,6 +191,20 @@ class WalunaApiClient(
     suspend fun recommendations(id: Int, limit: Int = 18): AnimeListResponse =
         get("/anime/$id/recommendations") { parameter("limit", limit) }
 
+    suspend fun characterDetails(id: Int, mediaId: Int? = null): dev.kyl8.waluna.mobile.domain.model.CharacterDetailDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.CharacterDetailDto>>("/anime/character/$id") {
+            mediaId?.takeIf { it > 0 }?.let { parameter("mediaId", it) }
+        }.data
+
+    suspend fun staffDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StaffDetailDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.StaffDetailDto>>("/anime/staff/$id").data
+
+    suspend fun studioDetails(id: Int): dev.kyl8.waluna.mobile.domain.model.StudioDetailDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.StudioDetailDto>>("/anime/studio/$id").data
+
+    suspend fun animePreview(id: Int): dev.kyl8.waluna.mobile.domain.model.AnimePreviewRefDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnimePreviewRefDto>>("/anime/media-preview/$id").data
+
     suspend fun cacheNamespace(): String = preferences.state.first().serverUrl.trimEnd('/')
 
     suspend fun calendar(season: String, year: Int, page: Int = 1): AiringCalendarResponse =
@@ -226,17 +241,91 @@ class WalunaApiClient(
             ProfileMutationRequest(name.trim(), avatar?.takeIf(String::isNotBlank), accentColor?.takeIf(String::isNotBlank)),
         ).data
 
-    suspend fun updateProfile(id: String, name: String, avatar: String? = null, accentColor: String? = null): UserProfile {
+    suspend fun updateProfile(id: String, name: String, avatar: String? = null, accentColor: String? = null): UserProfile =
+        updateProfileFull(
+            id,
+            ProfileMutationRequest(
+                name = name.trim(),
+                avatar = avatar?.takeIf(String::isNotBlank),
+                accentColor = accentColor?.takeIf(String::isNotBlank),
+            ),
+        )
+
+    suspend fun updateProfileFull(id: String, patch: ProfileMutationRequest): UserProfile {
         val response = request { baseUrl ->
             client.patch(absolute("/profiles/${id.pathSegment()}", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
-                setBody(ProfileMutationRequest(name.trim(), avatar?.takeIf(String::isNotBlank), accentColor?.takeIf(String::isNotBlank)))
+                setBody(patch)
             }
         }
         ensureSuccess(response)
         return decode<ApiEnvelope<UserProfile>>(response).data
     }
+
+    suspend fun profileStats(id: String): dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto>>("/profiles/${id.pathSegment()}/stats").data
+
+    suspend fun profileBanners(): dev.kyl8.waluna.mobile.domain.model.ProfileBannersResponse =
+        get("/profiles/banners")
+
+    suspend fun anilistSyncStatus(profileId: String): dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync",
+        ).data
+
+    suspend fun upsertAnilistSync(
+        profileId: String,
+        body: dev.kyl8.waluna.mobile.domain.model.UpsertAnilistSyncRequest,
+    ): dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto =
+        putBody<dev.kyl8.waluna.mobile.domain.model.UpsertAnilistSyncRequest, ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync",
+            body,
+        ).data
+
+    suspend fun runAnilistSync(profileId: String): dev.kyl8.waluna.mobile.domain.model.RunAnilistSyncResponseDto =
+        post<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.RunAnilistSyncResponseDto>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync/run",
+            JsonObject(emptyMap()),
+        ).data
+
+    suspend fun deleteAnilistSync(profileId: String) {
+        val response = request { baseUrl ->
+            client.delete(absolute("/profiles/${profileId.pathSegment()}/anilist-sync", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+    }
+
+    suspend fun connectAnilistAuth(
+        profileId: String,
+        body: dev.kyl8.waluna.mobile.domain.model.ConnectAnilistAuthRequest,
+    ): dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto =
+        postBody<dev.kyl8.waluna.mobile.domain.model.ConnectAnilistAuthRequest, ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync/auth",
+            body,
+        ).data
+
+    suspend fun disconnectAnilistAuth(profileId: String): dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto {
+        val response = request { baseUrl ->
+            client.delete(absolute("/profiles/${profileId.pathSegment()}/anilist-sync/auth", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+        return decode<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto>>(response).data
+    }
+
+    suspend fun anilistConflicts(profileId: String): List<dev.kyl8.waluna.mobile.domain.model.AnilistConflictItemDto> =
+        get<ApiEnvelope<List<dev.kyl8.waluna.mobile.domain.model.AnilistConflictItemDto>>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync/conflicts",
+        ).data
+
+    suspend fun resolveAnilistConflicts(
+        profileId: String,
+        body: dev.kyl8.waluna.mobile.domain.model.ResolveConflictsRequest,
+    ): dev.kyl8.waluna.mobile.domain.model.ResolveConflictsResponseDto =
+        postBody<dev.kyl8.waluna.mobile.domain.model.ResolveConflictsRequest, ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.ResolveConflictsResponseDto>>(
+            "/profiles/${profileId.pathSegment()}/anilist-sync/conflicts/resolve",
+            body,
+        ).data
 
     suspend fun deleteProfile(id: String) {
         val response = request { baseUrl ->
@@ -278,16 +367,34 @@ class WalunaApiClient(
         ),
     ).data
 
-    suspend fun patchLibraryAnime(id: Int, status: String? = null, favorite: Boolean? = null): LibraryAnime {
+    suspend fun patchLibraryAnime(id: Int, status: String? = null, favorite: Boolean? = null): LibraryAnime =
+        patchLibraryAnimeFull(
+            id,
+            dev.kyl8.waluna.mobile.domain.model.FullLibraryPatchRequest(status = status, favorite = favorite),
+        )
+
+    suspend fun patchLibraryAnimeFull(
+        id: Int,
+        patch: dev.kyl8.waluna.mobile.domain.model.FullLibraryPatchRequest,
+    ): LibraryAnime {
         val response = request { baseUrl ->
             client.patch(absolute("/library/anime/$id", baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
-                setBody(PatchLibraryAnimeRequest(status = status, favorite = favorite))
+                setBody(patch)
             }
         }
         ensureSuccess(response)
         return decode<ApiEnvelope<LibraryAnime>>(response).data
+    }
+
+    suspend fun dismissContinueWatching(id: Int) {
+        val response = request { baseUrl ->
+            client.delete(absolute("/library/continue-watching/$id", baseUrl)) {
+                addCommonHeaders()
+            }
+        }
+        ensureSuccess(response)
     }
 
     suspend fun deleteLibraryAnime(id: Int) {
@@ -303,12 +410,16 @@ class WalunaApiClient(
         payload: NativePlayerOpenPayload,
         currentTimeMs: Long,
         durationMs: Long,
-    ) {
-        if (payload.anilistId <= 0 || durationMs <= 0) return
+        explicitCompleted: Boolean? = null,
+    ): dev.kyl8.waluna.mobile.domain.model.ScrobbleProgressResponseDto? {
+        if (payload.anilistId <= 0 || durationMs <= 0) return null
         val episode = payload.episodes.getOrNull(payload.currentEpisodeIndex)
         val currentTimeSeconds = currentTimeMs.coerceAtLeast(0) / 1_000.0
         val durationSeconds = durationMs.coerceAtLeast(0) / 1_000.0
-        postBody<LibraryProgressRequest, JsonObject>(
+        val reachedThreshold = explicitCompleted == true ||
+            (durationSeconds > 0 && currentTimeSeconds / durationSeconds >= 0.85) ||
+            (durationSeconds > 180.0 && (durationSeconds - currentTimeSeconds) <= 120.0)
+        return postBody<LibraryProgressRequest, dev.kyl8.waluna.mobile.domain.model.ScrobbleProgressResponseDto>(
             "/library/progress",
             LibraryProgressRequest(
                 anilistId = payload.anilistId,
@@ -322,7 +433,7 @@ class WalunaApiClient(
                 episodeTitle = episode?.title ?: payload.episodeTitle.takeIf(String::isNotBlank),
                 currentTime = currentTimeSeconds,
                 duration = durationSeconds,
-                completed = durationSeconds > 0 && currentTimeSeconds / durationSeconds >= .92,
+                completed = reachedThreshold,
             ),
         )
     }
@@ -526,6 +637,62 @@ class WalunaApiClient(
     }
     suspend fun reloadPlugins() { post<JsonObject>("/plugins/reload", JsonObject(emptyMap())) }
     suspend fun activeDownloads(): TorrentDownloadsResponse = get("/torrent/list")
+    suspend fun seedTorrents(): dev.kyl8.waluna.mobile.domain.model.SeedListResponse = get("/torrent/seed")
+    suspend fun torrentPeers(downloadId: String): dev.kyl8.waluna.mobile.domain.model.TorrentPeersResponse =
+        get("/torrent/peers/${downloadId.pathSegment()}")
+
+    suspend fun resolvePeerCountry(ip: String): String? {
+        val trimmed = ip.trim()
+        if (trimmed.isBlank() || trimmed.startsWith("127.") || trimmed.startsWith("10.") || trimmed.startsWith("192.168.") || trimmed == "::1") {
+            return "LAN"
+        }
+        return runCatching {
+            val response = client.get("https://api.country.is/${trimmed.pathSegment()}") {
+                header(HttpHeaders.Accept, ContentType.Application.Json)
+            }
+            if (!response.status.isSuccess()) return@runCatching null
+            val body = response.body<JsonObject>()
+            val code = (body["country"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.uppercase()
+            code?.takeIf { it.length == 2 && it.all(Char::isLetter) }
+        }.getOrNull()
+    }
+
+    // --- Marketplace ---
+    suspend fun marketplaceCatalog(nsfw: Boolean = false, kind: String? = null): dev.kyl8.waluna.mobile.domain.model.MarketplaceCatalogResponse =
+        get("/marketplace/catalog") {
+            if (nsfw) parameter("nsfw", "true")
+            kind?.takeIf { it.isNotBlank() && it != "all" }?.let { parameter("kind", it) }
+        }
+
+    suspend fun marketplaceRepos(): dev.kyl8.waluna.mobile.domain.model.MarketplaceReposResponse = get("/marketplace/repos")
+
+    suspend fun addMarketplaceRepo(url: String, name: String? = null): JsonObject =
+        postBody("/marketplace/repos", dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest(url.trim(), name?.trim()?.ifBlank { null }))
+
+    suspend fun removeMarketplaceRepo(id: String) {
+        val response = request { baseUrl ->
+            client.delete(absolute("/marketplace/repos/${id.pathSegment()}", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+    }
+
+    suspend fun installMarketplaceItem(req: dev.kyl8.waluna.mobile.domain.model.InstallMarketplaceItemRequest): JsonObject =
+        postBody("/marketplace/install", req)
+
+    suspend fun uninstallMarketplaceItem(kind: String, id: String) {
+        val response = request { baseUrl ->
+            client.delete(absolute("/marketplace/installed/${kind.pathSegment()}/${id.pathSegment()}", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+    }
+
+    suspend fun marketplaceUpdates(): dev.kyl8.waluna.mobile.domain.model.PendingUpdatesResponse = get("/marketplace/updates")
+
+    suspend fun checkMarketplaceUpdates(): JsonObject =
+        post("/marketplace/check-updates", JsonObject(emptyMap()))
+
+    suspend fun applyMarketplaceUpdate(kind: String, id: String): JsonObject =
+        postBody("/marketplace/update", dev.kyl8.waluna.mobile.domain.model.ApplyMarketplaceUpdateRequest(kind, id, true))
     suspend fun stopDownload(id: String, trash: Boolean = false) {
         val response = postBody<StopTorrentRequest, JsonObject>("/torrent/stop", StopTorrentRequest(id, trash))
         ensureJsonOk(response, "Não foi possível remover o download.")
@@ -550,6 +717,16 @@ class WalunaApiClient(
 
     suspend fun saveSourceMobileAuth(id: String, session: SourceAuthSessionRequest): JsonObject =
         postBody("/sources/${id.pathSegment()}/auth/session", session)
+
+    suspend fun sourceAuthStatuses(): JsonObject = get("/sources/auth")
+
+    suspend fun removeSourceAuth(id: String): JsonObject {
+        val response = request { baseUrl ->
+            client.delete(absolute("/sources/${id.pathSegment()}/auth/session", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+        return decode(response)
+    }
 
     suspend fun testSourceAuth(id: String): JsonObject =
         post("/sources/${id.pathSegment()}/auth/test", JsonObject(emptyMap()))
@@ -636,6 +813,21 @@ class WalunaApiClient(
     ): Response {
         val response = request { baseUrl ->
             client.post(absolute(path, baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }
+        ensureSuccess(response)
+        return decode(response)
+    }
+
+    private suspend inline fun <reified Request : Any, reified Response> putBody(
+        path: String,
+        body: Request,
+    ): Response {
+        val response = request { baseUrl ->
+            client.put(absolute(path, baseUrl)) {
                 addCommonHeaders()
                 contentType(ContentType.Application.Json)
                 setBody(body)

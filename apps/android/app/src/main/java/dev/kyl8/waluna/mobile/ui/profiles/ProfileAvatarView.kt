@@ -1,24 +1,29 @@
 package dev.kyl8.waluna.mobile.ui.profiles
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.domain.model.ProfileCosmetics
+import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
 import dev.kyl8.waluna.mobile.ui.components.WalunaImage
 
 @Composable
@@ -29,35 +34,86 @@ internal fun ProfileAvatarView(
     size: Dp,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    cosmetics: ProfileCosmetics? = null,
 ) {
-    val accent = parseProfileAccent(accentColor)
-    Box(
-        modifier.size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = .9f), Color(0xFF15151A), Color(0xFF09090B)),
+    val disablePersonalization = LocalDisablePersonalization.current
+    val accent = remember(accentColor) { parseProfileAccent(accentColor) }
+    val frameColors = remember(cosmetics, disablePersonalization) {
+        if (!disablePersonalization) resolveFrameColors(cosmetics) else null
+    }
+    val hasRing = frameColors != null || selected
+    val ringPadding = if (hasRing) 2.5.dp else 0.dp
+
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        if (frameColors != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.linearGradient(frameColors),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        } else if (selected) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = WalunaColors.Text,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(ringPadding)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = .82f), Color(0xFF15151A), Color(0xFF09090B)),
+                    ),
                 ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                initials(name),
+                color = WalunaColors.Text,
+                fontFamily = PublicaSansRound,
+                fontSize = (size.value * .22f).coerceIn(13f, 30f).sp,
             )
-            .border(if (selected) 2.dp else 1.dp, if (selected) WalunaColors.Text else WalunaColors.Border, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initials(name),
-            color = WalunaColors.Text,
-            fontFamily = PublicaSansRound,
-            fontSize = (size.value * .22f).coerceIn(13f, 30f).sp,
-        )
-        if (!avatar.isNullOrBlank() && !avatar.startsWith("waluna://avatar/")) {
-            WalunaImage(
-                avatar,
-                name,
-                Modifier.fillMaxSize().clip(CircleShape),
-                ContentScale.Crop,
-                proxyRemote = true,
-            )
+            if (!avatar.isNullOrBlank() && !avatar.startsWith("waluna://avatar/")) {
+                WalunaImage(
+                    avatar,
+                    name,
+                    Modifier.fillMaxSize().clip(CircleShape),
+                    ContentScale.Crop,
+                    proxyRemote = true,
+                )
+            }
         }
     }
+}
+
+private fun resolveFrameColors(cosmetics: ProfileCosmetics?): List<Color>? {
+    if (cosmetics == null) return null
+    val customStart = cosmetics.customFrameColor?.let(::parseHexColorOrNull)
+    val customEnd = cosmetics.customFrameColorEnd?.let(::parseHexColorOrNull)
+    if (customStart != null) {
+        return listOf(customStart, customEnd ?: customStart.copy(alpha = 0.45f))
+    }
+    return when (cosmetics.avatarFrame?.lowercase()?.trim()) {
+        null, "", "none" -> null
+        "cyber", "wired" -> listOf(Color(0xFF67E8F9), Color(0xFF818CF8))
+        "crimson", "eclipse" -> listOf(Color(0xFFF87171), Color(0xFFFB923C))
+        "aurora", "prism", "rainbow" -> listOf(Color(0xFF67E8F9), Color(0xFFA78BFA), Color(0xFFF472B6))
+        "gold", "sakura" -> listOf(Color(0xFFFDE68A), Color(0xFFF59E0B))
+        "emerald", "jade" -> listOf(Color(0xFF34D399), Color(0xFF2DD4BF))
+        else -> listOf(Color(0xFFE4E4E7), Color(0xFF71717A))
+    }
+}
+
+internal fun parseHexColorOrNull(raw: String?): Color? {
+    val clean = raw?.trim().orEmpty()
+    if (!clean.startsWith('#') || (clean.length != 7 && clean.length != 9)) return null
+    return runCatching { Color(android.graphics.Color.parseColor(clean)) }.getOrNull()
 }
 
 private fun initials(name: String): String = name.trim().split(Regex("\\s+"))
@@ -67,11 +123,9 @@ private fun initials(name: String): String = name.trim().split(Regex("\\s+"))
     .joinToString("")
     .ifBlank { "W" }
 
-private fun parseProfileAccent(value: String?): Color {
+internal fun parseProfileAccent(value: String?): Color {
     val input = value.orEmpty().trim()
-    if (input.startsWith('#')) {
-        return runCatching { Color(android.graphics.Color.parseColor(input)) }.getOrDefault(DEFAULT_ACCENT)
-    }
+    parseHexColorOrNull(input)?.let { return it }
     val numbers = Regex("oklch\\(([-.\\d]+)\\s+([-.\\d]+)\\s+([-.\\d]+)")
         .find(input)?.destructured ?: return DEFAULT_ACCENT
     val lightness = numbers.component1().toFloatOrNull() ?: return DEFAULT_ACCENT
@@ -81,4 +135,4 @@ private fun parseProfileAccent(value: String?): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-private val DEFAULT_ACCENT = Color(0xFFE36E5A)
+private val DEFAULT_ACCENT = Color(0xFFE4E4E7)

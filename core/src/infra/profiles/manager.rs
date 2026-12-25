@@ -11,8 +11,9 @@ use tokio::sync::Mutex;
 use tracing::info;
 
 use super::types::{
-    now_ms, CreateProfileRequest, ProfilePlayback, ProfilePreferences, ProfileTrackerSummary,
-    SourceSession, UpdateProfileRequest, UpsertProfileTrackerRequest, UserProfile,
+    now_ms, CreateProfileRequest, ProfileCosmetics, ProfilePlayback, ProfilePreferences,
+    ProfileTrackerSummary, SourceSession, UpdateProfileRequest, UpsertProfileTrackerRequest,
+    UserProfile,
 };
 
 pub const MAX_PROFILE_MEDIA_BYTES: usize = 5 * 1024 * 1024;
@@ -126,6 +127,7 @@ impl ProfileManager {
             has_pin: false,
             top_favorites: Vec::new(),
             pinned_badges: Vec::new(),
+            cosmetics: ProfileCosmetics::default(),
             created_at: now,
             updated_at: now,
             preferences,
@@ -164,6 +166,9 @@ impl ProfileManager {
         }
         if let Some(badges) = request.pinned_badges {
             profile.pinned_badges = normalize_id_list(badges, MAX_PINNED_BADGES);
+        }
+        if let Some(cosmetics) = request.cosmetics {
+            profile.cosmetics = sanitize_cosmetics(cosmetics);
         }
         if let Some(prefs) = request.preferences {
             profile.preferences = prefs;
@@ -595,11 +600,12 @@ impl ProfileManager {
         let playback_json = serde_json::to_string(&profile.playback)?;
         let top_favorites_json = serde_json::to_string(&profile.top_favorites)?;
         let pinned_badges_json = serde_json::to_string(&profile.pinned_badges)?;
+        let cosmetics_json = serde_json::to_string(&profile.cosmetics)?;
 
         sqlx::query(
             "INSERT INTO profiles
-             (id, name, avatar, accent_color, bio, banner, top_favorites_json, pinned_badges_json, preferences_json, playback_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (id, name, avatar, accent_color, bio, banner, top_favorites_json, pinned_badges_json, cosmetics_json, preferences_json, playback_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                avatar = excluded.avatar,
@@ -608,6 +614,7 @@ impl ProfileManager {
                banner = excluded.banner,
                top_favorites_json = excluded.top_favorites_json,
                pinned_badges_json = excluded.pinned_badges_json,
+               cosmetics_json = excluded.cosmetics_json,
                preferences_json = excluded.preferences_json,
                playback_json = excluded.playback_json,
                updated_at = excluded.updated_at",
@@ -620,6 +627,7 @@ impl ProfileManager {
         .bind(&profile.banner)
         .bind(&top_favorites_json)
         .bind(&pinned_badges_json)
+        .bind(&cosmetics_json)
         .bind(&prefs_json)
         .bind(&playback_json)
         .bind(profile.created_at)
@@ -652,6 +660,8 @@ struct ProfileRow {
     pin_hash: Option<String>,
     top_favorites_json: String,
     pinned_badges_json: String,
+    #[sqlx(default)]
+    cosmetics_json: String,
     preferences_json: String,
     playback_json: String,
     created_at: i64,
@@ -670,6 +680,11 @@ impl ProfileRow {
             .unwrap_or_default();
         let pinned_badges = serde_json::from_str::<Vec<String>>(&self.pinned_badges_json)
             .unwrap_or_default();
+        let cosmetics = if self.cosmetics_json.trim().is_empty() {
+            ProfileCosmetics::default()
+        } else {
+            serde_json::from_str::<ProfileCosmetics>(&self.cosmetics_json).unwrap_or_default()
+        };
 
         UserProfile {
             id: self.id,
@@ -681,6 +696,7 @@ impl ProfileRow {
             has_pin: self.pin_hash.as_deref().is_some_and(|h| !h.is_empty()),
             top_favorites,
             pinned_badges,
+            cosmetics,
             created_at: self.created_at,
             updated_at: self.updated_at,
             preferences,
@@ -766,6 +782,41 @@ fn normalize_blur_action(raw: &str) -> &'static str {
         "none" => "none",
         "pause" => "pause",
         _ => "pip",
+    }
+}
+
+fn clean_cosmetic_str(opt: Option<String>, max_len: usize) -> Option<String> {
+    opt.map(|s| s.trim().chars().take(max_len).collect::<String>())
+        .filter(|s| !s.is_empty())
+}
+
+fn sanitize_cosmetics(c: ProfileCosmetics) -> ProfileCosmetics {
+    ProfileCosmetics {
+        avatar_frame: clean_cosmetic_str(c.avatar_frame, 40),
+        name_style: clean_cosmetic_str(c.name_style, 40),
+        name_font: clean_cosmetic_str(c.name_font, 40),
+        title_style: clean_cosmetic_str(c.title_style, 40),
+        title_font: clean_cosmetic_str(c.title_font, 40),
+        banner_effect: clean_cosmetic_str(c.banner_effect, 40),
+        selected_title: clean_cosmetic_str(c.selected_title, 48),
+        unlocked_all: c.unlocked_all,
+        custom_level: c.custom_level.map(|v| v.clamp(0, 99999)),
+        custom_level_label: clean_cosmetic_str(c.custom_level_label, 12),
+        custom_title: clean_cosmetic_str(c.custom_title, 48),
+        custom_title_color: clean_cosmetic_str(c.custom_title_color, 32),
+        custom_title_color_end: clean_cosmetic_str(c.custom_title_color_end, 32),
+        custom_title_animated: c.custom_title_animated,
+        custom_badge_label: clean_cosmetic_str(c.custom_badge_label, 24),
+        custom_badge_color: clean_cosmetic_str(c.custom_badge_color, 32),
+        custom_badge_color_end: clean_cosmetic_str(c.custom_badge_color_end, 32),
+        custom_badge_font: clean_cosmetic_str(c.custom_badge_font, 40),
+        custom_badge_animated: c.custom_badge_animated,
+        custom_name_color: clean_cosmetic_str(c.custom_name_color, 32),
+        custom_name_color_end: clean_cosmetic_str(c.custom_name_color_end, 32),
+        custom_name_animated: c.custom_name_animated,
+        custom_frame_color: clean_cosmetic_str(c.custom_frame_color, 32),
+        custom_frame_color_end: clean_cosmetic_str(c.custom_frame_color_end, 32),
+        custom_frame_style: clean_cosmetic_str(c.custom_frame_style, 32),
     }
 }
 
@@ -953,6 +1004,7 @@ mod tests {
             "ALTER TABLE profiles ADD COLUMN pin_hash TEXT",
             "ALTER TABLE profiles ADD COLUMN top_favorites_json TEXT NOT NULL DEFAULT '[]'",
             "ALTER TABLE profiles ADD COLUMN pinned_badges_json TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE profiles ADD COLUMN cosmetics_json TEXT NOT NULL DEFAULT '{}'",
         ] {
             let _ = sqlx::query(sql).execute(&pool).await;
         }
@@ -968,7 +1020,14 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let tmp = std::env::temp_dir().join(format!("waluna_profile_mgr_test_{}", now_ms()));
+        static TEST_DIR_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = TEST_DIR_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!(
+            "waluna_profile_mgr_test_{}_{}_{}",
+            std::process::id(),
+            now_ms(),
+            seq
+        ));
         (ProfileManager::new_with_pool_and_data_dir(pool, tmp.clone()), tmp)
     }
 
@@ -1025,6 +1084,58 @@ mod tests {
         assert!(path.is_file());
         // Path traversal rejected
         assert!(mgr.resolve_profile_media_path("default", "../secret.png").is_err());
+
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[tokio::test]
+    async fn cosmetics_and_owner_overrides_persist_in_sqlite() {
+        let (mgr, tmp) = test_manager().await;
+        let updated = mgr
+            .update_profile(
+                "default",
+                UpdateProfileRequest {
+                    cosmetics: Some(ProfileCosmetics {
+                        avatar_frame: Some("eclipse".to_string()),
+                        name_style: Some("wired_cyan".to_string()),
+                        name_font: Some("lain_tech".to_string()),
+                        title_style: Some("aurora".to_string()),
+                        title_font: Some("lain_orbitron".to_string()),
+                        banner_effect: Some("stardust".to_string()),
+                        selected_title: Some("layer_11".to_string()),
+                        unlocked_all: true,
+                        custom_level: Some(999),
+                        custom_level_label: Some("∞".to_string()),
+                        custom_title: Some("Arquiteto do Waluna".to_string()),
+                        custom_title_color: Some("#38bdf8".to_string()),
+                        custom_title_color_end: Some("#c084fc".to_string()),
+                        custom_title_animated: true,
+                        custom_badge_label: Some("owner".to_string()),
+                        custom_badge_color: Some("#fbbf24".to_string()),
+                        custom_badge_color_end: Some("#f472b6".to_string()),
+                        custom_badge_font: Some("lain_tech".to_string()),
+                        custom_badge_animated: true,
+                        custom_name_color: Some("#ffffff".to_string()),
+                        custom_name_color_end: Some("#38bdf8".to_string()),
+                        custom_name_animated: true,
+                        custom_frame_color: Some("#fafafa".to_string()),
+                        custom_frame_color_end: Some("#818cf8".to_string()),
+                        custom_frame_style: Some("orbital".to_string()),
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(updated.cosmetics.unlocked_all);
+        assert_eq!(updated.cosmetics.custom_level, Some(999));
+        assert_eq!(
+            updated.cosmetics.custom_title.as_deref(),
+            Some("Arquiteto do Waluna")
+        );
+
+        let reloaded = mgr.get_profile("default").await.unwrap().unwrap();
+        assert_eq!(reloaded.cosmetics, updated.cosmetics);
 
         let _ = fs::remove_dir_all(tmp);
     }

@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-export type ProfilePageTab = "overview" | "badges" | "compare";
+export type ProfilePageTab = "overview" | "customize" | "badges" | "compare";
 
 const VALID_TABS: readonly ProfilePageTab[] = [
 	"overview",
+	"customize",
 	"badges",
 	"compare",
 ];

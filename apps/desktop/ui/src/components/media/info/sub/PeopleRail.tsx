@@ -9,6 +9,7 @@ interface PeopleRailProps<T> {
 	getImage: (item: T) => string | undefined;
 	getName: (item: T) => string;
 	getSubtitle: (item: T) => string;
+	onItemClick?: (item: T) => void;
 }
 
 export function PeopleRail<T>({
@@ -19,6 +20,7 @@ export function PeopleRail<T>({
 	getImage,
 	getName,
 	getSubtitle,
+	onItemClick,
 }: PeopleRailProps<T>) {
 	if (items.length === 0) return null;
 
@@ -43,6 +45,7 @@ export function PeopleRail<T>({
 						image={getImage(item)}
 						name={getName(item)}
 						subtitle={getSubtitle(item)}
+						onClick={onItemClick ? () => onItemClick(item) : undefined}
 					/>
 				))}
 			</HorizontalRail>

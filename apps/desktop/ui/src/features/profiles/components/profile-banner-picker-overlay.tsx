@@ -16,13 +16,13 @@ import {
 	searchProfileBannersFn,
 } from "@/server/profiles";
 import { resolveClientApiUrl } from "@/server/utils";
+import { parseProfileMediaFraming } from "../utils/profile-media-framing";
 import {
 	ProfileAvatarView,
 	resolveProfileMediaUrl,
 } from "./profile-avatar-view";
 import { ProfileImageEditorModal } from "./profile-image-editor-modal";
 import { ProfilePackProgressBar } from "./profile-pack-progress-bar";
-import { parseProfileMediaFraming } from "../utils/profile-media-framing";
 import { useProfilePickerKeyboard } from "./profile-picker-dialog";
 import {
 	ProfileRailArrowButton,
@@ -374,11 +374,13 @@ export function ProfileBannerPickerOverlay({
 							</div>
 						)}
 
-						{submittedQuery && !searchQuery.isFetching && searchQuery.isError && (
-							<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
-								Falha ao buscar.
-							</div>
-						)}
+						{submittedQuery &&
+							!searchQuery.isFetching &&
+							searchQuery.isError && (
+								<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
+									Falha ao buscar.
+								</div>
+							)}
 
 						{submittedQuery &&
 							!searchQuery.isFetching &&

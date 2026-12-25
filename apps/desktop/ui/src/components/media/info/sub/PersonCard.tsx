@@ -6,18 +6,22 @@ interface PersonCardProps {
 	name: string;
 	subtitle: string;
 	id: string | number;
+	onClick?: () => void;
 }
 
-export function PersonCard({ image, name, subtitle, id }: PersonCardProps) {
+export function PersonCard({
+	image,
+	name,
+	subtitle,
+	id,
+	onClick,
+}: PersonCardProps) {
 	const imageSrc = isUsablePersonImage(image) ? image : undefined;
 	const placeholder = <PersonImagePlaceholder name={name} />;
 
-	return (
-		<div
-			key={id}
-			className="group flex w-32 flex-shrink-0 snap-start flex-col items-center pb-2 text-center sm:w-36"
-		>
-			<div className="relative mb-4 size-20 overflow-hidden rounded-full bg-muted shadow-md sm:size-24">
+	const content = (
+		<>
+			<div className="relative mb-4 size-20 overflow-hidden rounded-full bg-muted shadow-md ring-1 ring-white/[0.06] transition-[box-shadow,transform] duration-200 group-hover:ring-white/25 sm:size-24">
 				{imageSrc ? (
 					<OptimizedImage
 						src={imageSrc}
@@ -39,6 +43,28 @@ export function PersonCard({ image, name, subtitle, id }: PersonCardProps) {
 					{subtitle}
 				</span>
 			</div>
+		</>
+	);
+
+	if (onClick) {
+		return (
+			<button
+				key={id}
+				type="button"
+				onClick={onClick}
+				className="group flex w-32 flex-shrink-0 cursor-pointer snap-start flex-col items-center rounded-xl pb-2 text-center outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-zinc-300/70 active:scale-[0.97] sm:w-36"
+			>
+				{content}
+			</button>
+		);
+	}
+
+	return (
+		<div
+			key={id}
+			className="group flex w-32 flex-shrink-0 snap-start flex-col items-center pb-2 text-center sm:w-36"
+		>
+			{content}
 		</div>
 	);
 }

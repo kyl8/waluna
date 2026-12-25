@@ -28,6 +28,7 @@ pub fn library_router(manager: LibraryManager) -> Router {
     Router::new()
         .route("/", get(get_library))
         .route("/continue-watching", get(get_continue_watching))
+        .route("/continue-watching/:id", delete(dismiss_continue_watching))
         .route("/history", get(get_history))
         .route("/history/:id", delete(delete_history_entry))
         .route("/favorites", get(get_favorites))
@@ -68,6 +69,20 @@ async fn get_continue_watching(State(manager): State<LibraryManager>) -> impl In
         "ok": true,
         "data": manager.continue_watching().await,
     }))
+}
+
+async fn dismiss_continue_watching(
+    State(manager): State<LibraryManager>,
+    Path(id): Path<i32>,
+) -> AppResult<impl IntoResponse> {
+    let dismissed = manager
+        .dismiss_continue_watching(id)
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "dismissed": dismissed,
+    })))
 }
 
 async fn get_history(State(manager): State<LibraryManager>) -> impl IntoResponse {

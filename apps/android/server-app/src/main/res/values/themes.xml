@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.WalunaServer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#08080A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#08080A</item>
+    </style>
+</resources>
