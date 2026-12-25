@@ -205,23 +205,25 @@ onMounted(async () => {
     gsapMm = gsap.matchMedia();
     gsapMm.add("(prefers-reduced-motion: no-preference)", () => {
       gsapCtx = gsap.context(() => {
-        const heroTl = gsap.timeline({ defaults: { ease: "power3.out" } });
+        const heroTl = gsap.timeline({
+          defaults: { ease: "power3.out", clearProps: "transform,opacity" },
+        });
         heroTl
-          .from(".anim-logo", { y: 18, autoAlpha: 0, duration: 0.7 })
-          .from(".anim-title", { y: 22, autoAlpha: 0, duration: 0.65 }, "-=0.45")
-          .from(".anim-sub", { y: 14, autoAlpha: 0, duration: 0.55 }, "-=0.42")
-          .from(".anim-actions", { y: 14, autoAlpha: 0, duration: 0.55 }, "-=0.38")
-          .from(".anim-stage", { y: 32, scale: 0.96, autoAlpha: 0, duration: 0.85 }, "-=0.32");
+          .from(".anim-logo", { y: 14, opacity: 0, duration: 0.45 })
+          .from(".anim-title", { y: 16, opacity: 0, duration: 0.45 }, "-=0.32")
+          .from(".anim-sub", { y: 12, opacity: 0, duration: 0.4 }, "-=0.32")
+          .from(".anim-actions", { y: 12, opacity: 0, duration: 0.4 }, "-=0.3")
+          .from(".anim-stage", { y: 24, scale: 0.975, opacity: 0, duration: 0.6 }, "-=0.28");
 
         gsap.to(".stage-parallax", {
-          y: -18,
-          scale: 1.015,
+          y: -16,
+          scale: 1.012,
           ease: "none",
           scrollTrigger: {
             trigger: ".anim-stage",
-            start: "top 80%",
-            end: "bottom 20%",
-            scrub: 0.6,
+            start: "top 85%",
+            end: "bottom 15%",
+            scrub: 0.5,
             invalidateOnRefresh: true,
           },
         });
@@ -231,27 +233,29 @@ onMounted(async () => {
           const caption = scene.querySelector(".scene-caption");
           if (caption) {
             gsap.from(caption, {
-              y: 26,
-              autoAlpha: 0,
-              duration: 0.7,
+              y: 20,
+              opacity: 0,
+              duration: 0.55,
               ease: "power3.out",
+              clearProps: "transform,opacity",
               scrollTrigger: {
                 trigger: scene,
-                start: "top 82%",
+                start: "top 88%",
                 once: true,
               },
             });
           }
           if (media) {
             gsap.from(media, {
-              y: 36,
-              scale: 0.96,
-              autoAlpha: 0,
-              duration: 0.85,
+              y: 28,
+              scale: 0.97,
+              opacity: 0,
+              duration: 0.7,
               ease: "power3.out",
+              clearProps: "transform,opacity",
               scrollTrigger: {
                 trigger: scene,
-                start: "top 78%",
+                start: "top 85%",
                 once: true,
               },
             });
@@ -259,14 +263,15 @@ onMounted(async () => {
         });
 
         gsap.from(".icon-pill", {
-          y: 16,
-          autoAlpha: 0,
-          duration: 0.55,
-          stagger: 0.06,
+          y: 14,
+          opacity: 0,
+          duration: 0.45,
+          stagger: 0.05,
           ease: "power3.out",
+          clearProps: "transform,opacity",
           scrollTrigger: {
             trigger: ".icon-strip",
-            start: "top 86%",
+            start: "top 90%",
             once: true,
           },
         });
