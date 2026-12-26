@@ -85,26 +85,24 @@ jobs:
           releaseBody: |
             ## ✨ Novidades do Waluna ${{ github.ref_name }}
 
-            🖥️ **Nova Tipografia Global, Fontes Custom & Polimento no Desktop**
-            - **Poppins** como fonte padrão em todo o Waluna Desktop (incluindo `/info/`, Hover Preview, Catálogo, Setup e notificações).
-            - Novo painel **Fonte da interface** em **Configurações → Aparência** com fontes embutidas (Poppins, Inter, Plus Jakarta Sans, Nunito, Outfit e Sistema), prévia ao vivo e suporte para **instalar sua própria fonte** (`.ttf`, `.otf`, `.woff`, `.woff2`).
-            - Controle de ordem e lista de episódios do `/info/` reformulados na identidade Waluna com datas formatadas e cartões limpos sem borda.
-            - Notificações padrão (`toast`) compactas e reformuladas na identidade Waluna, além de aviso de atualização manual para o **modo Portable** (com download direto do `.zip`).
+            📱 **Waluna Server (Novo Ícone & UI Clean) + APKs Android na Release**
+            - **Waluna Server (`arm64-v8a` APK)**: novo ícone dedicado diferenciando do app principal + tela única minimalista centralizada com mascote dormindo/acordada, pill de status/uptime, botão único `Iniciar`/`Parar`, pills de porta/Local/LAN e feed de logs colorido por tag.
+            - **Waluna (`arm64-v8a` APK)**: app cliente Android nativo com descoberta multi-servidor automática por menor latência, preload fluido e autenticação de sources (OAuth/PKCE e cookies).
 
-            📱 **Android + Waluna Server (APKs incluídos na Release)**
-            - **Waluna (`arm64-v8a` APK)**: app cliente nativo com descoberta multi-servidor automática por menor latência, preload fluido e OAuth/cookies para sources.
-            - **Waluna Server (`arm64-v8a` APK)**: servidor local standalone com core Rust nativo (`libwaluna_mobile.so`), `ForegroundService`, `WifiLock` e logs humanos.
+            🖥️ **Waluna Desktop**
+            - **Poppins** como fonte padrão + painel **Fonte da interface** em **Configurações → Aparência** (fontes embutidas e instalação de fonte própria `.ttf`/`.otf`/`.woff`/`.woff2`).
+            - Notificações compactas na identidade Waluna e aviso de atualização manual no **modo Portable**.
 
-            📚 **Homepage & Wiki Atualizadas**
-            - Watcher automático de releases com modal clean de novidades, parser inteligente de ícones, ícones de plataforma na wiki e referência completa das APIs `waluna.*` + `/llms.txt`.
+            📚 **Site & Wiki Bilíngue (`waluna.kyl8.dev`)**
+            - Wiki completa em **Português e Inglês (`/en/`)** com `/llms.txt` e `/en/llms.txt`, prints reais do Desktop e Android e detecção automática de novas releases.
 
             ---
 
             ### 📦 Downloads
             - **Windows x64 — Instalador (`.exe`)**: instalação rápida com auto-updater integrado (`latest.json`).
             - **Windows x64 — Portable (`.zip`)**: extraia e execute `Waluna.exe` (avisa novas versões para atualização manual e já acompanha `libmpv`).
-            - **Android — Waluna (`arm64-v8a` APK)**: app cliente nativo.
-            - **Android — Waluna Server (`arm64-v8a` APK)**: servidor local standalone para rodar direto no celular.
+            - **Android — Waluna (`Waluna-0.1.16-Android-arm64.apk`)**: app cliente nativo.
+            - **Android — Waluna Server (`Waluna-Server-0.1.16-Android-arm64.apk`)**: servidor local standalone para rodar direto no celular.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis --config target/ci-tauri.conf.json
@@ -161,7 +159,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev
-      - uses: taiki-e/install-action@cargo-ndk
+          cargo install cargo-ndk --locked
 
       - name: Build libwaluna_mobile.so (arm64-v8a)
         shell: bash
