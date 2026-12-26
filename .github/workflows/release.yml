@@ -174,11 +174,12 @@ jobs:
             NDK_DIR="${ANDROID_HOME}/ndk/27.2.12479018"
           fi
           export ANDROID_NDK_HOME="$NDK_DIR"
+          export ANDROID_NDK_ROOT="$NDK_DIR"
           SYSROOT="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           CLANG_VER="$(ls "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" | sort -V | tail -n 1)"
           export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${SYSROOT} --target=aarch64-linux-android26 -isystem ${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/${CLANG_VER}/include"
 
-          cargo ndk -t arm64-v8a -p 26 -o apps/android/server-app/src/main/jniLibs \
+          cargo ndk -t arm64-v8a --platform 26 -o apps/android/server-app/src/main/jniLibs \
             build --manifest-path core/mobile-jni/Cargo.toml --release
           ls -lh apps/android/server-app/src/main/jniLibs/arm64-v8a/libwaluna_mobile.so
 
