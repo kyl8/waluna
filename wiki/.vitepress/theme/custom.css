@@ -186,15 +186,39 @@ body:has(.waluna-landing) .VPContent.is-home {
 }
 
 .VPSidebarItem.level-1 .link {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
   border-radius: 9px;
   padding: 7px 12px !important;
   margin-left: -12px;
   transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
+.w-sb-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #63636e;
+  transition: color 140ms ease;
+}
+
+.w-sb-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
 .VPSidebarItem.level-1 .link:hover {
   background: var(--w-surface);
   transform: translateX(2px);
+}
+
+.VPSidebarItem.level-1 .link:hover .w-sb-icon,
+.VPSidebarItem.level-1.is-active > .item > .link .w-sb-icon {
+  color: var(--w-ink);
 }
 
 .VPSidebarItem.level-1.is-active > .item > .link {
@@ -206,13 +230,53 @@ body:has(.waluna-landing) .VPContent.is-home {
   font-weight: 500;
 }
 
+/* Clean Minimalist Waluna Right Outline ("Nesta página") */
 .VPDocAsideOutline .content {
   border-left: none !important;
+  padding-left: 14px !important;
+}
+
+.VPDocAsideOutline .outline-title {
+  font-family: var(--w-font-display);
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  color: var(--w-ink-subtle) !important;
+  margin-bottom: 10px;
 }
 
 .VPDocAsideOutline .outline-marker {
+  left: 0 !important;
+  width: 2.5px !important;
   background-color: var(--w-ink) !important;
   border-radius: 999px;
+}
+
+.VPDocAsideOutline .outline-link {
+  display: block;
+  padding: 4px 10px;
+  margin: 2px 0;
+  border-radius: 7px;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+  color: #7c7c88 !important;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.VPDocAsideOutline .outline-link:hover {
+  color: #e4e4e7 !important;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.VPDocAsideOutline .outline-link.active {
+  color: var(--w-ink) !important;
+  font-weight: 500;
+  background: var(--w-surface);
+}
+
+.VPDocAsideOutline .nested {
+  padding-left: 12px !important;
+  margin-top: 2px;
 }
 
 .VPHome,

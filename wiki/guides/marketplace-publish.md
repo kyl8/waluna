@@ -1,16 +1,21 @@
 ---
 title: Publicando no Marketplace
-description: Estrutura do marketplace.json e como enviar sua Source ou Plugin para o repositório waluna-extensions.
+description: Estrutura do marketplace.json, envio para o repositório oficial waluna-extensions ou criação do seu próprio repositório.
 ---
 
 # Publicando no Marketplace
 
-O Marketplace do Waluna lê um arquivo `marketplace.json` hospedado em qualquer repositório GitHub ou servidor HTTPS. O repositório oficial pré-configurado no app é:
+O Marketplace do Waluna lê um índice <DocChip type="json" label="marketplace" href="#estrutura-do-indice" /> hospedado em qualquer repositório GitHub ou servidor HTTPS.
 
-`https://raw.githubusercontent.com/kyl8/waluna-extensions/main/marketplace.json`  
-(ou pelo atalho `gh:kyl8/waluna-extensions`).
+O repositório oficial já vem configurado no app:
 
-## Estrutura do `marketplace.json`
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px;">
+  <DocChip type="github" label="kyl8/waluna-extensions" href="https://github.com/kyl8/waluna-extensions" />
+  <DocChip type="json" label="marketplace" href="https://github.com/kyl8/waluna-extensions/blob/main/marketplace.json" />
+  <DocChip type="copy" label="gh:kyl8/waluna-extensions" />
+</div>
+
+## Estrutura do índice {#estrutura-do-indice}
 
 ```json
 {
@@ -79,10 +84,25 @@ O Marketplace do Waluna lê um arquivo `marketplace.json` hospedado em qualquer 
 | `platforms` | Recomendado | `["desktop", "mobile"]` para Sources; `["desktop"]` para Plugins Lua. |
 | `permissions` / `allow` | Plugins | Espelha as permissões do `plugin.json` para revisão antes da instalação. |
 
-## Como enviar para o `waluna-extensions`
+## Como publicar sua extensão
 
-1. Faça um fork de [`kyl8/waluna-extensions`](https://github.com/kyl8/waluna-extensions).
-2. Crie a pasta `sources/<seu-id>/` ou `plugins/<seu-id>/` com manifesto, script principal e ícone.
-3. Teste a extensão localmente no **Playground** do Waluna Desktop (verificando busca, episódios, streams ou hooks sem erros).
-4. Adicione a entrada correspondente em `marketplace.json` com o `sha256` atualizado.
-5. Abra um Pull Request descrevendo o que a extensão faz e quais domínios/permissões utiliza.
+Você tem **duas formas** de distribuir sua Source ou Plugin: enviar para o catálogo oficial ou manter o seu próprio repositório independente.
+
+### Repositório oficial
+
+Ideal para que sua extensão apareça automaticamente para todo mundo que usa o Waluna.
+
+1. Faça um fork de <DocChip type="github" label="kyl8/waluna-extensions" href="https://github.com/kyl8/waluna-extensions" />.
+2. Crie a pasta `sources/<seu-id>/` ou `plugins/<seu-id>/` com o manifesto, o script principal e o ícone.
+3. Teste localmente no **Playground** do Waluna Desktop (verificando busca, episódios, streams ou hooks sem erros).
+4. Adicione a entrada correspondente em <DocChip type="json" label="marketplace" href="https://github.com/kyl8/waluna-extensions/blob/main/marketplace.json" /> com o `sha256` atualizado.
+5. Abra um Pull Request descrevendo o que a extensão faz e quais domínios ou permissões utiliza.
+
+### Seu próprio repositório
+
+Ideal para extensões privadas, testes rápidos ou catálogos próprios da comunidade.
+
+1. Crie um repositório público no GitHub (ex: `seu-usuario/minhas-extensoes`) ou qualquer hospedagem HTTPS estática.
+2. Coloque o arquivo <DocChip type="json" label="marketplace" href="#estrutura-do-indice" /> na raiz (`main/marketplace.json`) apontando `manifestUrl`, `payloadUrl` e `iconUrl` para as URLs `raw.githubusercontent.com` do seu repositório.
+3. No Waluna, abra **Marketplace -> Repositórios -> Adicionar** e cole o atalho `gh:seu-usuario/minhas-extensoes` (ou a URL direta HTTPS do seu `marketplace.json`).
+4. Sempre que você aumentar o campo `version` no seu repositório, quem adicionou seu catálogo recebe a atualização automaticamente pelo botão **Atualizar**.

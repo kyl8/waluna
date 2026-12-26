@@ -21,7 +21,7 @@ Não existe Node.js (`require`, `fs`, `process`, `Buffer`) nem DOM (`window`, `d
 
 ---
 
-## 1. Manifesto da Source (`source.json` / `index.json`)
+## Manifesto (`source.json`)
 
 Cada source declara seu manifesto com metadados, tipo de conteúdo, plataformas suportadas, configurações customizáveis e autenticação opcional.
 
@@ -73,7 +73,7 @@ Cada source declara seu manifesto com metadados, tipo de conteúdo, plataformas 
 }
 ```
 
-### Autenticação no manifesto (`auth`)
+### Autenticação (`auth`)
 
 Quando `hasAuth: true`, o campo `auth` controla como Desktop e Mobile autenticam a conta do usuário:
 
@@ -110,7 +110,7 @@ Modos em `auth.mobile.mode`: `"external_callback"` (Chrome Custom Tabs + deep li
 
 ---
 
-## 2. Ciclo de vida e contratos por `sourceType`
+## Ciclo de vida e contratos
 
 O script pode usar `export default { ... }` (reescrito automaticamente) ou `globalThis.source = { ... }`. Todo método recebe `ctx` como último argumento.
 
@@ -122,7 +122,7 @@ O script pode usar `export default { ... }` (reescrito automaticamente) ou `glob
 | `"subtitles"` | Provedores de legendas externas (`.srt`, `.ass`, `.vtt`) | `search(query, ctx)` / `getSubtitles(query, ctx)` retornando `{ url, language, label, format }` |
 | `"debrid"` | Resolução de magnets/hashes via serviço debrid | `getStreams(episode, ctx)` com `auth` ou `waluna.config.get("apiKey")` retornando links diretos (`streamType: "direct"`) |
 
-### Contrato de retorno esperado
+### Retorno esperado
 
 ```js
 export default {
@@ -183,11 +183,11 @@ export default {
 
 ---
 
-## 3. Referência da API `waluna.*` (QuickJS)
+## Referência `waluna.*`
 
 Todas as funções abaixo rodam em código nativo Rust dentro do core.
 
-### `waluna.html.parse(rawHtml)`
+### `waluna.html.parse`
 
 Parser HTML5 completo baseado em `scraper` (suporta documentos completos e fragmentos).
 
@@ -292,7 +292,7 @@ const decoded = waluna.bytes.toUtf8(waluna.bytes.fromBase64(b64));
 
 ---
 
-### `waluna.text.unpack(packedJs)`
+### `waluna.text.unpack`
 
 Desempacota scripts ofuscados no formato Dean Edwards (`eval(function(p,a,c,k,e,d){...})`) **sem executar `eval`**, com limite seguro de 2 MiB.
 
@@ -310,7 +310,7 @@ const unpacked = waluna.text.unpack(packed);
 
 ---
 
-### `waluna.media.parseTitle(filename)`
+### `waluna.media.parseTitle`
 
 Parser de nomes de releases de anime (Anitomy), ideal para sources de torrent e indexadores.
 
@@ -336,7 +336,7 @@ const info = waluna.media.parseTitle("[SubsPlease] Sousou no Frieren - 12 (1080p
 
 ---
 
-### `waluna.ids.resolve(query)`
+### `waluna.ids.resolve`
 
 Converte IDs entre AniList, MyAnimeList, TMDB, AniDB, TVDB, Kitsu e IMDb com cache local de 14 dias no SQLite.
 
@@ -363,7 +363,7 @@ const ids = waluna.ids.resolve({ anilistId: 154587 });
 
 ---
 
-### `waluna.feed.parse(xml)`
+### `waluna.feed.parse`
 
 Parser nativo de feeds RSS e Atom (`feed-rs`).
 
@@ -389,7 +389,7 @@ const items = waluna.feed.parse(res.text);
 
 ---
 
-### `waluna.torrent.toMagnet(base64OrBytes)`
+### `waluna.torrent.toMagnet`
 
 Extrai `info_hash`, nome e trackers de um arquivo `.torrent` (Base64 ou `Uint8Array`) e devolve o `magnet:` pronto.
 
@@ -487,7 +487,7 @@ const removed = waluna.store.del("obsoleteKey");
 
 ---
 
-## 4. Helpers de `ctx` e Globais
+## Helpers `ctx` e globais
 
 - **`ctx.http.get(url, opts)` / `ctx.http.post(url, opts)` / `ctx.http.request(url, opts)`:** cliente HTTP em Rust com suporte a `{ auth: true, headers, body, timeoutMs }`. Retorna `{ ok, status, statusText, url, headers, text, body, json() }`.
 - **`fetch(url, opts)`:** alternativa compatível com Web Fetch (`res.text()`, `res.json()`, `res.headers.get(k)`).

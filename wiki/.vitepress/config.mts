@@ -89,6 +89,10 @@ function cleanMarkdownForLlm(raw: string): string {
   let text = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
   text = text.replace(/<script[\s\S]*?<\/script>/gi, '')
   text = text.replace(/<style[\s\S]*?<\/style>/gi, '')
+  text = text.replace(
+    /<DocChip\b[^>]*label="([^"]+)"(?:[^>]*href="([^"]+)")?[^>]*\/>/g,
+    (_, label, href) => (href && /^https?:\/\//i.test(href) ? `[${label}](${href})` : `\`${label}\``),
+  )
   text = text.replace(/^\s*<[A-Z][A-Za-z0-9]*\b[^>]*\/>\s*$/gm, '')
   text = text.replace(/^:::\s*(?:tip|info|warning|danger|details|code-group)(?:\s+(.*))?\s*$/gm, (_, title) =>
     title ? `> **${title.trim()}**` : '',

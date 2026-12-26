@@ -35,8 +35,8 @@ const LANG_META: Record<string, { label: string; color: string; icon: string }> 
   },
   lua: {
     label: "Lua 5.4",
-    color: "#7dd3fc",
-    icon: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><circle cx="7.5" cy="8.5" r="4.5"/><circle cx="12.5" cy="3.5" r="1.4" fill="currentColor" stroke="none"/></svg>`,
+    color: "#60a5fa",
+    icon: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><mask id="w-lua-cut"><rect width="24" height="24" fill="white"/><circle cx="14.5" cy="9.5" r="2.2" fill="black"/></mask></defs><circle cx="11.5" cy="12.5" r="9.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.4 2.4" opacity="0.48"/><circle cx="11.5" cy="12.5" r="7.2" fill="currentColor" mask="url(#w-lua-cut)"/><circle cx="19.6" cy="4.4" r="2.1" fill="currentColor"/></svg>`,
   },
   bash: {
     label: "Bash",
@@ -215,10 +215,75 @@ function enhanceSingleBlock(block: HTMLElement) {
   }
 }
 
+const SIDEBAR_ICONS: Array<{ match: string; svg: string }> = [
+  {
+    match: "/guide/getting-started",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>`,
+  },
+  {
+    match: "/guide/marketplace",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><path d="M16.75 13.5v6.5M13.5 16.75h6.5"/></svg>`,
+  },
+  {
+    match: "/guide/mobile",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10.5 17.5h3"/></svg>`,
+  },
+  {
+    match: "/guide/profiles-and-sync",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg>`,
+  },
+  {
+    match: "/guide/troubleshooting",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2-2.5 3.6"/><circle cx="12" cy="17.3" r="0.7" fill="currentColor" stroke="none"/></svg>`,
+  },
+  {
+    match: "/sources/guide",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m13.5 5-3 14"/></svg>`,
+  },
+  {
+    match: "/plugins/overview",
+    svg: `<svg viewBox="0 0 24 24"><defs><mask id="w-sb-lua"><rect width="24" height="24" fill="white"/><circle cx="14.5" cy="9.5" r="2.2" fill="black"/></mask></defs><circle cx="11.5" cy="12.5" r="9.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.4 2.4" opacity="0.45"/><circle cx="11.5" cy="12.5" r="7" fill="currentColor" mask="url(#w-sb-lua)"/><circle cx="19.5" cy="4.5" r="2" fill="currentColor"/></svg>`,
+  },
+  {
+    match: "/guides/marketplace-publish",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M5 19h14"/></svg>`,
+  },
+  {
+    match: "/guides/debug-publish",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+  },
+  {
+    match: "/reference/apis",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  },
+  {
+    match: "/architecture",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 3 8 12 13 21 8 12 3"/><polyline points="3 12.5 12 17.5 21 12.5"/><polyline points="3 17 12 22 21 17"/></svg>`,
+  },
+];
+
+function enhanceSidebarIcons() {
+  if (typeof document === "undefined" || isHome.value) return;
+  const links = document.querySelectorAll<HTMLAnchorElement>(".VPSidebarItem.level-1 a.link");
+  links.forEach((link) => {
+    if (link.dataset.walunaIcon === "1") return;
+    const href = link.getAttribute("href") || "";
+    const found = SIDEBAR_ICONS.find((entry) => href.includes(entry.match));
+    if (!found) return;
+    link.dataset.walunaIcon = "1";
+    const span = document.createElement("span");
+    span.className = "w-sb-icon";
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML = found.svg;
+    link.prepend(span);
+  });
+}
+
 function enhanceCodeBlocks() {
   if (typeof document === "undefined" || isHome.value) return;
   const blocks = document.querySelectorAll<HTMLElement>(".vp-doc div[class*='language-']");
   blocks.forEach(enhanceSingleBlock);
+  enhanceSidebarIcons();
 }
 
 function animateDocEntry() {

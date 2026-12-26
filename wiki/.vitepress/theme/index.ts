@@ -4,6 +4,7 @@ import { h } from 'vue'
 import ApiPlayground from './components/ApiPlayground.vue'
 import ApiReference from './components/ApiReference.vue'
 import ArchitectureMap from './components/ArchitectureMap.vue'
+import DocChip from './components/DocChip.vue'
 import HomeIndex from './components/HomeIndex.vue'
 import InteractiveFiles from './components/InteractiveFiles.vue'
 import SiteCredit from './components/SiteCredit.vue'
@@ -22,6 +23,7 @@ export default {
     app.component('ApiPlayground', ApiPlayground)
     app.component('ApiReference', ApiReference)
     app.component('ArchitectureMap', ArchitectureMap)
+    app.component('DocChip', DocChip)
     app.component('HomeIndex', HomeIndex)
     app.component('InteractiveFiles', InteractiveFiles)
   },

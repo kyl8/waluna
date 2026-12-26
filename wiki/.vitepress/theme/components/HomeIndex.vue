@@ -4,6 +4,8 @@ import { withBase } from "vitepress";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { data as mobileMedia } from "../data/mobile-media.data";
+import { useLatestRelease } from "../composables/useLatestRelease";
+import ReleaseModal from "./ReleaseModal.vue";
 
 type Lang = "pt" | "en";
 type ShowcaseMode = "desktop" | "mobile";
@@ -62,6 +64,7 @@ interface CopyBundle {
   downloadLabel: string;
   downloadWinTitle: string;
   downloadAndroidTitle: string;
+  releasePillLabel: string;
   wikiCta: string;
   heroAlt: string;
   swapHint: string;
@@ -112,6 +115,7 @@ const COPY: Record<Lang, CopyBundle> = {
     downloadLabel: "Baixar",
     downloadWinTitle: "Baixar para Windows",
     downloadAndroidTitle: "Baixar para Android",
+    releasePillLabel: "Novidades",
     wikiCta: "Wiki",
     heroAlt: "Janela do Waluna Desktop exibindo a tela inicial",
     swapHint: "Clique na janela de trás para alternar",
@@ -287,6 +291,7 @@ const COPY: Record<Lang, CopyBundle> = {
     downloadLabel: "Download",
     downloadWinTitle: "Download for Windows",
     downloadAndroidTitle: "Download for Android",
+    releasePillLabel: "What's new",
     wikiCta: "Docs",
     heroAlt: "Waluna Desktop window showing the home screen",
     swapHint: "Click the back window to swap",
@@ -501,28 +506,27 @@ function setDeckRef(id: string, el: unknown) {
   }
 }
 
-const release = ref<ReleaseInfo>({
-  tag: "v0.1.14-beta",
-  url: "https://github.com/kyl8/waluna/releases/latest",
-  windowsUrl: null,
-  androidUrl: null,
-});
+const {
+  release,
+  hasUnreadRelease,
+  windowsDownloadUrl,
+  androidDownloadUrl,
+  initReleaseWatcher,
+  openReleaseModal,
+} = useLatestRelease();
 
 const t = computed(() => COPY[lang.value]);
 const hasAllMobileShots = computed(() => Boolean(mobileMedia.app && mobileMedia.server));
 
 const primaryCtaUrl = computed(() => {
-  if (detectedPlatform.value === "android" && release.value.androidUrl) {
-    return release.value.androidUrl;
+  if (detectedPlatform.value === "android") {
+    return androidDownloadUrl.value;
   }
-  if (detectedPlatform.value === "windows" && release.value.windowsUrl) {
-    return release.value.windowsUrl;
+  if (detectedPlatform.value === "windows") {
+    return windowsDownloadUrl.value;
   }
-  return release.value.url;
+  return windowsDownloadUrl.value || release.value.url;
 });
-
-const windowsDownloadUrl = computed(() => release.value.windowsUrl || release.value.url);
-const androidDownloadUrl = computed(() => release.value.androidUrl || release.value.url);
 
 const navDots = computed(() => {
   if (showcaseMode.value === "mobile") {
@@ -1092,39 +1096,8 @@ onMounted(async () => {
     });
   }
 
-  try {
-    const res = await fetch(
-      "https://api.github.com/repos/kyl8/waluna/releases?per_page=1",
-      { headers: { Accept: "application/vnd.github+json" } },
-    );
-    if (!res.ok) return;
-    const list = (await res.json()) as Array<{
-      tag_name?: string;
-      html_url?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
-    }>;
-    const latest = list?.[0];
-    if (!latest?.html_url) return;
-    const assets = latest.assets ?? [];
-    const winAsset = assets.find(
-      (a) =>
-        a.name?.toLowerCase().endsWith("-setup.exe") ||
-        a.name?.toLowerCase().endsWith(".zip"),
-    );
-    const androidAsset = assets.find(
-      (a) =>
-        a.name?.toLowerCase().endsWith(".apk") &&
-        !a.name?.toLowerCase().includes("server"),
-    );
-    release.value = {
-      tag: latest.tag_name ?? release.value.tag,
-      url: latest.html_url,
-      windowsUrl: winAsset?.browser_download_url ?? null,
-      androidUrl: androidAsset?.browser_download_url ?? null,
-    };
-  } catch {
-    // Fallback to /releases/latest
-  }
+  // Automatically check GitHub for newer releases, update download buttons & show modal once for unseen version
+  initReleaseWatcher(true);
 });
 
 onUnmounted(() => {
@@ -1315,6 +1288,21 @@ onUnmounted(() => {
             <span>Waluna Server</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          class="release-pill anim-actions"
+          :class="{ 'has-unread': hasUnreadRelease }"
+          @click="openReleaseModal"
+        >
+          <span class="release-pill-dot" aria-hidden="true" />
+          <span class="release-pill-tag">{{ release.tag }}</span>
+          <span class="release-pill-sep" aria-hidden="true" />
+          <span class="release-pill-label">{{ t.releasePillLabel }}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m6 3.5 4.5 4.5L6 12.5" />
+          </svg>
+        </button>
       </div>
 
       <figure
@@ -1667,6 +1655,8 @@ onUnmounted(() => {
         </div>
       </div>
     </Transition>
+    <!-- AUTO-UPDATING WALUNA RELEASE CHANGELOG MODAL -->
+    <ReleaseModal :lang="lang" :platform="detectedPlatform" />
   </main>
 </template>
 
@@ -2040,6 +2030,69 @@ onUnmounted(() => {
 .plat:first-child svg {
   fill: currentColor;
   stroke: none;
+}
+
+.release-pill {
+  margin-top: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--w-surface);
+  color: var(--w-ink-muted);
+  font-family: var(--w-font-display);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.release-pill:hover {
+  background: var(--w-surface-hover);
+  color: var(--w-ink);
+  transform: translateY(-1px);
+}
+
+.release-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #52525b;
+  transition: background-color 150ms ease;
+}
+
+.release-pill.has-unread .release-pill-dot {
+  background: var(--w-ink);
+  box-shadow: 0 0 0 3px rgba(244, 244, 245, 0.14);
+}
+
+.release-pill-tag {
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-ink);
+}
+
+.release-pill-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.release-pill-label {
+  color: var(--w-ink-muted);
+}
+
+.release-pill svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .hero-stage {

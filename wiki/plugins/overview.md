@@ -19,7 +19,7 @@ Os plugins do Waluna rodam em **Lua 5.4** dentro de uma sandbox isolada no core 
 
 ---
 
-## 1. Manifesto completo (`plugin.json`)
+## Manifesto (`plugin.json`)
 
 ```json
 {
@@ -57,7 +57,7 @@ Os plugins do Waluna rodam em **Lua 5.4** dentro de uma sandbox isolada no core 
 }
 ```
 
-### Regras de segurança no manifesto
+### Segurança do manifesto
 
 - **`permissions`**: toda chamada a `waluna.*` sem a permissão correspondente falha com `missing plugin permission '<perm>'`.
 - **`allow.domains`**: obrigatório para `waluna.http.*`. Aceita domínio exato (`"api.aniskip.com"`) ou wildcard de subdomínio (`"*.anilist.co"`). Sem domínios declarados, requisições HTTP são bloqueadas (a menos que o plugin declare `"unsafeFlags": ["http:unrestricted"]`, que exige aprovação explícita do usuário).
@@ -67,7 +67,7 @@ Os plugins do Waluna rodam em **Lua 5.4** dentro de uma sandbox isolada no core 
 
 ---
 
-## 2. Hooks `on_*` vs. Interceptadores `filter_*`
+## Hooks e interceptadores
 
 Esta é a distinção mais importante ao projetar um plugin:
 
@@ -76,7 +76,7 @@ Esta é a distinção mais importante ao projetar um plugin:
 | **`on_*` (passivos)** | Assíncronos (não travam a UI). Todos os plugins recebem o evento. | Ignorado para o fluxo do app (apenas logado/retornado em testes). | Discord RPC, salvar histórico, disparar toasts, atualizar badges, registrar slots na inicialização. |
 | **`filter_*` (interceptadores)** | **Síncronos e encadeados** por `priority` crescente (timeout de `400 ms` por plugin). | `nil` (mantém payload atual), **tabela modificada** (substitui o payload para o próximo plugin e para o app) ou **`{ __cancel = true }`** (cancela a operação). | Filtrar/reordenar episódios, injetar skip segments na reprodução, enriquecer metadados, bloquear ou alterar atividade do Discord RPC. |
 
-### Hooks `on_*` disponíveis
+### Eventos `on_*`
 
 - **Ciclo de vida:** `on_app_start`, `on_settings_change`, `on_plugin_disabled` (sempre limpe estilos, cursores, schedules e Rich Presence aqui).
 - **Player:** `on_stream_started`, `on_player_pause`, `on_player_resume`, `on_player_ended`, `on_player_seek`, `on_player_timeupdate`, `on_episode_change`, `on_player_track_changed`, `on_player_speed_changed`.
@@ -111,11 +111,13 @@ end
 
 ---
 
-## 3. Referência Completa da API `waluna.*` (Lua 5.4)
+## Referência `waluna.*`
 
 Todos os plugins também têm acesso a `waluna.plugin` (`{ id, name, version }`) sem permissão extra.
 
-### `waluna.log` (Permissão: `log:write`)
+### `waluna.log`
+
+**Permissão:** `log:write`
 
 - **Assinaturas:** `waluna.log.debug(msg)`, `waluna.log.info(msg)`, `waluna.log.warn(msg)`, `waluna.log.error(msg)` (aceita string ou tabela serializável).
 
@@ -126,7 +128,9 @@ waluna.log.info({ event = "started", plugin = waluna.plugin.id })
 
 ---
 
-### `waluna.time` (Permissão: `time:read`)
+### `waluna.time`
+
+**Permissão:** `time:read`
 
 - **Assinatura:** `waluna.time.now()`
 
@@ -137,7 +141,9 @@ local ts = waluna.time.now()
 
 ---
 
-### `waluna.storage` (Permissões: `storage:read` / `storage:write`)
+### `waluna.storage`
+
+**Permissões:** `storage:read` / `storage:write`
 
 Armazenamento JSON persistente isolado na pasta de dados do plugin.
 
@@ -153,7 +159,9 @@ local stats = waluna.storage.get("stats")
 
 ---
 
-### `waluna.http` (Permissão: `http:request` + `allow.domains`)
+### `waluna.http`
+
+**Permissão:** `http:request` (+ `allow.domains`)
 
 - **Assinaturas:**
   - `waluna.http.request({ url, method?, headers?, body?, timeoutMs? })` (timeout de `500` a `30.000 ms`, padrão `15.000 ms`)
@@ -190,7 +198,9 @@ local res = waluna.http.request({
 
 ---
 
-### `waluna.player` (Permissões: `player:read` / `player:control`)
+### `waluna.player`
+
+**Permissões:** `player:read` / `player:control`
 
 - **Leitura (`player:read`):**
   - `waluna.player.get_state()`
@@ -225,7 +235,9 @@ end
 
 ---
 
-### `waluna.skip` (Permissões: `skip:read` / `skip:write` ou `player:control`)
+### `waluna.skip`
+
+**Permissões:** `skip:read` / `skip:write` ou `player:control`
 
 Registra marcações de abertura, encerramento ou recap no player nativo.
 
@@ -245,7 +257,9 @@ local current = waluna.skip.get_segments()
 
 ---
 
-### `waluna.db` (Permissões: `db:read` / `db:write`)
+### `waluna.db`
+
+**Permissões:** `db:read` / `db:write`
 
 Banco **SQLite privado por plugin** (isolado do banco principal do Waluna).
 
@@ -267,7 +281,9 @@ local rows = waluna.db.query("SELECT anime_id, text FROM notes WHERE anime_id = 
 
 ---
 
-### `waluna.fs` (Permissões: `fs:read` / `fs:write` + `allow.readPaths` / `allow.writePaths`)
+### `waluna.fs`
+
+**Permissões:** `fs:read` / `fs:write` (+ `allow.readPaths` / `allow.writePaths`)
 
 Acesso confinado às pastas declaradas no manifesto (`$PLUGIN_DIR`, `$STORAGE_DIR` ou caminhos autorizados).
 
@@ -285,7 +301,9 @@ local content = waluna.fs.read_text("exports/resumo.txt")
 
 ---
 
-### `waluna.ids` (Permissão: `ids:resolve`)
+### `waluna.ids`
+
+**Permissão:** `ids:resolve`
 
 Resolve IDs cruzados (AniList, MAL, TMDB, AniDB, TVDB, Kitsu, IMDb) usando o cache local do core.
 
@@ -308,7 +326,9 @@ local mapped = waluna.ids.resolve({ anilistId = 154587 })
 
 ---
 
-### `waluna.schedule` (Permissões: `schedule:read` / `schedule:write`)
+### `waluna.schedule`
+
+**Permissões:** `schedule:read` / `schedule:write`
 
 Agenda hooks recorrentes por intervalo ou expressão cron.
 
@@ -328,7 +348,9 @@ local job = waluna.schedule.every({
 
 ---
 
-### `waluna.discord` (Permissão: `discord:rpc`)
+### `waluna.discord`
+
+**Permissão:** `discord:rpc`
 
 Controla o Discord Rich Presence (Desktop; no-op seguro em Mobile). Passa automaticamente por `filter_presence`.
 
@@ -347,7 +369,9 @@ waluna.discord.set_activity({
 
 ---
 
-### `waluna.profiles` (Permissões: `profiles:read` / `profiles:write` / `profiles:avatars` / `profiles:banners`)
+### `waluna.profiles`
+
+**Permissões:** `profiles:read` / `profiles:write` / `profiles:avatars` / `profiles:banners`
 
 - **Leitura (`profiles:read`):** `list()`, `get_active()`, `list_avatar_groups()`, `list_banner_groups()`
 - **Escrita (`profiles:write`):** `create({ name, avatar?, accentColor? })`, `update(id, patch)`, `activate(id)`, `delete(id)`
@@ -360,7 +384,9 @@ local active = waluna.profiles.get_active()
 
 ---
 
-### `waluna.library` (Permissões: `library:read` / `library:write`)
+### `waluna.library`
+
+**Permissões:** `library:read` / `library:write`
 
 - **Leitura (`library:read`):** `snapshot()` (alias `list()`), `continue_watching()`, `history()`, `favorites()`, `planned()`, `get(anilistId)`
 - **Escrita (`library:write`):** `upsert(entry)`, `patch(anilistId, patch)`, `set_status(anilistId, status)`, `set_favorite(anilistId, bool)`, `toggle_favorite(anilistId)`, `save_progress(payload)`, `delete(anilistId)`
@@ -375,7 +401,9 @@ local updated = waluna.library.set_status(154587, "watching")
 
 ---
 
-### `waluna.ui` (Permissões: `ui:toast`, `ui:event`, `ui:slot`, `ui:modal`, `ui:view`, `ui:settings`, `ui:style`, `ui:cursor`, `navigation:control`)
+### `waluna.ui`
+
+**Permissões:** `ui:toast`, `ui:event`, `ui:slot`, `ui:modal`, `ui:view`, `ui:settings`, `ui:style`, `ui:cursor`, `navigation:control`
 
 O módulo de UI permite estender a interface do Waluna com botões, abas, menus de contexto, comandos, modais, views customizadas, configurações e temas.
 
@@ -444,7 +472,7 @@ end
 
 ---
 
-### Módulos auxiliares adicionais
+### Módulos auxiliares
 
 - **`waluna.sources`** (`sources:read` / `sources:write`): `list()`, `list_enabled()`, `get(sourceId)`, `search(sourceId, query, opts?)`, `get_anime(sourceId, anime, opts?)`, `get_episodes(sourceId, anime, opts?)`, `get_streams(sourceId, episode, opts?)`, `reload()`.
 - **`waluna.downloads`** (`downloads:read` / `downloads:control`): `list()`, `status(id)`, `start({ magnet, selectFiles? })`, `pause(id)`, `resume(id)`, `remove(id, trash?)`.
