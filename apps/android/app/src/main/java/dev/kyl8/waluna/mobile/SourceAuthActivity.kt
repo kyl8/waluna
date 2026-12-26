@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -56,14 +57,26 @@ import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.domain.model.SourceAuthSessionRequest
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import org.koin.android.ext.android.inject
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 
 class SourceAuthActivity : ComponentActivity() {
     private val api: WalunaApiClient by inject()
@@ -77,6 +90,12 @@ class SourceAuthActivity : ComponentActivity() {
     private var cookieNamePrefixes = emptyList<String>()
     private var accessTokenParam = DEFAULT_ACCESS_TOKEN_PARAM
     private var refreshTokenParam = DEFAULT_REFRESH_TOKEN_PARAM
+    private var pkceAuthorizationUrl = ""
+    private var pkceTokenUrl = ""
+    private var pkceRedirectUrl = ""
+    private var pkceApiKey = ""
+    private var switchAccount = false
+    private var activePkceSession: SupabasePkceSession? = null
     private var opening by mutableStateOf(false)
     private var pageLoading by mutableStateOf(false)
     private var saving = false
@@ -100,9 +119,25 @@ class SourceAuthActivity : ComponentActivity() {
     private val embeddedCookieMode: Boolean
         get() = mode == MODE_EMBEDDED_COOKIE
 
+    private val embeddedPkceMode: Boolean
+        get() = mode == MODE_EMBEDDED_SUPABASE_PKCE
+
+    private val usesEmbeddedWebView: Boolean
+        get() = embeddedCookieMode || embeddedPkceMode
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         restoreConfiguration(intent)
+        if (embeddedPkceMode && activePkceSession == null) {
+            activePkceSession = runCatching {
+                SupabasePkceFlow.create(
+                    authorizationUrl = pkceAuthorizationUrl,
+                    tokenUrl = pkceTokenUrl,
+                    redirectUrl = pkceRedirectUrl,
+                    apiKey = pkceApiKey,
+                )
+            }.getOrNull()
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = finish()
@@ -115,7 +150,7 @@ class SourceAuthActivity : ComponentActivity() {
             return
         }
         rememberConfiguration()
-        if (!embeddedCookieMode && savedInstanceState == null) {
+        if (!usesEmbeddedWebView && savedInstanceState == null) {
             window.decorView.post { openExternalLogin() }
         }
     }
@@ -136,7 +171,7 @@ class SourceAuthActivity : ComponentActivity() {
                     .navigationBarsPadding(),
             ) {
                 AuthHeader()
-                if (embeddedCookieMode && configurationIsValid()) {
+                if (usesEmbeddedWebView && configurationIsValid()) {
                     EmbeddedBrowser()
                 } else {
                     ExternalLoginInstructions()
@@ -271,22 +306,44 @@ class SourceAuthActivity : ComponentActivity() {
         view.webChromeClient = WebChromeClient()
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (tryInterceptPkceCallback(view, url)) return
                 pageLoading = true
                 if (!saving) status = "Abrindo login de $sourceName…"
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (tryInterceptPkceCallback(view, url)) return
                 pageLoading = false
                 if (!saving) {
                     status = "Conclua o login; o Waluna salvará a sessão automaticamente."
                 }
-                inspectEmbeddedSession(view, url)
+                if (embeddedCookieMode) {
+                    inspectEmbeddedSession(view, url)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                if (request.isForMainFrame && tryInterceptPkceCallback(view, request.url.toString())) {
+                    return
+                }
+                super.onReceivedError(view, request, error)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
+                val urlStr = uri.toString()
+                if (tryInterceptPkceCallback(view, urlStr)) return true
                 if (uri.scheme.equals("waluna", ignoreCase = true)) {
                     consumeCallback(uri)
+                    return true
+                }
+                // Keep Discord/OAuth inside the WebView instead of crashing on custom app schemes (discord://, intent://)
+                val scheme = uri.scheme?.lowercase().orEmpty()
+                if (scheme != "http" && scheme != "https") {
                     return true
                 }
                 return false
@@ -299,12 +356,74 @@ class SourceAuthActivity : ComponentActivity() {
             return
         }
         val cookieManager = CookieManager.getInstance()
-        cookieManager.removeAllCookies {
-            cookieManager.flush()
-            if (isFinishing || isDestroyed || authWebView !== view) return@removeAllCookies
-            view.loadUrl(resolvedUrl)
-            cookiePollHandler.removeCallbacks(cookiePoll)
-            cookiePollHandler.post(cookiePoll)
+        val loadAuthPage = {
+            if (!isFinishing && !isDestroyed && authWebView === view) {
+                view.loadUrl(resolvedUrl)
+                if (embeddedCookieMode) {
+                    cookiePollHandler.removeCallbacks(cookiePoll)
+                    cookiePollHandler.post(cookiePoll)
+                }
+            }
+        }
+        if (switchAccount || embeddedCookieMode) {
+            cookieManager.removeAllCookies {
+                cookieManager.flush()
+                loadAuthPage()
+            }
+        } else {
+            loadAuthPage()
+        }
+    }
+
+    private fun tryInterceptPkceCallback(view: WebView, url: String): Boolean {
+        val pkce = activePkceSession ?: return false
+        val matched = SupabasePkceFlow.matchCallback(pkce.redirectUrl, url) ?: return false
+        view.stopLoading()
+        pageLoading = false
+        if (saving) return true
+        if (!matched.error.isNullOrBlank()) {
+            status = "A autorização foi recusada: ${matched.error}"
+            return true
+        }
+        if (!matched.accessToken.isNullOrBlank()) {
+            saveSession(
+                accessToken = matched.accessToken,
+                refreshToken = matched.refreshToken,
+            )
+            return true
+        }
+        val code = matched.code
+        if (code.isNullOrBlank()) {
+            status = "O retorno da autorização veio sem código. Tente novamente."
+            return true
+        }
+        exchangePkceCode(pkce, code)
+        return true
+    }
+
+    private fun exchangePkceCode(pkce: SupabasePkceSession, code: String) {
+        if (saving) return
+        saving = true
+        opening = true
+        status = "Validando autorização com $sourceName…"
+        lifecycleScope.launch {
+            val exchanged = withContext(Dispatchers.IO) {
+                runCatching { SupabasePkceFlow.exchangeCode(pkce, code) }
+            }
+            exchanged
+                .onSuccess { tokens ->
+                    saving = false
+                    saveSession(
+                        accessToken = tokens.accessToken,
+                        refreshToken = tokens.refreshToken,
+                        expiresAt = tokens.expiresAtMs,
+                    )
+                }
+                .onFailure { err ->
+                    saving = false
+                    opening = false
+                    status = "Falha ao concluir login: ${err.message.orEmpty()}"
+                }
         }
     }
 
@@ -402,7 +521,7 @@ class SourceAuthActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!saving && !embeddedCookieMode) opening = false
+        if (!saving && !usesEmbeddedWebView) opening = false
     }
 
     private fun consumeCallback(uri: Uri?): Boolean {
@@ -431,6 +550,7 @@ class SourceAuthActivity : ComponentActivity() {
         rawCookie: String? = null,
         accessToken: String? = null,
         refreshToken: String? = null,
+        expiresAt: Long? = null,
     ) {
         if (saving) return
         saving = true
@@ -445,6 +565,7 @@ class SourceAuthActivity : ComponentActivity() {
                         rawCookie = rawCookie,
                         accessToken = accessToken,
                         refreshToken = refreshToken,
+                        expiresAt = expiresAt,
                     ),
                 )
                 if (response["ok"]?.jsonPrimitive?.booleanOrNull != true) {
@@ -506,6 +627,15 @@ class SourceAuthActivity : ComponentActivity() {
         refreshTokenParam = intent.getStringExtra(EXTRA_REFRESH_TOKEN_PARAM)
             ?: prefs.getString(PENDING_REFRESH_TOKEN_PARAM, null)
             ?: DEFAULT_REFRESH_TOKEN_PARAM
+        pkceAuthorizationUrl = intent.getStringExtra(EXTRA_PKCE_AUTHORIZATION_URL)
+            ?: prefs.getString(PENDING_PKCE_AUTHORIZATION_URL, null).orEmpty()
+        pkceTokenUrl = intent.getStringExtra(EXTRA_PKCE_TOKEN_URL)
+            ?: prefs.getString(PENDING_PKCE_TOKEN_URL, null).orEmpty()
+        pkceRedirectUrl = intent.getStringExtra(EXTRA_PKCE_REDIRECT_URL)
+            ?: prefs.getString(PENDING_PKCE_REDIRECT_URL, null).orEmpty()
+        pkceApiKey = intent.getStringExtra(EXTRA_PKCE_API_KEY)
+            ?: prefs.getString(PENDING_PKCE_API_KEY, null).orEmpty()
+        switchAccount = intent.getBooleanExtra(EXTRA_SWITCH_ACCOUNT, false)
     }
 
     private fun rememberConfiguration() {
@@ -520,6 +650,10 @@ class SourceAuthActivity : ComponentActivity() {
             putStringSet(PENDING_COOKIE_NAME_PREFIXES, cookieNamePrefixes.toSet())
             putString(PENDING_ACCESS_TOKEN_PARAM, accessTokenParam)
             putString(PENDING_REFRESH_TOKEN_PARAM, refreshTokenParam)
+            putString(PENDING_PKCE_AUTHORIZATION_URL, pkceAuthorizationUrl)
+            putString(PENDING_PKCE_TOKEN_URL, pkceTokenUrl)
+            putString(PENDING_PKCE_REDIRECT_URL, pkceRedirectUrl)
+            putString(PENDING_PKCE_API_KEY, pkceApiKey)
         }
     }
 
@@ -528,11 +662,16 @@ class SourceAuthActivity : ComponentActivity() {
     }
 
     private fun configurationIsValid(): Boolean =
-        resolvedStartUri() != null &&
-            sessionSourceId.isNotBlank() &&
-            (!embeddedCookieMode || (captureHosts.isNotEmpty() && cookieNamePrefixes.isNotEmpty()))
+        sessionSourceId.isNotBlank() && when {
+            embeddedPkceMode -> activePkceSession != null
+            embeddedCookieMode -> resolvedStartUri() != null && captureHosts.isNotEmpty() && cookieNamePrefixes.isNotEmpty()
+            else -> resolvedStartUri() != null
+        }
 
     private fun resolvedStartUri(): Uri? = runCatching {
+        if (embeddedPkceMode) {
+            return activePkceSession?.startUrl?.toUri()
+        }
         val encodedCallback = URLEncoder.encode(CALLBACK_URL, Charsets.UTF_8.name())
         val resolved = startUrl
             .replace("{callbackUrlEncoded}", encodedCallback)
@@ -568,7 +707,13 @@ class SourceAuthActivity : ComponentActivity() {
         const val EXTRA_COOKIE_NAME_PREFIXES = "cookie_name_prefixes"
         const val EXTRA_ACCESS_TOKEN_PARAM = "access_token_param"
         const val EXTRA_REFRESH_TOKEN_PARAM = "refresh_token_param"
+        const val EXTRA_PKCE_AUTHORIZATION_URL = "pkce_authorization_url"
+        const val EXTRA_PKCE_TOKEN_URL = "pkce_token_url"
+        const val EXTRA_PKCE_REDIRECT_URL = "pkce_redirect_url"
+        const val EXTRA_PKCE_API_KEY = "pkce_api_key"
+        const val EXTRA_SWITCH_ACCOUNT = "switch_account"
 
+        const val MODE_EMBEDDED_SUPABASE_PKCE = "embedded_supabase_pkce"
         private const val MODE_EXTERNAL_CALLBACK = "external_callback"
         private const val MODE_EMBEDDED_COOKIE = "embedded_cookie"
         private const val DEFAULT_ACCESS_TOKEN_PARAM = "access_token"
@@ -583,6 +728,10 @@ class SourceAuthActivity : ComponentActivity() {
         private const val PENDING_COOKIE_NAME_PREFIXES = "pending_cookie_name_prefixes"
         private const val PENDING_ACCESS_TOKEN_PARAM = "pending_access_token_param"
         private const val PENDING_REFRESH_TOKEN_PARAM = "pending_refresh_token_param"
+        private const val PENDING_PKCE_AUTHORIZATION_URL = "pending_pkce_authorization_url"
+        private const val PENDING_PKCE_TOKEN_URL = "pending_pkce_token_url"
+        private const val PENDING_PKCE_REDIRECT_URL = "pending_pkce_redirect_url"
+        private const val PENDING_PKCE_API_KEY = "pending_pkce_api_key"
         private const val CALLBACK_URL = "waluna://source-auth/callback"
         private const val COOKIE_POLL_INTERVAL_MS = 500L
         private const val LOCAL_STORAGE_TOKEN_JS = """(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';if(k.indexOf('auth-token')===-1&&k.indexOf('supabase')===-1)continue;var raw=localStorage.getItem(k);if(!raw)continue;var obj=JSON.parse(raw);var a=obj&&(obj.access_token||(obj.currentSession&&obj.currentSession.access_token));var r=obj&&(obj.refresh_token||(obj.currentSession&&obj.currentSession.refresh_token));if(a){return JSON.stringify({accessToken:String(a),refreshToken:r?String(r):''});}}}catch(e){}return null;})()"""
@@ -599,6 +748,11 @@ class SourceAuthActivity : ComponentActivity() {
             accessTokenParam: String,
             refreshTokenParam: String,
             fallbackLoginUrl: String? = null,
+            pkceAuthorizationUrl: String? = null,
+            pkceTokenUrl: String? = null,
+            pkceRedirectUrl: String? = null,
+            pkceApiKey: String? = null,
+            switchAccount: Boolean = false,
         ): Intent =
             Intent(context, SourceAuthActivity::class.java)
                 .putExtra(EXTRA_SOURCE_ID, sourceId)
@@ -611,6 +765,11 @@ class SourceAuthActivity : ComponentActivity() {
                 .putStringArrayListExtra(EXTRA_COOKIE_NAME_PREFIXES, ArrayList(cookieNamePrefixes))
                 .putExtra(EXTRA_ACCESS_TOKEN_PARAM, accessTokenParam)
                 .putExtra(EXTRA_REFRESH_TOKEN_PARAM, refreshTokenParam)
+                .putExtra(EXTRA_PKCE_AUTHORIZATION_URL, pkceAuthorizationUrl.orEmpty())
+                .putExtra(EXTRA_PKCE_TOKEN_URL, pkceTokenUrl.orEmpty())
+                .putExtra(EXTRA_PKCE_REDIRECT_URL, pkceRedirectUrl.orEmpty())
+                .putExtra(EXTRA_PKCE_API_KEY, pkceApiKey.orEmpty())
+                .putExtra(EXTRA_SWITCH_ACCOUNT, switchAccount)
     }
 }
 
@@ -707,4 +866,173 @@ internal object SourceAuthCookieCapture {
             allowed.isNotBlank() && (host == allowed || host.endsWith(".$allowed"))
         }
     }
+}
+
+internal data class SupabasePkceSession(
+    val startUrl: String,
+    val redirectUrl: String,
+    val tokenUrl: String,
+    val apiKey: String,
+    val verifier: String,
+)
+
+internal data class SupabasePkceCallbackMatch(
+    val code: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    val error: String? = null,
+)
+
+internal data class SupabasePkceTokens(
+    val accessToken: String,
+    val refreshToken: String?,
+    val expiresAtMs: Long?,
+)
+
+internal object SupabasePkceFlow {
+    fun create(
+        authorizationUrl: String,
+        tokenUrl: String,
+        redirectUrl: String,
+        apiKey: String,
+    ): SupabasePkceSession {
+        val authUri = URI(authorizationUrl.trim())
+        val tokenUri = URI(tokenUrl.trim())
+        val redirectUri = URI(redirectUrl.trim())
+        require(authUri.scheme.equals("https", ignoreCase = true) && !authUri.host.isNullOrBlank()) {
+            "Endereço de autorização deve usar HTTPS."
+        }
+        require(tokenUri.scheme.equals("https", ignoreCase = true) && !tokenUri.host.isNullOrBlank()) {
+            "Endereço de token deve usar HTTPS."
+        }
+        require(sameOrigin(authUri, tokenUri)) {
+            "Os endereços de autorização e token devem ter a mesma origem."
+        }
+        val cleanKey = apiKey.trim()
+        require(cleanKey.isNotEmpty()) { "API key do provedor ausente." }
+        val validRedirect = redirectUri.scheme.equals("https", ignoreCase = true) ||
+            (redirectUri.scheme.equals("http", ignoreCase = true) &&
+                redirectUri.host?.lowercase() in setOf("localhost", "127.0.0.1", "[::1]"))
+        require(validRedirect && !redirectUri.host.isNullOrBlank()) {
+            "Endereço de retorno inválido."
+        }
+
+        val random = ByteArray(48)
+        SecureRandom().nextBytes(random)
+        val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(random)
+        val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
+        )
+        val sep = if (authorizationUrl.contains('?')) '&' else '?'
+        val encodedRedirect = URLEncoder.encode(redirectUrl.trim(), Charsets.UTF_8.name())
+        val startUrl = buildString {
+            append(authorizationUrl.trim())
+            append(sep)
+            append("redirect_to=").append(encodedRedirect)
+            append("&code_challenge=").append(challenge)
+            append("&code_challenge_method=s256")
+        }
+        val pkceTokenEndpoint = tokenUrl.trim().substringBefore('?') + "?grant_type=pkce"
+        return SupabasePkceSession(
+            startUrl = startUrl,
+            redirectUrl = redirectUrl.trim(),
+            tokenUrl = pkceTokenEndpoint,
+            apiKey = cleanKey,
+            verifier = verifier,
+        )
+    }
+
+    fun matchCallback(expectedRedirectUrl: String, candidateUrl: String): SupabasePkceCallbackMatch? {
+        val expected = runCatching { URI(expectedRedirectUrl) }.getOrNull() ?: return null
+        val candidate = runCatching { URI(candidateUrl) }.getOrNull() ?: return null
+        if (!sameOrigin(expected, candidate)) return null
+        if ((candidate.path ?: "/") != (expected.path ?: "/")) return null
+        val params = decodeQueryOrFragment(candidate.rawQuery) + decodeQueryOrFragment(candidate.rawFragment)
+        val error = (params["error_description"] ?: params["error"])?.takeIf(String::isNotBlank)
+        if (error != null) return SupabasePkceCallbackMatch(error = error)
+        val code = params["code"]?.takeIf(String::isNotBlank)
+        if (code != null) return SupabasePkceCallbackMatch(code = code)
+        val access = params["access_token"]?.takeIf(String::isNotBlank)
+        if (access != null) {
+            return SupabasePkceCallbackMatch(
+                accessToken = access,
+                refreshToken = params["refresh_token"]?.takeIf(String::isNotBlank),
+            )
+        }
+        return SupabasePkceCallbackMatch()
+    }
+
+    fun exchangeCode(session: SupabasePkceSession, code: String): SupabasePkceTokens {
+        val conn = (URL(session.tokenUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            instanceFollowRedirects = false
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            doOutput = true
+            setRequestProperty("apikey", session.apiKey)
+            setRequestProperty("Authorization", "Bearer ${session.apiKey}")
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+        }
+        val payload = buildJsonObject {
+            put("auth_code", code)
+            put("code_verifier", session.verifier)
+        }.toString()
+        try {
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val statusCode = conn.responseCode
+            val stream = if (statusCode in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (statusCode !in 200..299) {
+                throw IllegalStateException("O provedor recusou a sessão (HTTP $statusCode).")
+            }
+            val obj = Json.parseToJsonElement(body) as? JsonObject
+                ?: throw IllegalStateException("O provedor retornou uma sessão inválida.")
+            val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                ?: throw IllegalStateException("O provedor retornou uma sessão incompleta.")
+            val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+            val expiresAtSec = obj["expires_at"]?.jsonPrimitive?.longOrNull
+            val expiresInSec = obj["expires_in"]?.jsonPrimitive?.longOrNull
+            val expiresAtMs = when {
+                expiresAtSec != null && expiresAtSec > 0 -> expiresAtSec * 1000L
+                expiresInSec != null && expiresInSec > 0 -> System.currentTimeMillis() + expiresInSec * 1000L
+                else -> null
+            }
+            return SupabasePkceTokens(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtMs = expiresAtMs,
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun sameOrigin(a: URI, b: URI): Boolean {
+        val schemeA = a.scheme?.lowercase() ?: return false
+        val schemeB = b.scheme?.lowercase() ?: return false
+        val hostA = a.host?.lowercase() ?: return false
+        val hostB = b.host?.lowercase() ?: return false
+        return schemeA == schemeB && hostA == hostB && effectivePort(a) == effectivePort(b)
+    }
+
+    private fun effectivePort(uri: URI): Int = when {
+        uri.port > 0 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        else -> -1
+    }
+
+    private fun decodeQueryOrFragment(raw: String?): Map<String, String> = raw.orEmpty()
+        .split('&')
+        .mapNotNull { item ->
+            val key = item.substringBefore('=', "")
+            if (key.isBlank()) null else {
+                val decodedKey = runCatching { URLDecoder.decode(key, Charsets.UTF_8.name()) }.getOrDefault(key)
+                val rawValue = item.substringAfter('=', "")
+                val decodedValue = runCatching { URLDecoder.decode(rawValue, Charsets.UTF_8.name()) }.getOrDefault(rawValue)
+                decodedKey to decodedValue
+            }
+        }
+        .toMap()
 }

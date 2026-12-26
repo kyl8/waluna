@@ -25,10 +25,25 @@ data class SourceMatching(
 )
 
 @Serializable
+data class SourceSupabasePkceConfig(
+    val authorizationUrl: String,
+    val tokenUrl: String,
+    val redirectUrl: String,
+)
+
+@Serializable
+data class SourceDesktopAuthConfig(
+    val accountUrl: String? = null,
+    val supabasePkce: SourceSupabasePkceConfig? = null,
+)
+
+@Serializable
 data class SourceAuthConfig(
     val type: String = "none",
     val loginUrl: String? = null,
+    val renewHeaders: Map<String, String> = emptyMap(),
     val mobile: SourceMobileAuthConfig? = null,
+    val desktop: SourceDesktopAuthConfig? = null,
 )
 
 @Serializable
@@ -66,6 +81,7 @@ data class SourceAuthSessionRequest(
     val rawCookie: String? = null,
     val accessToken: String? = null,
     val refreshToken: String? = null,
+    val expiresAt: Long? = null,
 )
 
 @Serializable

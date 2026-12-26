@@ -48,6 +48,13 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import java.net.URI
 
+internal data class SupabasePkceLaunch(
+    val authorizationUrl: String,
+    val tokenUrl: String,
+    val redirectUrl: String,
+    val apiKey: String,
+)
+
 internal data class MobileAuthLaunch(
     val startUrl: String,
     val mode: String,
@@ -56,13 +63,51 @@ internal data class MobileAuthLaunch(
     val accessTokenParam: String,
     val refreshTokenParam: String,
     val fallbackLoginUrl: String? = null,
+    val pkce: SupabasePkceLaunch? = null,
 )
 
-internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
-    val authConfig = auth ?: return null
-    val mobileConfig = authConfig.mobile
+internal fun StreamingSource.mobileAuthLaunch(allSources: List<StreamingSource> = emptyList()): MobileAuthLaunch? {
+    val sharedParent = authSessionSource
+        ?.takeIf(String::isNotBlank)
+        ?.takeIf { it != id }
+        ?.let { parentId -> allSources.firstOrNull { it.id == parentId } }
+    val authConfig = auth ?: sharedParent?.auth ?: return null
+    val pkceSource = authConfig.desktop?.supabasePkce ?: sharedParent?.auth?.desktop?.supabasePkce
+    val renewHeaders = authConfig.renewHeaders.ifEmpty { sharedParent?.auth?.renewHeaders.orEmpty() }
+    val pkceApiKey = renewHeaders.entries
+        .firstOrNull { (k, _) -> k.equals("apikey", ignoreCase = true) }
+        ?.value
+        ?.trim()
+        ?.takeIf(String::isNotBlank)
+
+    val mobileConfig = authConfig.mobile ?: sharedParent?.auth?.mobile
+    val loginUrl = authConfig.loginUrl?.takeIf(String::isNotBlank)
+        ?: sharedParent?.auth?.loginUrl?.takeIf(String::isNotBlank)
+
+    if (pkceSource != null && pkceApiKey != null) {
+        val pkceHost = runCatching { URI(pkceSource.authorizationUrl).host }.getOrNull()
+        val hosts = mobileConfig?.captureHosts?.takeIf(List<String>::isNotEmpty)
+            ?: listOfNotNull(pkceHost)
+        return MobileAuthLaunch(
+            startUrl = pkceSource.authorizationUrl,
+            mode = SourceAuthActivity.MODE_EMBEDDED_SUPABASE_PKCE,
+            captureHosts = hosts,
+            cookieNamePrefixes = mobileConfig?.cookieNamePrefixes?.takeIf(List<String>::isNotEmpty)
+                ?: listOf("*"),
+            accessTokenParam = mobileConfig?.accessTokenParam ?: "access_token",
+            refreshTokenParam = mobileConfig?.refreshTokenParam ?: "refresh_token",
+            fallbackLoginUrl = loginUrl,
+            pkce = SupabasePkceLaunch(
+                authorizationUrl = pkceSource.authorizationUrl,
+                tokenUrl = pkceSource.tokenUrl,
+                redirectUrl = pkceSource.redirectUrl,
+                apiKey = pkceApiKey,
+            ),
+        )
+    }
+
     val resolvedStartUrl = mobileConfig?.startUrl?.takeIf(String::isNotBlank)
-        ?: authConfig.loginUrl?.takeIf(String::isNotBlank)
+        ?: loginUrl
         ?: return null
     val sanitizedForUri = resolvedStartUrl
         .replace("{callbackUrlEncoded}", "waluna%3A%2F%2Fsource-auth%2Fcallback")
@@ -71,7 +116,7 @@ internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
         .getOrNull()
         ?.trim()
         ?.takeIf(String::isNotBlank)
-        ?: authConfig.loginUrl?.let { runCatching { URI(it).host }.getOrNull()?.trim()?.takeIf(String::isNotBlank) }
+        ?: loginUrl?.let { runCatching { URI(it).host }.getOrNull()?.trim()?.takeIf(String::isNotBlank) }
     val hosts = mobileConfig?.captureHosts?.takeIf(List<String>::isNotEmpty)
         ?: loginHost?.let(::listOf)
         ?: return null
@@ -83,7 +128,7 @@ internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
             ?: listOf("*"),
         accessTokenParam = mobileConfig?.accessTokenParam ?: "access_token",
         refreshTokenParam = mobileConfig?.refreshTokenParam ?: "refresh_token",
-        fallbackLoginUrl = authConfig.loginUrl?.takeIf(String::isNotBlank),
+        fallbackLoginUrl = loginUrl,
     )
 }
 
@@ -105,21 +150,26 @@ fun SourcesScreen(
         viewModel.load()
     }
 
-    val openMobileLogin: (StreamingSource) -> Unit = { source ->
-        source.mobileAuthLaunch()?.let { auth ->
+    val openMobileLogin: (StreamingSource, Boolean) -> Unit = { source, switchAccount ->
+        source.mobileAuthLaunch(state.items)?.let { auth ->
             authLauncher.launch(
                 SourceAuthActivity.createIntent(
-                    context,
-                    source.id,
-                    source.authSessionSource ?: source.id,
-                    source.name,
-                    auth.startUrl,
-                    auth.mode,
-                    auth.captureHosts,
-                    auth.cookieNamePrefixes,
-                    auth.accessTokenParam,
-                    auth.refreshTokenParam,
-                    auth.fallbackLoginUrl,
+                    context = context,
+                    sourceId = source.id,
+                    sessionSourceId = source.authSessionSource ?: source.id,
+                    sourceName = source.name,
+                    startUrl = auth.startUrl,
+                    mode = auth.mode,
+                    captureHosts = auth.captureHosts,
+                    cookieNamePrefixes = auth.cookieNamePrefixes,
+                    accessTokenParam = auth.accessTokenParam,
+                    refreshTokenParam = auth.refreshTokenParam,
+                    fallbackLoginUrl = auth.fallbackLoginUrl,
+                    pkceAuthorizationUrl = auth.pkce?.authorizationUrl,
+                    pkceTokenUrl = auth.pkce?.tokenUrl,
+                    pkceRedirectUrl = auth.pkce?.redirectUrl,
+                    pkceApiKey = auth.pkce?.apiKey,
+                    switchAccount = switchAccount,
                 ),
             )
         }
@@ -163,11 +213,12 @@ fun SourcesScreen(
                     val isAuthenticated = sessionKey in state.authenticatedIds || source.id in state.authenticatedIds
                     SourceRow(
                         source = source,
+                        allSources = state.items,
                         authenticated = isAuthenticated,
                         showDesktopActions = isDesktopServer,
                         busy = state.busyId == source.id,
                         onToggle = { viewModel.toggle(source) },
-                        onMobileConnect = { openMobileLogin(source) },
+                        onMobileConnect = { openMobileLogin(source, isAuthenticated) },
                         onDisconnect = { viewModel.disconnectAuth(source) },
                         onDesktopConnect = { viewModel.connect(source) },
                         onCapture = { viewModel.capture(source) },
@@ -189,6 +240,7 @@ private fun SourceListSkeleton() {
 @Composable
 private fun SourceRow(
     source: StreamingSource,
+    allSources: List<StreamingSource>,
     authenticated: Boolean,
     showDesktopActions: Boolean,
     busy: Boolean,
@@ -198,7 +250,7 @@ private fun SourceRow(
     onDesktopConnect: () -> Unit,
     onCapture: () -> Unit,
 ) {
-    val hasMobileLogin = source.mobileAuthLaunch() != null
+    val hasMobileLogin = source.mobileAuthLaunch(allSources) != null
     val supportsAuth = source.hasAuth || hasMobileLogin
     Column(
         Modifier
