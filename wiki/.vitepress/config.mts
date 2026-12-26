@@ -261,6 +261,8 @@ export default defineConfig({
     ['meta', { name: 'theme-color', content: '#09090b' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Waluna' }],
+    ['meta', { property: 'og:locale', content: 'pt_BR' }],
+    ['meta', { property: 'og:locale:alternate', content: 'en_US' }],
     ['meta', { property: 'og:title', content: 'Waluna · Seus animes. Do seu jeito.' }],
     [
       'meta',
