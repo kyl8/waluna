@@ -592,6 +592,49 @@ class WalunaApiClient(
     suspend fun torrentProviderConfig(): TorrentProviderConfig =
         get<ApiEnvelope<TorrentProviderConfig>>("/torrent/provider/config").data
 
+    suspend fun updateTorrentProviderConfig(
+        provider: String? = null,
+        fallbackEnabled: Boolean? = null,
+        apiKey: String? = null,
+        clearApiKey: Boolean = false,
+    ): TorrentProviderConfig {
+        val body = buildJsonObject {
+            provider?.let { put("provider", it) }
+            fallbackEnabled?.let { put("fallbackEnabled", it) }
+            apiKey?.trim()?.takeIf(String::isNotBlank)?.let { put("apiKey", it) }
+            if (clearApiKey) put("clearApiKey", true)
+        }
+        val response = request { baseUrl ->
+            client.patch(absolute("/torrent/provider/config", baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }
+        ensureSuccess(response)
+        return decode<ApiEnvelope<TorrentProviderConfig>>(response).data
+    }
+
+    suspend fun testNekoBtApiKey(apiKey: String?): Pair<Boolean, String> {
+        val body = buildJsonObject {
+            apiKey?.trim()?.takeIf(String::isNotBlank)?.let { put("apiKey", it) }
+        }
+        val response = request { baseUrl ->
+            client.post(absolute("/torrent/provider/test", baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }
+        val raw = runCatching { response.bodyAsText() }.getOrDefault("")
+        val parsed = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+        val ok = (parsed?.get("ok") as? kotlinx.serialization.json.JsonPrimitive)?.content?.equals("true", true) == true
+        val msg = (parsed?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?: (parsed?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?: if (ok) "Conexão nekoBT OK!" else "API key do nekoBT inválida."
+        return ok to msg
+    }
+
     suspend fun torrentReleases(
         query: String = "",
         limit: Int = 24,

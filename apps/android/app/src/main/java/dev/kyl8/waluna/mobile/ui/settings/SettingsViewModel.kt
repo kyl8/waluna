@@ -8,6 +8,7 @@ import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ContentSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.PlaybackSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.SettingsPatch
+import dev.kyl8.waluna.mobile.domain.model.TorrentProviderConfig
 import dev.kyl8.waluna.mobile.domain.model.WalunaSettings
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepository
 import kotlinx.coroutines.async
@@ -22,6 +23,7 @@ data class SettingsUiState(
     val saving: Boolean = false,
     val settings: WalunaSettings? = null,
     val apiKeys: ApiKeyStatusDto = ApiKeyStatusDto(),
+    val torrentProvider: TorrentProviderConfig = TorrentProviderConfig(),
     val apiKeyBusy: String? = null,
     val apiKeyFeedback: String? = null,
     val apiKeyIsError: Boolean = false,
@@ -44,13 +46,15 @@ class SettingsViewModel(
             coroutineScope {
                 val settingsDeferred = async { store.get(force = true) }
                 val keysDeferred = async { runCatching { api.apiKeysStatus() }.getOrDefault(ApiKeyStatusDto()) }
-                settingsDeferred.await() to keysDeferred.await()
+                val torrentDeferred = async { runCatching { api.torrentProviderConfig() }.getOrDefault(TorrentProviderConfig()) }
+                Triple(settingsDeferred.await(), keysDeferred.await(), torrentDeferred.await())
             }
         }
-            .onSuccess { (settings, keys) ->
+            .onSuccess { (settings, keys, torrentCfg) ->
                 mutableState.value = mutableState.value.copy(
                     settings = settings,
                     apiKeys = keys,
+                    torrentProvider = torrentCfg,
                     loading = false,
                     error = null,
                 )
@@ -142,6 +146,106 @@ class SettingsViewModel(
                     mutableState.value = mutableState.value.copy(
                         apiKeyBusy = null,
                         apiKeyFeedback = it.message ?: "Não foi possível salvar a chave.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun setTorrentProvider(provider: String) {
+        if (mutableState.value.apiKeyBusy != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(apiKeyBusy = "torrent:provider", apiKeyFeedback = null)
+            runCatching { api.updateTorrentProviderConfig(provider = provider) }
+                .onSuccess { cfg ->
+                    mutableState.value = mutableState.value.copy(
+                        torrentProvider = cfg,
+                        apiKeyBusy = null,
+                        apiKeyFeedback = "Provedor de torrents alterado para ${if (provider == "nekobt") "nekoBT" else "Nyaa"}.",
+                        apiKeyIsError = false,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Não foi possível alterar o provedor.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun testNekoBtKey(key: String) {
+        if (mutableState.value.apiKeyBusy != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(apiKeyBusy = "test:nekobt", apiKeyFeedback = null)
+            runCatching { api.testNekoBtApiKey(key) }
+                .onSuccess { (ok, msg) ->
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = msg,
+                        apiKeyIsError = !ok,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Falha ao testar chave nekoBT.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun saveNekoBtKey(key: String, onSaved: () -> Unit = {}) {
+        if (mutableState.value.apiKeyBusy != null) return
+        val cleaned = key.trim()
+        if (cleaned.isBlank()) {
+            mutableState.value = mutableState.value.copy(
+                apiKeyFeedback = "Digite a API key do nekoBT antes de salvar.",
+                apiKeyIsError = true,
+            )
+            return
+        }
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(apiKeyBusy = "save:nekobt", apiKeyFeedback = null)
+            runCatching { api.updateTorrentProviderConfig(provider = "nekobt", fallbackEnabled = true, apiKey = cleaned) }
+                .onSuccess { cfg ->
+                    mutableState.value = mutableState.value.copy(
+                        torrentProvider = cfg,
+                        apiKeyBusy = null,
+                        apiKeyFeedback = "Chave nekoBT salva e ativada.",
+                        apiKeyIsError = false,
+                    )
+                    onSaved()
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Não foi possível salvar a chave nekoBT.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun removeNekoBtKey() {
+        if (mutableState.value.apiKeyBusy != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(apiKeyBusy = "remove:nekobt", apiKeyFeedback = null)
+            runCatching { api.updateTorrentProviderConfig(clearApiKey = true) }
+                .onSuccess { cfg ->
+                    mutableState.value = mutableState.value.copy(
+                        torrentProvider = cfg,
+                        apiKeyBusy = null,
+                        apiKeyFeedback = "Chave nekoBT removida.",
+                        apiKeyIsError = false,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Não foi possível remover a chave nekoBT.",
                         apiKeyIsError = true,
                     )
                 }

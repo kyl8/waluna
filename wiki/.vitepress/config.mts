@@ -3,6 +3,9 @@ import path from 'node:path'
 import { defineConfig } from 'vitepress'
 
 const SITE_ORIGIN = process.env.WALUNA_DOCS_ORIGIN || 'https://waluna.kyl8.dev'
+const OG_IMAGE_URL = `${SITE_ORIGIN}/og-preview.png`
+const ANALYTICS_SCRIPT_URL = (process.env.WALUNA_ANALYTICS_SCRIPT_URL || '').trim()
+const ANALYTICS_WEBSITE_ID = (process.env.WALUNA_ANALYTICS_WEBSITE_ID || '').trim()
 
 interface DocEntry {
   section: string
@@ -244,6 +247,8 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/app-icon.svg' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/app-icon.png' }],
+    ['link', { rel: 'apple-touch-icon', sizes: '128x128', href: '/app-icon.png' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
     [
@@ -254,6 +259,47 @@ export default defineConfig({
       },
     ],
     ['meta', { name: 'theme-color', content: '#09090b' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'Waluna' }],
+    ['meta', { property: 'og:title', content: 'Waluna · Seus animes. Do seu jeito.' }],
+    [
+      'meta',
+      {
+        property: 'og:description',
+        content:
+          'Player local-first de animes para Windows e Android com biblioteca sincronizada, Waluna Server e extensões abertas.',
+      },
+    ],
+    ['meta', { property: 'og:url', content: `${SITE_ORIGIN}/` }],
+    ['meta', { property: 'og:image', content: OG_IMAGE_URL }],
+    ['meta', { property: 'og:image:secure_url', content: OG_IMAGE_URL }],
+    ['meta', { property: 'og:image:type', content: 'image/png' }],
+    ['meta', { property: 'og:image:width', content: '1200' }],
+    ['meta', { property: 'og:image:height', content: '630' }],
+    ['meta', { property: 'og:image:alt', content: 'Waluna para Windows e Android' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:title', content: 'Waluna · Seus animes. Do seu jeito.' }],
+    [
+      'meta',
+      {
+        name: 'twitter:description',
+        content:
+          'Player local-first de animes para Windows e Android com biblioteca sincronizada e extensões abertas.',
+      },
+    ],
+    ['meta', { name: 'twitter:image', content: OG_IMAGE_URL }],
+    ...(ANALYTICS_SCRIPT_URL
+      ? [
+          [
+            'script',
+            {
+              defer: '',
+              src: ANALYTICS_SCRIPT_URL,
+              ...(ANALYTICS_WEBSITE_ID ? { 'data-website-id': ANALYTICS_WEBSITE_ID } : {}),
+            },
+          ] as [string, Record<string, string>],
+        ]
+      : []),
   ],
 
   buildEnd(siteConfig) {

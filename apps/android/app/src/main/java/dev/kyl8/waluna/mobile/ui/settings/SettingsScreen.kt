@@ -174,12 +174,13 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroup("Metadados (APIs)") {
+                SettingsGroup("Metadados e APIs") {
                     var tmdbInput by remember { mutableStateOf("") }
                     var fanartInput by remember { mutableStateOf("") }
+                    var nekobtInput by remember { mutableStateOf("") }
                     Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(
-                            "Adicione chaves opcionais para enriquecer títulos, sinopses em PT-BR, clearlogos e fundos limpos no servidor ativo.",
+                            "Configure chaves opcionais no servidor ativo para sinopses em PT-BR, clearlogos, banners e releases via nekoBT.",
                             color = WalunaColors.TextFaint,
                             style = WalunaTypography.Micro,
                         )
@@ -224,6 +225,38 @@ fun SettingsScreen(
                             onTest = { viewModel.testApiKey("fanarttv", fanartInput) },
                             onSave = { viewModel.saveApiKey("fanarttv", fanartInput) { fanartInput = "" } },
                             onRemove = { viewModel.removeApiKey("fanarttv") },
+                        )
+
+                        SettingsDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Provedor de torrents", color = WalunaColors.TextFaint, style = WalunaTypography.Micro)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsChoice(
+                                    label = "nekoBT",
+                                    selected = state.torrentProvider.provider == "nekobt",
+                                    enabled = state.apiKeyBusy == null,
+                                    modifier = Modifier.weight(1f),
+                                ) { viewModel.setTorrentProvider("nekobt") }
+                                SettingsChoice(
+                                    label = "Nyaa",
+                                    selected = state.torrentProvider.provider != "nekobt",
+                                    enabled = state.apiKeyBusy == null,
+                                    modifier = Modifier.weight(1f),
+                                ) { viewModel.setTorrentProvider("nyaa") }
+                            }
+                        }
+
+                        ApiKeyConfigRow(
+                            title = "nekoBT",
+                            description = "API key para busca de torrents e calendário de releases em tempo real.",
+                            configured = state.torrentProvider.nekobt.apiKeyConfigured,
+                            value = nekobtInput,
+                            onValueChange = { nekobtInput = it },
+                            busy = state.apiKeyBusy != null,
+                            onTest = { viewModel.testNekoBtKey(nekobtInput) },
+                            onSave = { viewModel.saveNekoBtKey(nekobtInput) { nekobtInput = "" } },
+                            onRemove = { viewModel.removeNekoBtKey() },
                         )
                     }
                 }
