@@ -2,10 +2,31 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vitepress'
 
+function normalizeAnalyticsScriptUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const match = trimmed.match(/src=["']([^"']+)["']/i)
+  return (match?.[1] || trimmed).trim()
+}
+
+function normalizeAnalyticsWebsiteId(rawId: string, rawScript: string): string {
+  const trimmed = rawId.trim()
+  if (trimmed) {
+    const match = trimmed.match(/data-website-id=["']([^"']+)["']/i)
+    return (match?.[1] || trimmed).trim()
+  }
+  const fromScript = rawScript.match(/data-website-id=["']([^"']+)["']/i)
+  return (fromScript?.[1] || '').trim()
+}
+
 const SITE_ORIGIN = process.env.WALUNA_DOCS_ORIGIN || 'https://waluna.kyl8.dev'
-const OG_IMAGE_URL = `${SITE_ORIGIN}/og-preview.png`
-const ANALYTICS_SCRIPT_URL = (process.env.WALUNA_ANALYTICS_SCRIPT_URL || '').trim()
-const ANALYTICS_WEBSITE_ID = (process.env.WALUNA_ANALYTICS_WEBSITE_ID || '').trim()
+const OG_IMAGE_URL = `${SITE_ORIGIN}/og-preview.jpg`
+const RAW_ANALYTICS_SCRIPT = process.env.WALUNA_ANALYTICS_SCRIPT_URL || ''
+const ANALYTICS_SCRIPT_URL = normalizeAnalyticsScriptUrl(RAW_ANALYTICS_SCRIPT)
+const ANALYTICS_WEBSITE_ID = normalizeAnalyticsWebsiteId(
+  process.env.WALUNA_ANALYTICS_WEBSITE_ID || '',
+  RAW_ANALYTICS_SCRIPT,
+)
 
 interface DocEntry {
   section: string
@@ -248,6 +269,7 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/app-icon.svg' }],
     ['link', { rel: 'icon', type: 'image/png', sizes: '128x128', href: '/app-icon.png' }],
+    ['link', { rel: 'shortcut icon', type: 'image/png', href: '/app-icon.png' }],
     ['link', { rel: 'apple-touch-icon', sizes: '128x128', href: '/app-icon.png' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
@@ -275,7 +297,7 @@ export default defineConfig({
     ['meta', { property: 'og:url', content: `${SITE_ORIGIN}/` }],
     ['meta', { property: 'og:image', content: OG_IMAGE_URL }],
     ['meta', { property: 'og:image:secure_url', content: OG_IMAGE_URL }],
-    ['meta', { property: 'og:image:type', content: 'image/png' }],
+    ['meta', { property: 'og:image:type', content: 'image/jpeg' }],
     ['meta', { property: 'og:image:width', content: '1200' }],
     ['meta', { property: 'og:image:height', content: '630' }],
     ['meta', { property: 'og:image:alt', content: 'Waluna para Windows e Android' }],
