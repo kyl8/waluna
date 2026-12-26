@@ -9,6 +9,9 @@ const isHome = computed(
   () => route.path === "/" || route.path === "/index.html",
 );
 
+const COLLAPSED_HEIGHT = 360;
+const COLLAPSE_LINE_THRESHOLD = 24;
+
 const LANG_META: Record<string, { label: string; color: string; icon: string }> = {
   json: {
     label: "JSON",
@@ -77,77 +80,82 @@ function getLangMeta(rawLang: string) {
   };
 }
 
-function enhanceCodeBlocks() {
-  if (typeof document === "undefined" || isHome.value) return;
-  const blocks = document.querySelectorAll<HTMLElement>(".vp-doc div[class*='language-']");
+function enhanceSingleBlock(block: HTMLElement) {
+  if (block.dataset.walunaEnhanced === "1") return;
+  const preEl = block.querySelector<HTMLElement>(":scope > pre");
+  if (!preEl) return;
 
-  blocks.forEach((block) => {
-    if (block.dataset.walunaEnhanced === "1") return;
-    block.dataset.walunaEnhanced = "1";
+  block.dataset.walunaEnhanced = "1";
 
-    const langClass = Array.from(block.classList).find((c) => c.startsWith("language-")) || "";
-    const langKey = langClass.replace("language-", "");
-    const meta = getLangMeta(langKey);
+  const langClass = Array.from(block.classList).find((c) => c.startsWith("language-")) || "";
+  const langKey = langClass.replace("language-", "");
+  const meta = getLangMeta(langKey);
 
-    const codeEl = block.querySelector("pre code");
-    const rawText = codeEl?.textContent || "";
-    const lineCount = Math.max(1, rawText.replace(/\n$/, "").split("\n").length);
+  const codeEl = preEl.querySelector("code");
+  const rawText = codeEl?.textContent || "";
+  const lineCount = Math.max(1, rawText.replace(/\n$/, "").split("\n").length);
 
-    // Build clean borderless Waluna editor header
-    const header = document.createElement("div");
-    header.className = "w-code-head";
-    header.innerHTML = `
-      <div class="w-code-lang">
-        <span class="w-code-icon" style="color:${meta.color}">${meta.icon}</span>
-        <span class="w-code-label">${meta.label}</span>
-        <span class="w-code-lines">${lineCount} ${lineCount === 1 ? "linha" : "linhas"}</span>
-      </div>
-      <div class="w-code-actions">
-        <button type="button" class="w-code-btn w-wrap-btn" title="Alternar quebra de linha">Quebrar</button>
-        <button type="button" class="w-code-btn w-copy-btn" title="Copiar código">Copiar</button>
-      </div>
-    `;
+  // 1. Create dedicated inner body wrapper so line numbers stay strictly INSIDE the box
+  const body = document.createElement("div");
+  body.className = "w-code-body";
 
-    const wrapBtn = header.querySelector<HTMLButtonElement>(".w-wrap-btn");
-    const copyBtn = header.querySelector<HTMLButtonElement>(".w-copy-btn");
+  const lnWrapper = block.querySelector<HTMLElement>(":scope > .line-numbers-wrapper");
+  if (lnWrapper) {
+    body.appendChild(lnWrapper);
+  }
+  body.appendChild(preEl);
 
-    wrapBtn?.addEventListener("click", () => {
-      const wrapped = block.classList.toggle("w-is-wrapped");
-      wrapBtn.classList.toggle("is-active", wrapped);
-    });
+  // 2. Full-width borderless Waluna editor header
+  const header = document.createElement("div");
+  header.className = "w-code-head";
+  header.innerHTML = `
+    <div class="w-code-lang">
+      <span class="w-code-icon" style="color:${meta.color}">${meta.icon}</span>
+      <span class="w-code-label">${meta.label}</span>
+      <span class="w-code-lines">${lineCount} ${lineCount === 1 ? "linha" : "linhas"}</span>
+    </div>
+    <div class="w-code-actions">
+      <button type="button" class="w-code-btn w-wrap-btn" title="Alternar quebra de linha">Quebrar</button>
+      <button type="button" class="w-code-btn w-copy-btn" title="Copiar código">Copiar</button>
+    </div>
+  `;
 
-    copyBtn?.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(rawText);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = rawText;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
-      }
-      copyBtn.textContent = "Copiado";
-      copyBtn.classList.add("is-copied");
-      window.setTimeout(() => {
-        copyBtn.textContent = "Copiar";
-        copyBtn.classList.remove("is-copied");
-      }, 1600);
-    });
+  const wrapBtn = header.querySelector<HTMLButtonElement>(".w-wrap-btn");
+  const copyBtn = header.querySelector<HTMLButtonElement>(".w-copy-btn");
 
-    block.prepend(header);
+  wrapBtn?.addEventListener("click", () => {
+    const wrapped = block.classList.toggle("w-is-wrapped");
+    wrapBtn.classList.toggle("is-active", wrapped);
+  });
 
-    // Align line-numbers gutter pixel-perfectly beneath the custom header
-    const lnWrapper = block.querySelector<HTMLElement>(".line-numbers-wrapper");
-    if (lnWrapper) {
-      lnWrapper.style.top = `${header.offsetHeight}px`;
+  copyBtn?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(rawText);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = rawText;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
     }
+    copyBtn.textContent = "Copiado";
+    copyBtn.classList.add("is-copied");
+    window.setTimeout(() => {
+      copyBtn.textContent = "Copiar";
+      copyBtn.classList.remove("is-copied");
+    }, 1600);
+  });
 
-    // Interactive line-click highlight on line numbers
-    const lineNumNodes = block.querySelectorAll<HTMLElement>(".line-numbers-wrapper .line-number");
-    const codeLines = block.querySelectorAll<HTMLElement>("pre code > .line");
+  block.appendChild(header);
+  block.appendChild(body);
+
+  // 3. Interactive click-to-highlight lines on line numbers
+  if (lnWrapper) {
+    const lineNumNodes = lnWrapper.querySelectorAll<HTMLElement>(".line-number");
+    const codeLines = preEl.querySelectorAll<HTMLElement>("code > .line");
     lineNumNodes.forEach((numEl, idx) => {
       numEl.title = "Destacar linha";
       numEl.addEventListener("click", () => {
@@ -155,26 +163,62 @@ function enhanceCodeBlocks() {
         codeLines[idx]?.classList.toggle("w-line-pinned");
       });
     });
+  }
 
-    // Smooth auto-collapse for long code blocks (> 26 lines)
-    if (lineCount > 26 && !block.closest(".vp-code-group")) {
-      block.classList.add("w-collapsible", "w-is-collapsed");
-      const expandBar = document.createElement("div");
-      expandBar.className = "w-code-expand-wrap";
-      const expandBtn = document.createElement("button");
-      expandBtn.type = "button";
-      expandBtn.className = "w-code-expand-btn";
-      expandBtn.textContent = `Mostrar tudo (${lineCount} linhas)`;
-      expandBtn.addEventListener("click", () => {
-        const collapsed = block.classList.toggle("w-is-collapsed");
-        expandBtn.textContent = collapsed
-          ? `Mostrar tudo (${lineCount} linhas)`
-          : "Recolher";
-      });
-      expandBar.appendChild(expandBtn);
-      block.appendChild(expandBar);
-    }
-  });
+  // 4. Bulletproof collapsible footer for long blocks (NEVER overlaps code lines!)
+  if (lineCount > COLLAPSE_LINE_THRESHOLD && !block.closest(".vp-code-group")) {
+    body.classList.add("w-collapsible", "w-is-collapsed");
+    body.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
+
+    const fade = document.createElement("div");
+    fade.className = "w-code-fade";
+    body.appendChild(fade);
+
+    const footer = document.createElement("div");
+    footer.className = "w-code-footer";
+    const expandBtn = document.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = "w-code-expand-btn";
+    expandBtn.setAttribute("aria-expanded", "false");
+    expandBtn.innerHTML = `<span>Mostrar tudo (${lineCount} linhas)</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+
+    let timer: number | undefined;
+    expandBtn.addEventListener("click", () => {
+      window.clearTimeout(timer);
+      const isCurrentlyCollapsed = body.classList.contains("w-is-collapsed");
+
+      if (isCurrentlyCollapsed) {
+        const targetHeight = body.scrollHeight;
+        body.classList.remove("w-is-collapsed");
+        body.style.maxHeight = `${targetHeight}px`;
+        expandBtn.setAttribute("aria-expanded", "true");
+        expandBtn.classList.add("is-open");
+        expandBtn.innerHTML = `<span>Recolher</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+        timer = window.setTimeout(() => {
+          if (!body.classList.contains("w-is-collapsed")) {
+            body.style.maxHeight = "none";
+          }
+        }, 320);
+      } else {
+        body.style.maxHeight = `${body.scrollHeight}px`;
+        void body.offsetHeight; // force layout before collapsing smoothly
+        body.classList.add("w-is-collapsed");
+        body.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
+        expandBtn.setAttribute("aria-expanded", "false");
+        expandBtn.classList.remove("is-open");
+        expandBtn.innerHTML = `<span>Mostrar tudo (${lineCount} linhas)</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+      }
+    });
+
+    footer.appendChild(expandBtn);
+    block.appendChild(footer);
+  }
+}
+
+function enhanceCodeBlocks() {
+  if (typeof document === "undefined" || isHome.value) return;
+  const blocks = document.querySelectorAll<HTMLElement>(".vp-doc div[class*='language-']");
+  blocks.forEach(enhanceSingleBlock);
 }
 
 function animateDocEntry() {
@@ -185,26 +229,44 @@ function animateDocEntry() {
   gsap.fromTo(
     doc,
     { opacity: 0, y: 12 },
-    { opacity: 1, y: 0, duration: 0.34, ease: "power2.out", clearProps: "transform,opacity" },
+    { opacity: 1, y: 0, duration: 0.32, ease: "power2.out", clearProps: "transform,opacity" },
   );
 }
 
+let scrollRaf = 0;
 function updateScrollProgress() {
-  if (typeof window === "undefined" || isHome.value) {
-    progressPct.value = 0;
-    return;
-  }
-  const max = document.documentElement.scrollHeight - window.innerHeight;
-  progressPct.value = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
+  if (scrollRaf) return;
+  scrollRaf = window.requestAnimationFrame(() => {
+    scrollRaf = 0;
+    if (typeof window === "undefined" || isHome.value) {
+      progressPct.value = 0;
+      return;
+    }
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    progressPct.value = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
+  });
+}
+
+let observer: MutationObserver | null = null;
+function attachObserver() {
+  observer?.disconnect();
+  if (typeof document === "undefined" || isHome.value) return;
+  const target = document.querySelector(".VPContent");
+  if (!target) return;
+  observer = new MutationObserver(() => {
+    enhanceCodeBlocks();
+  });
+  observer.observe(target, { childList: true, subtree: true });
 }
 
 async function runEnhancements() {
   await nextTick();
-  window.setTimeout(() => {
+  window.requestAnimationFrame(() => {
     enhanceCodeBlocks();
     animateDocEntry();
     updateScrollProgress();
-  }, 40);
+    attachObserver();
+  });
 }
 
 watch(
@@ -221,6 +283,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("scroll", updateScrollProgress);
+  if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
+  observer?.disconnect();
 });
 </script>
 

@@ -15,10 +15,21 @@ interface ReleaseInfo {
   androidUrl: string | null;
 }
 
+interface LiveGifOverlay {
+  src: string;
+  left: string;
+  top: string;
+  width: string;
+  height: string;
+  rounded?: boolean;
+}
+
 interface WindowAsset {
   src: string;
   label: string;
   alt: string;
+  liveGif?: LiveGifOverlay;
+  liveSeek?: boolean;
 }
 
 interface DesktopScene {
@@ -42,6 +53,7 @@ interface LightboxItem {
   src: string;
   label: string;
   alt: string;
+  liveGif?: LiveGifOverlay;
 }
 
 interface CopyBundle {
@@ -73,6 +85,25 @@ interface CopyBundle {
     madeBy: string;
   };
 }
+
+// Exact percentage coordinates of the circular animated avatar GIF on 1320x814 captures
+const PROFILE_AVATAR_GIF: LiveGifOverlay = {
+  src: "/screenshots/kyl-avatar.gif",
+  left: "44.09%",
+  top: "21.62%",
+  width: "11.82%",
+  height: "19.16%",
+  rounded: true,
+};
+
+const EXPORT_AVATAR_GIF: LiveGifOverlay = {
+  src: "/screenshots/kyl-avatar.gif",
+  left: "24.45%",
+  top: "32.80%",
+  width: "4.32%",
+  height: "7.00%",
+  rounded: true,
+};
 
 const COPY: Record<Lang, CopyBundle> = {
   pt: {
@@ -141,14 +172,15 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "left",
         slides: [
           {
-            src: "/screenshots/win-player-episodes.png",
+            src: "/screenshots/win-player-episodes.webp",
             label: "Player e episódios",
             alt: "Player do Waluna com lista real de episódios e miniaturas",
           },
           {
-            src: "/screenshots/win-continue-mini.png",
+            src: "/screenshots/win-continue-mini.webp",
             label: "Continuar e miniplayer",
             alt: "Tela Continuar Assistindo com o miniplayer flutuante do Waluna",
+            liveSeek: true,
           },
         ],
       },
@@ -160,12 +192,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "right",
         slides: [
           {
-            src: "/screenshots/win-info.png",
+            src: "/screenshots/win-info.webp",
             label: "Página do anime",
             alt: "Página de informações de anime do Waluna",
           },
           {
-            src: "/screenshots/win-info-details.png",
+            src: "/screenshots/win-info-details.webp",
             label: "Elenco e criadores",
             alt: "Aba de detalhes com elenco, criadores e obras relacionadas",
           },
@@ -179,22 +211,24 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "center",
         slides: [
           {
-            src: "/screenshots/win-profile.png",
+            src: "/screenshots/win-profile.webp",
             label: "Perfil",
             alt: "Tela de perfil limpa no Waluna",
+            liveGif: PROFILE_AVATAR_GIF,
           },
           {
-            src: "/screenshots/win-profile-stats.png",
+            src: "/screenshots/win-profile-stats.webp",
             label: "Estatísticas",
             alt: "Top 5 favoritos, atividade, gêneros e notas no perfil do Waluna",
           },
           {
-            src: "/screenshots/win-profile-export.png",
+            src: "/screenshots/win-profile-export.webp",
             label: "Exportar card",
             alt: "Modal de exportação do card do perfil em PNG e GIF",
+            liveGif: EXPORT_AVATAR_GIF,
           },
           {
-            src: "/screenshots/win-profile-create.png",
+            src: "/screenshots/win-profile-create.webp",
             label: "Criar perfil",
             alt: "Modal de criação de novo perfil no Waluna",
           },
@@ -208,12 +242,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "left",
         slides: [
           {
-            src: "/screenshots/win-library.png",
+            src: "/screenshots/win-library.webp",
             label: "Biblioteca",
             alt: "Biblioteca pessoal sincronizada no Waluna",
           },
           {
-            src: "/screenshots/win-catalog.png",
+            src: "/screenshots/win-catalog.webp",
             label: "Catálogo",
             alt: "Catálogo de animes em alta no Waluna",
           },
@@ -227,12 +261,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "right",
         slides: [
           {
-            src: "/screenshots/win-marketplace.png",
+            src: "/screenshots/win-marketplace.webp",
             label: "Marketplace",
             alt: "Marketplace de extensões do Waluna",
           },
           {
-            src: "/screenshots/win-playground.png",
+            src: "/screenshots/win-playground.webp",
             label: "Playground",
             alt: "Playground integrado para criar e editar extensões",
           },
@@ -313,14 +347,15 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "left",
         slides: [
           {
-            src: "/screenshots/win-player-episodes.png",
+            src: "/screenshots/win-player-episodes.webp",
             label: "Player and episodes",
             alt: "Waluna player window with real episode list and thumbnails",
           },
           {
-            src: "/screenshots/win-continue-mini.png",
+            src: "/screenshots/win-continue-mini.webp",
             label: "Continue and miniplayer",
             alt: "Continue Watching view with the real floating miniplayer",
+            liveSeek: true,
           },
         ],
       },
@@ -332,12 +367,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "right",
         slides: [
           {
-            src: "/screenshots/win-info.png",
+            src: "/screenshots/win-info.webp",
             label: "Anime page",
             alt: "Waluna anime info page",
           },
           {
-            src: "/screenshots/win-info-details.png",
+            src: "/screenshots/win-info-details.webp",
             label: "Cast and creators",
             alt: "Anime details tab showing cast, creators, and related titles",
           },
@@ -351,22 +386,24 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "center",
         slides: [
           {
-            src: "/screenshots/win-profile.png",
+            src: "/screenshots/win-profile.webp",
             label: "Profile",
             alt: "Clean Waluna profile screen",
+            liveGif: PROFILE_AVATAR_GIF,
           },
           {
-            src: "/screenshots/win-profile-stats.png",
+            src: "/screenshots/win-profile-stats.webp",
             label: "Statistics",
             alt: "Top 5 favorites, activity heatmap, genres, and scores on Waluna profile",
           },
           {
-            src: "/screenshots/win-profile-export.png",
+            src: "/screenshots/win-profile-export.webp",
             label: "Export card",
             alt: "Profile card export modal in PNG and GIF",
+            liveGif: EXPORT_AVATAR_GIF,
           },
           {
-            src: "/screenshots/win-profile-create.png",
+            src: "/screenshots/win-profile-create.webp",
             label: "Create profile",
             alt: "Create new profile modal in Waluna",
           },
@@ -380,12 +417,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "left",
         slides: [
           {
-            src: "/screenshots/win-library.png",
+            src: "/screenshots/win-library.webp",
             label: "Library",
             alt: "Personal synced anime library in Waluna",
           },
           {
-            src: "/screenshots/win-catalog.png",
+            src: "/screenshots/win-catalog.webp",
             label: "Catalog",
             alt: "Trending anime catalog in Waluna",
           },
@@ -399,12 +436,12 @@ const COPY: Record<Lang, CopyBundle> = {
         align: "right",
         slides: [
           {
-            src: "/screenshots/win-marketplace.png",
+            src: "/screenshots/win-marketplace.webp",
             label: "Marketplace",
             alt: "Waluna extensions marketplace",
           },
           {
-            src: "/screenshots/win-playground.png",
+            src: "/screenshots/win-playground.webp",
             label: "Playground",
             alt: "Built-in extension playground in Waluna",
           },
@@ -435,6 +472,7 @@ const showcaseMode = ref<ShowcaseMode>("desktop");
 const detectedPlatform = ref<"windows" | "android" | "other">("other");
 const activeSectionId = ref<string>("hero");
 const lightbox = ref<LightboxItem | null>(null);
+const allowMotion = ref(true);
 
 const activeIdx = reactive<Record<string, number>>({
   player: 0,
@@ -507,7 +545,7 @@ function setLang(next: Lang) {
   } catch {
     // Ignore storage errors
   }
-  if (!prefersReducedMotion() && rootRef.value) {
+  if (allowMotion.value && rootRef.value) {
     gsap.fromTo(
       rootRef.value.querySelectorAll(".hero-title, .scene-head h2, .scene-head p"),
       { opacity: 0.45, y: 4 },
@@ -540,38 +578,30 @@ function jumpToSection(id: string) {
     id === "hero"
       ? heroRef.value
       : rootRef.value?.querySelector<HTMLElement>(`[data-scene-id="${id}"]`);
-  el?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+  el?.scrollIntoView({ behavior: allowMotion.value ? "smooth" : "auto", block: "center" });
 }
 
-/* Subtle 3D tilt on desktop pointer hover */
+/* Smooth GPU-composited 3D tilt on Hero via GSAP quickTo (zero tween allocation per mousemove) */
+let tiltRx: ((v: number) => void) | null = null;
+let tiltRy: ((v: number) => void) | null = null;
+
 function handleTiltMove(ev: PointerEvent) {
-  if (ev.pointerType !== "mouse" || prefersReducedMotion()) return;
+  if (ev.pointerType !== "mouse" || !allowMotion.value || !tiltRx || !tiltRy) return;
   const target = ev.currentTarget as HTMLElement | null;
   if (!target) return;
   const rect = target.getBoundingClientRect();
   const nx = (ev.clientX - rect.left) / rect.width - 0.5;
   const ny = (ev.clientY - rect.top) / rect.height - 0.5;
-  gsap.to(target, {
-    rotateY: nx * 4.5,
-    rotateX: -ny * 3.5,
-    duration: 0.35,
-    ease: "power2.out",
-    overwrite: "auto",
-  });
+  tiltRy(nx * 4.2);
+  tiltRx(-ny * 3.2);
 }
 
-function handleTiltLeave(ev: PointerEvent) {
-  const target = ev.currentTarget as HTMLElement | null;
-  if (!target) return;
-  gsap.to(target, {
-    rotateY: 0,
-    rotateX: 0,
-    duration: 0.55,
-    ease: "power3.out",
-    overwrite: "auto",
-  });
+function handleTiltLeave() {
+  tiltRx?.(0);
+  tiltRy?.(0);
 }
 
+/* Pure compositor-only poses (transform + opacity + zIndex ONLY, zero CSS filter thrashing) */
 function getPoseForSlot(
   total: number,
   offset: number,
@@ -580,15 +610,7 @@ function getPoseForSlot(
 ) {
   if (total >= 3) {
     if (offset === 0) {
-      return {
-        x: 0,
-        y: compact ? 16 : 24,
-        scale: 1,
-        rotateY: 0,
-        opacity: 1,
-        filter: "brightness(1)",
-        zIndex: 4,
-      };
+      return { x: 0, y: compact ? 16 : 24, scale: 1, rotateY: 0, opacity: 1, zIndex: 4 };
     }
     if (offset === 1) {
       return {
@@ -596,8 +618,7 @@ function getPoseForSlot(
         y: compact ? -14 : -22,
         scale: compact ? 0.9 : 0.86,
         rotateY: compact ? 0 : -4.5,
-        opacity: 0.85,
-        filter: "brightness(0.56)",
+        opacity: 0.92,
         zIndex: 3,
       };
     }
@@ -607,41 +628,23 @@ function getPoseForSlot(
         y: compact ? -14 : -22,
         scale: compact ? 0.9 : 0.86,
         rotateY: compact ? 0 : 4.5,
-        opacity: 0.85,
-        filter: "brightness(0.56)",
+        opacity: 0.92,
         zIndex: 2,
       };
     }
-    return {
-      x: 0,
-      y: compact ? -24 : -38,
-      scale: 0.78,
-      rotateY: 0,
-      opacity: 0,
-      filter: "brightness(0.4)",
-      zIndex: 1,
-    };
+    return { x: 0, y: compact ? -24 : -38, scale: 0.78, rotateY: 0, opacity: 0, zIndex: 1 };
   }
 
   const dir = align === "right" ? -1 : 1;
   if (offset === 0) {
-    return {
-      x: compact ? 0 : -dir * 26,
-      y: compact ? 18 : 26,
-      scale: 1,
-      rotateY: 0,
-      opacity: 1,
-      filter: "brightness(1)",
-      zIndex: 2,
-    };
+    return { x: compact ? 0 : -dir * 26, y: compact ? 18 : 26, scale: 1, rotateY: 0, opacity: 1, zIndex: 2 };
   }
   return {
     x: compact ? 0 : dir * 44,
     y: compact ? -14 : -24,
     scale: compact ? 0.93 : 0.9,
     rotateY: compact ? 0 : -dir * 3.5,
-    opacity: 0.86,
-    filter: "brightness(0.58)",
+    opacity: 0.94,
     zIndex: 1,
   };
 }
@@ -661,7 +664,7 @@ function applyDeckPose(
   const compact = typeof window !== "undefined" && window.innerWidth <= 720;
   gsap.killTweensOf(cards);
 
-  if (immediate || prefersReducedMotion()) {
+  if (immediate || !allowMotion.value) {
     cards.forEach((card, i) => {
       const offset = (i - frontIndex + total) % total;
       gsap.set(card, getPoseForSlot(total, offset, align, compact));
@@ -669,7 +672,7 @@ function applyDeckPose(
     return;
   }
 
-  const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
+  const tl = gsap.timeline({ defaults: { overwrite: "auto", force3D: true } });
   const swing = compact ? 16 : 30;
 
   cards.forEach((card, i) => {
@@ -693,7 +696,7 @@ function applyDeckPose(
         card,
         {
           ...target,
-          duration: 0.46,
+          duration: 0.44,
           ease: "power3.out",
         },
         0.2,
@@ -715,15 +718,14 @@ function applyMobilePose(frontIndex: number, immediate = false) {
     const offset = (i - frontIndex + total) % total;
     let pose;
     if (offset === 0) {
-      pose = { x: 0, y: 0, scale: 1, rotateZ: 0, opacity: 1, filter: "brightness(1)", zIndex: 4 };
+      pose = { x: 0, y: 0, scale: 1, rotateZ: 0, opacity: 1, zIndex: 4 };
     } else if (offset === 1) {
       pose = {
         x: compact ? 54 : 118,
         y: compact ? 14 : 20,
         scale: 0.88,
         rotateZ: compact ? 2.5 : 4,
-        opacity: 0.86,
-        filter: "brightness(0.62)",
+        opacity: 0.92,
         zIndex: 3,
       };
     } else {
@@ -732,20 +734,20 @@ function applyMobilePose(frontIndex: number, immediate = false) {
         y: compact ? 14 : 20,
         scale: 0.88,
         rotateZ: compact ? -2.5 : -4,
-        opacity: 0.86,
-        filter: "brightness(0.62)",
+        opacity: 0.92,
         zIndex: 2,
       };
     }
 
-    if (immediate || prefersReducedMotion()) {
+    if (immediate || !allowMotion.value) {
       gsap.set(card, pose);
     } else {
       gsap.to(card, {
         ...pose,
-        duration: 0.5,
+        duration: 0.48,
         ease: "power3.out",
         overwrite: "auto",
+        force3D: true,
       });
     }
   });
@@ -788,61 +790,49 @@ async function switchPlatformView(mode: ShowcaseMode, scrollToGallery = false) {
     ScrollTrigger.refresh();
   } else {
     applyMobilePose(mobileActiveIdx.value, true);
-    if (!prefersReducedMotion() && mobileDeckRef.value) {
+    if (allowMotion.value && mobileDeckRef.value) {
       gsap.fromTo(
         mobileDeckRef.value,
         { opacity: 0, y: 18, scale: 0.96 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
+        { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: "power3.out", clearProps: "transform,opacity" },
       );
     }
   }
   if (scrollToGallery && showcaseRef.value) {
-    showcaseRef.value.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    showcaseRef.value.scrollIntoView({ behavior: allowMotion.value ? "smooth" : "auto", block: "start" });
   }
 }
 
-/* Ambient moonlit dust particles canvas (ultra-lightweight monochrome cinema depth) */
-let rafId = 0;
+/* Optimized ambient lunar dust canvas (visibility-aware, capped DPR, minimal overdraw) */
 function startAmbientCanvas() {
   const canvas = canvasRef.value;
-  if (!canvas || prefersReducedMotion()) return;
-  const ctx = canvas.getContext("2d");
+  if (!canvas || !allowMotion.value) return;
+  const ctx = canvas.getContext("2d", { alpha: true });
   if (!ctx) return;
 
   let w = 0;
   let h = 0;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let rafId = 0;
+  let running = true;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
   const resize = () => {
     w = window.innerWidth;
     h = window.innerHeight;
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
 
-  interface Particle {
-    x: number;
-    y: number;
-    r: number;
-    vx: number;
-    vy: number;
-    alpha: number;
-    phase: number;
-    depth: number;
-  }
-
-  const count = w < 720 ? 18 : 34;
-  const particles: Particle[] = Array.from({ length: count }, () => ({
+  const count = w < 720 ? 12 : 22;
+  const particles = Array.from({ length: count }, () => ({
     x: Math.random() * w,
     y: Math.random() * h,
-    r: 0.7 + Math.random() * 1.4,
+    r: 0.8 + Math.random() * 1.3,
     vx: (Math.random() - 0.5) * 0.14,
-    vy: -0.08 - Math.random() * 0.2,
-    alpha: 0.08 + Math.random() * 0.18,
+    vy: -0.08 - Math.random() * 0.18,
+    alpha: 0.1 + Math.random() * 0.16,
     phase: Math.random() * Math.PI * 2,
     depth: 0.35 + Math.random() * 0.65,
   }));
@@ -851,25 +841,27 @@ function startAmbientCanvas() {
   let scrollBoost = 0;
 
   const tick = (now: number) => {
-    const sy = window.scrollY;
-    scrollBoost += (sy - lastScroll) * 0.04;
-    scrollBoost *= 0.9;
-    lastScroll = sy;
+    if (!running) return;
+    if (!document.hidden) {
+      const sy = window.scrollY;
+      scrollBoost += (sy - lastScroll) * 0.035;
+      scrollBoost *= 0.88;
+      lastScroll = sy;
 
-    ctx.clearRect(0, 0, w, h);
-    for (const p of particles) {
-      p.x += p.vx;
-      p.y += p.vy - scrollBoost * p.depth;
-      if (p.y < -10) p.y = h + 10;
-      if (p.y > h + 10) p.y = -10;
-      if (p.x < -10) p.x = w + 10;
-      if (p.x > w + 10) p.x = -10;
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy - scrollBoost * p.depth;
+        if (p.y < -8) p.y = h + 8;
+        else if (p.y > h + 8) p.y = -8;
+        if (p.x < -8) p.x = w + 8;
+        else if (p.x > w + 8) p.x = -8;
 
-      const twinkle = 0.65 + 0.35 * Math.sin(now * 0.0012 + p.phase);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(244, 244, 245, ${(p.alpha * twinkle).toFixed(3)})`;
-      ctx.fill();
+        const twinkle = 0.65 + 0.35 * Math.sin(now * 0.0012 + p.phase);
+        ctx.fillStyle = `rgba(244,244,245,${(p.alpha * twinkle).toFixed(3)})`;
+        ctx.fillRect(p.x, p.y, p.r * 1.7, p.r * 1.7);
+      }
     }
     rafId = window.requestAnimationFrame(tick);
   };
@@ -877,6 +869,7 @@ function startAmbientCanvas() {
   rafId = window.requestAnimationFrame(tick);
   window.addEventListener("resize", resize, { passive: true });
   return () => {
+    running = false;
     window.cancelAnimationFrame(rafId);
     window.removeEventListener("resize", resize);
   };
@@ -913,6 +906,8 @@ watch(showcaseMode, async (mode) => {
 });
 
 onMounted(async () => {
+  allowMotion.value = !prefersReducedMotion();
+
   try {
     const saved = localStorage.getItem("waluna_site_lang");
     if (saved === "pt" || saved === "en") {
@@ -950,15 +945,21 @@ onMounted(async () => {
           defaults: { ease: "power3.out", clearProps: "transform,opacity" },
         });
         heroTl
-          .from(".anim-logo", { y: 16, scale: 0.96, opacity: 0, duration: 0.5 })
-          .from(".anim-title", { y: 18, opacity: 0, duration: 0.48 }, "-=0.32")
-          .from(".anim-actions", { y: 14, opacity: 0, duration: 0.42 }, "-=0.3")
-          .from(".anim-stage", { y: 28, scale: 0.97, opacity: 0, duration: 0.65 }, "-=0.25");
+          .from(".anim-logo", { y: 16, scale: 0.96, opacity: 0, duration: 0.48 })
+          .from(".anim-title", { y: 18, opacity: 0, duration: 0.45 }, "-=0.3")
+          .from(".anim-actions", { y: 14, opacity: 0, duration: 0.4 }, "-=0.28")
+          .from(".anim-stage", { y: 26, scale: 0.97, opacity: 0, duration: 0.6 }, "-=0.22");
+
+        // Pre-bind Hero 3D tilt quickTo setters (zero GC churn on hover)
+        if (heroStageRef.value) {
+          tiltRx = gsap.quickTo(heroStageRef.value, "rotateX", { duration: 0.4, ease: "power2.out" });
+          tiltRy = gsap.quickTo(heroStageRef.value, "rotateY", { duration: 0.4, ease: "power2.out" });
+        }
 
         // Smooth lunar cursor aura
         if (auraRef.value) {
-          const xTo = gsap.quickTo(auraRef.value, "x", { duration: 0.75, ease: "power3.out" });
-          const yTo = gsap.quickTo(auraRef.value, "y", { duration: 0.75, ease: "power3.out" });
+          const xTo = gsap.quickTo(auraRef.value, "x", { duration: 0.7, ease: "power3.out" });
+          const yTo = gsap.quickTo(auraRef.value, "y", { duration: 0.7, ease: "power3.out" });
           gsap.set(auraRef.value, { x: window.innerWidth * 0.5, y: 260, opacity: 1 });
           onPointerMoveWindow = (e: PointerEvent) => {
             if (e.pointerType !== "mouse") return;
@@ -988,19 +989,19 @@ onMounted(async () => {
 
         // Hero window gentle depth parallax
         gsap.to(".hero-window-img", {
-          y: -18,
-          scale: 1.015,
+          y: -16,
+          scale: 1.012,
           ease: "none",
           scrollTrigger: {
             trigger: ".anim-stage",
             start: "top 85%",
             end: "bottom 15%",
-            scrub: 0.55,
+            scrub: 0.5,
             invalidateOnRefresh: true,
           },
         });
 
-        // Fade out subtle scroll hint once scrolling starts
+        // Fade out subtle scroll cue once scrolling starts
         gsap.to(".scroll-cue", {
           opacity: 0,
           y: -8,
@@ -1013,7 +1014,6 @@ onMounted(async () => {
           },
         });
 
-        // Track active hero section for side rail
         if (heroRef.value) {
           ScrollTrigger.create({
             trigger: heroRef.value,
@@ -1042,9 +1042,9 @@ onMounted(async () => {
 
           if (head) {
             gsap.from(head, {
-              y: 22,
+              y: 20,
               opacity: 0,
-              duration: 0.55,
+              duration: 0.5,
               ease: "power3.out",
               clearProps: "transform,opacity",
               scrollTrigger: {
@@ -1057,10 +1057,10 @@ onMounted(async () => {
 
           if (deckWrap) {
             gsap.from(deckWrap, {
-              y: 34,
-              scale: 0.965,
+              y: 30,
+              scale: 0.97,
               opacity: 0,
-              duration: 0.72,
+              duration: 0.65,
               ease: "power3.out",
               clearProps: "transform,opacity",
               scrollTrigger: {
@@ -1142,7 +1142,7 @@ onUnmounted(() => {
 
 <template>
   <main ref="rootRef" class="waluna-landing">
-    <!-- CINEMA ATMOSPHERE LAYERS (PURE MONOCHROME DEPTH) -->
+    <!-- CINEMA ATMOSPHERE LAYERS (PURE MONOCHROME DEPTH, GPU-LIGHT) -->
     <div class="cinema-backdrop" aria-hidden="true">
       <div class="cinema-mesh" />
       <div class="cinema-dots" />
@@ -1322,15 +1322,17 @@ onUnmounted(() => {
         class="hero-stage anim-stage"
         @pointermove="handleTiltMove"
         @pointerleave="handleTiltLeave"
-        @click="openLightbox({ src: '/screenshots/win-home.png', label: 'Waluna Desktop', alt: t.heroAlt })"
+        @click="openLightbox({ src: '/screenshots/win-home.webp', label: 'Waluna Desktop', alt: t.heroAlt })"
       >
         <div class="stage-glow" aria-hidden="true" />
         <img
-          :src="withBase('/screenshots/win-home.png')"
+          :src="withBase('/screenshots/win-home.webp')"
           :alt="t.heroAlt"
           class="hero-window-img"
           width="1320"
           height="814"
+          fetchpriority="high"
+          decoding="async"
         />
         <span class="zoom-pill" :aria-label="t.zoomHint">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1447,9 +1449,34 @@ onUnmounted(() => {
                 :src="withBase(slide.src)"
                 :alt="slide.alt"
                 loading="lazy"
+                decoding="async"
                 width="1320"
                 height="814"
               />
+
+              <!-- Live animated profile GIF overlay (scales pixel-exact at all sizes) -->
+              <img
+                v-if="slide.liveGif && allowMotion"
+                :src="withBase(slide.liveGif.src)"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                class="live-gif-overlay"
+                :class="{ 'is-circle': slide.liveGif.rounded }"
+                :style="{
+                  left: slide.liveGif.left,
+                  top: slide.liveGif.top,
+                  width: slide.liveGif.width,
+                  height: slide.liveGif.height,
+                }"
+              />
+
+              <!-- Subtle live playback progression inside the real miniplayer seekbar -->
+              <span v-if="slide.liveSeek && allowMotion" class="live-mini-seek" aria-hidden="true">
+                <span class="live-mini-seek-fill" />
+              </span>
+
               <span v-if="activeIdx[scene.id] === idx" class="zoom-pill" aria-hidden="true">
                 <svg viewBox="0 0 24 24">
                   <polyline points="15 3 21 3 21 9" />
@@ -1510,6 +1537,7 @@ onUnmounted(() => {
                 :src="withBase(slide.src)"
                 :alt="slide.alt"
                 loading="lazy"
+                decoding="async"
               />
               <div v-else class="phone-empty">
                 <img
@@ -1599,7 +1627,7 @@ onUnmounted(() => {
       </p>
     </footer>
 
-    <!-- CINEMA LIGHTBOX MODAL FOR FULL WINDOW INSPECTION -->
+    <!-- CINEMA LIGHTBOX MODAL FOR FULL WINDOW INSPECTION (WITH LIVE GIF!) -->
     <Transition name="lb-fade">
       <div
         v-if="lightbox"
@@ -1619,7 +1647,23 @@ onUnmounted(() => {
               </svg>
             </button>
           </div>
-          <img :src="withBase(lightbox.src)" :alt="lightbox.alt" />
+          <div class="lightbox-stage">
+            <img :src="withBase(lightbox.src)" :alt="lightbox.alt" />
+            <img
+              v-if="lightbox.liveGif && allowMotion"
+              :src="withBase(lightbox.liveGif.src)"
+              alt=""
+              aria-hidden="true"
+              class="live-gif-overlay"
+              :class="{ 'is-circle': lightbox.liveGif.rounded }"
+              :style="{
+                left: lightbox.liveGif.left,
+                top: lightbox.liveGif.top,
+                width: lightbox.liveGif.width,
+                height: lightbox.liveGif.height,
+              }"
+            />
+          </div>
         </div>
       </div>
     </Transition>
@@ -1650,6 +1694,7 @@ onUnmounted(() => {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
 .cinema-mesh {
@@ -1665,7 +1710,7 @@ onUnmounted(() => {
 .cinema-dots {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(244, 244, 245, 0.075) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(244, 244, 245, 0.07) 1px, transparent 1px);
   background-size: 32px 32px;
   mask-image: radial-gradient(ellipse 82% 72% at 50% 24%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 92%);
   -webkit-mask-image: radial-gradient(ellipse 82% 72% at 50% 24%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 92%);
@@ -1675,12 +1720,12 @@ onUnmounted(() => {
   position: fixed;
   top: 0;
   left: 0;
-  width: 660px;
-  height: 660px;
-  margin-left: -330px;
-  margin-top: -330px;
+  width: 620px;
+  height: 620px;
+  margin-left: -310px;
+  margin-top: -310px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(244, 244, 245, 0.048) 0%, rgba(244, 244, 245, 0.014) 38%, transparent 68%);
+  background: radial-gradient(circle, rgba(244, 244, 245, 0.045) 0%, rgba(244, 244, 245, 0.012) 38%, transparent 68%);
   opacity: 0;
   will-change: transform;
 }
@@ -1716,7 +1761,7 @@ onUnmounted(() => {
   gap: 3px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(17, 17, 20, 0.9);
+  background: rgba(17, 17, 20, 0.92);
 }
 
 .lang-btn {
@@ -1732,7 +1777,7 @@ onUnmounted(() => {
   padding: 5px 10px 5px 7px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .lang-flag {
@@ -1741,7 +1786,7 @@ onUnmounted(() => {
   display: block;
   flex-shrink: 0;
   opacity: 0.72;
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 160ms ease;
 }
 
 .lang-btn:hover {
@@ -2012,8 +2057,8 @@ onUnmounted(() => {
   inset: -10% -6%;
   background: radial-gradient(
     ellipse 64% 52% at 50% 50%,
-    rgba(244, 244, 245, 0.055) 0%,
-    rgba(244, 244, 245, 0.014) 48%,
+    rgba(244, 244, 245, 0.05) 0%,
+    rgba(244, 244, 245, 0.012) 48%,
     transparent 74%
   );
   pointer-events: none;
@@ -2034,7 +2079,7 @@ onUnmounted(() => {
   position: absolute;
   right: 14px;
   bottom: 14px;
-  z-index: 3;
+  z-index: 5;
   display: grid;
   place-items: center;
   width: 34px;
@@ -2044,7 +2089,7 @@ onUnmounted(() => {
   color: var(--w-ink);
   opacity: 0;
   transform: translateY(4px) scale(0.95);
-  transition: opacity 180ms ease, transform 180ms ease, background-color 180ms ease;
+  transition: opacity 180ms ease, transform 180ms ease;
   pointer-events: none;
 }
 
@@ -2143,7 +2188,7 @@ onUnmounted(() => {
   color: var(--w-ink);
 }
 
-/* INTERACTIVE VITRINE SCENES */
+/* INTERACTIVE VITRINE SCENES (CSS CONTAINMENT FOR 120FPS SCROLL) */
 .scenes {
   position: relative;
   z-index: 1;
@@ -2160,6 +2205,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 32px;
+  contain: layout style;
 }
 
 .scene-head {
@@ -2240,29 +2286,90 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: 14px;
-  background: transparent;
+  background: #09090b;
   overflow: hidden;
-  box-shadow: var(--w-shadow-cinema);
+  box-shadow: 0 32px 84px -24px rgba(0, 0, 0, 0.92);
   transform-origin: center center;
-  will-change: transform, opacity, filter;
   cursor: zoom-in;
 }
 
-.deck-card.is-back {
+/* Pure GPU-composited scrim for back cards (replaces expensive CSS filter: brightness) */
+.deck-card::after,
+.phone-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #060608;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.deck-card.is-back,
+.phone-card.is-back {
   cursor: pointer;
 }
 
-.deck-card.is-back:hover {
-  filter: brightness(0.76) !important;
+.deck-card.is-back::after,
+.phone-card.is-back::after {
+  opacity: 0.44;
 }
 
-.deck-card img {
+.deck-card.is-back:hover::after,
+.phone-card.is-back:hover::after {
+  opacity: 0.22;
+}
+
+.deck-card > img:first-of-type {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   pointer-events: none;
   user-select: none;
+}
+
+/* LIVE ANIMATED PROFILE AVATAR GIF OVERLAY */
+.live-gif-overlay {
+  position: absolute;
+  z-index: 2;
+  object-fit: cover;
+  object-position: center center;
+  pointer-events: none;
+  user-select: none;
+  display: block;
+}
+
+.live-gif-overlay.is-circle {
+  border-radius: 9999px;
+}
+
+/* LIVE MINIPLAYER SEEKBAR PROGRESSION */
+.live-mini-seek {
+  position: absolute;
+  left: 69.7%;
+  top: 90.85%;
+  width: 27.88%;
+  height: 0.37%;
+  border-radius: 999px;
+  overflow: hidden;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.live-mini-seek-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #f4f4f5;
+  transform-origin: left center;
+  animation: mini-seek-play 18s linear infinite;
+}
+
+@keyframes mini-seek-play {
+  0% { transform: scaleX(0.56); }
+  100% { transform: scaleX(0.84); }
 }
 
 .deck-switch {
@@ -2326,18 +2433,9 @@ onUnmounted(() => {
   border-radius: 38px;
   background: #121216;
   overflow: hidden;
-  box-shadow: var(--w-shadow-cinema);
+  box-shadow: 0 32px 84px -24px rgba(0, 0, 0, 0.92);
   transform-origin: center center;
-  will-change: transform, opacity, filter;
   cursor: default;
-}
-
-.phone-card.is-back {
-  cursor: pointer;
-}
-
-.phone-card.is-back:hover {
-  filter: brightness(0.78) !important;
 }
 
 .phone-notch {
@@ -2504,10 +2602,12 @@ onUnmounted(() => {
   width: min(1220px, 100%);
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 12px;
 }
 
 .lightbox-bar {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2543,13 +2643,20 @@ onUnmounted(() => {
   stroke-linecap: round;
 }
 
-.lightbox-inner img {
+.lightbox-stage {
+  position: relative;
+  width: min(100%, calc(82vh * 1320 / 814));
+  aspect-ratio: 1320 / 814;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--w-shadow-cinema);
+}
+
+.lightbox-stage > img:first-of-type {
   display: block;
   width: 100%;
-  max-height: 82vh;
-  object-fit: contain;
-  border-radius: 14px;
-  box-shadow: var(--w-shadow-cinema);
+  height: 100%;
+  object-fit: cover;
 }
 
 .lb-fade-enter-active,
@@ -2634,7 +2741,8 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scroll-cue {
+  .scroll-cue,
+  .live-mini-seek-fill {
     animation: none;
   }
 
