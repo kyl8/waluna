@@ -1,6 +1,6 @@
 [package]
 name = "waluna"
-version = "0.1.16"
+version = "0.1.17"
 description = "Waluna desktop and local Rust server"
 authors = ["Waluna"]
 edition = "2021"

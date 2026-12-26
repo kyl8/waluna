@@ -9,7 +9,7 @@ import { isDesktopRuntime } from "@/server/utils";
 export const APP_UPDATE_NOTIFICATION_DEDUPE_KEY = "waluna-app-update";
 export const APP_UPDATE_ACTION_ROUTE = "/__waluna-update";
 const HIDE_STARTUP_UPDATE_PROMPT_KEY = "waluna:updater:hide-startup-prompt";
-const FALLBACK_APP_VERSION = "0.1.16";
+const FALLBACK_APP_VERSION = "0.1.17";
 const GITHUB_RELEASES_API =
 	"https://api.github.com/repos/kyl8/waluna/releases?per_page=6";
 const GITHUB_RELEASES_PAGE = "https://github.com/kyl8/waluna/releases";
@@ -749,5 +749,5 @@ function bumpPatchVersion(version: string): string {
 	if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
 		return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
 	}
-	return "0.1.16";
+	return "0.1.17";
 }

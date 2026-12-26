@@ -4396,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "waluna"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "aes",
  "anitomy-pure",
@@ -4444,7 +4444,7 @@ dependencies = [
 
 [[package]]
 name = "waluna-mobile"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "waluna",
 ]

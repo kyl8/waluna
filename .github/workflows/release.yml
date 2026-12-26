@@ -83,26 +83,20 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Waluna ${{ github.ref_name }}"
           releaseBody: |
-            ## ✨ Novidades do Waluna ${{ github.ref_name }}
+            ## Novidades do Waluna ${{ github.ref_name }}
 
-            📱 **Waluna Server (Novo Ícone & UI Clean) + APKs Android na Release**
-            - **Waluna Server (`arm64-v8a` APK)**: novo ícone dedicado diferenciando do app principal + tela única minimalista centralizada com mascote dormindo/acordada, pill de status/uptime, botão único `Iniciar`/`Parar`, pills de porta/Local/LAN e feed de logs colorido por tag.
-            - **Waluna (`arm64-v8a` APK)**: app cliente Android nativo com descoberta multi-servidor automática por menor latência, preload fluido e autenticação de sources (OAuth/PKCE e cookies).
-
-            🖥️ **Waluna Desktop**
-            - **Poppins** como fonte padrão + painel **Fonte da interface** em **Configurações → Aparência** (fontes embutidas e instalação de fonte própria `.ttf`/`.otf`/`.woff`/`.woff2`).
-            - Notificações compactas na identidade Waluna e aviso de atualização manual no **modo Portable**.
-
-            📚 **Site & Wiki Bilíngue (`waluna.kyl8.dev`)**
-            - Wiki completa em **Português e Inglês (`/en/`)** com `/llms.txt` e `/en/llms.txt`, prints reais do Desktop e Android e detecção automática de novas releases.
+            - **Waluna Server (`arm64-v8a` APK)**: novo ícone dedicado e tela única centralizada com mascote, botão Iniciar/Parar e logs coloridos.
+            - **Waluna Android (`arm64-v8a` APK)**: descoberta multi-servidor automática por menor latência, preload fluido e autenticação de sources.
+            - **Modal de atualização reformulado**: logo embutida, layout compacto e parser inteligente com ícones limpos sem emojis.
+            - **Tipografia & Fontes no Desktop**: Poppins padrão, instalador de fontes próprias e notificações compactas na identidade Waluna.
 
             ---
 
-            ### 📦 Downloads
-            - **Windows x64 — Instalador (`.exe`)**: instalação rápida com auto-updater integrado (`latest.json`).
-            - **Windows x64 — Portable (`.zip`)**: extraia e execute `Waluna.exe` (avisa novas versões para atualização manual e já acompanha `libmpv`).
-            - **Android — Waluna (`Waluna-0.1.16-Android-arm64.apk`)**: app cliente nativo.
-            - **Android — Waluna Server (`Waluna-Server-0.1.16-Android-arm64.apk`)**: servidor local standalone para rodar direto no celular.
+            ### Downloads
+            - **Windows x64 (Instalador `.exe`)**: instalação rápida com auto-updater integrado (`latest.json`).
+            - **Windows x64 (Portable `.zip`)**: extraia e execute `Waluna.exe` (já acompanha `libmpv` e aviso de atualização manual).
+            - **Android (`Waluna-0.1.17-Android-arm64.apk`)**: app cliente nativo.
+            - **Android (`Waluna-Server-0.1.17-Android-arm64.apk`)**: servidor local standalone para rodar direto no celular.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis --config target/ci-tauri.conf.json
