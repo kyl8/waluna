@@ -1,6 +1,9 @@
 package dev.kyl8.waluna.mobile.ui.profiles
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,7 +54,10 @@ import dev.kyl8.waluna.mobile.core.design.WalunaColors
 import dev.kyl8.waluna.mobile.core.design.WalunaShapes
 import dev.kyl8.waluna.mobile.core.design.WalunaTypography
 import dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto
+import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
+import dev.kyl8.waluna.mobile.domain.model.ProfileBannerGroupDto
+import dev.kyl8.waluna.mobile.domain.model.ProfileBannerSearchItemDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto
 import dev.kyl8.waluna.mobile.domain.model.UserProfile
 import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
@@ -190,10 +196,16 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
         ProfileEditorSheet(
             profile = null,
             avatarGroups = state.avatarGroups,
+            bannerGroups = state.bannerGroups,
+            syncingPacks = state.syncingPacks,
+            uploadingMedia = state.uploadingMedia,
+            onSyncPack = viewModel::syncProfilePack,
+            onSearchBanners = viewModel::searchBannersOnline,
+            onUploadMedia = null,
             onDismiss = { creating = false },
-            onSave = { name, avatar, accent, _ ->
+            onSave = { name, avatar, accent, _, _, pendingAvatar, pendingBanner ->
                 creating = false
-                viewModel.create(name, avatar, accent)
+                viewModel.create(name, avatar, accent, pendingAvatar, pendingBanner)
             },
             onDelete = null,
         )
@@ -203,10 +215,21 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
         ProfileEditorSheet(
             profile = profile,
             avatarGroups = state.avatarGroups,
+            bannerGroups = state.bannerGroups,
+            syncingPacks = state.syncingPacks,
+            uploadingMedia = state.uploadingMedia,
+            onSyncPack = viewModel::syncProfilePack,
+            onSearchBanners = viewModel::searchBannersOnline,
+            onUploadMedia = { kind, bytes, mime, onDone ->
+                viewModel.uploadProfileMedia(profile.id, kind, bytes, mime) { updated ->
+                    editing = updated
+                    onDone(updated)
+                }
+            },
             onDismiss = { editing = null },
-            onSave = { name, avatar, accent, bio ->
+            onSave = { name, avatar, accent, bio, banner, _, _ ->
                 editing = null
-                viewModel.update(profile, name, avatar, accent, bio)
+                viewModel.update(profile, name, avatar, accent, bio, banner)
             },
             onDelete = if ((state.response?.data?.size ?: 0) > 1) {
                 { editing = null; viewModel.delete(profile) }
@@ -640,18 +663,86 @@ private fun AddManagedProfile(index: Int, onClick: () -> Unit) {
     }
 }
 
+private const val MAX_LOCAL_MEDIA_BYTES = 5 * 1024 * 1024
+
 @Composable
 private fun ProfileEditorSheet(
     profile: UserProfile?,
     avatarGroups: List<ProfileAvatarGroup>,
+    bannerGroups: List<ProfileBannerGroupDto>,
+    syncingPacks: Boolean,
+    uploadingMedia: Boolean,
+    onSyncPack: (String?) -> Unit,
+    onSearchBanners: suspend (String) -> Pair<ApiKeyStatusDto, List<ProfileBannerSearchItemDto>>,
+    onUploadMedia: ((kind: String, bytes: ByteArray, mimeType: String, onDone: (UserProfile) -> Unit) -> Unit)?,
     onDismiss: () -> Unit,
-    onSave: (String, String?, String?, String?) -> Unit,
+    onSave: (
+        name: String,
+        avatar: String?,
+        accent: String?,
+        bio: String?,
+        banner: String?,
+        pendingAvatar: Pair<ByteArray, String>?,
+        pendingBanner: Pair<ByteArray, String>?,
+    ) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val context = LocalContext.current
     var name by remember(profile?.id) { mutableStateOf(profile?.name.orEmpty()) }
     var bio by remember(profile?.id) { mutableStateOf(profile?.bio.orEmpty()) }
     var selection by remember(profile?.id) { mutableStateOf(ProfileAvatarSelection(profile?.avatar, profile?.accentColor)) }
     var customAvatar by remember(profile?.id) { mutableStateOf(profile?.avatar.orEmpty()) }
+    var selectedBanner by remember(profile?.id) { mutableStateOf(profile?.banner) }
+    var pendingAvatar by remember(profile?.id) { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var pendingBanner by remember(profile?.id) { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var mediaHint by remember(profile?.id) { mutableStateOf<String?>(null) }
+    var mediaError by remember(profile?.id) { mutableStateOf<String?>(null) }
+
+    fun handlePickedUri(kind: String, uri: android.net.Uri?) {
+        if (uri == null) return
+        mediaError = null
+        mediaHint = null
+        val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/png"
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            mediaError = "Não foi possível ler o arquivo selecionado."
+            return
+        }
+        if (bytes.size > MAX_LOCAL_MEDIA_BYTES) {
+            mediaError = "Imagem ou GIF muito grande (limite de 5 MB)."
+            return
+        }
+        if (onUploadMedia != null) {
+            onUploadMedia(kind, bytes, mime) { updated ->
+                if (kind == "banner") {
+                    selectedBanner = updated.banner
+                    mediaHint = "Banner atualizado!"
+                } else {
+                    selection = selection.copy(avatar = updated.avatar)
+                    customAvatar = updated.avatar.orEmpty()
+                    mediaHint = "Avatar atualizado!"
+                }
+            }
+        } else {
+            if (kind == "banner") {
+                pendingBanner = bytes to mime
+                mediaHint = "Banner selecionado da galeria (será enviado ao salvar)."
+            } else {
+                pendingAvatar = bytes to mime
+                mediaHint = "Avatar selecionado da galeria (será enviado ao salvar)."
+            }
+        }
+    }
+
+    val avatarGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri -> handlePickedUri("avatar", uri) }
+
+    val bannerGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri -> handlePickedUri("banner", uri) }
 
     WalunaBottomSheet(onDismiss = onDismiss) {
         Column(
@@ -662,6 +753,12 @@ private fun ProfileEditorSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(if (profile == null) "Novo perfil" else "Editar perfil", color = WalunaColors.Text, style = WalunaTypography.Title)
+            mediaError?.let { err ->
+                Text(err, color = WalunaColors.Red, style = WalunaTypography.Micro)
+            }
+            mediaHint?.let { hint ->
+                Text(hint, color = WalunaColors.Green, style = WalunaTypography.Micro)
+            }
             ProfileNameField(name) { if (it.length <= 32) name = it }
             EditorField("Bio", bio) { if (it.length <= 140) bio = it }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -671,7 +768,33 @@ private fun ProfileEditorSheet(
                     onChange = { hex -> selection = selection.copy(accentColor = hex) },
                 )
             }
-            ProfileAvatarPicker(avatarGroups, name, selection) { selection = it; customAvatar = it.avatar.orEmpty() }
+            ProfileAvatarPicker(
+                groups = avatarGroups,
+                profileName = name,
+                selected = selection,
+                syncingPack = syncingPacks,
+                onSyncPack = { onSyncPack("cr_avatars") },
+            ) { selection = it; customAvatar = it.avatar.orEmpty(); pendingAvatar = null }
+            WalunaSecondaryPill(
+                label = if (uploadingMedia) "Enviando..." else "Enviar foto / GIF do celular",
+                enabled = !uploadingMedia,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { avatarGalleryLauncher.launch("image/*") },
+            )
+            ProfileBannerPicker(
+                groups = bannerGroups,
+                selectedBanner = selectedBanner,
+                syncingPack = syncingPacks,
+                onSyncPack = { onSyncPack("cr_banners") },
+                onSearchOnline = onSearchBanners,
+                onSelect = { selectedBanner = it; pendingBanner = null },
+            )
+            WalunaSecondaryPill(
+                label = if (uploadingMedia) "Enviando..." else "Enviar banner / GIF do celular",
+                enabled = !uploadingMedia,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { bannerGalleryLauncher.launch("image/*") },
+            )
             EditorField("URL do avatar", customAvatar) {
                 customAvatar = it
                 selection = selection.copy(avatar = it.trim().ifBlank { null })
@@ -682,13 +805,16 @@ private fun ProfileEditorSheet(
                 WalunaSecondaryPill("Cancelar", onClick = onDismiss)
                 WalunaPrimaryPill(
                     label = "Salvar",
-                    enabled = name.isNotBlank(),
+                    enabled = name.isNotBlank() && !uploadingMedia,
                     onClick = {
                         onSave(
                             name.trim(),
                             selection.avatar?.trim()?.ifBlank { null },
                             selection.accentColor,
                             bio.trim().ifBlank { null },
+                            selectedBanner?.trim()?.ifBlank { null },
+                            pendingAvatar,
+                            pendingBanner,
                         )
                     },
                 )

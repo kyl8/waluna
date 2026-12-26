@@ -71,7 +71,8 @@ class SourceAuthActivity : ComponentActivity() {
     private var sessionSourceId = ""
     private var sourceName = "Source"
     private var startUrl = ""
-    private var mode = MODE_EXTERNAL_CALLBACK
+    private var fallbackLoginUrl = ""
+    private var mode by mutableStateOf(MODE_EXTERNAL_CALLBACK)
     private var captureHosts = emptyList<String>()
     private var cookieNamePrefixes = emptyList<String>()
     private var accessTokenParam = DEFAULT_ACCESS_TOKEN_PARAM
@@ -219,6 +220,26 @@ class SourceAuthActivity : ComponentActivity() {
                     )
                 } else {
                     Text("Abrir login", color = WalunaColors.Background, style = WalunaTypography.CardTitle)
+                }
+            }
+            if (fallbackLoginUrl.isNotBlank() && captureHosts.isNotEmpty() && cookieNamePrefixes.isNotEmpty()) {
+                Spacer(Modifier.size(12.dp))
+                Box(
+                    Modifier
+                        .background(WalunaColors.SurfaceRaised, RoundedCornerShape(14.dp))
+                        .clickable(enabled = !saving) {
+                            startUrl = fallbackLoginUrl
+                            mode = MODE_EMBEDDED_COOKIE
+                            opening = false
+                        }
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Usar navegador interno",
+                        color = WalunaColors.TextSecondary,
+                        style = WalunaTypography.Meta,
+                    )
                 }
             }
         }
@@ -422,6 +443,8 @@ class SourceAuthActivity : ComponentActivity() {
             ?: "Source"
         startUrl = intent.getStringExtra(EXTRA_START_URL)
             ?: prefs.getString(PENDING_START_URL, null).orEmpty()
+        fallbackLoginUrl = intent.getStringExtra(EXTRA_FALLBACK_LOGIN_URL)
+            ?: prefs.getString(PENDING_FALLBACK_LOGIN_URL, null).orEmpty()
         mode = intent.getStringExtra(EXTRA_MODE)
             ?: prefs.getString(PENDING_MODE, null)
             ?: MODE_EXTERNAL_CALLBACK
@@ -443,6 +466,7 @@ class SourceAuthActivity : ComponentActivity() {
             putString(PENDING_SESSION_SOURCE_ID, sessionSourceId)
             putString(PENDING_SOURCE_NAME, sourceName)
             putString(PENDING_START_URL, startUrl)
+            putString(PENDING_FALLBACK_LOGIN_URL, fallbackLoginUrl)
             putString(PENDING_MODE, mode)
             putStringSet(PENDING_CAPTURE_HOSTS, captureHosts.toSet())
             putStringSet(PENDING_COOKIE_NAME_PREFIXES, cookieNamePrefixes.toSet())
@@ -490,6 +514,7 @@ class SourceAuthActivity : ComponentActivity() {
         const val EXTRA_SESSION_SOURCE_ID = "session_source_id"
         const val EXTRA_SOURCE_NAME = "source_name"
         const val EXTRA_START_URL = "start_url"
+        const val EXTRA_FALLBACK_LOGIN_URL = "fallback_login_url"
         const val EXTRA_MODE = "mode"
         const val EXTRA_CAPTURE_HOSTS = "capture_hosts"
         const val EXTRA_COOKIE_NAME_PREFIXES = "cookie_name_prefixes"
@@ -504,6 +529,7 @@ class SourceAuthActivity : ComponentActivity() {
         private const val PENDING_SESSION_SOURCE_ID = "pending_session_source_id"
         private const val PENDING_SOURCE_NAME = "pending_source_name"
         private const val PENDING_START_URL = "pending_start_url"
+        private const val PENDING_FALLBACK_LOGIN_URL = "pending_fallback_login_url"
         private const val PENDING_MODE = "pending_mode"
         private const val PENDING_CAPTURE_HOSTS = "pending_capture_hosts"
         private const val PENDING_COOKIE_NAME_PREFIXES = "pending_cookie_name_prefixes"
@@ -523,12 +549,14 @@ class SourceAuthActivity : ComponentActivity() {
             cookieNamePrefixes: List<String>,
             accessTokenParam: String,
             refreshTokenParam: String,
+            fallbackLoginUrl: String? = null,
         ): Intent =
             Intent(context, SourceAuthActivity::class.java)
                 .putExtra(EXTRA_SOURCE_ID, sourceId)
                 .putExtra(EXTRA_SESSION_SOURCE_ID, sessionSourceId)
                 .putExtra(EXTRA_SOURCE_NAME, sourceName)
                 .putExtra(EXTRA_START_URL, startUrl)
+                .putExtra(EXTRA_FALLBACK_LOGIN_URL, fallbackLoginUrl.orEmpty())
                 .putExtra(EXTRA_MODE, mode)
                 .putStringArrayListExtra(EXTRA_CAPTURE_HOSTS, ArrayList(captureHosts))
                 .putStringArrayListExtra(EXTRA_COOKIE_NAME_PREFIXES, ArrayList(cookieNamePrefixes))

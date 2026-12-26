@@ -47,6 +47,7 @@ import dev.kyl8.waluna.mobile.core.design.WalunaTypography
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
+import dev.kyl8.waluna.mobile.ui.components.WalunaSecondaryPill
 
 internal data class ProfileAvatarSelection(val avatar: String?, val accentColor: String?)
 
@@ -55,27 +56,34 @@ internal fun ProfileAvatarPicker(
     groups: List<ProfileAvatarGroup>,
     profileName: String,
     selected: ProfileAvatarSelection,
+    syncingPack: Boolean = false,
+    onSyncPack: (() -> Unit)? = null,
     onSelect: (ProfileAvatarSelection) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+    val totalAvatars = remember(groups) { groups.sumOf { it.avatars.size } }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Text("Avatar", color = WalunaColors.TextMuted, style = WalunaTypography.Meta)
         Row(
-            Modifier.fillMaxWidth().padding(top = 9.dp)
+            Modifier.fillMaxWidth().padding(top = 8.dp)
                 .background(WalunaColors.Surface, RoundedCornerShape(16.dp))
-                .border(1.dp, WalunaColors.Border, RoundedCornerShape(16.dp))
                 .clickable { open = true }.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ProfileAvatarView(profileName.ifBlank { "Novo perfil" }, selected.avatar, selected.accentColor, 58.dp)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text("Escolher avatar", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
-                Text("${groups.sumOf { it.avatars.size }} opções disponíveis", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    if (totalAvatars > 0) "$totalAvatars opções disponíveis" else "Instale CR Avatars no Marketplace ou sincronize",
+                    color = WalunaColors.TextFaint,
+                    style = WalunaTypography.Micro,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(17.dp), WalunaColors.TextMuted)
         }
     }
-    if (open) AvatarPickerDialog(groups, profileName, selected, { open = false }) {
+    if (open) AvatarPickerDialog(groups, profileName, selected, syncingPack, onSyncPack, { open = false }) {
         onSelect(it)
         open = false
     }
@@ -86,6 +94,8 @@ private fun AvatarPickerDialog(
     groups: List<ProfileAvatarGroup>,
     profileName: String,
     current: ProfileAvatarSelection,
+    syncingPack: Boolean,
+    onSyncPack: (() -> Unit)?,
     onDismiss: () -> Unit,
     onApply: (ProfileAvatarSelection) -> Unit,
 ) {
@@ -117,16 +127,29 @@ private fun AvatarPickerDialog(
                 Text("Cancelar", color = WalunaColors.TextMuted, style = WalunaTypography.CardTitle, modifier = Modifier.clickable(onClick = onDismiss).padding(12.dp))
                 Text("Selecionar", color = WalunaColors.Background, style = WalunaTypography.CardTitle, modifier = Modifier.background(WalunaColors.Text, RoundedCornerShape(12.dp)).clickable { onApply(selection) }.padding(horizontal = 16.dp, vertical = 11.dp))
             }
-            BasicTextField(
-                value = search,
-                onValueChange = { search = it },
-                singleLine = true,
-                cursorBrush = SolidColor(WalunaColors.Text),
-                textStyle = androidx.compose.ui.text.TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 14.sp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .background(WalunaColors.SurfaceRaised, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
-                decorationBox = { field -> Box { if (search.isBlank()) Text("Buscar anime ou avatar...", color = WalunaColors.TextFaint, style = WalunaTypography.Body); field() } },
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(WalunaColors.Text),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 14.sp),
+                    modifier = Modifier.weight(1f)
+                        .background(WalunaColors.SurfaceRaised, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                    decorationBox = { field -> Box { if (search.isBlank()) Text("Buscar anime ou avatar...", color = WalunaColors.TextFaint, style = WalunaTypography.Body); field() } },
+                )
+                if (onSyncPack != null) {
+                    WalunaSecondaryPill(
+                        label = if (syncingPack) "Baixando..." else "Sincronizar",
+                        enabled = !syncingPack,
+                        onClick = onSyncPack,
+                    )
+                }
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 16.dp, bottom = 36.dp),
@@ -141,14 +164,19 @@ private fun AvatarPickerDialog(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
                             items(group.avatars, key = { it.id }) { avatar ->
-                                val isSelected = selection.avatar == avatar.id
+                                val resolvedId = if (avatar.id.startsWith("/") || avatar.id.startsWith("http")) {
+                                    avatar.id
+                                } else {
+                                    "/plugins/${group.sourcePlugin ?: "cr_avatars"}/${avatar.id.trimStart('/')}"
+                                }
+                                val isSelected = selection.avatar == resolvedId || selection.avatar == avatar.id
                                 AnimatedVisibility(
                                     visible = true,
                                     enter = fadeIn() + scaleIn(initialScale = .94f),
                                     exit = fadeOut() + scaleOut(targetScale = .94f),
                                 ) {
-                                    Box(Modifier.clickable { selection = ProfileAvatarSelection(avatar.id, avatar.accent) }.padding(3.dp)) {
-                                        ProfileAvatarView(avatar.name, avatar.id, avatar.accent, 86.dp, selected = isSelected)
+                                    Box(Modifier.clickable { selection = ProfileAvatarSelection(resolvedId, avatar.accent) }.padding(3.dp)) {
+                                        ProfileAvatarView(avatar.name, resolvedId, avatar.accent, 86.dp, selected = isSelected)
                                     }
                                 }
                             }

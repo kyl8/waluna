@@ -470,3 +470,66 @@ data class ScrobbleProgressResponseDto(
     val status: String? = null,
     val progress: Int? = null,
 )
+
+@Serializable
+data class ApiKeyStatusDto(
+    val tmdb: Boolean = false,
+    val fanartTv: Boolean = false,
+)
+
+@Serializable
+data class ApiKeyStatusResponseDto(
+    val ok: Boolean = false,
+    val data: ApiKeyStatusDto = ApiKeyStatusDto(),
+    val error: String? = null,
+)
+
+@Serializable
+data class TestApiKeyRequestDto(
+    val provider: String,
+    val key: String,
+)
+
+@Serializable
+data class TestApiKeyResponseDto(
+    val ok: Boolean = false,
+    val status: Int? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class ProfileBannerSearchItemDto(
+    val url: String = "",
+    val source: String = "",
+)
+
+@Serializable
+data class ProfileBannerSearchResponseDto(
+    val ok: Boolean = false,
+    val query: String = "",
+    val providers: ApiKeyStatusDto = ApiKeyStatusDto(),
+    val data: List<ProfileBannerSearchItemDto> = emptyList(),
+)
+
+@Serializable
+data class ProfilePackSyncStatusDto(
+    val pluginId: String = "",
+    val running: Boolean = false,
+    val total: Int = 0,
+    val completed: Int = 0,
+    val failed: Int = 0,
+    val downloaded: Int = 0,
+    val message: String? = null,
+)
+
+@Serializable
+data class ProfilePacksStatusResponseDto(
+    val ok: Boolean = false,
+    val data: List<ProfilePackSyncStatusDto> = emptyList(),
+)
+
+@Serializable
+data class TriggerProfilePackSyncRequestDto(
+    val pluginId: String? = null,
+    val retryFailed: Boolean = false,
+)

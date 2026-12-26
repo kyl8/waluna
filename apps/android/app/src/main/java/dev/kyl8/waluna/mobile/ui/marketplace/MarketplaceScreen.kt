@@ -1,6 +1,9 @@
 package dev.kyl8.waluna.mobile.ui.marketplace
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +76,12 @@ fun MarketplaceScreen(
     var search by remember { mutableStateOf("") }
     var kindFilter by remember { mutableStateOf("all") }
     var repoUrl by remember { mutableStateOf("") }
+
+    val authLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        viewModel.load(silent = true)
+    }
 
     Column(Modifier.fillMaxSize().background(WalunaColors.Background)) {
         WalunaSubHeader(
@@ -233,13 +242,16 @@ fun MarketplaceScreen(
                     if (sources.isNotEmpty()) {
                         item { Text("Sources (${sources.size})", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(vertical = 4.dp)) }
                         items(sources, key = { "src:${it.id}" }) { source ->
+                            val sessionKey = source.authSessionSource?.takeIf(String::isNotBlank) ?: source.id
+                            val isAuthenticated = sessionKey in state.authenticatedSourceIds || source.id in state.authenticatedSourceIds
                             InstalledSourceCard(
                                 source = source,
+                                authenticated = isAuthenticated,
                                 busy = state.busyKey != null,
                                 onToggle = { viewModel.toggleSource(source) },
                                 onMobileAuth = source.mobileAuthLaunch()?.let { auth ->
                                     {
-                                        context.startActivity(
+                                        authLauncher.launch(
                                             SourceAuthActivity.createIntent(
                                                 context,
                                                 source.id,
@@ -251,10 +263,12 @@ fun MarketplaceScreen(
                                                 auth.cookieNamePrefixes,
                                                 auth.accessTokenParam,
                                                 auth.refreshTokenParam,
+                                                auth.fallbackLoginUrl,
                                             ),
                                         )
                                     }
                                 },
+                                onDisconnectAuth = { viewModel.disconnectSourceAuth(source) },
                                 onUninstall = { viewModel.uninstall("source", source.id, source.name) },
                             )
                         }
@@ -266,6 +280,9 @@ fun MarketplaceScreen(
                                 plugin = plugin,
                                 busy = state.busyKey != null,
                                 onToggle = { viewModel.togglePlugin(plugin) },
+                                onSyncPack = if (plugin.id == "cr_avatars" || plugin.id == "cr_banners") {
+                                    { viewModel.syncProfilePack(plugin) }
+                                } else null,
                                 onUninstall = { viewModel.uninstall("plugin", plugin.id, plugin.name) },
                             )
                         }
@@ -374,9 +391,11 @@ private fun CatalogItemCard(
 @Composable
 private fun InstalledSourceCard(
     source: StreamingSource,
+    authenticated: Boolean,
     busy: Boolean,
     onToggle: () -> Unit,
     onMobileAuth: (() -> Unit)?,
+    onDisconnectAuth: () -> Unit,
     onUninstall: () -> Unit,
 ) {
     Column(
@@ -389,7 +408,34 @@ private fun InstalledSourceCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(source.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(source.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                    if (source.hasAuth) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                .background(
+                                    if (authenticated) WalunaColors.Green.copy(alpha = 0.14f)
+                                    else WalunaColors.Amber.copy(alpha = 0.14f),
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (authenticated) WalunaColors.Green else WalunaColors.Amber),
+                            )
+                            Text(
+                                if (authenticated) "Conectado" else "Login",
+                                color = if (authenticated) WalunaColors.Green else WalunaColors.Amber,
+                                style = WalunaTypography.Micro,
+                            )
+                        }
+                    }
+                }
                 if (source.description.isNotBlank()) {
                     Text(source.description, color = WalunaColors.TextFaint, style = WalunaTypography.Micro, maxLines = 2, modifier = Modifier.padding(top = 3.dp))
                 }
@@ -398,7 +444,12 @@ private fun InstalledSourceCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (source.hasAuth && onMobileAuth != null) {
-                WalunaSecondaryPill("Entrar", icon = WalunaIcon.KEY, enabled = !busy, onClick = onMobileAuth)
+                if (authenticated) {
+                    WalunaSecondaryPill("Trocar conta", icon = WalunaIcon.KEY, enabled = !busy, onClick = onMobileAuth)
+                    WalunaSecondaryPill("Sair", tint = WalunaColors.Red, enabled = !busy, onClick = onDisconnectAuth)
+                } else {
+                    WalunaPrimaryPill("Entrar", icon = WalunaIcon.KEY, enabled = !busy, onClick = onMobileAuth)
+                }
             }
             Spacer(Modifier.weight(1f))
             WalunaSecondaryPill("Desinstalar", tint = WalunaColors.Red, enabled = !busy, onClick = onUninstall)
@@ -411,6 +462,7 @@ private fun InstalledPluginCard(
     plugin: WalunaPlugin,
     busy: Boolean,
     onToggle: () -> Unit,
+    onSyncPack: (() -> Unit)?,
     onUninstall: () -> Unit,
 ) {
     Column(
@@ -431,13 +483,20 @@ private fun InstalledPluginCard(
         if (plugin.description.isNotBlank()) {
             Text(plugin.description, color = WalunaColors.TextMuted, style = WalunaTypography.Micro, maxLines = 2)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 plugin.lastError ?: plugin.runtimeStatus.ifBlank { if (plugin.enabled) "Ativo" else "Desativado" },
                 color = if (plugin.lastError != null) WalunaColors.Red else WalunaColors.TextFaint,
                 style = WalunaTypography.Micro,
                 modifier = Modifier.weight(1f),
             )
+            if (onSyncPack != null && plugin.enabled) {
+                WalunaSecondaryPill("Sincronizar", enabled = !busy, onClick = onSyncPack)
+            }
             WalunaSecondaryPill("Desinstalar", tint = WalunaColors.Red, enabled = !busy, onClick = onUninstall)
         }
     }

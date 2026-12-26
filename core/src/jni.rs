@@ -91,6 +91,18 @@ pub extern "system" fn Java_app_waluna_server_WalunaNativeBridge_startServer(
 
     let data_path = PathBuf::from(&data_dir_str);
     let cache_path = PathBuf::from(&cache_dir_str);
+    std::env::set_var("WALUNA_USER_KEYS_FILE", data_path.join("userkeys.json"));
+    // Android apps do not define HOME / XDG_* by default; crates like librqbit
+    // and directories rely on them for DHT/cache paths.
+    if std::env::var_os("HOME").is_none() {
+        std::env::set_var("HOME", &data_path);
+    }
+    if std::env::var_os("XDG_CACHE_HOME").is_none() {
+        std::env::set_var("XDG_CACHE_HOME", &cache_path);
+    }
+    if std::env::var_os("XDG_DATA_HOME").is_none() {
+        std::env::set_var("XDG_DATA_HOME", &data_path);
+    }
     let mut app_config = AppConfig::default();
     app_config.server.port = requested_port;
     app_config.server.host = if lan_enabled {

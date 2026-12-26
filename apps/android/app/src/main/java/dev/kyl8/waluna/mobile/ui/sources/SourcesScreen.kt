@@ -55,6 +55,7 @@ internal data class MobileAuthLaunch(
     val cookieNamePrefixes: List<String>,
     val accessTokenParam: String,
     val refreshTokenParam: String,
+    val fallbackLoginUrl: String? = null,
 )
 
 internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
@@ -77,6 +78,7 @@ internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
             ?: listOf("*"),
         accessTokenParam = mobileConfig?.accessTokenParam ?: "access_token",
         refreshTokenParam = mobileConfig?.refreshTokenParam ?: "refresh_token",
+        fallbackLoginUrl = authConfig.loginUrl?.takeIf(String::isNotBlank),
     )
 }
 
@@ -112,6 +114,7 @@ fun SourcesScreen(
                     auth.cookieNamePrefixes,
                     auth.accessTokenParam,
                     auth.refreshTokenParam,
+                    auth.fallbackLoginUrl,
                 ),
             )
         }

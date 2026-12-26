@@ -2,12 +2,16 @@ package dev.kyl8.waluna.mobile.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.data.settings.WalunaSettingsStore
+import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ContentSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.PlaybackSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.SettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.WalunaSettings
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,12 +21,17 @@ data class SettingsUiState(
     val loading: Boolean = true,
     val saving: Boolean = false,
     val settings: WalunaSettings? = null,
+    val apiKeys: ApiKeyStatusDto = ApiKeyStatusDto(),
+    val apiKeyBusy: String? = null,
+    val apiKeyFeedback: String? = null,
+    val apiKeyIsError: Boolean = false,
     val error: String? = null,
 )
 
 class SettingsViewModel(
     private val store: WalunaSettingsStore,
     private val repository: WalunaRepository,
+    private val api: WalunaApiClient,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
@@ -31,15 +40,149 @@ class SettingsViewModel(
 
     fun refresh() = viewModelScope.launch {
         mutableState.value = mutableState.value.copy(loading = true, error = null)
-        runCatching { store.get(force = true) }
-            .onSuccess { mutableState.value = SettingsUiState(settings = it, loading = false) }
-            .onFailure { mutableState.value = mutableState.value.copy(loading = false, error = it.message ?: "Não foi possível carregar as configurações.") }
+        runCatching {
+            coroutineScope {
+                val settingsDeferred = async { store.get(force = true) }
+                val keysDeferred = async { runCatching { api.apiKeysStatus() }.getOrDefault(ApiKeyStatusDto()) }
+                settingsDeferred.await() to keysDeferred.await()
+            }
+        }
+            .onSuccess { (settings, keys) ->
+                mutableState.value = mutableState.value.copy(
+                    settings = settings,
+                    apiKeys = keys,
+                    loading = false,
+                    error = null,
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    loading = false,
+                    error = it.message ?: "Não foi possível carregar as configurações.",
+                )
+            }
     }
 
     fun setHideAdultContent(value: Boolean) = update(SettingsPatch(content = ContentSettingsPatch(hideAdultContent = value)))
     fun setEnableStreaming(value: Boolean) = update(SettingsPatch(content = ContentSettingsPatch(enableStreaming = value)))
     fun setPreferredAudio(value: String) = update(SettingsPatch(content = ContentSettingsPatch(preferredAudio = value)))
     fun setAutoplay(value: Boolean) = update(SettingsPatch(playback = PlaybackSettingsPatch(autoplay = value)))
+
+    fun testApiKey(provider: String, key: String) {
+        if (mutableState.value.apiKeyBusy != null) return
+        val cleaned = key.trim()
+        if (cleaned.isBlank()) {
+            mutableState.value = mutableState.value.copy(
+                apiKeyFeedback = "Informe uma chave para testar.",
+                apiKeyIsError = true,
+            )
+            return
+        }
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                apiKeyBusy = "test:$provider",
+                apiKeyFeedback = null,
+                apiKeyIsError = false,
+            )
+            runCatching { api.testApiKey(provider, cleaned) }
+                .onSuccess { res ->
+                    val label = if (provider == "tmdb") "TMDB" else "Fanart.tv"
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = if (res.ok) "Chave $label válida!" else (res.error ?: "Chave $label inválida."),
+                        apiKeyIsError = !res.ok,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Falha ao testar a chave.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun saveApiKey(provider: String, key: String, onSaved: () -> Unit = {}) {
+        if (mutableState.value.apiKeyBusy != null) return
+        val cleaned = key.trim()
+        if (cleaned.isBlank()) {
+            mutableState.value = mutableState.value.copy(
+                apiKeyFeedback = "Digite uma chave válida antes de salvar.",
+                apiKeyIsError = true,
+            )
+            return
+        }
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                apiKeyBusy = "save:$provider",
+                apiKeyFeedback = null,
+                apiKeyIsError = false,
+            )
+            runCatching {
+                val updated = if (provider == "tmdb") {
+                    api.updateApiKeys(tmdb = cleaned, includeTmdb = true)
+                } else {
+                    api.updateApiKeys(fanartTv = cleaned, includeFanartTv = true)
+                }
+                repository.clearSessionCache()
+                updated
+            }
+                .onSuccess { status ->
+                    val label = if (provider == "tmdb") "TMDB" else "Fanart.tv"
+                    mutableState.value = mutableState.value.copy(
+                        apiKeys = status,
+                        apiKeyBusy = null,
+                        apiKeyFeedback = "Chave $label salva e cache atualizado.",
+                        apiKeyIsError = false,
+                    )
+                    onSaved()
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Não foi possível salvar a chave.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun removeApiKey(provider: String) {
+        if (mutableState.value.apiKeyBusy != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                apiKeyBusy = "remove:$provider",
+                apiKeyFeedback = null,
+                apiKeyIsError = false,
+            )
+            runCatching {
+                val updated = if (provider == "tmdb") {
+                    api.updateApiKeys(tmdb = null, includeTmdb = true)
+                } else {
+                    api.updateApiKeys(fanartTv = null, includeFanartTv = true)
+                }
+                repository.clearSessionCache()
+                updated
+            }
+                .onSuccess { status ->
+                    val label = if (provider == "tmdb") "TMDB" else "Fanart.tv"
+                    mutableState.value = mutableState.value.copy(
+                        apiKeys = status,
+                        apiKeyBusy = null,
+                        apiKeyFeedback = "Chave $label removida.",
+                        apiKeyIsError = false,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        apiKeyBusy = null,
+                        apiKeyFeedback = it.message ?: "Não foi possível remover a chave.",
+                        apiKeyIsError = true,
+                    )
+                }
+        }
+    }
 
     private fun update(patch: SettingsPatch) {
         if (mutableState.value.saving) return
@@ -52,7 +195,7 @@ class SettingsViewModel(
                 }
                 updated
             }
-                .onSuccess { mutableState.value = SettingsUiState(settings = it, loading = false) }
+                .onSuccess { mutableState.value = mutableState.value.copy(settings = it, saving = false, loading = false) }
                 .onFailure { mutableState.value = mutableState.value.copy(saving = false, error = it.message ?: "Não foi possível salvar.") }
         }
     }

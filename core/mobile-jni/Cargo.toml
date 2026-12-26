@@ -9,7 +9,7 @@ name = "waluna_mobile"
 crate-type = ["cdylib"]
 
 [dependencies]
-waluna = { path = "../..", default-features = false, features = ["mobile"] }
+waluna = { path = "../..", default-features = false, features = ["mobile", "plugins"] }
 
 [profile.release]
 opt-level = "z"

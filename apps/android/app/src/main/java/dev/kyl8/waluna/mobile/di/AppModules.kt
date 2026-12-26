@@ -109,7 +109,7 @@ private val viewModelModule = module {
     viewModel { MarketplaceViewModel(get()) }
     viewModel { MoreViewModel(get()) }
     viewModel { PluginsViewModel(get()) }
-    viewModel { SettingsViewModel(get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), get()) }
 }
 
 val walunaModules = listOf(coreModule, viewModelModule)

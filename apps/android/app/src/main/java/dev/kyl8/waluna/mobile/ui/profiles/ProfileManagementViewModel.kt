@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.domain.model.AnilistConflictItemDto
 import dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto
+import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ConnectAnilistAuthRequest
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
+import dev.kyl8.waluna.mobile.domain.model.ProfileBannerGroupDto
+import dev.kyl8.waluna.mobile.domain.model.ProfileBannerSearchItemDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileMutationRequest
 import dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto
 import dev.kyl8.waluna.mobile.domain.model.ProfilesResponse
@@ -24,8 +27,11 @@ import kotlinx.coroutines.launch
 data class ProfileManagementState(
     val loading: Boolean = true,
     val busy: Boolean = false,
+    val uploadingMedia: Boolean = false,
     val response: ProfilesResponse? = null,
     val avatarGroups: List<ProfileAvatarGroup> = emptyList(),
+    val bannerGroups: List<ProfileBannerGroupDto> = emptyList(),
+    val syncingPacks: Boolean = false,
     val activeStats: ProfileStatsDto? = null,
     val anilistSync: AnilistSyncStatusDto? = null,
     val anilistConflicts: List<AnilistConflictItemDto> = emptyList(),
@@ -53,6 +59,7 @@ class ProfileManagementViewModel(
                 coroutineScope {
                     val profiles = async { repository.profiles() }
                     val avatars = async { runCatching { repository.profileAvatars().data }.getOrDefault(emptyList()) }
+                    val banners = async { runCatching { api.profileBanners().data }.getOrDefault(emptyList()) }
                     val profileRes = profiles.await()
                     val activeId = profileRes.activeProfileId.ifBlank { profileRes.data.firstOrNull()?.id.orEmpty() }
                     val stats = async { if (activeId.isNotBlank()) runCatching { api.profileStats(activeId) }.getOrNull() else null }
@@ -62,6 +69,7 @@ class ProfileManagementViewModel(
                         loading = false,
                         response = profileRes,
                         avatarGroups = avatars.await(),
+                        bannerGroups = banners.await(),
                         activeStats = stats.await(),
                         anilistSync = sync.await(),
                         anilistConflicts = conflicts.await(),
@@ -76,11 +84,55 @@ class ProfileManagementViewModel(
         repository.activateProfile(id)
     }
 
-    fun create(name: String, avatar: String?, accentColor: String?) = mutateAndReload {
-        repository.createProfile(name, avatar, accentColor)
+    fun create(
+        name: String,
+        avatar: String?,
+        accentColor: String?,
+        pendingAvatarBytes: Pair<ByteArray, String>? = null,
+        pendingBannerBytes: Pair<ByteArray, String>? = null,
+    ) = mutateAndReload {
+        val created = repository.createProfile(name, avatar, accentColor)
+        if (pendingAvatarBytes != null) {
+            api.uploadProfileMedia(created.id, "avatar", pendingAvatarBytes.first, pendingAvatarBytes.second)
+        }
+        if (pendingBannerBytes != null) {
+            api.uploadProfileMedia(created.id, "banner", pendingBannerBytes.first, pendingBannerBytes.second)
+        }
     }
 
-    fun update(profile: UserProfile, name: String, avatar: String?, accentColor: String?, bio: String? = null) = mutateAndReload {
+    fun uploadProfileMedia(
+        profileId: String,
+        kind: String,
+        bytes: ByteArray,
+        mimeType: String,
+        onUploaded: (UserProfile) -> Unit = {},
+    ) {
+        if (mutableState.value.uploadingMedia) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(uploadingMedia = true, error = null)
+            runCatching { api.uploadProfileMedia(profileId, kind, bytes, mimeType) }
+                .onSuccess { updated ->
+                    mutableState.value = mutableState.value.copy(uploadingMedia = false)
+                    onUploaded(updated)
+                    load()
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        uploadingMedia = false,
+                        error = it.message ?: "Não foi possível enviar a imagem.",
+                    )
+                }
+        }
+    }
+
+    fun update(
+        profile: UserProfile,
+        name: String,
+        avatar: String?,
+        accentColor: String?,
+        bio: String? = null,
+        banner: String? = null,
+    ) = mutateAndReload {
         repository.updateProfileFull(
             profile.id,
             ProfileMutationRequest(
@@ -88,8 +140,41 @@ class ProfileManagementViewModel(
                 avatar = avatar?.trim()?.ifBlank { null },
                 accentColor = accentColor?.trim()?.ifBlank { null },
                 bio = bio?.trim()?.ifBlank { null },
+                banner = banner?.trim()?.ifBlank { null },
             ),
         )
+    }
+
+    fun syncProfilePack(pluginId: String? = null) {
+        if (mutableState.value.syncingPacks) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(syncingPacks = true, error = null)
+            runCatching {
+                api.triggerProfilePacksSync(pluginId = pluginId, retryFailed = true)
+                kotlinx.coroutines.delay(1500)
+                val avatars = runCatching { repository.profileAvatars().data }.getOrDefault(mutableState.value.avatarGroups)
+                val banners = runCatching { api.profileBanners().data }.getOrDefault(mutableState.value.bannerGroups)
+                avatars to banners
+            }
+                .onSuccess { (avatars, banners) ->
+                    mutableState.value = mutableState.value.copy(
+                        syncingPacks = false,
+                        avatarGroups = avatars,
+                        bannerGroups = banners,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        syncingPacks = false,
+                        error = it.message ?: "Não foi possível sincronizar o pacote.",
+                    )
+                }
+        }
+    }
+
+    suspend fun searchBannersOnline(query: String): Pair<ApiKeyStatusDto, List<ProfileBannerSearchItemDto>> {
+        val res = api.searchProfileBanners(query)
+        return res.providers to res.data
     }
 
     fun delete(profile: UserProfile) = mutateAndReload {

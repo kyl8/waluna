@@ -57,7 +57,8 @@ private val groups = listOf(
     ),
     "Sistema" to listOf(
         MoreDestination("Marketplace", "Catálogo, sources, plugins e repositórios", WalunaIcon.STORE, "marketplace"),
-        MoreDestination("Configurações", "Player, conteúdo e servidor", WalunaIcon.SETTINGS, "settings"),
+        MoreDestination("Sources e Login", "Ativar fontes e conectar contas (ex: Anitsu)", WalunaIcon.KEY, "sources"),
+        MoreDestination("Configurações", "APIs TMDB/Fanart, player e servidor", WalunaIcon.SETTINGS, "settings"),
     ),
 )
 

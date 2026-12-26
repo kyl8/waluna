@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 data class MarketplaceUiState(
     val loading: Boolean = true,
@@ -22,6 +27,7 @@ data class MarketplaceUiState(
     val checkingUpdates: Boolean = false,
     val catalog: List<CatalogItemDto> = emptyList(),
     val sources: List<StreamingSource> = emptyList(),
+    val authenticatedSourceIds: Set<String> = emptySet(),
     val plugins: List<WalunaPlugin> = emptyList(),
     val repos: List<MarketplaceRepoDto> = emptyList(),
     val pendingUpdates: List<PendingUpdateDto> = emptyList(),
@@ -42,6 +48,7 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
                 coroutineScope {
                     val catalog = async { runCatching { api.marketplaceCatalog().data }.getOrDefault(emptyList()) }
                     val sources = async { runCatching { api.allSources().data }.getOrDefault(emptyList()) }
+                    val auth = async { runCatching { extractAuthenticatedIds(api.sourceAuthStatuses()) }.getOrDefault(emptySet()) }
                     val plugins = async { runCatching { api.plugins().data }.getOrDefault(emptyList()) }
                     val repos = async { runCatching { api.marketplaceRepos().data }.getOrDefault(emptyList()) }
                     val updates = async { runCatching { api.marketplaceUpdates().data }.getOrDefault(emptyList()) }
@@ -49,6 +56,7 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
                         loading = false,
                         catalog = catalog.await(),
                         sources = sources.await(),
+                        authenticatedSourceIds = auth.await(),
                         plugins = plugins.await(),
                         repos = repos.await(),
                         pendingUpdates = updates.await(),
@@ -72,6 +80,9 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
                 sha256 = item.sha256,
             ),
         )
+        if (item.kind == "plugin" && (item.id == "cr_avatars" || item.id == "cr_banners")) {
+            runCatching { api.triggerProfilePacksSync(pluginId = item.id, retryFailed = false) }
+        }
     }
 
     fun updateItem(kind: String, id: String, name: String) = runBusy("update:$kind:$id", "$name atualizado.") {
@@ -86,8 +97,17 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
         api.setSourceEnabled(source.id, !source.enabled)
     }
 
+    fun disconnectSourceAuth(source: StreamingSource) = runBusy("auth-disconnect:${source.id}", "Sessão de ${source.name} desconectada.") {
+        val targetId = source.authSessionSource?.takeIf(String::isNotBlank) ?: source.id
+        api.removeSourceAuth(targetId)
+    }
+
     fun togglePlugin(plugin: WalunaPlugin) = runBusy("plugin:${plugin.id}", null) {
         api.setPluginEnabled(plugin.id, !plugin.enabled)
+    }
+
+    fun syncProfilePack(plugin: WalunaPlugin) = runBusy("sync-pack:${plugin.id}", "Sincronização de ${plugin.name} iniciada.") {
+        api.triggerProfilePacksSync(pluginId = plugin.id, retryFailed = true)
     }
 
     fun addRepo(url: String) = runBusy("add-repo", "Repositório adicionado.") {
@@ -115,6 +135,18 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
 
     fun clearFeedback() {
         mutableState.value = mutableState.value.copy(message = null, error = null)
+    }
+
+    private fun extractAuthenticatedIds(payload: JsonObject): Set<String> {
+        val arr = payload["data"] as? JsonArray ?: return emptySet()
+        val out = hashSetOf<String>()
+        for (item in arr) {
+            val obj = item as? JsonObject ?: continue
+            val id = (obj["sourceId"] ?: obj["source_id"] ?: obj["id"])?.let { (it as? JsonPrimitive)?.contentOrNull } ?: continue
+            val authed = (obj["authenticated"] ?: obj["hasSession"] ?: obj["has_session"])?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: false
+            if (authed) out.add(id)
+        }
+        return out
     }
 
     private fun runBusy(key: String, successMessage: String?, block: suspend () -> Unit) {

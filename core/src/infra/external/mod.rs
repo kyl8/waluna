@@ -4,7 +4,7 @@ pub mod fanarttv;
 pub mod metadata_cache;
 pub mod provider_guard;
 pub mod tmdb;
-mod user_keys;
+pub(crate) mod user_keys;
 
 use crate::domain::models::AnimeSummary;
 use crate::error::AppResult;

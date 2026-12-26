@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -163,6 +165,62 @@ fun SettingsScreen(
                             color = WalunaColors.TextMuted,
                             style = WalunaTypography.Body,
                             modifier = Modifier.fillMaxWidth().walunaPressable(onClick = viewModel::refresh).padding(vertical = 18.dp),
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingsGroup("Metadados (APIs)") {
+                    var tmdbInput by remember { mutableStateOf("") }
+                    var fanartInput by remember { mutableStateOf("") }
+                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(
+                            "Adicione chaves opcionais para enriquecer títulos, sinopses em PT-BR, clearlogos e fundos limpos no servidor ativo.",
+                            color = WalunaColors.TextFaint,
+                            style = WalunaTypography.Micro,
+                        )
+
+                        state.apiKeyFeedback?.let { msg ->
+                            Text(
+                                msg,
+                                color = if (state.apiKeyIsError) WalunaColors.Red else WalunaColors.Green,
+                                style = WalunaTypography.Micro,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        (if (state.apiKeyIsError) WalunaColors.Red else WalunaColors.Green)
+                                            .copy(alpha = 0.12f),
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+
+                        ApiKeyConfigRow(
+                            title = "TMDB",
+                            description = "Sinopses e títulos em PT-BR, miniaturas de episódios e backdrops.",
+                            configured = state.apiKeys.tmdb,
+                            value = tmdbInput,
+                            onValueChange = { tmdbInput = it },
+                            busy = state.apiKeyBusy != null,
+                            onTest = { viewModel.testApiKey("tmdb", tmdbInput) },
+                            onSave = { viewModel.saveApiKey("tmdb", tmdbInput) { tmdbInput = "" } },
+                            onRemove = { viewModel.removeApiKey("tmdb") },
+                        )
+
+                        SettingsDivider()
+
+                        ApiKeyConfigRow(
+                            title = "Fanart.tv",
+                            description = "Clearlogos oficiais, artes limpas e banners em alta resolução.",
+                            configured = state.apiKeys.fanartTv,
+                            value = fanartInput,
+                            onValueChange = { fanartInput = it },
+                            busy = state.apiKeyBusy != null,
+                            onTest = { viewModel.testApiKey("fanarttv", fanartInput) },
+                            onSave = { viewModel.saveApiKey("fanarttv", fanartInput) { fanartInput = "" } },
+                            onRemove = { viewModel.removeApiKey("fanarttv") },
                         )
                     }
                 }
@@ -448,6 +506,110 @@ fun SettingsScreen(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiKeyConfigRow(
+    title: String,
+    description: String,
+    configured: Boolean,
+    value: String,
+    onValueChange: (String) -> Unit,
+    busy: Boolean,
+    onTest: () -> Unit,
+    onSave: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var reveal by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(title, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                Text(description, color = WalunaColors.TextFaint, style = WalunaTypography.Micro, modifier = Modifier.padding(top = 2.dp))
+            }
+            Text(
+                if (configured) "Ativa" else "Opcional",
+                color = if (configured) WalunaColors.Green else WalunaColors.TextMuted,
+                style = WalunaTypography.Micro,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(WalunaShapes.Pill))
+                    .background(if (configured) WalunaColors.Green.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                cursorBrush = SolidColor(WalunaColors.Text),
+                textStyle = TextStyle(color = WalunaColors.Text, fontFamily = PublicaSansRound, fontSize = 13.sp),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isBlank()) {
+                            Text(
+                                if (configured) "Nova chave para substituir..." else "Cole sua API key...",
+                                color = WalunaColors.TextFaint,
+                                style = WalunaTypography.Micro,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            if (value.isNotBlank()) {
+                Text(
+                    if (reveal) "Ocultar" else "Ver",
+                    color = WalunaColors.TextMuted,
+                    style = WalunaTypography.Micro,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .walunaPressable { reveal = !reveal }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WalunaSecondaryPill(
+                label = "Testar",
+                enabled = !busy && value.isNotBlank(),
+                onClick = onTest,
+            )
+            WalunaPrimaryPill(
+                label = "Salvar",
+                enabled = !busy && value.isNotBlank(),
+                onClick = onSave,
+            )
+            Spacer(Modifier.weight(1f))
+            if (configured) {
+                WalunaSecondaryPill(
+                    label = "Remover",
+                    tint = WalunaColors.Red,
+                    enabled = !busy,
+                    onClick = onRemove,
+                )
             }
         }
     }

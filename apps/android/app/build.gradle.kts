@@ -108,6 +108,7 @@ dependencies {
     // Coil 3: 100% Compose-native image loader with hardware bitmaps, size-aware downsampling, and zero-jank cache hits.
     implementation("io.coil-kt.coil3:coil-compose:3.1.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.1.0")
+    implementation("io.coil-kt.coil3:coil-gif:3.1.0")
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
     // Keep libmpv first: both engines bundle libc++_shared, while mpv requires the newer ABI.
     implementation("org.videolan.android:libvlc-all:3.6.5")

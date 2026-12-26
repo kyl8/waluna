@@ -75,7 +75,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.URI
 
@@ -263,11 +266,87 @@ class WalunaApiClient(
         return decode<ApiEnvelope<UserProfile>>(response).data
     }
 
+    suspend fun uploadProfileMedia(
+        profileId: String,
+        kind: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): UserProfile {
+        val parsedType = runCatching { ContentType.parse(mimeType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+        val endpoint = if (kind == "banner") "banner" else "avatar"
+        val response = request { baseUrl ->
+            client.post(absolute("/profiles/${profileId.pathSegment()}/$endpoint", baseUrl)) {
+                addCommonHeaders()
+                contentType(parsedType)
+                setBody(bytes)
+            }
+        }
+        ensureSuccess(response)
+        return decode<ApiEnvelope<UserProfile>>(response).data
+    }
+
     suspend fun profileStats(id: String): dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto =
         get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto>>("/profiles/${id.pathSegment()}/stats").data
 
     suspend fun profileBanners(): dev.kyl8.waluna.mobile.domain.model.ProfileBannersResponse =
         get("/profiles/banners")
+
+    suspend fun searchProfileBanners(query: String): dev.kyl8.waluna.mobile.domain.model.ProfileBannerSearchResponseDto =
+        get("/profiles/banners/search") { parameter("q", query.trim()) }
+
+    suspend fun profilePacksStatus(): dev.kyl8.waluna.mobile.domain.model.ProfilePacksStatusResponseDto =
+        get("/profiles/packs/status")
+
+    suspend fun triggerProfilePacksSync(
+        pluginId: String? = null,
+        retryFailed: Boolean = false,
+    ): dev.kyl8.waluna.mobile.domain.model.ProfilePacksStatusResponseDto =
+        postBody(
+            "/profiles/packs/sync",
+            dev.kyl8.waluna.mobile.domain.model.TriggerProfilePackSyncRequestDto(
+                pluginId = pluginId,
+                retryFailed = retryFailed,
+            ),
+        )
+
+    suspend fun apiKeysStatus(): dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto =
+        get<dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusResponseDto>("/config/api-keys/status").data
+
+    suspend fun updateApiKeys(
+        tmdb: String? = null,
+        includeTmdb: Boolean = false,
+        fanartTv: String? = null,
+        includeFanartTv: Boolean = false,
+    ): dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto {
+        val body = buildJsonObject {
+            if (includeTmdb) {
+                val cleaned = tmdb?.trim().orEmpty()
+                if (cleaned.isBlank()) put("tmdb", JsonNull) else put("tmdb", cleaned)
+            }
+            if (includeFanartTv) {
+                val cleaned = fanartTv?.trim().orEmpty()
+                if (cleaned.isBlank()) put("fanartTv", JsonNull) else put("fanartTv", cleaned)
+            }
+        }
+        val response = putBody<JsonObject, dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusResponseDto>(
+            "/config/api-keys",
+            body,
+        )
+        if (!response.ok) {
+            error(response.error ?: "Não foi possível salvar as chaves de API.")
+        }
+        return response.data
+    }
+
+    suspend fun testApiKey(
+        provider: String,
+        key: String,
+    ): dev.kyl8.waluna.mobile.domain.model.TestApiKeyResponseDto =
+        postBody(
+            "/config/test_api_key",
+            dev.kyl8.waluna.mobile.domain.model.TestApiKeyRequestDto(provider, key.trim()),
+        )
 
     suspend fun anilistSyncStatus(profileId: String): dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto =
         get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto>>(
@@ -902,8 +981,13 @@ class WalunaApiClient(
 
     private suspend fun ensureSuccess(response: HttpResponse) {
         if (response.status.isSuccess()) return
-        val message = runCatching { response.bodyAsText() }.getOrDefault("HTTP ${response.status.value}")
-        throw WalunaNetworkException.Http(response.status.value, message.take(240))
+        val raw = runCatching { response.bodyAsText() }.getOrDefault("HTTP ${response.status.value}")
+        val cleanMessage = runCatching {
+            val parsed = kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonObject
+            (parsed?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: (parsed?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
+        }.getOrNull()?.takeIf(String::isNotBlank) ?: raw
+        throw WalunaNetworkException.Http(response.status.value, cleanMessage.take(240))
     }
 
     private fun ensureJsonOk(body: JsonObject, fallbackMessage: String) {

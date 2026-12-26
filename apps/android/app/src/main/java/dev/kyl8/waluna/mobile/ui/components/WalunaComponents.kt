@@ -174,7 +174,11 @@ object WalunaAssetResolver {
     fun resolve(url: String?, serverUrl: String, proxyRemote: Boolean = false): String? {
         if (url.isNullOrBlank() || serverUrl.isBlank()) return url
         if (url.startsWith('/')) {
-            val normalized = if (url.startsWith("/avatars/")) "/plugins/cr_avatars$url" else url
+            val normalized = when {
+                url.startsWith("/avatars/") -> "/plugins/cr_avatars$url"
+                url.startsWith("/banners/") -> "/plugins/cr_banners$url"
+                else -> url
+            }
             val path = if (normalized == "/api" || normalized.startsWith("/api/")) normalized else "/api$normalized"
             return serverUrl.trimEnd('/') + path
         }
@@ -327,8 +331,12 @@ fun <T> StatePane(
 ) {
     when (state) {
         UiState.Loading -> loading()
-        UiState.Empty -> MessageState("Nada por aqui ainda.", null, onRetry)
-        is UiState.Error -> MessageState(state.message, "Tentar novamente", onRetry)
+        UiState.Empty -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MessageState("Nada por aqui ainda.", null, onRetry)
+        }
+        is UiState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MessageState(state.message, "Tentar novamente", onRetry)
+        }
         is UiState.Content -> content(state.value)
     }
 }
@@ -363,24 +371,15 @@ fun MessageState(
         verticalArrangement = Arrangement.Center,
     ) {
         if (showMascot) {
-            Box(
-                Modifier
+            Image(
+                painter = painterResource(R.drawable.waluna_mascot_distant),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
                     .padding(bottom = 14.dp)
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(WalunaColors.SurfaceRaised),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.waluna_mascot_distant),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(74.dp)
-                        .padding(top = 6.dp)
-                        .graphicsLayer { alpha = .9f },
-                )
-            }
+                    .size(96.dp)
+                    .graphicsLayer { alpha = .92f },
+            )
         }
         Text(
             message,

@@ -398,28 +398,56 @@ impl Client {
             )
         })?;
 
+        let is_android = cfg!(target_os = "android");
         let options = SessionOptions {
             disable_dht: !enable_dht,
-            disable_dht_persistence: false,
-            enable_upnp_port_forwarding: true,
+            disable_dht_persistence: is_android,
+            enable_upnp_port_forwarding: !is_android,
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(persistence_dir.to_path_buf()),
             }),
-            peer_opts: Some(peer_opts),
-            listen_port_range: Some(6881..6889),
-            trackers,
+            peer_opts: Some(peer_opts.clone()),
+            listen_port_range: if is_android { None } else { Some(6881..6889) },
+            trackers: trackers.clone(),
             ..Default::default()
         };
 
-        Session::new_with_opts(downloads_dir.to_path_buf(), options)
-            .await
-            .with_context(|| {
-                format!(
-                    "Não foi possível salvar/carregar a sessão torrent em {}. Ação tomada: validar cache/recovery antes de permitir fallback.",
-                    persistence_dir.display()
-                )
-            })
+        match Session::new_with_opts(downloads_dir.to_path_buf(), options).await {
+            Ok(session) => Ok(session),
+            Err(primary_err) => {
+                if is_android {
+                    warn!(
+                        error = %primary_err,
+                        "Android torrent session init failed with DHT/persistence; retrying lightweight session"
+                    );
+                    let fallback_opts = SessionOptions {
+                        disable_dht: true,
+                        disable_dht_persistence: true,
+                        enable_upnp_port_forwarding: false,
+                        fastresume: false,
+                        persistence: None,
+                        peer_opts: Some(peer_opts),
+                        listen_port_range: None,
+                        trackers,
+                        ..Default::default()
+                    };
+                    return Session::new_with_opts(downloads_dir.to_path_buf(), fallback_opts)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "Falha ao iniciar sessão torrent no Android ({primary_err:#})."
+                            )
+                        });
+                }
+                Err(primary_err).with_context(|| {
+                    format!(
+                        "Não foi possível salvar/carregar a sessão torrent em {}. Ação tomada: validar cache/recovery antes de permitir fallback.",
+                        persistence_dir.display()
+                    )
+                })
+            }
+        }
     }
 
     /// Retorna referência à sessão principal (para rate limiting dinâmico)

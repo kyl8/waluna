@@ -1016,6 +1016,10 @@ async fn build_router(state: CoreState) -> Router {
             get(handlers::config::get_api_key_status),
         )
         .route(
+            "/config/api-keys",
+            axum::routing::put(handlers::config::update_api_keys).with_state(state.clone()),
+        )
+        .route(
             "/config/test_api_key",
             post(handlers::config::test_api_key),
         )

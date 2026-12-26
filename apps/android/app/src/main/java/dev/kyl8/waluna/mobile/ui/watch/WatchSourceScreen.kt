@@ -636,6 +636,7 @@ private fun buildSourceEpisodePresentation(
         )
     }
     val numberLabel = formatEpisodeNumber(episode.number)
+    val seasonPrefix = episode.season?.takeIf { it > 1 }?.let { "T$it" }
     val metadata: EpisodeDto? = bundle?.episodes
         ?.minByOrNull { kotlin.math.abs(it.number - episode.number) }
         ?.takeIf { kotlin.math.abs(it.number - episode.number) < .25 }
@@ -643,9 +644,9 @@ private fun buildSourceEpisodePresentation(
     val durationLabel = metadata?.runtime?.takeIf { it > 0 }?.let { "${it}m" }
     val primaryTitle = realTitle ?: "Episódio $numberLabel"
     val secondaryLine = if (realTitle != null) {
-        listOfNotNull("Episódio $numberLabel", durationLabel).joinToString(" · ")
+        listOfNotNull(seasonPrefix, "Episódio $numberLabel", durationLabel).joinToString(" · ")
     } else {
-        durationLabel
+        listOfNotNull(seasonPrefix, durationLabel).joinToString(" · ").ifBlank { null }
     }
     val thumbnailUrl = episode.poster?.takeIf(String::isNotBlank) ?: metadata?.imageUrl
     return SourceEpisodePresentation(
