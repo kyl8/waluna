@@ -89,6 +89,27 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
         api.applyMarketplaceUpdate(kind, id)
     }
 
+    fun applyAllUpdates() {
+        val pending = mutableState.value.pendingUpdates
+        if (pending.isEmpty() || mutableState.value.busyKey != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(busyKey = "update-all", error = null, message = null)
+            var count = 0
+            var lastErr: String? = null
+            for (item in pending) {
+                runCatching { api.applyMarketplaceUpdate(item.kind, item.id) }
+                    .onSuccess { count++ }
+                    .onFailure { lastErr = it.message }
+            }
+            mutableState.value = mutableState.value.copy(
+                busyKey = null,
+                message = if (count > 0) "$count extensões atualizadas." else null,
+                error = if (count == 0) (lastErr ?: "Não foi possível atualizar.") else lastErr,
+            )
+            load(silent = true)
+        }
+    }
+
     fun uninstall(kind: String, id: String, name: String) = runBusy("uninstall:$kind:$id", "$name removido.") {
         api.uninstallMarketplaceItem(kind, id)
     }
@@ -122,9 +143,21 @@ class MarketplaceViewModel(private val api: WalunaApiClient) : ViewModel() {
         if (mutableState.value.checkingUpdates) return
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(checkingUpdates = true, error = null)
-            runCatching { api.checkMarketplaceUpdates() }
-                .onSuccess {
-                    mutableState.value = mutableState.value.copy(checkingUpdates = false, message = "Verificação concluída.")
+            runCatching {
+                api.checkMarketplaceUpdates()
+                api.marketplaceUpdates().data
+            }
+                .onSuccess { pending ->
+                    val msg = if (pending.isEmpty()) {
+                        "Todas as extensões estão atualizadas."
+                    } else {
+                        "${pending.size} atualizações disponíveis."
+                    }
+                    mutableState.value = mutableState.value.copy(
+                        checkingUpdates = false,
+                        pendingUpdates = pending,
+                        message = msg,
+                    )
                     load(silent = true)
                 }
                 .onFailure {

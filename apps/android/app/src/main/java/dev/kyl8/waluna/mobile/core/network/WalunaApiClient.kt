@@ -745,8 +745,14 @@ class WalunaApiClient(
 
     suspend fun marketplaceRepos(): dev.kyl8.waluna.mobile.domain.model.MarketplaceReposResponse = get("/marketplace/repos")
 
-    suspend fun addMarketplaceRepo(url: String, name: String? = null): JsonObject =
-        postBody("/marketplace/repos", dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest(url.trim(), name?.trim()?.ifBlank { null }))
+    suspend fun addMarketplaceRepo(url: String, name: String? = null): JsonObject {
+        val res = postBody<dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest, JsonObject>(
+            "/marketplace/repos",
+            dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest(url.trim(), name?.trim()?.ifBlank { null }),
+        )
+        ensureJsonOk(res, "Não foi possível adicionar o repositório.")
+        return res
+    }
 
     suspend fun removeMarketplaceRepo(id: String) {
         val response = request { baseUrl ->
@@ -755,8 +761,11 @@ class WalunaApiClient(
         ensureSuccess(response)
     }
 
-    suspend fun installMarketplaceItem(req: dev.kyl8.waluna.mobile.domain.model.InstallMarketplaceItemRequest): JsonObject =
-        postBody("/marketplace/install", req)
+    suspend fun installMarketplaceItem(req: dev.kyl8.waluna.mobile.domain.model.InstallMarketplaceItemRequest): JsonObject {
+        val res = postBody<dev.kyl8.waluna.mobile.domain.model.InstallMarketplaceItemRequest, JsonObject>("/marketplace/install", req)
+        ensureJsonOk(res, "Não foi possível instalar a extensão.")
+        return res
+    }
 
     suspend fun uninstallMarketplaceItem(kind: String, id: String) {
         val response = request { baseUrl ->
@@ -770,8 +779,14 @@ class WalunaApiClient(
     suspend fun checkMarketplaceUpdates(): JsonObject =
         post("/marketplace/check-updates", JsonObject(emptyMap()))
 
-    suspend fun applyMarketplaceUpdate(kind: String, id: String): JsonObject =
-        postBody("/marketplace/update", dev.kyl8.waluna.mobile.domain.model.ApplyMarketplaceUpdateRequest(kind, id, true))
+    suspend fun applyMarketplaceUpdate(kind: String, id: String): JsonObject {
+        val res = postBody<dev.kyl8.waluna.mobile.domain.model.ApplyMarketplaceUpdateRequest, JsonObject>(
+            "/marketplace/update",
+            dev.kyl8.waluna.mobile.domain.model.ApplyMarketplaceUpdateRequest(kind, id, true),
+        )
+        ensureJsonOk(res, "Não foi possível atualizar a extensão.")
+        return res
+    }
     suspend fun stopDownload(id: String, trash: Boolean = false) {
         val response = postBody<StopTorrentRequest, JsonObject>("/torrent/stop", StopTorrentRequest(id, trash))
         ensureJsonOk(response, "Não foi possível remover o download.")

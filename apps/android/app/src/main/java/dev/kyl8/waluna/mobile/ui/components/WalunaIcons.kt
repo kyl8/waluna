@@ -606,6 +606,20 @@ internal object WalunaVectors {
             moveTo(9.2f, 10.2f); lineTo(11.2f, 12.2f); lineTo(15f, 8.2f)
         }
     }
+
+    val Bell: ImageVector by lazy {
+        stroked("bell") {
+            moveTo(6f, 8f)
+            curveTo(6f, 4.7f, 8.7f, 2f, 12f, 2f)
+            curveTo(15.3f, 2f, 18f, 4.7f, 18f, 8f)
+            curveTo(18f, 13.5f, 20f, 15.5f, 20f, 17f)
+            horizontalLineTo(4f)
+            curveTo(4f, 15.5f, 6f, 13.5f, 6f, 8f)
+            moveTo(10.3f, 20f)
+            curveTo(10.8f, 20.9f, 11.4f, 21.3f, 12f, 21.3f)
+            curveTo(12.6f, 21.3f, 13.2f, 20.9f, 13.7f, 20f)
+        }
+    }
 }
 
 internal fun WalunaIcon.toImageVector(): ImageVector = when (this) {
@@ -663,4 +677,5 @@ internal fun WalunaIcon.toImageVector(): ImageVector = when (this) {
     WalunaIcon.INFO -> WalunaVectors.Info
     WalunaIcon.ANILIST -> WalunaVectors.Anilist
     WalunaIcon.SCROBBLE -> WalunaVectors.Scrobble
+    WalunaIcon.BELL -> WalunaVectors.Bell
 }

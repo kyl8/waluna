@@ -179,6 +179,39 @@ fun MarketplaceScreen(
             }
         }
 
+        if (state.pendingUpdates.isNotEmpty() && !state.loading) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(WalunaColors.Surface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${state.pendingUpdates.size} atualizações disponíveis",
+                        color = WalunaColors.Text,
+                        style = WalunaTypography.CardTitle,
+                    )
+                    Text(
+                        state.pendingUpdates.joinToString(", ") { it.id },
+                        color = WalunaColors.TextFaint,
+                        style = WalunaTypography.Micro,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                WalunaPrimaryPill(
+                    label = if (state.busyKey == "update-all") "Atualizando..." else "Atualizar tudo",
+                    enabled = state.busyKey == null,
+                    onClick = viewModel::applyAllUpdates,
+                )
+            }
+        }
+
         (state.error ?: state.message)?.let { feedback ->
             val isError = state.error != null
             Row(
@@ -244,11 +277,14 @@ fun MarketplaceScreen(
                         items(sources, key = { "src:${it.id}" }) { source ->
                             val sessionKey = source.authSessionSource?.takeIf(String::isNotBlank) ?: source.id
                             val isAuthenticated = sessionKey in state.authenticatedSourceIds || source.id in state.authenticatedSourceIds
+                            val pendingUpdate = state.pendingUpdates.firstOrNull { it.kind == "source" && it.id == source.id }
                             InstalledSourceCard(
                                 source = source,
                                 authenticated = isAuthenticated,
+                                pendingUpdateVersion = pendingUpdate?.nextVersion,
                                 busy = state.busyKey != null,
                                 onToggle = { viewModel.toggleSource(source) },
+                                onUpdate = pendingUpdate?.let { { viewModel.updateItem("source", source.id, source.name) } },
                                 onMobileAuth = source.mobileAuthLaunch()?.let { auth ->
                                     {
                                         authLauncher.launch(
@@ -276,10 +312,13 @@ fun MarketplaceScreen(
                     if (plugins.isNotEmpty()) {
                         item { Text("Plugins (${plugins.size})", color = WalunaColors.TextFaint, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }
                         items(plugins, key = { "plg:${it.id}" }) { plugin ->
+                            val pendingUpdate = state.pendingUpdates.firstOrNull { it.kind == "plugin" && it.id == plugin.id }
                             InstalledPluginCard(
                                 plugin = plugin,
+                                pendingUpdateVersion = pendingUpdate?.nextVersion,
                                 busy = state.busyKey != null,
                                 onToggle = { viewModel.togglePlugin(plugin) },
+                                onUpdate = pendingUpdate?.let { { viewModel.updateItem("plugin", plugin.id, plugin.name) } },
                                 onSyncPack = if (plugin.id == "cr_avatars" || plugin.id == "cr_banners") {
                                     { viewModel.syncProfilePack(plugin) }
                                 } else null,
@@ -392,8 +431,10 @@ private fun CatalogItemCard(
 private fun InstalledSourceCard(
     source: StreamingSource,
     authenticated: Boolean,
+    pendingUpdateVersion: String?,
     busy: Boolean,
     onToggle: () -> Unit,
+    onUpdate: (() -> Unit)?,
     onMobileAuth: (() -> Unit)?,
     onDisconnectAuth: () -> Unit,
     onUninstall: () -> Unit,
@@ -410,6 +451,17 @@ private fun InstalledSourceCard(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(source.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                    if (pendingUpdateVersion != null) {
+                        Text(
+                            "v$pendingUpdateVersion",
+                            color = WalunaColors.Green,
+                            style = WalunaTypography.Micro,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                .background(WalunaColors.Green.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
                     if (source.hasAuth) {
                         Row(
                             Modifier
@@ -443,6 +495,9 @@ private fun InstalledSourceCard(
             WalunaSwitch(checked = source.enabled, enabled = !busy, onCheckedChange = { onToggle() })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onUpdate != null) {
+                WalunaPrimaryPill("Atualizar", enabled = !busy, onClick = onUpdate)
+            }
             if (source.hasAuth && onMobileAuth != null) {
                 if (authenticated) {
                     WalunaSecondaryPill("Trocar conta", icon = WalunaIcon.KEY, enabled = !busy, onClick = onMobileAuth)
@@ -460,8 +515,10 @@ private fun InstalledSourceCard(
 @Composable
 private fun InstalledPluginCard(
     plugin: WalunaPlugin,
+    pendingUpdateVersion: String?,
     busy: Boolean,
     onToggle: () -> Unit,
+    onUpdate: (() -> Unit)?,
     onSyncPack: (() -> Unit)?,
     onUninstall: () -> Unit,
 ) {
@@ -475,7 +532,20 @@ private fun InstalledPluginCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(plugin.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(plugin.name, color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                    if (pendingUpdateVersion != null) {
+                        Text(
+                            "v$pendingUpdateVersion",
+                            color = WalunaColors.Green,
+                            style = WalunaTypography.Micro,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                .background(WalunaColors.Green.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Text(listOf(plugin.version, plugin.author).filter(String::isNotBlank).joinToString(" · "), color = WalunaColors.TextFaint, style = WalunaTypography.Micro, modifier = Modifier.padding(top = 2.dp))
             }
             WalunaSwitch(checked = plugin.enabled, enabled = !busy, onCheckedChange = { onToggle() })
@@ -494,6 +564,9 @@ private fun InstalledPluginCard(
                 style = WalunaTypography.Micro,
                 modifier = Modifier.weight(1f),
             )
+            if (onUpdate != null) {
+                WalunaPrimaryPill("Atualizar", enabled = !busy, onClick = onUpdate)
+            }
             if (onSyncPack != null && plugin.enabled) {
                 WalunaSecondaryPill("Sincronizar", enabled = !busy, onClick = onSyncPack)
             }

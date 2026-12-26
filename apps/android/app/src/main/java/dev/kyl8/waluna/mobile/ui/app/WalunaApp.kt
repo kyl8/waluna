@@ -32,8 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +63,12 @@ import dev.kyl8.waluna.mobile.ui.calendar.CalendarScreen
 import dev.kyl8.waluna.mobile.ui.catalog.CatalogScreen
 import dev.kyl8.waluna.mobile.ui.components.LocalActiveProfile
 import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
+import dev.kyl8.waluna.mobile.ui.components.LocalNotificationBell
 import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
+import dev.kyl8.waluna.mobile.ui.components.NotificationBellHook
+import dev.kyl8.waluna.mobile.ui.notifications.MobileNotificationsHub
+import dev.kyl8.waluna.mobile.ui.notifications.NotificationsBottomSheet
+import kotlinx.coroutines.launch
 import dev.kyl8.waluna.mobile.ui.components.WalunaFpsOverlay
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
@@ -165,8 +174,23 @@ private fun NativeNavigation(
     reducedMotion: Boolean,
     onDisconnect: () -> Unit,
     onProfilesChanged: () -> Unit,
+    notificationsHub: MobileNotificationsHub = koinInject(),
 ) {
     val navController = rememberNavController()
+    val notifState by notificationsHub.state.collectAsStateWithLifecycle()
+    val notifScope = rememberCoroutineScope()
+    var showNotifications by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        notificationsHub.checkAll(silent = true)
+    }
+
+    val bellHook = remember(notifState.badgeCount) {
+        NotificationBellHook(
+            unreadCount = notifState.badgeCount,
+            onOpen = { showNotifications = true },
+        )
+    }
     val bottomRoutes = remember { bottomDestinations.mapTo(hashSetOf()) { it.route } }
     val navigateBottom: (String) -> Unit = remember(navController, bottomRoutes) {
         { destination ->
@@ -188,6 +212,7 @@ private fun NativeNavigation(
     val goHome = remember(navigateBottom) { { navigateBottom("home") } }
     val goSearch = remember(navigateBottom) { { navigateBottom("catalog") } }
     val goProfiles = remember(navController) { { navController.navigate("profiles") { launchSingleTop = true } } }
+    CompositionLocalProvider(LocalNotificationBell provides bellHook) {
     Box(Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
@@ -361,6 +386,16 @@ private fun NativeNavigation(
             onNavigate = navigateBottom,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        if (showNotifications) {
+            NotificationsBottomSheet(
+                state = notifState,
+                onDismiss = { showNotifications = false },
+                onCheckNow = { notifScope.launch { notificationsHub.checkAll(silent = false) } },
+                onUpdateAllExtensions = { notifScope.launch { notificationsHub.applyAllExtensionUpdates() } },
+                onOpenMarketplace = { navController.navigate("marketplace") { launchSingleTop = true } },
+            )
+        }
+    }
     }
 }
 

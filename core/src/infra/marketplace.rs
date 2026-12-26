@@ -1156,15 +1156,38 @@ impl MarketplaceService {
                 },
             )
         };
-        self.install_resolved_item(
-            resolved_repo_id.as_deref(),
-            repo_url.as_deref(),
-            &item,
-            req.auto_update,
-            true,
-            None,
-        )
-        .await
+        let first_attempt = self
+            .install_resolved_item(
+                resolved_repo_id.as_deref(),
+                repo_url.as_deref(),
+                &item,
+                req.auto_update,
+                true,
+                None,
+            )
+            .await;
+
+        match first_attempt {
+            Ok(res) => Ok(res),
+            Err(err) if err.to_ascii_lowercase().contains("sha256") => {
+                // Retry once with a fresh catalog in case marketplace.json was cached from an older release.
+                self.catalog_cache.write().await.clear();
+                let (fresh_repo_id, fresh_repo_url, fresh_item) = self
+                    .resolve_catalog_item(req.repo_id.as_deref(), &req.kind, &req.id)
+                    .await
+                    .map_err(|_| err.clone())?;
+                self.install_resolved_item(
+                    fresh_repo_id.as_deref(),
+                    fresh_repo_url.as_deref(),
+                    &fresh_item,
+                    req.auto_update,
+                    true,
+                    None,
+                )
+                .await
+            }
+            Err(err) => Err(err),
+        }
     }
 
     async fn install_resolved_item(
@@ -1568,6 +1591,7 @@ impl MarketplaceService {
             .execute(&self.db)
             .await
             .map_err(|e| format!("failed removing installed record: {e}"))?;
+        self.catalog_cache.write().await.clear();
         if kind == "source" {
             let _ = self.source_manager.reload_sources().await;
         } else {

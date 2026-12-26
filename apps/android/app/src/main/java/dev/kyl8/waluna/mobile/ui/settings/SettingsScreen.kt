@@ -62,6 +62,7 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaSkeleton
 import dev.kyl8.waluna.mobile.ui.components.WalunaSubHeader
 import dev.kyl8.waluna.mobile.ui.components.WalunaSwitch
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
+import dev.kyl8.waluna.mobile.ui.notifications.MobileNotificationsHub
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -73,10 +74,12 @@ fun SettingsScreen(
     preferences: WalunaPreferences = koinInject(),
     discovery: WalunaServerDiscovery = koinInject(),
     repository: WalunaRepository = koinInject(),
+    notificationsHub: MobileNotificationsHub = koinInject(),
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
     val prefs by preferences.state.collectAsStateWithLifecycle(initialValue = NativePreferences())
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val notifState by notificationsHub.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var servers by remember { mutableStateOf<List<DiscoveredServer>>(emptyList()) }
@@ -473,6 +476,53 @@ fun SettingsScreen(
                         }
 
                         WalunaSecondaryPill("Desconectar", tint = WalunaColors.Red, onClick = onDisconnect)
+                    }
+                }
+            }
+
+            item {
+                val uriHandler = LocalUriHandler.current
+                SettingsGroup("Atualização do App") {
+                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Waluna Android", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                                Text(
+                                    notifState.appUpdate?.let { "Nova versão v${it.version} disponível" }
+                                        ?: "Versão atual: v${BuildConfig.VERSION_NAME}",
+                                    color = if (notifState.appUpdate != null) WalunaColors.Green else WalunaColors.TextFaint,
+                                    style = WalunaTypography.Micro,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            WalunaSecondaryPill(
+                                label = if (notifState.checking) "Verificando..." else "Verificar",
+                                enabled = !notifState.checking,
+                                onClick = { scope.launch { notificationsHub.checkAll(silent = false) } },
+                            )
+                        }
+                        notifState.feedback?.let { msg ->
+                            Text(msg, color = WalunaColors.TextSecondary, style = WalunaTypography.Micro)
+                        }
+                        notifState.appUpdate?.let { rel ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                WalunaPrimaryPill(
+                                    label = "Baixar APK v${rel.version}",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { runCatching { uriHandler.openUri(rel.clientApkUrl ?: rel.releaseUrl) } },
+                                )
+                                if (rel.serverApkUrl != null) {
+                                    WalunaSecondaryPill(
+                                        label = "Server APK",
+                                        onClick = { runCatching { uriHandler.openUri(rel.serverApkUrl) } },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

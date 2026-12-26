@@ -31,6 +31,7 @@ import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementViewModel
 import dev.kyl8.waluna.mobile.ui.downloads.DownloadsViewModel
 import dev.kyl8.waluna.mobile.ui.sources.SourcesViewModel
 import dev.kyl8.waluna.mobile.ui.more.MoreViewModel
+import dev.kyl8.waluna.mobile.ui.notifications.MobileNotificationsHub
 import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceViewModel
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsViewModel
 import dev.kyl8.waluna.mobile.ui.settings.SettingsViewModel
@@ -81,6 +82,7 @@ private val coreModule = module {
     single { ImagePrefetchManager(androidContext(), get(), get()) }
     single { WalunaServerDiscovery() }
     single { WalunaApiClient(get(), get(), get()) }
+    single { MobileNotificationsHub(get()) }
     single { WalunaSettingsStore(get()) }
     single { ExternalContentStore() }
     single<WalunaRepository> { WalunaRepositoryImpl(get(), get(), get()) }

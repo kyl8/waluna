@@ -76,12 +76,18 @@ enum class WalunaIcon {
     SHARE, CLOSE, REFRESH, CHEVRON_LEFT, CHEVRON_RIGHT, ARROW_UP, ARROW_DOWN, HEART,
     LIST, CHECK, DESKTOP, QR_CODE, EDIT, TRASH, SYNC, KEY, UPLOAD, PEERS, STAR,
     SPARKLES, STORE, EXTERNAL_LINK, CHEVRON_DOWN, MALE, FEMALE, CAKE, PALETTE,
-    WARNING, SHUFFLE, GLOBE, INFO, ANILIST, SCROBBLE,
+    WARNING, SHUFFLE, GLOBE, INFO, ANILIST, SCROBBLE, BELL,
 }
+
+data class NotificationBellHook(
+    val unreadCount: Int = 0,
+    val onOpen: () -> Unit = {},
+)
 
 val LocalWalunaServerUrl = compositionLocalOf { "" }
 val LocalActiveProfile = compositionLocalOf<UserProfile?> { null }
 val LocalDisablePersonalization = compositionLocalOf { false }
+val LocalNotificationBell = compositionLocalOf<NotificationBellHook?> { null }
 
 private val WalunaRipple = ripple(bounded = true, color = Color.White.copy(alpha = 0.14f))
 
@@ -260,6 +266,28 @@ fun WalunaTopBar(
             )
         }
         Spacer(Modifier.weight(1f))
+        LocalNotificationBell.current?.let { bell ->
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .walunaPressable(pressedScale = .92f, onClick = bell.onOpen),
+                contentAlignment = Alignment.Center,
+            ) {
+                WalunaGlyph(WalunaIcon.BELL, Modifier.size(19.dp), WalunaColors.TextSecondary)
+                if (bell.unreadCount > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 8.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(WalunaColors.Green),
+                    )
+                }
+            }
+            Spacer(Modifier.width(2.dp))
+        }
         if (onProfile != null) {
             Box(
                 Modifier
