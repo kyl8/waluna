@@ -126,7 +126,7 @@ function generateLlmFiles(srcDir: string, outDir: string) {
   }
 
   const fullChunks: string[] = [
-    '# Waluna — Documentação Completa',
+    '# Waluna: Documentação Completa',
     '',
   ]
 

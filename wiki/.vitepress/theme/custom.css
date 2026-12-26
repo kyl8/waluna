@@ -1,4 +1,4 @@
-/* Waluna — Pure Monochrome Cinema Surface (DESIGN.md) */
+/* Waluna: Pure Monochrome Cinema Surface (DESIGN.md) */
 
 :root,
 .dark {
@@ -56,7 +56,7 @@
   --vp-c-danger-1: #fca5a5;
   --vp-c-danger-soft: rgba(239, 68, 68, 0.08);
 
-  --vp-code-block-bg: var(--w-surface);
+  --vp-code-block-bg: #0e0e12;
   --vp-code-tab-bg: #0d0d10;
   --vp-code-tab-divider: rgba(255, 255, 255, 0.04);
   --vp-code-tab-text-color: var(--w-ink-subtle);
@@ -92,6 +92,20 @@ a:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--w-ink);
   outline-offset: 2px;
+}
+
+/* Top Reading Progress Bar for Wiki */
+.wiki-read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 60;
+  background: linear-gradient(90deg, rgba(244, 244, 245, 0.3), rgba(244, 244, 245, 0.85));
+  transform-origin: left center;
+  pointer-events: none;
+  transition: transform 90ms linear;
 }
 
 /* Remove VitePress navbar completely on the homepage */
@@ -137,6 +151,7 @@ body:has(.waluna-landing) .VPContent.is-home {
   background: var(--w-surface) !important;
   border: 0 !important;
   border-radius: 10px !important;
+  transition: background-color 150ms ease !important;
 }
 
 .DocSearch-Button:hover {
@@ -164,11 +179,12 @@ body:has(.waluna-landing) .VPContent.is-home {
   border-radius: 8px;
   padding: 5px 10px !important;
   margin-left: -10px;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
 .VPSidebarItem.level-1 .link:hover {
   background: var(--w-surface);
+  transform: translateX(2px);
 }
 
 .VPSidebarItem.level-1.is-active > .item > .link {
@@ -240,37 +256,187 @@ body:has(.waluna-landing) .VPContent.is-home {
   text-decoration-color: var(--w-ink);
 }
 
-/* Borderless Code Blocks with Clean Line Numbers */
+/* Interactive Borderless Waluna Code Editor Blocks */
 .vp-doc div[class*='language-'] {
+  position: relative;
   border: none !important;
-  border-radius: 12px;
-  background: var(--w-surface);
+  border-radius: 14px;
+  background: #0e0e12;
+  overflow: hidden;
+  margin: 20px 0 !important;
 }
 
-.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper {
+/* Hide default VitePress floating copy/lang when enhanced header is active */
+.vp-doc div[class*='language-'][data-waluna-enhanced="1"] > button.copy,
+.vp-doc div[class*='language-'][data-waluna-enhanced="1"] > span.lang {
+  display: none !important;
+}
+
+.w-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  background: #14141a;
+  font-family: var(--w-font-display);
+}
+
+.w-code-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.w-code-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.w-code-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.w-code-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-ink);
+}
+
+.w-code-lines {
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.w-code-btn {
+  border: 0;
+  border-radius: 7px;
+  padding: 4px 10px;
+  background: #1c1c23;
+  color: var(--w-ink-muted);
+  font-family: var(--w-font-display);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.w-code-btn:hover {
+  background: #25252e;
+  color: var(--w-ink);
+}
+
+.w-code-btn.is-active {
+  background: #2a2a35;
+  color: var(--w-ink);
+}
+
+.w-code-btn.is-copied {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+
+/* Line numbers gutter aligned pixel-perfectly with code lines */
+.vp-doc div[class*='language-'][data-waluna-enhanced="1"].line-numbers-mode .line-numbers-wrapper {
   border-right: none !important;
   color: #4b4b55;
   font-family: var(--w-font-mono);
-  font-size: 12.5px;
+  font-size: var(--vp-code-font-size);
+  line-height: var(--vp-code-line-height);
   font-variant-numeric: tabular-nums;
   padding-right: 12px;
   user-select: none;
 }
 
-.vp-doc div[class*='language-'] button.copy {
-  border: none !important;
-  background-color: var(--w-surface-hover) !important;
-  border-radius: 8px;
+.vp-doc div[class*='language-'].line-numbers-mode pre {
+  margin: 0 !important;
 }
 
-.vp-doc div[class*='language-'] button.copy:hover {
-  background-color: var(--w-surface-active) !important;
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper .line-number {
+  cursor: pointer;
+  transition: color 120ms ease;
 }
 
-.vp-doc div[class*='language-'] span.lang {
-  font-family: var(--w-font-mono);
-  font-size: 11px;
-  color: var(--w-ink-subtle);
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper .line-number:hover {
+  color: var(--w-ink-muted);
+}
+
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper .line-number.w-line-pinned {
+  color: var(--w-ink);
+  font-weight: 600;
+}
+
+.vp-doc div[class*='language-'] pre code .line {
+  display: inline-block;
+  width: 100%;
+  border-radius: 4px;
+  transition: background-color 120ms ease;
+}
+
+.vp-doc div[class*='language-'] pre code .line:hover {
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.vp-doc div[class*='language-'] pre code .line.w-line-pinned {
+  background: rgba(244, 244, 245, 0.075);
+}
+
+.vp-doc div[class*='language-'].w-is-wrapped pre code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Smooth Collapsible Long Code Blocks */
+.vp-doc div[class*='language-'].w-collapsible.w-is-collapsed {
+  max-height: 440px;
+}
+
+.w-code-expand-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 10px 14px 12px;
+  background: #0e0e12;
+}
+
+.vp-doc div[class*='language-'].w-collapsible.w-is-collapsed .w-code-expand-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-top: 56px;
+  background: linear-gradient(180deg, rgba(14, 14, 18, 0) 0%, rgba(14, 14, 18, 0.92) 52%, #0e0e12 100%);
+}
+
+.w-code-expand-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 16px;
+  background: #1b1b22;
+  color: var(--w-ink);
+  font-family: var(--w-font-display);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.w-code-expand-btn:hover {
+  background: #272731;
+  transform: translateY(-1px);
 }
 
 .vp-doc :not(pre) > code {
@@ -301,6 +467,11 @@ body:has(.waluna-landing) .VPContent.is-home {
 
 .vp-doc tr {
   background: transparent !important;
+  transition: background-color 120ms ease;
+}
+
+.vp-doc tbody tr:hover {
+  background: rgba(255, 255, 255, 0.025) !important;
 }
 
 .vp-doc th,
@@ -322,13 +493,14 @@ body:has(.waluna-landing) .VPContent.is-home {
 
 .vp-code-group .tabs {
   border: none !important;
-  background: #0d0d10;
-  border-radius: 12px 12px 0 0;
+  background: #14141a;
+  border-radius: 14px 14px 0 0;
   box-shadow: none !important;
 }
 
 .vp-code-group div[class*='language-'] {
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 14px 14px;
+  margin-top: 0 !important;
 }
 
 /* Syntax highlight token classes for ApiReference, ApiPlayground & InteractiveFiles */
@@ -368,6 +540,22 @@ body:has(.waluna-landing) .VPContent.is-home {
   color: var(--tok-var);
 }
 
+/* Smooth Vue panel swap transition used across Wiki components */
+.w-panel-enter-active,
+.w-panel-leave-active {
+  transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.w-panel-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.w-panel-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
 .VPDocFooter .prev-next {
   border-top: none !important;
   padding-top: 28px;
@@ -377,10 +565,12 @@ body:has(.waluna-landing) .VPContent.is-home {
   border: none !important;
   background: var(--w-surface) !important;
   border-radius: 10px !important;
+  transition: background-color 150ms ease, transform 150ms ease !important;
 }
 
 .VPDocFooter .pager-link:hover {
   background: var(--w-surface-hover) !important;
+  transform: translateY(-1px);
 }
 
 .Layout.wide-page .VPDoc .container {
@@ -391,8 +581,13 @@ body:has(.waluna-landing) .VPContent.is-home {
   max-width: none;
 }
 
+/* Wiki Footer with Icons & Signature */
 .site-credit {
-  padding: 28px 24px 36px;
+  padding: 32px 24px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
 }
 
 .site-credit-inner {
@@ -401,19 +596,75 @@ body:has(.waluna-landing) .VPContent.is-home {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 6px;
   font-size: 12.5px;
   color: var(--w-ink-subtle);
 }
 
 .site-credit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
   color: var(--w-ink-muted);
   text-decoration: none;
-  transition: color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
 
 .site-credit a:hover {
   color: var(--w-ink);
+  background: var(--w-surface);
+  transform: translateY(-1px);
+}
+
+.site-credit svg {
+  width: 13.5px;
+  height: 13.5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.site-credit svg.fill-icon {
+  fill: currentColor;
+  stroke: none;
+}
+
+.site-credit-sig {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--w-ink-subtle);
+}
+
+.site-heart {
+  width: 12px !important;
+  height: 12px !important;
+  fill: #d4d4d8 !important;
+  stroke: none !important;
+  transition: transform 200ms ease, fill 200ms ease;
+}
+
+.site-credit-sig:hover .site-heart {
+  fill: #f43f5e !important;
+  transform: scale(1.2);
+}
+
+.site-author {
+  padding: 2px 4px !important;
+  font-family: var(--w-font-display);
+  font-weight: 600;
+  color: var(--w-ink-muted) !important;
+}
+
+.site-author:hover {
+  background: transparent !important;
+  color: var(--w-ink) !important;
 }
 
 ::-webkit-scrollbar {

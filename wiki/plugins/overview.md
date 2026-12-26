@@ -1,9 +1,9 @@
 ---
-title: "Plugins Lua — Guia e Referência waluna.*"
+title: "Plugins Lua: Guia e Referência waluna.*"
 description: "Referência completa de plugins Lua 5.4 no Waluna: manifesto, permissões, hooks on_* vs filter_* e toda a API waluna.*."
 ---
 
-# Plugins Lua (`waluna.*`) — Guia e Referência Completa
+# Plugins Lua (`waluna.*`): Guia e Referência Completa
 
 Os plugins do Waluna rodam em **Lua 5.4** dentro de uma sandbox isolada no core Rust. Bibliotecas perigosas (`io`, `os`, `package`, `debug`, `dofile`, `loadfile`, `load`) são removidas; apenas `coroutine`, `table`, `string`, `utf8`, `math` e a tabela `waluna.*` ficam disponíveis conforme as permissões aprovadas pelo usuário.
 
@@ -84,11 +84,11 @@ Esta é a distinção mais importante ao projetar um plugin:
 
 ### Interceptadores `filter_*`
 
-- **`filter_metadata(ctx, payload)`** — intercepta os metadados carregados do anime antes de entregar à tela de detalhes.
-- **`filter_episodes(ctx, payload)`** — intercepta a lista de episódios (ex: marcar fillers, renomear títulos, remover extras).
-- **`filter_streams(ctx, payload)`** — intercepta a lista de streams resolvidos antes da escolha do player (ex: priorizar servidores/qualidades).
-- **`filter_playback(ctx, payload)`** — intercepta a inicialização/atualização da reprodução; se o payload retornado trouxer `skipSegments`, o core registra automaticamente os segmentos de pulo.
-- **`filter_presence(ctx, payload)`** — intercepta a atividade enviada ao `waluna.discord.set_activity`; retornar `{ __cancel = true }` suprime a atualização no Discord.
+- **`filter_metadata(ctx, payload)`**: intercepta os metadados carregados do anime antes de entregar à tela de detalhes.
+- **`filter_episodes(ctx, payload)`**: intercepta a lista de episódios (ex: marcar fillers, renomear títulos, remover extras).
+- **`filter_streams(ctx, payload)`**: intercepta a lista de streams resolvidos antes da escolha do player (ex: priorizar servidores/qualidades).
+- **`filter_playback(ctx, payload)`**: intercepta a inicialização/atualização da reprodução; se o payload retornado trouxer `skipSegments`, o core registra automaticamente os segmentos de pulo.
+- **`filter_presence(ctx, payload)`**: intercepta a atividade enviada ao `waluna.discord.set_activity`; retornar `{ __cancel = true }` suprime a atualização no Discord.
 
 ```lua
 -- Exemplo prático de filter_* (encadeado por priority)
@@ -115,7 +115,7 @@ end
 
 Todos os plugins também têm acesso a `waluna.plugin` (`{ id, name, version }`) sem permissão extra.
 
-### `waluna.log` — Permissão: `log:write`
+### `waluna.log` (Permissão: `log:write`)
 
 - **Assinaturas:** `waluna.log.debug(msg)`, `waluna.log.info(msg)`, `waluna.log.warn(msg)`, `waluna.log.error(msg)` (aceita string ou tabela serializável).
 
@@ -126,7 +126,7 @@ waluna.log.info({ event = "started", plugin = waluna.plugin.id })
 
 ---
 
-### `waluna.time` — Permissão: `time:read`
+### `waluna.time` (Permissão: `time:read`)
 
 - **Assinatura:** `waluna.time.now()`
 
@@ -137,7 +137,7 @@ local ts = waluna.time.now()
 
 ---
 
-### `waluna.storage` — Permissões: `storage:read` / `storage:write`
+### `waluna.storage` (Permissões: `storage:read` / `storage:write`)
 
 Armazenamento JSON persistente isolado na pasta de dados do plugin.
 
@@ -153,11 +153,11 @@ local stats = waluna.storage.get("stats")
 
 ---
 
-### `waluna.http` — Permissão: `http:request` (+ `allow.domains`)
+### `waluna.http` (Permissão: `http:request` + `allow.domains`)
 
 - **Assinaturas:**
-  - `waluna.http.request({ url, method?, headers?, body?, timeoutMs? })` (timeout `500`–`30.000 ms`, padrão `15.000 ms`)
-  - `waluna.http.download({ url, headers?, timeoutMs? })` (timeout `500`–`120.000 ms`, padrão `30.000 ms`)
+  - `waluna.http.request({ url, method?, headers?, body?, timeoutMs? })` (timeout de `500` a `30.000 ms`, padrão `15.000 ms`)
+  - `waluna.http.download({ url, headers?, timeoutMs? })` (timeout de `500` a `120.000 ms`, padrão `30.000 ms`)
 
 ```lua
 local res = waluna.http.request({
@@ -190,7 +190,7 @@ local res = waluna.http.request({
 
 ---
 
-### `waluna.player` — Permissões: `player:read` / `player:control`
+### `waluna.player` (Permissões: `player:read` / `player:control`)
 
 - **Leitura (`player:read`):**
   - `waluna.player.get_state()`
@@ -198,7 +198,7 @@ local res = waluna.http.request({
 - **Controle (`player:control`):**
   - `waluna.player.play()`, `waluna.player.pause()`
   - `waluna.player.seek(seconds)`
-  - `waluna.player.set_volume(volume)` (`0`–`100`)
+  - `waluna.player.set_volume(volume)` (`0` a `100`)
   - `waluna.player.set_speed(speed)` (ex: `1.25`)
   - `waluna.player.next_episode()`, `waluna.player.previous_episode()`
   - `waluna.player.set_subtitle_track(track)`, `waluna.player.set_audio_track(track)`
@@ -225,7 +225,7 @@ end
 
 ---
 
-### `waluna.skip` — Permissões: `skip:read` / `skip:write` (ou `player:control`)
+### `waluna.skip` (Permissões: `skip:read` / `skip:write` ou `player:control`)
 
 Registra marcações de abertura, encerramento ou recap no player nativo.
 
@@ -245,7 +245,7 @@ local current = waluna.skip.get_segments()
 
 ---
 
-### `waluna.db` — Permissões: `db:read` / `db:write`
+### `waluna.db` (Permissões: `db:read` / `db:write`)
 
 Banco **SQLite privado por plugin** (isolado do banco principal do Waluna).
 
@@ -267,7 +267,7 @@ local rows = waluna.db.query("SELECT anime_id, text FROM notes WHERE anime_id = 
 
 ---
 
-### `waluna.fs` — Permissões: `fs:read` / `fs:write` (+ `allow.readPaths` / `allow.writePaths`)
+### `waluna.fs` (Permissões: `fs:read` / `fs:write` + `allow.readPaths` / `allow.writePaths`)
 
 Acesso confinado às pastas declaradas no manifesto (`$PLUGIN_DIR`, `$STORAGE_DIR` ou caminhos autorizados).
 
@@ -285,7 +285,7 @@ local content = waluna.fs.read_text("exports/resumo.txt")
 
 ---
 
-### `waluna.ids` — Permissão: `ids:resolve`
+### `waluna.ids` (Permissão: `ids:resolve`)
 
 Resolve IDs cruzados (AniList, MAL, TMDB, AniDB, TVDB, Kitsu, IMDb) usando o cache local do core.
 
@@ -308,7 +308,7 @@ local mapped = waluna.ids.resolve({ anilistId = 154587 })
 
 ---
 
-### `waluna.schedule` — Permissões: `schedule:read` / `schedule:write`
+### `waluna.schedule` (Permissões: `schedule:read` / `schedule:write`)
 
 Agenda hooks recorrentes por intervalo ou expressão cron.
 
@@ -328,7 +328,7 @@ local job = waluna.schedule.every({
 
 ---
 
-### `waluna.discord` — Permissão: `discord:rpc`
+### `waluna.discord` (Permissão: `discord:rpc`)
 
 Controla o Discord Rich Presence (Desktop; no-op seguro em Mobile). Passa automaticamente por `filter_presence`.
 
@@ -347,7 +347,7 @@ waluna.discord.set_activity({
 
 ---
 
-### `waluna.profiles` — Permissões: `profiles:read` / `profiles:write` / `profiles:avatars` / `profiles:banners`
+### `waluna.profiles` (Permissões: `profiles:read` / `profiles:write` / `profiles:avatars` / `profiles:banners`)
 
 - **Leitura (`profiles:read`):** `list()`, `get_active()`, `list_avatar_groups()`, `list_banner_groups()`
 - **Escrita (`profiles:write`):** `create({ name, avatar?, accentColor? })`, `update(id, patch)`, `activate(id)`, `delete(id)`
@@ -360,7 +360,7 @@ local active = waluna.profiles.get_active()
 
 ---
 
-### `waluna.library` — Permissões: `library:read` / `library:write`
+### `waluna.library` (Permissões: `library:read` / `library:write`)
 
 - **Leitura (`library:read`):** `snapshot()` (alias `list()`), `continue_watching()`, `history()`, `favorites()`, `planned()`, `get(anilistId)`
 - **Escrita (`library:write`):** `upsert(entry)`, `patch(anilistId, patch)`, `set_status(anilistId, status)`, `set_favorite(anilistId, bool)`, `toggle_favorite(anilistId)`, `save_progress(payload)`, `delete(anilistId)`
@@ -375,7 +375,7 @@ local updated = waluna.library.set_status(154587, "watching")
 
 ---
 
-### `waluna.ui` — Permissões: `ui:toast`, `ui:event`, `ui:slot`, `ui:modal`, `ui:view`, `ui:settings`, `ui:style`, `ui:cursor`, `navigation:control`
+### `waluna.ui` (Permissões: `ui:toast`, `ui:event`, `ui:slot`, `ui:modal`, `ui:view`, `ui:settings`, `ui:style`, `ui:cursor`, `navigation:control`)
 
 O módulo de UI permite estender a interface do Waluna com botões, abas, menus de contexto, comandos, modais, views customizadas, configurações e temas.
 
@@ -394,10 +394,10 @@ O módulo de UI permite estender a interface do Waluna com botões, abas, menus 
   - `waluna.ui.add_anime_tab(opts)` / `waluna.ui.add_episode_tab(opts)`
   - `waluna.ui.add_anime_context_item(opts)` / `waluna.ui.add_episode_context_item(opts)`
   - `waluna.ui.add_command(opts)` (atalho na paleta de comandos)
-  - `waluna.ui.update_slot(slotId, patch)` — atualiza texto, ícone, visibilidade ou badge dinamicamente
-  - `waluna.ui.remove_slot(slotId)` — remove o slot
+  - `waluna.ui.update_slot(slotId, patch)`: atualiza texto, ícone, visibilidade ou badge dinamicamente
+  - `waluna.ui.remove_slot(slotId)`: remove o slot
   - `waluna.ui.set_badge(slotId, badgeTextOrNil)`
-  - `waluna.ui.set_state(key, value)` / `waluna.ui.get_state(key)` — estado reativo compartilhado com a UI
+  - `waluna.ui.set_state(key, value)` / `waluna.ui.get_state(key)`: estado reativo compartilhado com a UI
 - **Modais (`ui:modal`):**
   - `waluna.ui.open_modal({ id, title, body, actions? })`
   - `waluna.ui.close_modal(id?)`
@@ -450,5 +450,5 @@ end
 - **`waluna.downloads`** (`downloads:read` / `downloads:control`): `list()`, `status(id)`, `start({ magnet, selectFiles? })`, `pause(id)`, `resume(id)`, `remove(id, trash?)`.
 - **`waluna.settings`** (`settings:read` / `settings:write`): `get(dottedPath?)`, `all()`, `patch(obj)`, `set(dottedPath, value)`.
 - **`waluna.navigation`** (`navigation:control`): `go(payload)`, `open_external(url)`, `open_anime(anilistId)`, `open_watch(payload)`.
-- **`waluna.assets`** (`assets:read` / `assets:write`): `url(path)`, `list(path?)`, `read_json(path)`, `exists(path)`, `list_files(path?)`, `read_file(path)`, `read_bytes(path)`, `read_json_file(path)`, `write(path, text)`, `write_base64(path, b64)`, `write_bytes(path, bytes)`, `write_json(path, val)` — sempre confinado à pasta do plugin e bloqueado de sobrescrever `plugin.json` ou `.lua`.
+- **`waluna.assets`** (`assets:read` / `assets:write`): `url(path)`, `list(path?)`, `read_json(path)`, `exists(path)`, `list_files(path?)`, `read_file(path)`, `read_bytes(path)`, `read_json_file(path)`, `write(path, text)`, `write_base64(path, b64)`, `write_bytes(path, bytes)`, `write_json(path, val)`. Sempre confinado à pasta do plugin e bloqueado de sobrescrever `plugin.json` ou `.lua`.
 - **`waluna.context.snapshot()`** (`context:read`), **`waluna.anime.get_current()`** (`anime:read`), **`waluna.episode.get_current()`** (`episode:read`), **`waluna.stream.get_current()`** (`stream:read`), **`waluna.page.get_current()`** (`page:read`).

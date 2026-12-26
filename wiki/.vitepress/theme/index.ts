@@ -7,12 +7,14 @@ import ArchitectureMap from './components/ArchitectureMap.vue'
 import HomeIndex from './components/HomeIndex.vue'
 import InteractiveFiles from './components/InteractiveFiles.vue'
 import SiteCredit from './components/SiteCredit.vue'
+import WikiEnhancer from './components/WikiEnhancer.vue'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
   Layout() {
     return h(DefaultTheme.Layout, null, {
+      'layout-top': () => h(WikiEnhancer),
       'layout-bottom': () => h(SiteCredit),
     })
   },

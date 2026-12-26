@@ -265,6 +265,15 @@ function selectFlow(id: string) {
 	activeFlowId.value = id;
 }
 
+function selectFlowForNode(nodeId: string) {
+	const matching = flows.find(
+		(f) => f.id !== activeFlowId.value && f.nodes.includes(nodeId),
+	) ?? flows.find((f) => f.nodes.includes(nodeId));
+	if (matching) {
+		activeFlowId.value = matching.id;
+	}
+}
+
 function isActive(nodeId: string) {
 	return activeFlow.value.nodes.includes(nodeId);
 }
@@ -309,6 +318,10 @@ function isActive(nodeId: string) {
 						:key="node.id"
 						class="am-node"
 						:class="{ 'is-active': isActive(node.id), 'is-dim': !isActive(node.id) }"
+						role="button"
+						tabindex="0"
+						@click="selectFlowForNode(node.id)"
+						@keydown.enter.prevent="selectFlowForNode(node.id)"
 					>
 						<div class="am-node-head">
 							<h3>{{ node.title }}</h3>
@@ -323,24 +336,30 @@ function isActive(nodeId: string) {
 			</section>
 		</div>
 
-		<section class="am-sequence" :aria-label="`Etapas de ${activeFlow.label}`">
-			<header class="am-sequence-head">
-				<h3>Sequência do fluxo</h3>
-				<span>{{ activeFlow.steps.length }} etapas</span>
-			</header>
-			<ol class="am-steps">
-				<li v-for="(step, idx) in activeFlow.steps" :key="step.title" class="am-step">
-					<span class="am-step-num" aria-hidden="true">0{{ idx + 1 }}</span>
-					<div class="am-step-body">
-						<h4>{{ step.title }}</h4>
-						<p>{{ step.desc }}</p>
-						<div class="am-paths">
-							<code v-for="p in step.paths" :key="p">{{ p }}</code>
+		<Transition name="w-panel" mode="out-in">
+			<section
+				:key="activeFlow.id"
+				class="am-sequence"
+				:aria-label="`Etapas de ${activeFlow.label}`"
+			>
+				<header class="am-sequence-head">
+					<h3>Sequência do fluxo</h3>
+					<span>{{ activeFlow.steps.length }} etapas</span>
+				</header>
+				<ol class="am-steps">
+					<li v-for="(step, idx) in activeFlow.steps" :key="step.title" class="am-step">
+						<span class="am-step-num" aria-hidden="true">0{{ idx + 1 }}</span>
+						<div class="am-step-body">
+							<h4>{{ step.title }}</h4>
+							<p>{{ step.desc }}</p>
+							<div class="am-paths">
+								<code v-for="p in step.paths" :key="p">{{ p }}</code>
+							</div>
 						</div>
-					</div>
-				</li>
-			</ol>
-		</section>
+					</li>
+				</ol>
+			</section>
+		</Transition>
 	</div>
 </template>
 
@@ -457,7 +476,14 @@ function isActive(nodeId: string) {
 	padding: 14px 16px;
 	border-radius: 12px;
 	background: var(--w-surface);
+	cursor: pointer;
 	transition: background-color 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+
+.am-node:hover {
+	opacity: 1;
+	background: #1a1a22;
+	transform: translateY(-2px);
 }
 
 .am-node.is-active {

@@ -38,17 +38,26 @@ interface MobileSlide {
   dropHint: string;
 }
 
+interface LightboxItem {
+  src: string;
+  label: string;
+  alt: string;
+}
+
 interface CopyBundle {
   headlinePrimary: string;
   headlineSecondary: string;
-  downloadWin: string;
-  downloadAndroid: string;
-  downloadDefault: string;
+  downloadLabel: string;
+  downloadWinTitle: string;
+  downloadAndroidTitle: string;
   wikiCta: string;
   heroAlt: string;
   swapHint: string;
+  zoomHint: string;
+  closeLabel: string;
   modeDesktop: string;
   modeMobile: string;
+  heroNavLabel: string;
   mobileScene: {
     title: string;
     caption: string;
@@ -60,6 +69,8 @@ interface CopyBundle {
     extensions: string;
     wiki: string;
     releases: string;
+    madePrefix: string;
+    madeBy: string;
   };
 }
 
@@ -67,14 +78,17 @@ const COPY: Record<Lang, CopyBundle> = {
   pt: {
     headlinePrimary: "Seus animes.",
     headlineSecondary: "Do seu jeito.",
-    downloadWin: "Baixar para Windows",
-    downloadAndroid: "Baixar para Android",
-    downloadDefault: "Baixar Waluna",
+    downloadLabel: "Baixar",
+    downloadWinTitle: "Baixar para Windows",
+    downloadAndroidTitle: "Baixar para Android",
     wikiCta: "Wiki",
     heroAlt: "Janela do Waluna Desktop exibindo a tela inicial",
     swapHint: "Clique na janela de trás para alternar",
+    zoomHint: "Ampliar janela",
+    closeLabel: "Fechar prévia",
     modeDesktop: "Desktop",
     modeMobile: "Android",
+    heroNavLabel: "Início",
     mobileScene: {
       title: "Waluna no bolso",
       caption: "O app Android e o Waluna Server trabalhando juntos na palma da mão.",
@@ -229,19 +243,24 @@ const COPY: Record<Lang, CopyBundle> = {
       extensions: "Extensões",
       wiki: "Wiki",
       releases: "Releases",
+      madePrefix: "Criado com",
+      madeBy: "por",
     },
   },
   en: {
     headlinePrimary: "Your anime.",
     headlineSecondary: "Your way.",
-    downloadWin: "Download for Windows",
-    downloadAndroid: "Download for Android",
-    downloadDefault: "Download Waluna",
+    downloadLabel: "Download",
+    downloadWinTitle: "Download for Windows",
+    downloadAndroidTitle: "Download for Android",
     wikiCta: "Docs",
     heroAlt: "Waluna Desktop window showing the home screen",
     swapHint: "Click the back window to swap",
+    zoomHint: "Expand window",
+    closeLabel: "Close preview",
     modeDesktop: "Desktop",
     modeMobile: "Android",
+    heroNavLabel: "Home",
     mobileScene: {
       title: "Waluna in your pocket",
       caption: "The Android app and Waluna Server working together wherever you are.",
@@ -396,18 +415,27 @@ const COPY: Record<Lang, CopyBundle> = {
       extensions: "Extensions",
       wiki: "Docs",
       releases: "Releases",
+      madePrefix: "Made with",
+      madeBy: "by",
     },
   },
 };
 
 const rootRef = ref<HTMLElement | null>(null);
+const heroRef = ref<HTMLElement | null>(null);
+const heroStageRef = ref<HTMLElement | null>(null);
 const showcaseRef = ref<HTMLElement | null>(null);
 const mobileDeckRef = ref<HTMLElement | null>(null);
+const canvasRef = ref<HTMLCanvasElement | null>(null);
+const auraRef = ref<HTMLElement | null>(null);
+const progressRailRef = ref<HTMLElement | null>(null);
+
 const lang = ref<Lang>("pt");
 const showcaseMode = ref<ShowcaseMode>("desktop");
 const detectedPlatform = ref<"windows" | "android" | "other">("other");
+const activeSectionId = ref<string>("hero");
+const lightbox = ref<LightboxItem | null>(null);
 
-// Active slide index per desktop scene (0 = default front)
 const activeIdx = reactive<Record<string, number>>({
   player: 0,
   info: 0,
@@ -445,12 +473,6 @@ const release = ref<ReleaseInfo>({
 const t = computed(() => COPY[lang.value]);
 const hasAllMobileShots = computed(() => Boolean(mobileMedia.app && mobileMedia.server));
 
-const primaryCtaLabel = computed(() => {
-  if (detectedPlatform.value === "android") return t.value.downloadAndroid;
-  if (detectedPlatform.value === "windows") return t.value.downloadWin;
-  return t.value.downloadDefault;
-});
-
 const primaryCtaUrl = computed(() => {
   if (detectedPlatform.value === "android" && release.value.androidUrl) {
     return release.value.androidUrl;
@@ -461,18 +483,93 @@ const primaryCtaUrl = computed(() => {
   return release.value.url;
 });
 
+const windowsDownloadUrl = computed(() => release.value.windowsUrl || release.value.url);
+const androidDownloadUrl = computed(() => release.value.androidUrl || release.value.url);
+
+const navDots = computed(() => {
+  if (showcaseMode.value === "mobile") {
+    return [
+      { id: "hero", label: t.value.heroNavLabel },
+      { id: "mobile-vitrine", label: t.value.modeMobile },
+    ];
+  }
+  return [
+    { id: "hero", label: t.value.heroNavLabel },
+    ...t.value.scenes.map((s) => ({ id: s.id, label: s.title })),
+  ];
+});
+
 function setLang(next: Lang) {
+  if (lang.value === next) return;
   lang.value = next;
   try {
     localStorage.setItem("waluna_site_lang", next);
   } catch {
     // Ignore storage errors
   }
+  if (!prefersReducedMotion() && rootRef.value) {
+    gsap.fromTo(
+      rootRef.value.querySelectorAll(".hero-title, .scene-head h2, .scene-head p"),
+      { opacity: 0.45, y: 4 },
+      { opacity: 1, y: 0, duration: 0.28, ease: "power2.out", clearProps: "transform,opacity" },
+    );
+  }
 }
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return true;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function openLightbox(item: LightboxItem) {
+  lightbox.value = item;
+}
+
+function closeLightbox() {
+  lightbox.value = null;
+}
+
+function onKeydown(ev: KeyboardEvent) {
+  if (ev.key === "Escape" && lightbox.value) {
+    closeLightbox();
+  }
+}
+
+function jumpToSection(id: string) {
+  const el =
+    id === "hero"
+      ? heroRef.value
+      : rootRef.value?.querySelector<HTMLElement>(`[data-scene-id="${id}"]`);
+  el?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+}
+
+/* Subtle 3D tilt on desktop pointer hover */
+function handleTiltMove(ev: PointerEvent) {
+  if (ev.pointerType !== "mouse" || prefersReducedMotion()) return;
+  const target = ev.currentTarget as HTMLElement | null;
+  if (!target) return;
+  const rect = target.getBoundingClientRect();
+  const nx = (ev.clientX - rect.left) / rect.width - 0.5;
+  const ny = (ev.clientY - rect.top) / rect.height - 0.5;
+  gsap.to(target, {
+    rotateY: nx * 4.5,
+    rotateX: -ny * 3.5,
+    duration: 0.35,
+    ease: "power2.out",
+    overwrite: "auto",
+  });
+}
+
+function handleTiltLeave(ev: PointerEvent) {
+  const target = ev.currentTarget as HTMLElement | null;
+  if (!target) return;
+  gsap.to(target, {
+    rotateY: 0,
+    rotateX: 0,
+    duration: 0.55,
+    ease: "power3.out",
+    overwrite: "auto",
+  });
 }
 
 function getPoseForSlot(
@@ -482,7 +579,6 @@ function getPoseForSlot(
   compact: boolean,
 ) {
   if (total >= 3) {
-    // Symmetrical fan: 0 = front, 1 = right wing, total-1 = left wing, any extra = tucked back
     if (offset === 0) {
       return {
         x: 0,
@@ -527,7 +623,6 @@ function getPoseForSlot(
     };
   }
 
-  // Dual-window deck
   const dir = align === "right" ? -1 : 1;
   if (offset === 0) {
     return {
@@ -577,7 +672,6 @@ function applyDeckPose(
   const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
   const swing = compact ? 16 : 30;
 
-  // Brief parting arc before crossing z-order
   cards.forEach((card, i) => {
     const offset = (i - frontIndex + total) % total;
     const target = getPoseForSlot(total, offset, align, compact);
@@ -599,7 +693,7 @@ function applyDeckPose(
         card,
         {
           ...target,
-          duration: 0.44,
+          duration: 0.46,
           ease: "power3.out",
         },
         0.2,
@@ -664,13 +758,22 @@ function setSceneSlide(scene: DesktopScene, nextIndex: number, manual = true) {
   applyDeckPose(scene.id, nextIndex, scene.align, scene.slides.length, false);
 }
 
-function handleDesktopCardClick(scene: DesktopScene, idx: number) {
-  if (activeIdx[scene.id] === idx) return;
+function handleDesktopCardClick(scene: DesktopScene, idx: number, slide: WindowAsset) {
+  if (activeIdx[scene.id] === idx) {
+    openLightbox(slide);
+    return;
+  }
   setSceneSlide(scene, idx, true);
 }
 
 function setMobileSlide(idx: number) {
-  if (mobileActiveIdx.value === idx) return;
+  if (mobileActiveIdx.value === idx) {
+    const slide = t.value.mobileScene.slides[idx];
+    if (slide?.src) {
+      openLightbox({ src: slide.src, label: slide.label, alt: slide.alt });
+    }
+    return;
+  }
   mobileActiveIdx.value = idx;
   applyMobilePose(idx, false);
 }
@@ -685,15 +788,105 @@ async function switchPlatformView(mode: ShowcaseMode, scrollToGallery = false) {
     ScrollTrigger.refresh();
   } else {
     applyMobilePose(mobileActiveIdx.value, true);
+    if (!prefersReducedMotion() && mobileDeckRef.value) {
+      gsap.fromTo(
+        mobileDeckRef.value,
+        { opacity: 0, y: 18, scale: 0.96 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
+      );
+    }
   }
   if (scrollToGallery && showcaseRef.value) {
     showcaseRef.value.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
   }
 }
 
+/* Ambient moonlit dust particles canvas (ultra-lightweight monochrome cinema depth) */
+let rafId = 0;
+function startAmbientCanvas() {
+  const canvas = canvasRef.value;
+  if (!canvas || prefersReducedMotion()) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  let w = 0;
+  let h = 0;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const resize = () => {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  interface Particle {
+    x: number;
+    y: number;
+    r: number;
+    vx: number;
+    vy: number;
+    alpha: number;
+    phase: number;
+    depth: number;
+  }
+
+  const count = w < 720 ? 18 : 34;
+  const particles: Particle[] = Array.from({ length: count }, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: 0.7 + Math.random() * 1.4,
+    vx: (Math.random() - 0.5) * 0.14,
+    vy: -0.08 - Math.random() * 0.2,
+    alpha: 0.08 + Math.random() * 0.18,
+    phase: Math.random() * Math.PI * 2,
+    depth: 0.35 + Math.random() * 0.65,
+  }));
+
+  let lastScroll = window.scrollY;
+  let scrollBoost = 0;
+
+  const tick = (now: number) => {
+    const sy = window.scrollY;
+    scrollBoost += (sy - lastScroll) * 0.04;
+    scrollBoost *= 0.9;
+    lastScroll = sy;
+
+    ctx.clearRect(0, 0, w, h);
+    for (const p of particles) {
+      p.x += p.vx;
+      p.y += p.vy - scrollBoost * p.depth;
+      if (p.y < -10) p.y = h + 10;
+      if (p.y > h + 10) p.y = -10;
+      if (p.x < -10) p.x = w + 10;
+      if (p.x > w + 10) p.x = -10;
+
+      const twinkle = 0.65 + 0.35 * Math.sin(now * 0.0012 + p.phase);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(244, 244, 245, ${(p.alpha * twinkle).toFixed(3)})`;
+      ctx.fill();
+    }
+    rafId = window.requestAnimationFrame(tick);
+  };
+
+  rafId = window.requestAnimationFrame(tick);
+  window.addEventListener("resize", resize, { passive: true });
+  return () => {
+    window.cancelAnimationFrame(rafId);
+    window.removeEventListener("resize", resize);
+  };
+}
+
 let gsapCtx: gsap.Context | null = null;
 let gsapMm: gsap.MatchMedia | null = null;
 let resizeTimer: number | undefined;
+let stopCanvas: (() => void) | undefined;
+let onPointerMoveWindow: ((e: PointerEvent) => void) | undefined;
 
 function handleResize() {
   window.clearTimeout(resizeTimer);
@@ -745,6 +938,8 @@ onMounted(async () => {
   }
 
   window.addEventListener("resize", handleResize, { passive: true });
+  window.addEventListener("keydown", onKeydown);
+  stopCanvas = startAmbientCanvas();
   gsap.registerPlugin(ScrollTrigger);
 
   if (rootRef.value) {
@@ -755,14 +950,46 @@ onMounted(async () => {
           defaults: { ease: "power3.out", clearProps: "transform,opacity" },
         });
         heroTl
-          .from(".anim-logo", { y: 14, opacity: 0, duration: 0.45 })
-          .from(".anim-title", { y: 16, opacity: 0, duration: 0.45 }, "-=0.3")
-          .from(".anim-actions", { y: 12, opacity: 0, duration: 0.4 }, "-=0.28")
-          .from(".anim-stage", { y: 24, scale: 0.975, opacity: 0, duration: 0.6 }, "-=0.24");
+          .from(".anim-logo", { y: 16, scale: 0.96, opacity: 0, duration: 0.5 })
+          .from(".anim-title", { y: 18, opacity: 0, duration: 0.48 }, "-=0.32")
+          .from(".anim-actions", { y: 14, opacity: 0, duration: 0.42 }, "-=0.3")
+          .from(".anim-stage", { y: 28, scale: 0.97, opacity: 0, duration: 0.65 }, "-=0.25");
 
+        // Smooth lunar cursor aura
+        if (auraRef.value) {
+          const xTo = gsap.quickTo(auraRef.value, "x", { duration: 0.75, ease: "power3.out" });
+          const yTo = gsap.quickTo(auraRef.value, "y", { duration: 0.75, ease: "power3.out" });
+          gsap.set(auraRef.value, { x: window.innerWidth * 0.5, y: 260, opacity: 1 });
+          onPointerMoveWindow = (e: PointerEvent) => {
+            if (e.pointerType !== "mouse") return;
+            xTo(e.clientX);
+            yTo(e.clientY);
+          };
+          window.addEventListener("pointermove", onPointerMoveWindow, { passive: true });
+        }
+
+        // Top scroll progress hairline
+        if (progressRailRef.value) {
+          gsap.fromTo(
+            progressRailRef.value,
+            { scaleX: 0 },
+            {
+              scaleX: 1,
+              ease: "none",
+              scrollTrigger: {
+                trigger: rootRef.value,
+                start: "top top",
+                end: "bottom bottom",
+                scrub: 0.2,
+              },
+            },
+          );
+        }
+
+        // Hero window gentle depth parallax
         gsap.to(".hero-window-img", {
-          y: -16,
-          scale: 1.012,
+          y: -18,
+          scale: 1.015,
           ease: "none",
           scrollTrigger: {
             trigger: ".anim-stage",
@@ -773,15 +1000,49 @@ onMounted(async () => {
           },
         });
 
+        // Fade out subtle scroll hint once scrolling starts
+        gsap.to(".scroll-cue", {
+          opacity: 0,
+          y: -8,
+          ease: "none",
+          scrollTrigger: {
+            trigger: ".hero",
+            start: "top top",
+            end: "+=180",
+            scrub: true,
+          },
+        });
+
+        // Track active hero section for side rail
+        if (heroRef.value) {
+          ScrollTrigger.create({
+            trigger: heroRef.value,
+            start: "top center",
+            end: "bottom center",
+            onEnter: () => (activeSectionId.value = "hero"),
+            onEnterBack: () => (activeSectionId.value = "hero"),
+          });
+        }
+
         gsap.utils.toArray<HTMLElement>(".cinema-scene").forEach((sceneEl) => {
           const sceneId = sceneEl.dataset.sceneId || "";
           const sceneObj = COPY.pt.scenes.find((s) => s.id === sceneId);
           const head = sceneEl.querySelector(".scene-head");
           const deckWrap = sceneEl.querySelector(".deck-wrap");
 
+          if (sceneId) {
+            ScrollTrigger.create({
+              trigger: sceneEl,
+              start: "top center",
+              end: "bottom center",
+              onEnter: () => (activeSectionId.value = sceneId),
+              onEnterBack: () => (activeSectionId.value = sceneId),
+            });
+          }
+
           if (head) {
             gsap.from(head, {
-              y: 20,
+              y: 22,
               opacity: 0,
               duration: 0.55,
               ease: "power3.out",
@@ -796,8 +1057,8 @@ onMounted(async () => {
 
           if (deckWrap) {
             gsap.from(deckWrap, {
-              y: 30,
-              scale: 0.97,
+              y: 34,
+              scale: 0.965,
               opacity: 0,
               duration: 0.72,
               ease: "power3.out",
@@ -868,7 +1129,12 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("resize", handleResize);
+  window.removeEventListener("keydown", onKeydown);
+  if (onPointerMoveWindow) {
+    window.removeEventListener("pointermove", onPointerMoveWindow);
+  }
   window.clearTimeout(resizeTimer);
+  stopCanvas?.();
   gsapCtx?.revert();
   gsapMm?.revert();
 });
@@ -876,6 +1142,18 @@ onUnmounted(() => {
 
 <template>
   <main ref="rootRef" class="waluna-landing">
+    <!-- CINEMA ATMOSPHERE LAYERS (PURE MONOCHROME DEPTH) -->
+    <div class="cinema-backdrop" aria-hidden="true">
+      <div class="cinema-mesh" />
+      <div class="cinema-dots" />
+      <div ref="auraRef" class="cursor-aura" />
+      <canvas ref="canvasRef" class="cinema-canvas" />
+    </div>
+
+    <!-- TOP SCROLL PROGRESS HAIRLINE -->
+    <div ref="progressRailRef" class="scroll-rail" aria-hidden="true" />
+
+    <!-- LANGUAGE SWITCHER WITH CRISP FLAG ICONS -->
     <div class="lang-switch" role="group" aria-label="Language">
       <button
         type="button"
@@ -884,7 +1162,16 @@ onUnmounted(() => {
         :aria-pressed="lang === 'pt'"
         @click="setLang('pt')"
       >
-        PT
+        <svg class="lang-flag" viewBox="0 0 20 20" aria-hidden="true">
+          <clipPath id="flag-br-clip"><circle cx="10" cy="10" r="9" /></clipPath>
+          <g clip-path="url(#flag-br-clip)">
+            <rect width="20" height="20" fill="#168049" />
+            <polygon points="10,3.2 17.5,10 10,16.8 2.5,10" fill="#f2c94c" />
+            <circle cx="10" cy="10" r="3.4" fill="#1d4d8f" />
+            <path d="M6.8 9.7c2-.9 4.4-.7 6.3.5" stroke="#f4f4f5" stroke-width="0.9" fill="none" />
+          </g>
+        </svg>
+        <span>PT</span>
       </button>
       <button
         type="button"
@@ -893,14 +1180,43 @@ onUnmounted(() => {
         :aria-pressed="lang === 'en'"
         @click="setLang('en')"
       >
-        EN
+        <svg class="lang-flag" viewBox="0 0 20 20" aria-hidden="true">
+          <clipPath id="flag-us-clip"><circle cx="10" cy="10" r="9" /></clipPath>
+          <g clip-path="url(#flag-us-clip)">
+            <rect width="20" height="20" fill="#e5e7eb" />
+            <rect y="0" width="20" height="2.4" fill="#c0392b" />
+            <rect y="4.4" width="20" height="2.2" fill="#c0392b" />
+            <rect y="8.8" width="20" height="2.2" fill="#c0392b" />
+            <rect y="13.2" width="20" height="2.2" fill="#c0392b" />
+            <rect y="17.6" width="20" height="2.4" fill="#c0392b" />
+            <rect width="10.2" height="10.8" fill="#1e3a6e" />
+            <circle cx="3.2" cy="3.2" r="0.7" fill="#f4f4f5" />
+            <circle cx="6.8" cy="3.2" r="0.7" fill="#f4f4f5" />
+            <circle cx="5" cy="5.6" r="0.7" fill="#f4f4f5" />
+            <circle cx="3.2" cy="8" r="0.7" fill="#f4f4f5" />
+            <circle cx="6.8" cy="8" r="0.7" fill="#f4f4f5" />
+          </g>
+        </svg>
+        <span>EN</span>
       </button>
     </div>
 
-    <!-- HERO: CENTERED WALUNA LOGO + REAL WINDOWED HOME -->
-    <section class="hero">
-      <div class="hero-ambient" aria-hidden="true" />
+    <!-- MINIMALIST SIDE SCENE DOTS (DESKTOP WIDE) -->
+    <nav class="scene-rail" aria-label="Sections">
+      <button
+        v-for="dot in navDots"
+        :key="dot.id"
+        type="button"
+        class="rail-dot"
+        :class="{ 'is-active': activeSectionId === dot.id }"
+        :aria-label="dot.label"
+        :title="dot.label"
+        @click="jumpToSection(dot.id)"
+      />
+    </nav>
 
+    <!-- HERO: CENTERED WALUNA LOGO + CLEAN DOWNLOAD & PLATFORM ICONS -->
+    <section ref="heroRef" class="hero">
       <div class="hero-center">
         <a :href="withBase('/')" class="brand-mark anim-logo" aria-label="Waluna">
           <img :src="withBase('/logo.svg')" alt="Waluna" width="248" height="100" />
@@ -912,19 +1228,47 @@ onUnmounted(() => {
         </h1>
 
         <div class="hero-actions anim-actions">
-          <a
-            class="cta-primary"
-            :href="primaryCtaUrl"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 4v11" />
-              <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
-              <path d="M5 19h14" />
-            </svg>
-            <span>{{ primaryCtaLabel }}</span>
-          </a>
+          <div class="download-cluster">
+            <a
+              class="cta-primary"
+              :href="primaryCtaUrl"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v11" />
+                <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+                <path d="M5 19h14" />
+              </svg>
+              <span>{{ t.downloadLabel }}</span>
+            </a>
+
+            <a
+              class="cta-icon-btn"
+              :href="windowsDownloadUrl"
+              target="_blank"
+              rel="noreferrer"
+              :aria-label="t.downloadWinTitle"
+              :title="t.downloadWinTitle"
+            >
+              <svg class="fill-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.8-1.3L21 3v8.5h-9.2V4.2ZM3 12.8h7.5v7.1L3 18.8v-6Zm8.8 0H21V21l-9.2-1.3v-6.9Z" />
+              </svg>
+            </a>
+
+            <a
+              class="cta-icon-btn"
+              :href="androidDownloadUrl"
+              target="_blank"
+              rel="noreferrer"
+              :aria-label="t.downloadAndroidTitle"
+              :title="t.downloadAndroidTitle"
+            >
+              <svg class="fill-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17.53 9.48 19.2 6.6a.48.48 0 0 0-.17-.65.47.47 0 0 0-.65.17l-1.7 2.93A10.1 10.1 0 0 0 12 8c-1.68 0-3.27.38-4.68 1.05L5.62 6.12a.47.47 0 0 0-.65-.17.48.48 0 0 0-.17.65l1.67 2.88A8.74 8.74 0 0 0 2.5 16.5h19a8.74 8.74 0 0 0-3.97-7.02ZM8.25 13.75a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm7.5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
+              </svg>
+            </a>
+          </div>
 
           <a class="cta-secondary" :href="withBase('/guide/getting-started.html')">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -973,7 +1317,14 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <figure class="hero-stage anim-stage">
+      <figure
+        ref="heroStageRef"
+        class="hero-stage anim-stage"
+        @pointermove="handleTiltMove"
+        @pointerleave="handleTiltLeave"
+        @click="openLightbox({ src: '/screenshots/win-home.png', label: 'Waluna Desktop', alt: t.heroAlt })"
+      >
+        <div class="stage-glow" aria-hidden="true" />
         <img
           :src="withBase('/screenshots/win-home.png')"
           :alt="t.heroAlt"
@@ -981,7 +1332,21 @@ onUnmounted(() => {
           width="1320"
           height="814"
         />
+        <span class="zoom-pill" :aria-label="t.zoomHint">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <line x1="21" y1="3" x2="14" y2="10" />
+            <line x1="3" y1="21" x2="10" y2="14" />
+          </svg>
+        </span>
       </figure>
+
+      <div class="scroll-cue" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="m7 10 5 5 5-5" />
+        </svg>
+      </div>
     </section>
 
     <!-- MINIMALIST PLATFORM SWITCHER (DESKTOP | ANDROID) -->
@@ -1020,7 +1385,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- DESKTOP INTERACTIVE VITRINE SCENES (ZERO REPEATED SCREENSHOTS) -->
+    <!-- DESKTOP INTERACTIVE VITRINE SCENES -->
     <section v-show="showcaseMode === 'desktop'" class="scenes">
       <article
         v-for="scene in t.scenes"
@@ -1061,6 +1426,7 @@ onUnmounted(() => {
         </header>
 
         <div class="deck-wrap">
+          <div class="scene-glow" aria-hidden="true" />
           <div
             :ref="(el) => setDeckRef(scene.id, el)"
             class="window-deck"
@@ -1072,10 +1438,10 @@ onUnmounted(() => {
               :key="slide.src"
               type="button"
               class="deck-card"
-              :class="{ 'is-back': activeIdx[scene.id] !== idx }"
+              :class="{ 'is-back': activeIdx[scene.id] !== idx, 'is-front': activeIdx[scene.id] === idx }"
               :aria-label="slide.label"
-              :title="activeIdx[scene.id] !== idx ? t.swapHint : undefined"
-              @click="handleDesktopCardClick(scene, idx)"
+              :title="activeIdx[scene.id] !== idx ? t.swapHint : t.zoomHint"
+              @click="handleDesktopCardClick(scene, idx, slide)"
             >
               <img
                 :src="withBase(slide.src)"
@@ -1084,6 +1450,14 @@ onUnmounted(() => {
                 width="1320"
                 height="814"
               />
+              <span v-if="activeIdx[scene.id] === idx" class="zoom-pill" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              </span>
             </button>
           </div>
 
@@ -1105,9 +1479,9 @@ onUnmounted(() => {
       </article>
     </section>
 
-    <!-- ANDROID & WALUNA SERVER INTERACTIVE PHONE VITRINE (AUTO-LOADS DROPPED PNGS) -->
+    <!-- ANDROID & WALUNA SERVER INTERACTIVE PHONE VITRINE -->
     <section v-show="showcaseMode === 'mobile'" class="scenes mobile-section">
-      <article class="cinema-scene">
+      <article data-scene-id="mobile-vitrine" class="cinema-scene">
         <header class="scene-head">
           <span class="scene-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
@@ -1173,16 +1547,82 @@ onUnmounted(() => {
       </article>
     </section>
 
-    <!-- ULTRA-MINIMAL CENTERED FOOTER -->
+    <!-- ULTRA-MINIMAL CENTERED FOOTER WITH ICONS & SIGNATURE -->
     <footer class="minimal-footer">
       <nav class="footer-links" aria-label="Links">
-        <a href="https://github.com/kyl8/waluna" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://github.com/kyl8/waluna-extensions" target="_blank" rel="noreferrer">{{ t.footer.extensions }}</a>
-        <a :href="withBase('/guide/getting-started.html')">{{ t.footer.wiki }}</a>
-        <a :href="release.url" target="_blank" rel="noreferrer">{{ t.footer.releases }}</a>
-        <a :href="withBase('/llms.txt')" target="_blank">llms.txt</a>
+        <a href="https://github.com/kyl8/waluna" target="_blank" rel="noreferrer">
+          <svg class="fill-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.1c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.18c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="https://github.com/kyl8/waluna-extensions" target="_blank" rel="noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+            <path d="M16.75 13.5v6.5M13.5 16.75h6.5" />
+          </svg>
+          <span>{{ t.footer.extensions }}</span>
+        </a>
+        <a :href="withBase('/guide/getting-started.html')">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          <span>{{ t.footer.wiki }}</span>
+        </a>
+        <a :href="release.url" target="_blank" rel="noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+            <circle cx="7" cy="7" r="1.2" />
+          </svg>
+          <span>{{ t.footer.releases }}</span>
+        </a>
+        <a :href="withBase('/llms.txt')" target="_blank">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <path d="M9 14l2 2 4-4" />
+          </svg>
+          <span>llms.txt</span>
+        </a>
       </nav>
+
+      <p class="footer-credit">
+        <span>{{ t.footer.madePrefix }}</span>
+        <svg class="heart-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z" />
+        </svg>
+        <span>{{ t.footer.madeBy }}</span>
+        <a href="https://github.com/kyl8" target="_blank" rel="noreferrer" class="credit-author">kyl</a>
+      </p>
     </footer>
+
+    <!-- CINEMA LIGHTBOX MODAL FOR FULL WINDOW INSPECTION -->
+    <Transition name="lb-fade">
+      <div
+        v-if="lightbox"
+        class="cinema-lightbox"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="lightbox.label"
+        @click.self="closeLightbox"
+      >
+        <div class="lightbox-inner">
+          <div class="lightbox-bar">
+            <span>{{ lightbox.label }}</span>
+            <button type="button" class="lightbox-close" :aria-label="t.closeLabel" @click="closeLightbox">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+          <img :src="withBase(lightbox.src)" :alt="lightbox.alt" />
+        </div>
+      </div>
+    </Transition>
   </main>
 </template>
 
@@ -1203,33 +1643,114 @@ onUnmounted(() => {
   overflow-x: clip;
 }
 
+/* ATMOSPHERIC MONOCHROME CINEMA BACKDROP */
+.cinema-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cinema-mesh {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 75% 48% at 50% -6%, rgba(244, 244, 245, 0.065) 0%, rgba(244, 244, 245, 0.015) 45%, transparent 72%),
+    radial-gradient(ellipse 52% 42% at 15% 42%, rgba(228, 228, 231, 0.03) 0%, transparent 70%),
+    radial-gradient(ellipse 52% 42% at 85% 68%, rgba(228, 228, 231, 0.03) 0%, transparent 70%),
+    radial-gradient(ellipse 68% 36% at 50% 106%, rgba(244, 244, 245, 0.04) 0%, transparent 72%);
+}
+
+.cinema-dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(244, 244, 245, 0.075) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 82% 72% at 50% 24%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 92%);
+  -webkit-mask-image: radial-gradient(ellipse 82% 72% at 50% 24%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 92%);
+}
+
+.cursor-aura {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 660px;
+  height: 660px;
+  margin-left: -330px;
+  margin-top: -330px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 244, 245, 0.048) 0%, rgba(244, 244, 245, 0.014) 38%, transparent 68%);
+  opacity: 0;
+  will-change: transform;
+}
+
+.cinema-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.scroll-rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 40;
+  background: linear-gradient(90deg, rgba(244, 244, 245, 0.25), rgba(244, 244, 245, 0.8));
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+/* LANGUAGE SWITCHER WITH SVG FLAGS */
 .lang-switch {
   position: fixed;
   top: 20px;
   right: 24px;
   z-index: 30;
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
+  gap: 3px;
+  padding: 4px;
   border-radius: 999px;
-  background: var(--w-surface);
+  background: rgba(17, 17, 20, 0.9);
 }
 
 .lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
   background: transparent;
   color: var(--w-ink-subtle);
   font-family: var(--w-font-display);
   font-size: 11.5px;
   font-weight: 600;
-  padding: 5px 10px;
+  padding: 5px 10px 5px 7px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.lang-flag {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 
 .lang-btn:hover {
   color: var(--w-ink);
+}
+
+.lang-btn:hover .lang-flag,
+.lang-btn.active .lang-flag {
+  opacity: 1;
 }
 
 .lang-btn.active {
@@ -1237,29 +1758,54 @@ onUnmounted(() => {
   color: var(--w-ink);
 }
 
+/* SIDE SCENE DOTS */
+.scene-rail {
+  position: fixed;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.rail-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(244, 244, 245, 0.22);
+  cursor: pointer;
+  transition: height 220ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.rail-dot:hover {
+  background: rgba(244, 244, 245, 0.65);
+  transform: scale(1.25);
+}
+
+.rail-dot.is-active {
+  height: 22px;
+  background: var(--w-ink);
+}
+
+@media (max-width: 1240px) {
+  .scene-rail {
+    display: none;
+  }
+}
+
 /* HERO */
 .hero {
   position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 1220px;
   margin: 0 auto;
   padding: clamp(64px, 10vh, 112px) 24px 0;
-}
-
-.hero-ambient {
-  position: absolute;
-  top: -120px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(820px, 90%);
-  height: 420px;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(244, 244, 245, 0.05) 0%,
-    rgba(244, 244, 245, 0.01) 48%,
-    transparent 74%
-  );
-  pointer-events: none;
 }
 
 .hero-center {
@@ -1278,6 +1824,11 @@ onUnmounted(() => {
   justify-content: center;
   text-decoration: none;
   margin-bottom: clamp(26px, 4vh, 40px);
+  transition: transform 220ms ease;
+}
+
+.brand-mark:hover {
+  transform: scale(1.03);
 }
 
 .brand-mark img {
@@ -1310,7 +1861,17 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
   gap: 10px;
+}
+
+.download-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--w-surface);
 }
 
 .cta-primary,
@@ -1319,9 +1880,9 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  height: 46px;
-  padding: 0 24px;
-  border-radius: 10px;
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 9px;
   font-family: var(--w-font-display);
   font-size: 14px;
   font-weight: 500;
@@ -1340,7 +1901,33 @@ onUnmounted(() => {
   transform: translateY(-1px);
 }
 
+.cta-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 40px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--w-ink-muted) !important;
+  text-decoration: none !important;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.cta-icon-btn:hover {
+  background: var(--w-surface-active);
+  color: var(--w-ink) !important;
+  transform: translateY(-1px);
+}
+
+.cta-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
 .cta-secondary {
+  height: 48px;
+  padding: 0 22px;
+  border-radius: 13px;
   background: var(--w-surface);
   color: var(--w-ink) !important;
 }
@@ -1361,12 +1948,17 @@ onUnmounted(() => {
   stroke-linejoin: round;
 }
 
+.fill-icon {
+  fill: currentColor !important;
+  stroke: none !important;
+}
+
 .platform-icons {
-  margin-top: 26px;
+  margin-top: 24px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 20px;
+  gap: 18px;
 }
 
 .plat {
@@ -1374,19 +1966,20 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   border: 0;
-  padding: 4px 8px;
+  padding: 5px 9px;
   border-radius: 8px;
   background: transparent;
   font-family: var(--w-font-sans);
   font-size: 13px;
   color: var(--w-ink-subtle);
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
 
 .plat:hover {
   color: var(--w-ink);
   background: var(--w-surface);
+  transform: translateY(-1px);
 }
 
 .plat svg {
@@ -1405,11 +1998,31 @@ onUnmounted(() => {
 }
 
 .hero-stage {
+  position: relative;
   margin: clamp(38px, 6vh, 66px) auto 0;
   max-width: 1080px;
+  perspective: 1400px;
+  transform-style: preserve-3d;
+  cursor: zoom-in;
+}
+
+.stage-glow,
+.scene-glow {
+  position: absolute;
+  inset: -10% -6%;
+  background: radial-gradient(
+    ellipse 64% 52% at 50% 50%,
+    rgba(244, 244, 245, 0.055) 0%,
+    rgba(244, 244, 245, 0.014) 48%,
+    transparent 74%
+  );
+  pointer-events: none;
+  z-index: 0;
 }
 
 .hero-window-img {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: auto;
@@ -1417,11 +2030,70 @@ onUnmounted(() => {
   box-shadow: var(--w-shadow-cinema);
 }
 
+.zoom-pill {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(11, 11, 14, 0.84);
+  color: var(--w-ink);
+  opacity: 0;
+  transform: translateY(4px) scale(0.95);
+  transition: opacity 180ms ease, transform 180ms ease, background-color 180ms ease;
+  pointer-events: none;
+}
+
+.zoom-pill svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hero-stage:hover .zoom-pill,
+.deck-card.is-front:hover .zoom-pill {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.scroll-cue {
+  display: grid;
+  place-items: center;
+  margin: 28px auto 0;
+  color: var(--w-ink-subtle);
+  animation: cue-float 2.4s ease-in-out infinite;
+}
+
+.scroll-cue svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes cue-float {
+  0%, 100% { transform: translateY(0); opacity: 0.45; }
+  50% { transform: translateY(5px); opacity: 0.9; }
+}
+
 /* PLATFORM MODE SWITCHER */
 .platform-bar {
+  position: relative;
+  z-index: 1;
   display: flex;
   justify-content: center;
-  margin-top: clamp(72px, 10vh, 118px);
+  margin-top: clamp(54px, 8vh, 96px);
   padding: 0 24px;
   scroll-margin-top: 28px;
 }
@@ -1473,6 +2145,8 @@ onUnmounted(() => {
 
 /* INTERACTIVE VITRINE SCENES */
 .scenes {
+  position: relative;
+  z-index: 1;
   max-width: 1120px;
   margin: clamp(56px, 8vh, 88px) auto 0;
   padding: 0 24px;
@@ -1536,6 +2210,7 @@ onUnmounted(() => {
 }
 
 .deck-wrap {
+  position: relative;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -1545,6 +2220,7 @@ onUnmounted(() => {
 
 .window-deck {
   position: relative;
+  z-index: 1;
   width: min(940px, 92%);
   aspect-ratio: 1320 / 814;
   margin: 22px auto 12px;
@@ -1569,7 +2245,7 @@ onUnmounted(() => {
   box-shadow: var(--w-shadow-cinema);
   transform-origin: center center;
   will-change: transform, opacity, filter;
-  cursor: default;
+  cursor: zoom-in;
 }
 
 .deck-card.is-back {
@@ -1590,6 +2266,8 @@ onUnmounted(() => {
 }
 
 .deck-switch {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -1728,11 +2406,17 @@ onUnmounted(() => {
   text-align: center;
 }
 
-/* ULTRA-MINIMAL FOOTER */
+/* ULTRA-MINIMAL FOOTER WITH ICONS & SIGNATURE */
 .minimal-footer {
+  position: relative;
+  z-index: 1;
   max-width: 960px;
-  margin: clamp(88px, 11vh, 136px) auto 0;
-  padding: 24px 24px 48px;
+  margin: clamp(92px, 12vh, 144px) auto 0;
+  padding: 28px 24px 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
   text-align: center;
 }
 
@@ -1740,18 +2424,152 @@ onUnmounted(() => {
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 22px;
+  gap: 8px;
   font-size: 13px;
 }
 
 .footer-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 9px;
   color: var(--w-ink-subtle);
   text-decoration: none;
-  transition: color 140ms ease;
+  transition: color 150ms ease, background-color 150ms ease, transform 150ms ease;
 }
 
 .footer-links a:hover {
   color: var(--w-ink);
+  background: var(--w-surface);
+  transform: translateY(-1px);
+}
+
+.footer-links svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.footer-credit {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--w-ink-subtle);
+}
+
+.heart-icon {
+  width: 13px;
+  height: 13px;
+  fill: #e4e4e7;
+  transition: transform 200ms ease, fill 200ms ease;
+}
+
+.footer-credit:hover .heart-icon {
+  fill: #f43f5e;
+  transform: scale(1.2);
+}
+
+.credit-author {
+  font-family: var(--w-font-display);
+  font-weight: 600;
+  color: var(--w-ink-muted);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.credit-author:hover {
+  color: var(--w-ink);
+}
+
+/* CINEMA LIGHTBOX */
+.cinema-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(5, 5, 7, 0.92);
+}
+
+.lightbox-inner {
+  width: min(1220px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--w-font-display);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--w-ink-muted);
+}
+
+.lightbox-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--w-surface);
+  color: var(--w-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.lightbox-close:hover {
+  background: var(--w-surface-active);
+}
+
+.lightbox-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.lightbox-inner img {
+  display: block;
+  width: 100%;
+  max-height: 82vh;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: var(--w-shadow-cinema);
+}
+
+.lb-fade-enter-active,
+.lb-fade-leave-active {
+  transition: opacity 220ms ease;
+}
+
+.lb-fade-enter-active .lightbox-inner,
+.lb-fade-leave-active .lightbox-inner {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lb-fade-enter-from,
+.lb-fade-leave-to {
+  opacity: 0;
+}
+
+.lb-fade-enter-from .lightbox-inner,
+.lb-fade-leave-to .lightbox-inner {
+  transform: scale(0.96);
 }
 
 @media (max-width: 720px) {
@@ -1769,7 +2587,15 @@ onUnmounted(() => {
     flex-direction: column;
   }
 
-  .cta-primary,
+  .download-cluster {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cta-primary {
+    flex: 1;
+  }
+
   .cta-secondary {
     width: 100%;
   }
@@ -1799,21 +2625,27 @@ onUnmounted(() => {
   }
 
   .platform-icons {
-    gap: 12px;
+    gap: 10px;
   }
 
   .footer-links {
-    gap: 16px;
+    gap: 4px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .scroll-cue {
+    animation: none;
+  }
+
   .cta-primary,
   .cta-secondary,
+  .cta-icon-btn,
   .lang-btn,
   .deck-tab,
   .platform-tab,
-  .plat {
+  .plat,
+  .rail-dot {
     transition: none;
   }
 }

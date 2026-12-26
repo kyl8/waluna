@@ -498,22 +498,24 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 
-				<div v-if="running" class="pg-running" role="status">
-					Executando {{ activeOperation.method }} {{ activeOperation.path }}
-				</div>
-				<div v-else-if="hasRun" class="pg-response-code">
-					<div
-						v-for="(line, index) in responseLines"
-						:key="index"
-						class="pg-code-line"
-					>
-						<span class="pg-line-number" aria-hidden="true">{{ index + 1 }}</span>
-						<span class="pg-line-text" v-html="line" />
+				<Transition name="w-panel" mode="out-in">
+					<div v-if="running" key="running" class="pg-running" role="status">
+						Executando {{ activeOperation.method }} {{ activeOperation.path }}...
 					</div>
-				</div>
-				<div v-else class="pg-running">
-					Clique em Executar para ver a resposta.
-				</div>
+					<div v-else-if="hasRun" :key="activeOperation.id" class="pg-response-code">
+						<div
+							v-for="(line, index) in responseLines"
+							:key="index"
+							class="pg-code-line"
+						>
+							<span class="pg-line-number" aria-hidden="true">{{ index + 1 }}</span>
+							<span class="pg-line-text" v-html="line" />
+						</div>
+					</div>
+					<div v-else key="idle" class="pg-running">
+						Clique em Executar para ver a resposta.
+					</div>
+				</Transition>
 			</div>
 		</div>
 	</div>

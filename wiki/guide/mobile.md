@@ -10,7 +10,7 @@ No Android, você pode usar o Waluna de duas formas.
 ## 1. Conectado ao PC (LAN)
 
 1. No **Waluna Desktop**, ative **Acesso na Rede Local (LAN)** nas configurações.
-2. Abra o **Waluna** no celular no mesmo Wi-Fi — o PC aparece automaticamente.
+2. Abra o **Waluna** no celular no mesmo Wi-Fi e o PC aparece automaticamente.
 
 ## 2. Standalone no celular (Waluna Server)
 
@@ -18,7 +18,7 @@ Para assistir sem o PC ligado:
 
 1. Instale o APK **Waluna Server** no celular.
 2. Abra o app e toque em **Iniciar Servidor**.
-3. Abra o **Waluna** — ele conecta em `Este celular` automaticamente.
+3. Abra o **Waluna** e ele conecta em `Este celular` automaticamente.
 
 ## Troca automática por latência
 

@@ -1,11 +1,11 @@
 ---
-title: Sources JS — Guia e Referência waluna.*
+title: "Sources JS: Guia e Referência waluna.*"
 description: Referência completa para criar Sources QuickJS no Waluna com todos os contratos, manifesto e APIs waluna.* reais.
 ---
 
-# Sources JS (`waluna.*`) — Guia e Referência Completa
+# Sources JS (`waluna.*`): Guia e Referência Completa
 
-As Sources do Waluna executam em uma sandbox **QuickJS** embutida diretamente no core Rust — leve, determinística e compatível com Desktop e Mobile (**Waluna Server**).
+As Sources do Waluna executam em uma sandbox **QuickJS** embutida diretamente no core Rust, leve, determinística e compatível com Desktop e Mobile (**Waluna Server**).
 
 Não existe Node.js (`require`, `fs`, `process`, `Buffer`) nem DOM (`window`, `document`). Em troca, o runtime injeta o SDK nativo `waluna.*` (implementado em Rust), além de `fetch`, `URL`, `btoa`, `atob`, `console` e o contexto `ctx`.
 
@@ -15,8 +15,8 @@ Não existe Node.js (`require`, `fs`, `process`, `Buffer`) nem DOM (`window`, `d
 | --- | --- |
 | Memória QuickJS | `64 MiB` |
 | Stack JS | `1 MiB` |
-| Timeout total por chamada | `20.000 ms` (configurável em `timeoutMs`: `500`–`90.000 ms`) |
-| Timeout por requisição HTTP | `10.000 ms` (configurável por chamada: `500`–`45.000 ms`) |
+| Timeout total por chamada | `20.000 ms` (configurável em `timeoutMs`: `500` a `90.000 ms`) |
+| Timeout por requisição HTTP | `10.000 ms` (configurável por chamada: `500` a `45.000 ms`) |
 | Tamanho máximo de resposta HTTP | `16 MiB` (até 10 redirects) |
 
 ---
@@ -193,13 +193,13 @@ Parser HTML5 completo baseado em `scraper` (suporta documentos completos e fragm
 
 - **Assinatura:** `waluna.html.parse(rawHtml: string): HtmlDocument`
 - **Métodos do documento / nó:**
-  - `.select(css: string): HtmlNode[]` — retorna todos os nós que combinam com o seletor CSS.
-  - `.first(css: string): HtmlNode | null` — retorna o primeiro nó encontrado ou `null`.
-  - `.text(): string` — texto concatenado do nó e seus filhos.
-  - `.html(): string` — HTML interno (`innerHtml`).
-  - `.outerHtml(): string` — HTML completo incluindo a própria tag (disponível em nós).
-  - `.attr(name: string): string | null` — valor do atributo ou `null`.
-  - `.tag: string` — nome da tag em minúsculas (disponível em nós).
+  - `.select(css: string): HtmlNode[]`: retorna todos os nós que combinam com o seletor CSS.
+  - `.first(css: string): HtmlNode | null`: retorna o primeiro nó encontrado ou `null`.
+  - `.text(): string`: texto concatenado do nó e seus filhos.
+  - `.html(): string`: HTML interno (`innerHtml`).
+  - `.outerHtml(): string`: HTML completo incluindo a própria tag (disponível em nós).
+  - `.attr(name: string): string | null`: valor do atributo ou `null`.
+  - `.tag: string`: nome da tag em minúsculas (disponível em nós).
 
 ```js
 const doc = waluna.html.parse(`

@@ -5,7 +5,7 @@ import type { ApiEntry } from "../data/api-types";
 import { highlightCode, highlightCodeLines } from "./highlight";
 
 type RuntimeFilter = "all" | ApiEntry["runtime"];
-type CopyTarget = "example" | "signature";
+type CopyTarget = "example" | "signature" | "link";
 
 function normalize(value: string) {
 	return value
@@ -47,10 +47,6 @@ const SEARCH_INDEX = apiEntries.map((entry) => ({
 	),
 }));
 
-const MODULES = Array.from(new Set(apiEntries.map((entry) => entry.module)));
-const CATEGORIES = Array.from(
-	new Set(apiEntries.map((entry) => entry.category)),
-);
 const RUNTIME_COUNTS = {
 	all: apiEntries.length,
 	lua: apiEntries.filter((entry) => entry.runtime === "lua").length,
@@ -63,10 +59,42 @@ const moduleFilter = ref("all");
 const categoryFilter = ref("all");
 const selectedSlug = ref(apiEntries[0]?.slug ?? "");
 const copied = ref<{ slug: string; target: CopyTarget } | null>(null);
+const pinnedLines = ref<Set<number>>(new Set());
 const detailRef = ref<HTMLElement | null>(null);
+const searchInputRef = ref<HTMLInputElement | null>(null);
 let copyTimer: number | undefined;
 
 const normalizedQuery = computed(() => normalize(query.value.trim()));
+
+// Runtime-scoped options so Module & Category dropdowns stay connected to active runtime
+const runtimeScopedEntries = computed(() =>
+	runtimeFilter.value === "all"
+		? apiEntries
+		: apiEntries.filter((e) => e.runtime === runtimeFilter.value),
+);
+
+const availableModules = computed(() =>
+	Array.from(new Set(runtimeScopedEntries.value.map((e) => e.module))),
+);
+
+const availableCategories = computed(() =>
+	Array.from(new Set(runtimeScopedEntries.value.map((e) => e.category))),
+);
+
+watch(runtimeFilter, () => {
+	if (
+		moduleFilter.value !== "all" &&
+		!availableModules.value.includes(moduleFilter.value)
+	) {
+		moduleFilter.value = "all";
+	}
+	if (
+		categoryFilter.value !== "all" &&
+		!availableCategories.value.includes(categoryFilter.value)
+	) {
+		categoryFilter.value = "all";
+	}
+});
 
 const filteredEntries = computed(() => {
 	const tokens = normalizedQuery.value
@@ -127,7 +155,7 @@ const hasActiveFilters = computed(
 const resultLabel = computed(() => {
 	const total = apiEntries.length;
 	const shown = filteredEntries.value.length;
-	return shown === total ? `${total} APIs` : `${shown} de ${total} APIs`;
+	return shown === total ? `${total} APIs` : `${shown} de ${total}`;
 });
 
 const exampleLines = computed(() => {
@@ -149,7 +177,7 @@ const signatureHtml = computed(() => {
 });
 
 const exampleLanguage = computed(() =>
-	activeEntry.value?.runtime === "lua" ? "Lua" : "JavaScript",
+	activeEntry.value?.runtime === "lua" ? "Lua 5.4" : "JavaScript",
 );
 
 watch(filteredEntries, (entries) => {
@@ -162,6 +190,7 @@ watch(filteredEntries, (entries) => {
 
 watch(selectedSlug, () => {
 	copied.value = null;
+	pinnedLines.value = new Set();
 });
 
 function updateLocationHash(slug: string | null) {
@@ -176,10 +205,10 @@ function selectEntry(slug: string, scrollOnMobile = false) {
 	if (
 		scrollOnMobile &&
 		typeof window !== "undefined" &&
-		window.matchMedia("(max-width: 1180px)").matches
+		window.matchMedia("(max-width: 1080px)").matches
 	) {
 		nextTick(() => {
-			detailRef.value?.scrollIntoView({ behavior: "auto", block: "start" });
+			detailRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
 		});
 	}
 }
@@ -193,6 +222,14 @@ function clearFilters() {
 	runtimeFilter.value = "all";
 	moduleFilter.value = "all";
 	categoryFilter.value = "all";
+	searchInputRef.value?.focus();
+}
+
+function togglePinLine(index: number) {
+	const next = new Set(pinnedLines.value);
+	if (next.has(index)) next.delete(index);
+	else next.add(index);
+	pinnedLines.value = next;
 }
 
 function isCopied(slug: string, target: CopyTarget) {
@@ -219,6 +256,44 @@ async function copyText(value: string, slug: string, target: CopyTarget) {
 	}, 1800);
 }
 
+function copyDeepLink(slug: string) {
+	selectEntry(slug);
+	if (typeof window !== "undefined") {
+		const url = `${window.location.origin}${window.location.pathname}#${slug}`;
+		void copyText(url, slug, "link");
+	}
+}
+
+function onGlobalKeydown(ev: KeyboardEvent) {
+	const tag = (ev.target as HTMLElement | null)?.tagName;
+	const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+	if (ev.key === "/" && !inInput && !ev.ctrlKey && !ev.metaKey) {
+		ev.preventDefault();
+		searchInputRef.value?.focus();
+		return;
+	}
+	if (ev.key === "Escape" && document.activeElement === searchInputRef.value) {
+		if (query.value) {
+			query.value = "";
+		} else {
+			searchInputRef.value?.blur();
+		}
+		return;
+	}
+	if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && !inInput) {
+		const list = filteredEntries.value;
+		if (!list.length) return;
+		const idx = list.findIndex((e) => e.slug === activeEntry.value?.slug);
+		const delta = ev.key === "ArrowDown" ? 1 : -1;
+		const nextIdx = (idx + delta + list.length) % list.length;
+		if (nextIdx !== idx) {
+			ev.preventDefault();
+			selectEntry(list[nextIdx].slug);
+		}
+	}
+}
+
 function syncFromHash() {
 	if (typeof window === "undefined") return;
 	const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
@@ -234,106 +309,137 @@ function syncFromHash() {
 onMounted(() => {
 	syncFromHash();
 	window.addEventListener("hashchange", syncFromHash);
+	window.addEventListener("keydown", onGlobalKeydown);
 });
 
 onBeforeUnmount(() => {
 	window.removeEventListener("hashchange", syncFromHash);
+	window.removeEventListener("keydown", onGlobalKeydown);
 	window.clearTimeout(copyTimer);
 });
 </script>
 
 <template>
 	<div class="ar-shell">
-		<div class="ar-toolbar">
-			<label class="ar-search">
-				<svg viewBox="0 0 20 20" aria-hidden="true">
-					<circle cx="8.5" cy="8.5" r="5.5" />
-					<path d="m13 13 4 4" />
-				</svg>
-				<span class="ar-sr-only">Buscar na referência de APIs</span>
-				<input
-					v-model="query"
-					type="search"
-					placeholder="Buscar por nome, módulo, permissão ou comportamento"
-					autocomplete="off"
-					spellcheck="false"
-				/>
-			</label>
-
-			<div
-				class="ar-runtimes"
-				role="group"
-				aria-label="Filtrar por runtime"
-			>
-				<button
-					type="button"
-					class="ar-runtime-btn"
-					:class="{ 'is-active': runtimeFilter === 'all' }"
-					:aria-pressed="runtimeFilter === 'all'"
-					@click="setRuntime('all')"
-				>
-					Todos
-					<span>{{ RUNTIME_COUNTS.all }}</span>
-				</button>
-				<button
-					type="button"
-					class="ar-runtime-btn"
-					:class="{ 'is-active': runtimeFilter === 'lua' }"
-					:aria-pressed="runtimeFilter === 'lua'"
-					@click="setRuntime('lua')"
-				>
-					Lua 5.4
-					<span>{{ RUNTIME_COUNTS.lua }}</span>
-				</button>
-				<button
-					type="button"
-					class="ar-runtime-btn"
-					:class="{ 'is-active': runtimeFilter === 'quickjs' }"
-					:aria-pressed="runtimeFilter === 'quickjs'"
-					@click="setRuntime('quickjs')"
-				>
-					QuickJS
-					<span>{{ RUNTIME_COUNTS.quickjs }}</span>
-				</button>
+		<!-- CONNECTED COMMAND HEADER -->
+		<div class="ar-header">
+			<div class="ar-search-row">
+				<label class="ar-search">
+					<svg class="ar-search-icon" viewBox="0 0 20 20" aria-hidden="true">
+						<circle cx="8.5" cy="8.5" r="5.5" />
+						<path d="m13 13 4 4" />
+					</svg>
+					<span class="ar-sr-only">Buscar na referência de APIs</span>
+					<input
+						ref="searchInputRef"
+						v-model="query"
+						type="search"
+						placeholder="Buscar por método, módulo, permissão ou comportamento..."
+						autocomplete="off"
+						spellcheck="false"
+					/>
+					<div class="ar-search-right">
+						<button
+							v-if="query"
+							type="button"
+							class="ar-search-clear"
+							aria-label="Limpar busca"
+							@click="query = ''"
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" />
+							</svg>
+						</button>
+						<kbd v-else class="ar-kbd" title="Pressione / para buscar">/</kbd>
+						<span class="ar-count-pill">{{ resultLabel }}</span>
+					</div>
+				</label>
 			</div>
 
-			<label class="ar-select">
-				<span>Módulo</span>
-				<select v-model="moduleFilter">
-					<option value="all">Todos os módulos</option>
-					<option v-for="module in MODULES" :key="module" :value="module">
-						{{ module }}
-					</option>
-				</select>
-			</label>
-
-			<label class="ar-select">
-				<span>Categoria</span>
-				<select v-model="categoryFilter">
-					<option value="all">Todas as categorias</option>
-					<option
-						v-for="category in CATEGORIES"
-						:key="category"
-						:value="category"
+			<div class="ar-controls-row">
+				<div
+					class="ar-runtimes"
+					role="group"
+					aria-label="Filtrar por runtime"
+				>
+					<button
+						type="button"
+						class="ar-runtime-btn"
+						:class="{ 'is-active': runtimeFilter === 'all' }"
+						:aria-pressed="runtimeFilter === 'all'"
+						@click="setRuntime('all')"
 					>
-						{{ category }}
-					</option>
-				</select>
-			</label>
+						<span>Todos</span>
+						<em>{{ RUNTIME_COUNTS.all }}</em>
+					</button>
+					<button
+						type="button"
+						class="ar-runtime-btn"
+						:class="{ 'is-active': runtimeFilter === 'lua' }"
+						:aria-pressed="runtimeFilter === 'lua'"
+						@click="setRuntime('lua')"
+					>
+						<span class="ar-rt-dot is-lua" aria-hidden="true" />
+						<span>Lua 5.4</span>
+						<em>{{ RUNTIME_COUNTS.lua }}</em>
+					</button>
+					<button
+						type="button"
+						class="ar-runtime-btn"
+						:class="{ 'is-active': runtimeFilter === 'quickjs' }"
+						:aria-pressed="runtimeFilter === 'quickjs'"
+						@click="setRuntime('quickjs')"
+					>
+						<span class="ar-rt-dot is-js" aria-hidden="true" />
+						<span>QuickJS</span>
+						<em>{{ RUNTIME_COUNTS.quickjs }}</em>
+					</button>
+				</div>
+
+				<div class="ar-filters">
+					<div class="ar-select-box">
+						<span class="ar-select-prefix">Módulo</span>
+						<select v-model="moduleFilter" aria-label="Filtrar por módulo">
+							<option value="all">Todos</option>
+							<option v-for="mod in availableModules" :key="mod" :value="mod">
+								{{ mod }}
+							</option>
+						</select>
+						<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
+							<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+						</svg>
+					</div>
+
+					<div class="ar-select-box">
+						<span class="ar-select-prefix">Categoria</span>
+						<select v-model="categoryFilter" aria-label="Filtrar por categoria">
+							<option value="all">Todas</option>
+							<option
+								v-for="cat in availableCategories"
+								:key="cat"
+								:value="cat"
+							>
+								{{ cat }}
+							</option>
+						</select>
+						<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
+							<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+						</svg>
+					</div>
+
+					<button
+						v-if="hasActiveFilters"
+						type="button"
+						class="ar-clear"
+						@click="clearFilters"
+					>
+						Limpar
+					</button>
+				</div>
+			</div>
 		</div>
 
-		<div class="ar-meta">
-			<span>{{ resultLabel }}</span>
-			<button
-				v-if="hasActiveFilters"
-				type="button"
-				class="ar-clear"
-				@click="clearFilters"
-			>
-				Limpar filtros
-			</button>
-		</div>
-
+		<!-- CONNECTED WORKSPACE: SIDEBAR + ANIMATED DETAIL PANE -->
 		<div class="ar-layout">
 			<aside class="ar-sidebar" aria-label="Índice de APIs">
 				<div v-if="groupedEntries.length" class="ar-list">
@@ -367,205 +473,230 @@ onBeforeUnmount(() => {
 				</div>
 			</aside>
 
-			<section
-				v-if="activeEntry"
-				ref="detailRef"
-				class="ar-detail"
-				aria-live="polite"
-			>
-				<header class="ar-detail-head">
-					<div class="ar-badges">
-						<span
-							class="ar-badge ar-badge-runtime"
-							:data-runtime="activeEntry.runtime"
-						>
-							{{ apiRuntimeLabels[activeEntry.runtime] }}
-						</span>
-						<span class="ar-badge">{{ activeEntry.kind }}</span>
-						<span class="ar-category">{{ activeEntry.category }}</span>
-					</div>
-
-					<h2>{{ activeEntry.title }}</h2>
-
-					<div class="ar-name-row">
-						<code class="ar-name">{{ activeEntry.name }}</code>
-						<a
-							class="ar-anchor"
-							:href="`#${activeEntry.slug}`"
-							:title="`Link direto para ${activeEntry.name}`"
-							@click.prevent="selectEntry(activeEntry.slug)"
-						>
-							#{{ activeEntry.slug }}
-						</a>
-					</div>
-
-					<p v-if="activeEntry.aliases?.length" class="ar-aliases">
-						Aliases:
-						<code
-							v-for="alias in activeEntry.aliases"
-							:key="alias"
-							class="ar-alias"
-						>
-							{{ alias }}
-						</code>
-					</p>
-
-					<p class="ar-summary">{{ activeEntry.summary }}</p>
-
-					<div class="ar-permission">
-						<span>Permissão</span>
-						<code>{{ activeEntry.permission }}</code>
-					</div>
-
-					<div class="ar-signature">
-						<div class="ar-signature-bar">
-							<span>Assinatura</span>
-							<button
-								type="button"
-								class="ar-copy"
-								@click="
-									copyText(activeEntry.signature, activeEntry.slug, 'signature')
-								"
-							>
-								{{
-									isCopied(activeEntry.slug, "signature")
-										? "Copiado"
-										: "Copiar"
-								}}
-							</button>
-						</div>
-						<pre><code v-html="signatureHtml" /></pre>
-					</div>
-				</header>
-
-				<div class="ar-section">
-					<h3>Comportamento</h3>
-					<p>{{ activeEntry.behavior }}</p>
-				</div>
-
-				<div class="ar-section">
-					<h3>Parâmetros</h3>
-					<div v-if="activeEntry.params.length" class="ar-table-wrap">
-						<table class="ar-table">
-							<thead>
-								<tr>
-									<th>Parâmetro</th>
-									<th>Tipo</th>
-									<th>Obrigatório</th>
-									<th>Descrição</th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr v-for="field in activeEntry.params" :key="field.name">
-									<td>
-										<code>{{ field.name }}</code>
-									</td>
-									<td>
-										<code class="ar-type">{{ field.type }}</code>
-									</td>
-									<td>
-										<span
-											class="ar-required"
-											:class="{ 'is-required': field.required }"
-										>
-											{{ field.required ? "Sim" : "Não" }}
-										</span>
-									</td>
-									<td>{{ field.description }}</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
-					<p v-else class="ar-muted">Esta API não recebe parâmetros.</p>
-				</div>
-
-				<div class="ar-section">
-					<h3>Retorno</h3>
-					<div v-if="activeEntry.returns.length" class="ar-table-wrap">
-						<table class="ar-table">
-							<thead>
-								<tr>
-									<th>Nome</th>
-									<th>Tipo</th>
-									<th>Descrição</th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr v-for="field in activeEntry.returns" :key="field.name">
-									<td>
-										<code>{{ field.name }}</code>
-									</td>
-									<td>
-										<code class="ar-type">{{ field.type }}</code>
-									</td>
-									<td>{{ field.description }}</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
-					<p v-else class="ar-muted">Sem retorno documentado.</p>
-				</div>
-
-				<div class="ar-section">
-					<div class="ar-section-head">
-						<h3>Exemplo</h3>
-						<div class="ar-example-actions">
-							<span class="ar-lang">{{ exampleLanguage }}</span>
-							<button
-								type="button"
-								class="ar-copy"
-								@click="copyText(activeEntry.example, activeEntry.slug, 'example')"
-							>
-								{{
-									isCopied(activeEntry.slug, "example")
-										? "Copiado"
-										: "Copiar exemplo"
-								}}
-							</button>
-						</div>
-					</div>
-					<div
-						class="ar-code"
-						role="region"
-						:aria-label="`Exemplo de ${activeEntry.name}`"
+			<div ref="detailRef" class="ar-detail-slot">
+				<Transition name="w-panel" mode="out-in">
+					<section
+						v-if="activeEntry"
+						:key="activeEntry.slug"
+						class="ar-detail"
+						aria-live="polite"
 					>
-						<div
-							v-for="(line, index) in exampleLines"
-							:key="index"
-							class="ar-code-line"
-						>
-							<span class="ar-line-number" aria-hidden="true">
-								{{ index + 1 }}
-							</span>
-							<span class="ar-line-text" v-html="line" />
+						<header class="ar-detail-head">
+							<div class="ar-badges">
+								<span
+									class="ar-badge ar-badge-runtime"
+									:data-runtime="activeEntry.runtime"
+								>
+									{{ apiRuntimeLabels[activeEntry.runtime] }}
+								</span>
+								<span class="ar-badge">{{ activeEntry.kind }}</span>
+								<span class="ar-category">{{ activeEntry.category }}</span>
+							</div>
+
+							<h2>{{ activeEntry.title }}</h2>
+
+							<div class="ar-name-row">
+								<code class="ar-name">{{ activeEntry.name }}</code>
+								<button
+									type="button"
+									class="ar-anchor"
+									:title="`Copiar link direto para ${activeEntry.name}`"
+									@click="copyDeepLink(activeEntry.slug)"
+								>
+									{{
+										isCopied(activeEntry.slug, "link")
+											? "Link copiado"
+											: `#${activeEntry.slug}`
+									}}
+								</button>
+							</div>
+
+							<p v-if="activeEntry.aliases?.length" class="ar-aliases">
+								Aliases:
+								<code
+									v-for="alias in activeEntry.aliases"
+									:key="alias"
+									class="ar-alias"
+								>
+									{{ alias }}
+								</code>
+							</p>
+
+							<p class="ar-summary">{{ activeEntry.summary }}</p>
+
+							<div class="ar-permission">
+								<span>Permissão</span>
+								<code>{{ activeEntry.permission }}</code>
+							</div>
+
+							<div class="ar-signature">
+								<div class="ar-signature-bar">
+									<span>Assinatura</span>
+									<button
+										type="button"
+										class="ar-copy"
+										:class="{ 'is-copied': isCopied(activeEntry.slug, 'signature') }"
+										@click="
+											copyText(activeEntry.signature, activeEntry.slug, 'signature')
+										"
+									>
+										{{
+											isCopied(activeEntry.slug, "signature")
+												? "Copiado"
+												: "Copiar"
+										}}
+									</button>
+								</div>
+								<pre><code v-html="signatureHtml" /></pre>
+							</div>
+						</header>
+
+						<div class="ar-section">
+							<h3>Comportamento</h3>
+							<p>{{ activeEntry.behavior }}</p>
 						</div>
+
+						<div class="ar-section">
+							<h3>Parâmetros</h3>
+							<div v-if="activeEntry.params.length" class="ar-table-wrap">
+								<table class="ar-table">
+									<thead>
+										<tr>
+											<th>Parâmetro</th>
+											<th>Tipo</th>
+											<th>Obrigatório</th>
+											<th>Descrição</th>
+										</tr>
+									</thead>
+									<tbody>
+										<tr v-for="field in activeEntry.params" :key="field.name">
+											<td>
+												<code>{{ field.name }}</code>
+											</td>
+											<td>
+												<code class="ar-type">{{ field.type }}</code>
+											</td>
+											<td>
+												<span
+													class="ar-required"
+													:class="{ 'is-required': field.required }"
+												>
+													{{ field.required ? "Sim" : "Não" }}
+												</span>
+											</td>
+											<td>{{ field.description }}</td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+							<p v-else class="ar-muted">Esta API não recebe parâmetros.</p>
+						</div>
+
+						<div class="ar-section">
+							<h3>Retorno</h3>
+							<div v-if="activeEntry.returns.length" class="ar-table-wrap">
+								<table class="ar-table">
+									<thead>
+										<tr>
+											<th>Nome</th>
+											<th>Tipo</th>
+											<th>Descrição</th>
+										</tr>
+									</thead>
+									<tbody>
+										<tr v-for="field in activeEntry.returns" :key="field.name">
+											<td>
+												<code>{{ field.name }}</code>
+											</td>
+											<td>
+												<code class="ar-type">{{ field.type }}</code>
+											</td>
+											<td>{{ field.description }}</td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+							<p v-else class="ar-muted">Sem retorno documentado.</p>
+						</div>
+
+						<div class="ar-section">
+							<div class="ar-code-card">
+								<div class="ar-code-bar">
+									<div class="ar-code-meta">
+										<span
+											class="ar-rt-dot"
+											:class="activeEntry.runtime === 'lua' ? 'is-lua' : 'is-js'"
+											aria-hidden="true"
+										/>
+										<span>Exemplo</span>
+										<em>{{ exampleLanguage }}</em>
+										<em>{{ exampleLines.length }} linhas</em>
+									</div>
+									<button
+										type="button"
+										class="ar-copy"
+										:class="{ 'is-copied': isCopied(activeEntry.slug, 'example') }"
+										@click="copyText(activeEntry.example, activeEntry.slug, 'example')"
+									>
+										{{
+											isCopied(activeEntry.slug, "example")
+												? "Copiado"
+												: "Copiar exemplo"
+										}}
+									</button>
+								</div>
+								<div
+									class="ar-code"
+									role="region"
+									:aria-label="`Exemplo de ${activeEntry.name}`"
+								>
+									<div
+										v-for="(line, index) in exampleLines"
+										:key="index"
+										class="ar-code-line"
+										:class="{ 'is-pinned': pinnedLines.has(index) }"
+									>
+										<button
+											type="button"
+											class="ar-line-number"
+											title="Destacar linha"
+											@click="togglePinLine(index)"
+										>
+											{{ index + 1 }}
+										</button>
+										<span class="ar-line-text" v-html="line" />
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<div class="ar-section ar-notes-grid">
+							<div class="ar-note-card">
+								<h3>Uso prático</h3>
+								<p>{{ activeEntry.usage }}</p>
+							</div>
+							<div class="ar-note-card">
+								<h3>Integração</h3>
+								<p>{{ activeEntry.integration }}</p>
+							</div>
+						</div>
+
+						<div v-if="activeEntry.notes" class="ar-section">
+							<h3>Observações</h3>
+							<p>{{ activeEntry.notes }}</p>
+						</div>
+					</section>
+
+					<div v-else key="empty" class="ar-empty-detail">
+						<h2>Nenhuma API encontrada</h2>
+						<p>
+							Tente outro termo ou remova os filtros de runtime, módulo e categoria.
+						</p>
+						<button type="button" class="ar-clear" @click="clearFilters">
+							Limpar filtros
+						</button>
 					</div>
-				</div>
-
-				<div class="ar-section">
-					<h3>Uso prático</h3>
-					<p>{{ activeEntry.usage }}</p>
-				</div>
-
-				<div class="ar-section">
-					<h3>Integração</h3>
-					<p>{{ activeEntry.integration }}</p>
-				</div>
-
-				<div v-if="activeEntry.notes" class="ar-section">
-					<h3>Observações</h3>
-					<p>{{ activeEntry.notes }}</p>
-				</div>
-			</section>
-
-			<div v-else class="ar-empty-detail">
-				<h2>Nenhuma API encontrada</h2>
-				<p>
-					Tente outro termo ou remova os filtros de runtime, módulo e categoria.
-				</p>
-				<button type="button" class="ar-clear" @click="clearFilters">
-					Limpar filtros
-				</button>
+				</Transition>
 			</div>
 		</div>
 	</div>
@@ -573,7 +704,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ar-shell {
-	margin: 22px 0 30px;
+	margin: 28px 0 40px;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
 }
 
 .ar-sr-only {
@@ -588,14 +722,13 @@ onBeforeUnmount(() => {
 	border: 0;
 }
 
-.ar-toolbar {
-	display: grid;
-	grid-template-columns: minmax(260px, 1fr) auto auto auto;
-	align-items: end;
+/* CONNECTED 2-ROW COMMAND HEADER */
+.ar-header {
+	display: flex;
+	flex-direction: column;
 	gap: 12px;
 	padding: 16px;
-	border: 0;
-	border-radius: 14px;
+	border-radius: 16px;
 	background: var(--w-surface);
 }
 
@@ -603,16 +736,26 @@ onBeforeUnmount(() => {
 	position: relative;
 	display: flex;
 	align-items: center;
+	width: 100%;
+	height: 46px;
+	border-radius: 11px;
+	background: #0a0a0d;
+	transition: background-color 150ms ease, box-shadow 160ms ease;
 }
 
-.ar-search svg {
+.ar-search:focus-within {
+	background: #0c0c10;
+	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
+}
+
+.ar-search-icon {
 	position: absolute;
-	left: 12px;
+	left: 14px;
 	width: 16px;
 	height: 16px;
 	fill: none;
 	stroke: #71717a;
-	stroke-width: 1.6;
+	stroke-width: 1.75;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 	pointer-events: none;
@@ -620,173 +763,260 @@ onBeforeUnmount(() => {
 
 .ar-search input {
 	width: 100%;
-	height: 38px;
-	padding: 0 12px 0 36px;
+	height: 100%;
+	padding: 0 132px 0 42px;
 	border: 0;
-	border-radius: 9px;
-	background: #0a0a0d;
-	color: #fafafa;
-	font-size: 13px;
-	transition: background-color 140ms ease, box-shadow 140ms ease;
+	background: transparent;
+	color: var(--w-ink);
+	font-size: 13.5px;
+	outline: none;
 }
 
 .ar-search input::placeholder {
 	color: #5f5f69;
 }
 
-.ar-search input:focus {
-	outline: none;
-	background: #0c0c10;
-	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
+.ar-search-right {
+	position: absolute;
+	right: 10px;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.ar-search-clear {
+	display: inline-grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: 0;
+	border-radius: 6px;
+	background: var(--w-surface-hover);
+	color: var(--w-ink-muted);
+	cursor: pointer;
+	transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ar-search-clear:hover {
+	background: var(--w-surface-active);
+	color: var(--w-ink);
+}
+
+.ar-search-clear svg {
+	width: 13px;
+	height: 13px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+}
+
+.ar-kbd {
+	display: inline-grid;
+	place-items: center;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border-radius: 6px;
+	background: var(--w-surface);
+	font-family: var(--w-font-mono);
+	font-size: 11px;
+	color: var(--w-ink-subtle);
+}
+
+.ar-count-pill {
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--w-surface);
+	font-family: var(--w-font-mono);
+	font-size: 11px;
+	color: var(--w-ink-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.ar-controls-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 }
 
 .ar-runtimes {
 	display: inline-flex;
-	gap: 2px;
+	gap: 3px;
 	padding: 3px;
-	border: 0;
-	border-radius: 9px;
+	border-radius: 10px;
 	background: #0a0a0d;
 }
 
 .ar-runtime-btn {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	height: 32px;
-	padding: 0 11px;
+	gap: 7px;
+	height: 34px;
+	padding: 0 12px;
 	border: 0;
-	border-radius: 7px;
+	border-radius: 8px;
 	background: transparent;
 	color: #8f8f9a;
 	font-family: var(--w-font-display);
-	font-size: 12px;
+	font-size: 12.5px;
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
-	transition:
-		background-color 140ms ease,
-		color 140ms ease;
+	transition: background-color 150ms ease, color 150ms ease;
 }
 
-.ar-runtime-btn span {
-	font-family: var(--vp-font-family-mono);
+.ar-runtime-btn em {
+	font-style: normal;
+	font-family: var(--w-font-mono);
 	font-size: 10.5px;
 	color: #5f5f69;
+	font-variant-numeric: tabular-nums;
 }
 
 .ar-runtime-btn:hover {
-	color: #e4e4e7;
+	color: var(--w-ink);
 }
 
 .ar-runtime-btn.is-active {
 	background: var(--w-surface-active);
-	color: #fafafa;
+	color: var(--w-ink);
 }
 
-.ar-runtime-btn.is-active span {
+.ar-runtime-btn.is-active em {
 	color: #a1a1aa;
 }
 
-.ar-select {
+.ar-rt-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 999px;
+	flex-shrink: 0;
+}
+
+.ar-rt-dot.is-lua {
+	background: #7dd3fc;
+}
+
+.ar-rt-dot.is-js {
+	background: #fbbf24;
+}
+
+.ar-filters {
 	display: flex;
-	flex-direction: column;
-	gap: 5px;
-	font-family: var(--w-font-display);
-	font-size: 11px;
-	font-weight: 500;
-	color: #71717a;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
-.ar-select select {
-	height: 38px;
-	min-width: 170px;
-	max-width: 220px;
-	padding: 0 30px 0 12px;
-	border: 0;
-	border-radius: 9px;
+.ar-select-box {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	height: 40px;
+	padding: 0 12px;
+	border-radius: 10px;
 	background: #0a0a0d;
-	color: #e4e4e7;
-	font-size: 12.5px;
-	cursor: pointer;
+	gap: 8px;
+	transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
-.ar-select select:focus {
-	outline: none;
+.ar-select-box:focus-within {
 	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
 }
 
-.ar-runtime-btn:focus-visible,
-.ar-clear:focus-visible,
-.ar-item:focus-visible,
-.ar-copy:focus-visible,
-.ar-anchor:focus-visible {
-	outline: 2px solid #a1a1aa;
-	outline-offset: 2px;
+.ar-select-prefix {
+	font-family: var(--w-font-display);
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--w-ink-subtle);
+	pointer-events: none;
+	flex-shrink: 0;
 }
 
-.ar-meta {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	min-height: 34px;
-	padding: 8px 4px 6px;
-	font-size: 12px;
-	color: #71717a;
+.ar-select-box select {
+	appearance: none;
+	-webkit-appearance: none;
+	height: 100%;
+	min-width: 116px;
+	max-width: 185px;
+	padding-right: 22px;
+	border: 0;
+	background: transparent;
+	color: var(--w-ink);
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
+	outline: none;
+}
+
+.ar-select-box select option {
+	background: #121216;
+	color: var(--w-ink);
+}
+
+.ar-chevron {
+	position: absolute;
+	right: 10px;
+	width: 14px;
+	height: 14px;
+	fill: none;
+	stroke: var(--w-ink-subtle);
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	pointer-events: none;
 }
 
 .ar-clear {
-	padding: 5px 12px;
+	height: 40px;
+	padding: 0 14px;
 	border: 0;
-	border-radius: 7px;
+	border-radius: 10px;
 	background: var(--w-surface-hover);
-	color: #e4e4e7;
+	color: var(--w-ink);
 	font-family: var(--w-font-display);
-	font-size: 11.5px;
+	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
-	transition: background-color 140ms ease;
+	transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .ar-clear:hover {
 	background: var(--w-surface-active);
+	transform: translateY(-1px);
 }
 
+/* CONNECTED 2-COLUMN WORKSPACE WITH GENEROUS BREATHING ROOM */
 .ar-layout {
 	display: grid;
-	grid-template-columns: 330px minmax(0, 1fr);
-	gap: 16px;
+	grid-template-columns: 320px minmax(0, 1fr);
+	gap: 22px;
 	align-items: start;
 }
 
 .ar-sidebar {
 	position: sticky;
-	top: 120px;
+	top: 84px;
 	display: flex;
 	flex-direction: column;
-	max-height: calc(100vh - 144px);
-	border: 0;
-	border-radius: 14px;
-	background: #101014;
+	max-height: calc(100vh - 112px);
+	border-radius: 16px;
+	background: #0e0e12;
 	overflow: hidden;
-}
-
-@media (min-width: 1280px) {
-	.ar-sidebar {
-		top: 84px;
-		max-height: calc(100vh - 108px);
-	}
 }
 
 .ar-list {
 	overflow-y: auto;
-	padding: 8px;
+	padding: 12px;
 }
 
 .ar-group + .ar-group {
-	margin-top: 10px;
+	margin-top: 14px;
 	padding-top: 10px;
-	border-top: 0;
 }
 
 .ar-group-head {
@@ -794,14 +1024,14 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 6px 8px 7px;
+	padding: 6px 10px 8px;
 }
 
 .ar-group-module {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--vp-font-family-mono);
+	font-family: var(--w-font-mono);
 	font-size: 11.5px;
 	font-weight: 600;
 	color: #a1a1aa;
@@ -809,10 +1039,9 @@ onBeforeUnmount(() => {
 
 .ar-group-runtime {
 	flex: 0 0 auto;
-	font-size: 9.5px;
+	font-family: var(--w-font-display);
+	font-size: 10px;
 	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
 	color: #71717a;
 }
 
@@ -827,38 +1056,42 @@ onBeforeUnmount(() => {
 .ar-item {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 3px;
 	width: 100%;
-	padding: 8px 10px;
+	padding: 9px 12px;
 	border: 0;
-	border-radius: 8px;
+	border-radius: 10px;
 	background: transparent;
 	text-align: left;
 	cursor: pointer;
-	transition:
-		background-color 130ms ease,
-		color 130ms ease;
+	transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.ar-item + .ar-item {
+	margin-top: 2px;
 }
 
 .ar-item:hover {
-	background: rgba(255, 255, 255, 0.045);
+	background: rgba(255, 255, 255, 0.04);
+	transform: translateX(2px);
 }
 
 .ar-item.is-active {
-	background: rgba(255, 255, 255, 0.09);
+	background: var(--w-surface-active);
 }
 
 .ar-item-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--vp-font-family-mono);
+	font-family: var(--w-font-mono);
 	font-size: 12px;
 	color: #d4d4d8;
 }
 
 .ar-item.is-active .ar-item-name {
-	color: #fafafa;
+	color: var(--w-ink);
+	font-weight: 500;
 }
 
 .ar-item-title {
@@ -870,55 +1103,57 @@ onBeforeUnmount(() => {
 }
 
 .ar-empty-list {
-	padding: 24px 16px;
+	padding: 32px 18px;
 	text-align: center;
-	font-size: 12.5px;
+	font-size: 13px;
 	color: #71717a;
+}
+
+/* DETAIL PANE */
+.ar-detail-slot {
+	min-width: 0;
+	scroll-margin-top: 96px;
 }
 
 .ar-detail {
 	min-width: 0;
-	scroll-margin-top: 124px;
-	border: 0;
-	border-radius: 14px;
-	background: #101014;
+	border-radius: 16px;
+	background: var(--w-surface);
 	overflow: hidden;
 }
 
 .ar-detail-head {
-	padding: 24px 26px 24px;
-	border-bottom: 0;
+	padding: 28px 32px 26px;
 }
 
 .ar-badges {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 7px;
-	margin-bottom: 12px;
+	gap: 8px;
+	margin-bottom: 14px;
 }
 
 .ar-badge {
 	display: inline-flex;
 	align-items: center;
-	height: 23px;
-	padding: 0 9px;
-	border: 0;
-	border-radius: 6px;
+	height: 24px;
+	padding: 0 10px;
+	border-radius: 7px;
 	background: var(--w-surface-hover);
 	font-family: var(--w-font-display);
-	font-size: 10.5px;
+	font-size: 11px;
 	font-weight: 600;
 	color: #a1a1aa;
 }
 
 .ar-badge-runtime[data-runtime="lua"] {
-	background: rgba(56, 189, 248, 0.11);
+	background: rgba(56, 189, 248, 0.12);
 	color: #7dd3fc;
 }
 
 .ar-badge-runtime[data-runtime="quickjs"] {
-	background: rgba(251, 191, 36, 0.11);
+	background: rgba(251, 191, 36, 0.12);
 	color: #fbbf24;
 }
 
@@ -932,11 +1167,11 @@ onBeforeUnmount(() => {
 	padding: 0;
 	border: 0;
 	font-family: var(--w-font-display);
-	font-size: 22px;
+	font-size: 24px;
 	font-weight: 600;
 	line-height: 1.25;
 	letter-spacing: -0.025em;
-	color: #fafafa;
+	color: var(--w-ink);
 }
 
 .ar-name-row {
@@ -944,72 +1179,81 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px 12px;
-	margin-top: 8px;
+	margin-top: 10px;
 }
 
 .ar-name {
-	padding: 2px 7px;
-	border-radius: 5px;
-	background: #18181b;
-	font-family: var(--vp-font-family-mono);
+	padding: 3px 9px;
+	border-radius: 7px;
+	background: #18181f;
+	font-family: var(--w-font-mono);
 	font-size: 12.5px;
-	color: #e4e4e7;
+	color: var(--w-ink);
 }
 
 .ar-anchor {
-	font-family: var(--vp-font-family-mono);
-	font-size: 11px;
-	color: #52525b;
-	text-decoration: none;
-	transition: color 130ms ease;
+	border: 0;
+	padding: 2px 6px;
+	border-radius: 6px;
+	background: transparent;
+	font-family: var(--w-font-mono);
+	font-size: 11.5px;
+	color: #63636e;
+	cursor: pointer;
+	transition: color 140ms ease, background-color 140ms ease;
 }
 
 .ar-anchor:hover {
-	color: #a1a1aa;
+	color: var(--w-ink);
+	background: var(--w-surface-hover);
 }
 
 .ar-aliases {
-	margin: 10px 0 0;
+	margin: 12px 0 0;
 	font-size: 12px;
 	color: #8a8a94;
 }
 
 .ar-alias {
-	margin-left: 4px;
-	padding: 1px 6px;
-	border-radius: 4px;
-	background: #18181b;
-	font-family: var(--vp-font-family-mono);
+	margin-left: 5px;
+	padding: 2px 7px;
+	border-radius: 5px;
+	background: #18181f;
+	font-family: var(--w-font-mono);
 	font-size: 11px;
 	color: #c4c4cc;
 }
 
 .ar-summary {
-	margin: 12px 0 0;
-	font-size: 14px;
-	line-height: 1.6;
+	margin: 14px 0 0;
+	font-size: 14.5px;
+	line-height: 1.65;
 	color: #d4d4d8;
 }
 
 .ar-permission {
-	display: flex;
+	display: inline-flex;
 	flex-wrap: wrap;
-	align-items: baseline;
+	align-items: center;
 	gap: 8px;
-	margin-top: 14px;
+	margin-top: 16px;
+	padding: 6px 12px;
+	border-radius: 9px;
+	background: #0b0b0e;
 	font-size: 12px;
 	color: #8a8a94;
 }
 
 .ar-permission code {
-	font-family: var(--vp-font-family-mono);
+	background: transparent !important;
+	padding: 0 !important;
+	font-family: var(--w-font-mono);
 	font-size: 12px;
 	color: #fbbf24;
 }
 
 .ar-signature {
-	margin-top: 16px;
-	border: 0;
+	margin-top: 18px;
 	border-radius: 12px;
 	background: #0b0b0e;
 	overflow: hidden;
@@ -1021,21 +1265,20 @@ onBeforeUnmount(() => {
 	justify-content: space-between;
 	gap: 12px;
 	padding: 9px 14px;
-	border-bottom: 0;
-	background: #0e0e12;
+	background: #14141a;
 	font-family: var(--w-font-display);
-	font-size: 11px;
+	font-size: 11.5px;
 	font-weight: 500;
-	color: #71717a;
+	color: #8a8a94;
 }
 
 .ar-signature pre {
 	margin: 0;
-	padding: 13px 16px;
+	padding: 15px 18px;
 	overflow-x: auto;
 	background: transparent;
-	font-family: var(--vp-font-family-mono);
-	font-size: 12.5px;
+	font-family: var(--w-font-mono);
+	font-size: 13px;
 	line-height: 1.6;
 	color: #e4e4e7;
 }
@@ -1047,43 +1290,49 @@ onBeforeUnmount(() => {
 }
 
 .ar-copy {
-	padding: 5px 11px;
+	padding: 5px 12px;
 	border: 0;
 	border-radius: 7px;
-	background: var(--w-surface-hover);
+	background: #1d1d24;
 	color: #e4e4e7;
 	font-family: var(--w-font-display);
 	font-size: 11.5px;
 	font-weight: 500;
-	text-transform: none;
-	letter-spacing: 0;
 	cursor: pointer;
-	transition: background-color 140ms ease;
+	transition: background-color 140ms ease, color 140ms ease;
 }
 
 .ar-copy:hover {
-	background: var(--w-surface-active);
+	background: #272731;
+}
+
+.ar-copy.is-copied {
+	background: rgba(52, 211, 153, 0.16);
+	color: #6ee7b7;
 }
 
 .ar-section {
-	padding: 18px 26px;
-	border-bottom: 0;
+	padding: 20px 32px;
+}
+
+.ar-section:last-child {
+	padding-bottom: 30px;
 }
 
 .ar-section h3 {
-	margin: 0 0 10px;
+	margin: 0 0 12px;
 	padding: 0;
 	border: 0;
 	font-family: var(--w-font-display);
-	font-size: 13px;
+	font-size: 13.5px;
 	font-weight: 600;
-	color: #a1a1aa;
+	color: var(--w-ink);
 }
 
 .ar-section p {
 	margin: 0;
-	font-size: 13.5px;
-	line-height: 1.7;
+	font-size: 14px;
+	line-height: 1.72;
 	color: #c4c4cc;
 }
 
@@ -1092,57 +1341,31 @@ onBeforeUnmount(() => {
 	color: #71717a;
 }
 
-.ar-section-head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 10px;
-}
-
-.ar-section-head h3 {
-	margin: 0;
-}
-
-.ar-example-actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.ar-lang {
-	font-family: var(--vp-font-family-mono);
-	font-size: 10.5px;
-	color: #71717a;
-}
-
 .ar-table-wrap {
 	overflow-x: auto;
-	border: 0;
 	border-radius: 12px;
 	background: #0c0c10;
 }
 
 .ar-table {
 	width: 100%;
-	min-width: 560px;
+	min-width: 520px;
 	border-collapse: collapse;
-	font-size: 12.5px;
+	font-size: 13px;
 }
 
 .ar-table th {
-	padding: 10px 14px;
-	border-bottom: 0;
-	background: #121217;
+	padding: 11px 16px;
+	background: #14141a;
 	font-family: var(--w-font-display);
-	font-size: 11px;
+	font-size: 11.5px;
 	font-weight: 500;
 	text-align: left;
 	color: #8a8a94;
 }
 
 .ar-table td {
-	padding: 10px 14px;
+	padding: 11px 16px;
 	border-bottom: 1px solid rgba(255, 255, 255, 0.035);
 	line-height: 1.55;
 	vertical-align: top;
@@ -1154,7 +1377,7 @@ onBeforeUnmount(() => {
 }
 
 .ar-table code {
-	font-family: var(--vp-font-family-mono);
+	font-family: var(--w-font-mono);
 	font-size: 12px;
 	color: #e4e4e7;
 	white-space: nowrap;
@@ -1168,26 +1391,57 @@ onBeforeUnmount(() => {
 .ar-required {
 	display: inline-flex;
 	align-items: center;
-	height: 20px;
-	padding: 0 7px;
-	border-radius: 5px;
-	background: #18181b;
-	font-size: 10.5px;
+	height: 21px;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: #18181f;
+	font-size: 11px;
 	color: #8f8f9a;
 }
 
 .ar-required.is-required {
-	background: rgba(251, 191, 36, 0.1);
+	background: rgba(251, 191, 36, 0.12);
 	color: #fbbf24;
+}
+
+/* CONNECTED CODE EXAMPLE CARD */
+.ar-code-card {
+	border-radius: 13px;
+	background: #0b0b0e;
+	overflow: hidden;
+}
+
+.ar-code-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 9px 14px;
+	background: #14141a;
+}
+
+.ar-code-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-family: var(--w-font-display);
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--w-ink);
+}
+
+.ar-code-meta em {
+	font-style: normal;
+	font-family: var(--w-font-mono);
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--w-ink-subtle);
 }
 
 .ar-code {
 	overflow-x: auto;
 	padding: 14px 0;
-	border: 0;
-	border-radius: 12px;
-	background: #0b0b0e;
-	font-family: var(--vp-font-family-mono);
+	font-family: var(--w-font-mono);
 	font-size: 12.5px;
 	line-height: 1.65;
 }
@@ -1195,16 +1449,35 @@ onBeforeUnmount(() => {
 .ar-code-line {
 	display: flex;
 	min-width: max-content;
-	padding-right: 16px;
+	padding-right: 18px;
+	transition: background-color 120ms ease;
+}
+
+.ar-code-line:hover {
+	background: rgba(255, 255, 255, 0.025);
+}
+
+.ar-code-line.is-pinned {
+	background: rgba(244, 244, 245, 0.075);
 }
 
 .ar-line-number {
-	flex: 0 0 46px;
-	padding-right: 14px;
+	flex: 0 0 48px;
+	padding: 0 14px 0 0;
+	border: 0;
+	background: transparent;
 	text-align: right;
+	font: inherit;
 	color: #4b4b55;
 	font-variant-numeric: tabular-nums;
 	user-select: none;
+	cursor: pointer;
+	transition: color 120ms ease;
+}
+
+.ar-line-number:hover,
+.ar-code-line.is-pinned .ar-line-number {
+	color: var(--w-ink);
 }
 
 .ar-line-text {
@@ -1212,11 +1485,21 @@ onBeforeUnmount(() => {
 	color: #d4d4d8;
 }
 
+.ar-notes-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+}
+
+.ar-note-card {
+	padding: 18px 20px;
+	border-radius: 12px;
+	background: #0c0c10;
+}
+
 .ar-empty-detail {
-	grid-column: 2;
-	padding: 46px 24px;
-	border: 0;
-	border-radius: 14px;
+	padding: 56px 24px;
+	border-radius: 16px;
 	background: var(--w-surface);
 	text-align: center;
 }
@@ -1225,65 +1508,88 @@ onBeforeUnmount(() => {
 	margin: 0 0 8px;
 	padding: 0;
 	border: 0;
+	font-family: var(--w-font-display);
 	font-size: 18px;
-	color: #e4e4e7;
+	color: var(--w-ink);
 }
 
 .ar-empty-detail p {
-	margin: 0 auto 14px;
+	margin: 0 auto 16px;
 	max-width: 380px;
-	font-size: 13px;
+	font-size: 13.5px;
 	color: #8a8a94;
 }
 
-@media (max-width: 1260px) {
-	.ar-toolbar {
-		grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-	}
-
-	.ar-search {
-		grid-column: 1 / -1;
-	}
-
-	.ar-select select {
-		width: 100%;
-		min-width: 0;
-		max-width: none;
-	}
-}
-
-@media (max-width: 1180px) {
+@media (max-width: 1080px) {
 	.ar-layout {
 		grid-template-columns: 1fr;
+		gap: 16px;
 	}
 
 	.ar-sidebar {
 		position: static;
-		max-height: 300px;
-	}
-
-	.ar-empty-detail {
-		grid-column: 1;
+		max-height: 280px;
 	}
 }
 
-@media (max-width: 640px) {
-	.ar-toolbar {
-		grid-template-columns: 1fr;
+@media (max-width: 720px) {
+	.ar-header {
+		padding: 12px;
+	}
+
+	.ar-search input {
+		padding-right: 104px;
+		font-size: 13px;
+	}
+
+	.ar-kbd {
+		display: none;
+	}
+
+	.ar-controls-row {
+		flex-direction: column;
+		align-items: stretch;
 	}
 
 	.ar-runtimes {
-		justify-content: space-between;
+		width: 100%;
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
 	}
 
 	.ar-runtime-btn {
-		flex: 1;
 		justify-content: center;
+		padding: 0 6px;
+		font-size: 11.5px;
 	}
 
-	.ar-select select {
+	.ar-filters {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.ar-select-box {
 		width: 100%;
+	}
+
+	.ar-select-box select {
+		width: 100%;
+		min-width: 0;
 		max-width: none;
+	}
+
+	.ar-clear {
+		grid-column: 1 / -1;
+	}
+
+	.ar-detail-head,
+	.ar-section {
+		padding-left: 18px;
+		padding-right: 18px;
+	}
+
+	.ar-notes-grid {
+		grid-template-columns: 1fr;
 	}
 }
 </style>

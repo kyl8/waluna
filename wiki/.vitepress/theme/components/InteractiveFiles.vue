@@ -195,20 +195,23 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 
-				<div
-					class="files-code"
-					role="region"
-					:aria-label="`Conteúdo de ${selectedFile.name}`"
-				>
+				<Transition name="w-panel" mode="out-in">
 					<div
-						v-for="(line, index) in highlightedLines"
-						:key="index"
-						class="files-line"
+						:key="selectedFile.id"
+						class="files-code"
+						role="region"
+						:aria-label="`Conteúdo de ${selectedFile.name}`"
 					>
-						<span class="files-line-number" aria-hidden="true">{{ index + 1 }}</span>
-						<span class="files-line-text" v-html="line" />
+						<div
+							v-for="(line, index) in highlightedLines"
+							:key="index"
+							class="files-line"
+						>
+							<span class="files-line-number" aria-hidden="true">{{ index + 1 }}</span>
+							<span class="files-line-text" v-html="line" />
+						</div>
 					</div>
-				</div>
+				</Transition>
 			</div>
 		</div>
 	</div>
