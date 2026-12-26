@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vitepress'
 
-const SITE_ORIGIN = process.env.WALUNA_DOCS_ORIGIN || 'https://waluna.app'
+const SITE_ORIGIN = process.env.WALUNA_DOCS_ORIGIN || 'https://waluna.kyl8.dev'
 
 interface DocEntry {
   section: string
