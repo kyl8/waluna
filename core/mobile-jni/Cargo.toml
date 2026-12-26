@@ -1,6 +1,6 @@
 [package]
 name = "waluna-mobile"
-version = "0.1.14"
+version = "0.1.15"
 edition = "2021"
 description = "Android JNI cdylib wrapper for Waluna Mobile Standalone Server"
 

@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function PreviewBodyFrame({ children }: { children: ReactNode }) {
 	return (
-		<div className="relative -mt-px flex h-[120px] shrink-0 flex-col justify-between bg-zinc-950 px-3.5 py-3">
+		<div className="waluna-overlay-font relative -mt-px flex h-[120px] shrink-0 flex-col justify-between bg-zinc-950 px-3.5 py-3">
 			{children}
 		</div>
 	);

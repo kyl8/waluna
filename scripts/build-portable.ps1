@@ -42,6 +42,7 @@ New-Item -ItemType Directory -Path $stageDir | Out-Null
 Copy-Item $exePath (Join-Path $stageDir "Waluna.exe")
 Copy-Item (Join-Path $repoRoot "core\config.toml") $stageDir
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY.md") $stageDir
+Set-Content -Path (Join-Path $stageDir ".portable") -Value "waluna-portable" -Encoding ascii -NoNewline
 New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "mpv") | Out-Null
 Copy-Item $mpvPath (Join-Path $stageDir "mpv\libmpv-2.dll")
 Copy-Item $mpvLicensePath (Join-Path $stageDir "mpv\LICENSE.LGPL")

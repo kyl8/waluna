@@ -20,6 +20,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiKeysSettings } from "@/components/settings/ApiKeysSettings";
+import { FontSettings } from "@/components/settings/FontSettings";
 import { MarketplaceSecuritySettings } from "@/components/settings/MarketplaceSecuritySettings";
 import { TorrentProviderSettings } from "@/components/settings/TorrentProviderSettings";
 import { UpdatesSettings } from "@/components/settings/UpdatesSettings";
@@ -240,6 +241,11 @@ export function Settings() {
 									/>
 								</SettingsSection>
 							</div>
+
+							<FontSettings
+								value={appearance.fontFamily}
+								onChange={(fontFamily) => patchAppearance({ fontFamily })}
+							/>
 
 							<SettingsSection
 								icon={PanelTop}

@@ -28,9 +28,9 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 
 	return (
 		<PreviewBodyFrame>
-			<div className="grid h-full grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_1fr_auto] items-center gap-x-2 gap-y-1">
+			<div className="waluna-overlay-font grid h-full grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_1fr_auto] items-center gap-x-2 gap-y-1">
 				<h3
-					className="col-start-1 row-start-1 truncate text-sm font-bold tracking-tight text-zinc-50"
+					className="col-start-1 row-start-1 truncate text-[14px] font-semibold tracking-[-0.015em] text-zinc-50"
 					title={normalized.title}
 				>
 					{normalized.title}
@@ -84,7 +84,7 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 												<Tooltip.Content
 													side="top"
 													sideOffset={6}
-													className="pointer-events-none z-[10000] rounded-md border border-white/10 bg-zinc-900/95 px-2 py-0.5 text-[11px] font-medium text-zinc-100 shadow-lg backdrop-blur-sm animate-in fade-in-0 zoom-in-95"
+													className="waluna-overlay-font pointer-events-none z-[10000] rounded-md bg-zinc-900/95 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg backdrop-blur-sm animate-in fade-in-0 zoom-in-95"
 												>
 													{genre}
 												</Tooltip.Content>

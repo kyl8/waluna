@@ -11,6 +11,7 @@ import {
 	getAppearancePreferences,
 	updateAppearancePreferences,
 } from "@/lib/settings";
+import { hydrateCustomFonts } from "@/lib/ui-fonts";
 
 type Theme = "dark" | "light" | "system";
 
@@ -39,11 +40,14 @@ export function ThemeProvider({
 	// Inicializa apenas com o valor padrão para evitar mismatch de hidratação
 	const [theme, setTheme] = useState<Theme>(defaultTheme);
 
-	// Carrega o tema do localStorage apenas após a montagem no cliente
+	// Carrega o tema e fontes customizadas apenas após a montagem no cliente
 	useEffect(() => {
 		const appearance = getAppearancePreferences();
 		setTheme(appearance.theme);
 		applyAppearancePreferencesToDocument(appearance);
+		void hydrateCustomFonts().then(() => {
+			applyAppearancePreferencesToDocument(getAppearancePreferences());
+		});
 	}, []);
 
 	useEffect(() => {

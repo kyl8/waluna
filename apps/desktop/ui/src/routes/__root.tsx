@@ -435,6 +435,26 @@ function RootComponent() {
                   root.dataset.walunaAnimations = appearance.animations === false ? 'off' : 'on';
                   root.dataset.walunaBackdrop = localStorage.getItem('waluna-backdrop-effects') === 'on' ? 'on' : 'off';
                   root.style.setProperty('--waluna-font-scale', String(appearance.fontScale || 1));
+                  const fontStacks = {
+                    poppins: '"Poppins", "Segoe UI", system-ui, -apple-system, sans-serif',
+                    inter: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
+                    jakarta: '"Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif',
+                    nunito: '"Nunito", "Segoe UI", system-ui, -apple-system, sans-serif',
+                    outfit: '"Outfit", "Segoe UI", system-ui, -apple-system, sans-serif',
+                    system: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+                  };
+                  const fontId = typeof appearance.fontFamily === 'string' ? appearance.fontFamily : 'poppins';
+                  let fontStack = fontStacks[fontId] || fontStacks.poppins;
+                  if (fontId.indexOf('custom:') === 0) {
+                    const customId = fontId.slice(7);
+                    const customList = JSON.parse(localStorage.getItem('waluna-custom-fonts-meta-v1') || '[]');
+                    const found = Array.isArray(customList) ? customList.find(function(f){ return f && f.id === customId; }) : null;
+                    if (found && found.familyName) {
+                      fontStack = '"' + String(found.familyName).replace(/["\\\\]/g, '') + '", ' + fontStacks.poppins;
+                    }
+                  }
+                  root.dataset.walunaFont = fontId;
+                  root.style.setProperty('--waluna-font-sans', fontStack);
                 } catch (e) {}
               })();
             `,
@@ -442,6 +462,7 @@ function RootComponent() {
 				/>
 				<HeadContent />
 				<link rel="icon" type="image/svg+xml" href="/brand/icon.svg" />
+				<link rel="stylesheet" href="/ui-fonts/ui-fonts.css" />
 				<link rel="stylesheet" href="/startup.css" />
 				<meta
 					name="viewport"

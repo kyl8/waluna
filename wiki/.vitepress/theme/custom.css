@@ -792,6 +792,39 @@ body:has(.waluna-landing) .VPContent.is-home {
   color: var(--w-ink) !important;
 }
 
+/* Heading Icons inside Wiki Guide Pages */
+.vp-doc h2:has(.w-h-icon) {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.w-h-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--w-ink);
+  flex-shrink: 0;
+}
+
+.w-h-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.w-h-icon svg.is-fill {
+  fill: currentColor;
+  stroke: none;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

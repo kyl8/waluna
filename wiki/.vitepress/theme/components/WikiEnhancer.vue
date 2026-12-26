@@ -279,11 +279,76 @@ function enhanceSidebarIcons() {
   });
 }
 
+const HEADING_ICONS: Array<{ test: RegExp; svg: string }> = [
+  {
+    test: /^windows$/i,
+    svg: `<svg class="is-fill" viewBox="0 0 24 24"><path d="M3 5.5 10.6 4.4v7.1H3V5.5zm8.7-1.2L21 3v8.5h-9.3V4.3zM3 12.6h7.6v7L3 18.5v-5.9zm8.7 0H21V21l-9.3-1.3v-7.1z"/></svg>`,
+  },
+  {
+    test: /^android$/i,
+    svg: `<svg class="is-fill" viewBox="0 0 24 24"><path d="M17.53 8.11 19.1 5.4a.42.42 0 0 0-.15-.57.42.42 0 0 0-.57.15l-1.6 2.77a9.74 9.74 0 0 0-9.56 0L5.62 4.98a.42.42 0 0 0-.57-.15.42.42 0 0 0-.15.57l1.57 2.71C3.97 9.48 2.24 12.02 2 15h20c-.24-2.98-1.97-5.52-4.47-6.89zM7.5 12.75a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm9 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8z"/></svg>`,
+  },
+  {
+    test: /primeira abertura|começar|início/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8L5.5 9.5l4.7-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>`,
+  },
+  {
+    test: /conectado ao pc|lan|encontra o pc/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14 0"/><path d="M8.5 16.1a6 6 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>`,
+  },
+  {
+    test: /waluna server|standalone/i,
+    svg: `<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/><circle cx="8" cy="7.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="8" cy="16.5" r="0.8" fill="currentColor" stroke="none"/></svg>`,
+  },
+  {
+    test: /latência|troca automática/i,
+    svg: `<svg viewBox="0 0 24 24"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg>`,
+  },
+  {
+    test: /login|cloudflare/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg>`,
+  },
+  {
+    test: /como instalar/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>`,
+  },
+  {
+    test: /gerenciar|porta/i,
+    svg: `<svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>`,
+  },
+  {
+    test: /anilist|sincroniza/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.2L3 8"/><path d="M3 4v4h4"/><path d="M3 12a9 9 0 0 0 15.5 6.2L21 16"/><path d="M21 20v-4h-4"/></svg>`,
+  },
+  {
+    test: /source sem|episódios ou capas/i,
+    svg: `<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-3-3 2.3-2.3z"/></svg>`,
+  },
+];
+
+function enhanceHeadingIcons() {
+  if (typeof document === "undefined" || isHome.value) return;
+  const headings = document.querySelectorAll<HTMLElement>(".vp-doc h2");
+  headings.forEach((h2) => {
+    if (h2.dataset.walunaHIcon === "1") return;
+    const text = (h2.textContent || "").replace(/[#\u200B\uFEFF]/g, "").trim();
+    const matched = HEADING_ICONS.find((entry) => entry.test.test(text));
+    if (!matched) return;
+    h2.dataset.walunaHIcon = "1";
+    const badge = document.createElement("span");
+    badge.className = "w-h-icon";
+    badge.setAttribute("aria-hidden", "true");
+    badge.innerHTML = matched.svg;
+    h2.prepend(badge);
+  });
+}
+
 function enhanceCodeBlocks() {
   if (typeof document === "undefined" || isHome.value) return;
   const blocks = document.querySelectorAll<HTMLElement>(".vp-doc div[class*='language-']");
   blocks.forEach(enhanceSingleBlock);
   enhanceSidebarIcons();
+  enhanceHeadingIcons();
 }
 
 function animateDocEntry() {

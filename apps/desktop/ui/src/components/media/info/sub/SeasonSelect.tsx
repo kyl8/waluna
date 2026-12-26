@@ -31,10 +31,10 @@ export function SeasonSelect({
 			<SelectTrigger
 				aria-label="Selecionar temporada"
 				className={cn(
-					"bg-[#111113] text-zinc-100 shadow-none hover:bg-[#18181b] focus-visible:ring-white/5 data-[state=open]:bg-[#18181b]",
+					"waluna-overlay-font bg-[#111113]/90 text-zinc-100 shadow-none hover:bg-[#18181b] focus-visible:ring-white/15 data-[state=open]:bg-[#18181b]",
 					compact
-						? "h-10 w-28 rounded-xl border-transparent px-4 text-xs font-extrabold hover:border-transparent focus-visible:border-transparent data-[state=open]:border-transparent"
-						: "h-9 min-w-[8.5rem] rounded-lg border-transparent px-3 text-sm font-bold hover:border-transparent focus-visible:border-transparent data-[state=open]:border-transparent",
+						? "h-10 w-28 rounded-xl border-transparent px-4 text-xs font-semibold hover:border-transparent focus-visible:border-transparent data-[state=open]:border-transparent"
+						: "h-9 min-w-[8.5rem] rounded-xl border-transparent px-3.5 text-xs font-semibold hover:border-transparent focus-visible:border-transparent data-[state=open]:border-transparent",
 				)}
 			>
 				<SelectValue />
@@ -43,13 +43,13 @@ export function SeasonSelect({
 				position="popper"
 				align={compact ? "start" : "end"}
 				sideOffset={6}
-				className="min-w-[var(--radix-select-trigger-width)] rounded-lg border-0 bg-[#111113] p-1 text-zinc-100 shadow-2xl shadow-black/70"
+				className="waluna-overlay-font min-w-[var(--radix-select-trigger-width)] rounded-xl border-0 bg-[#111113] p-1 text-zinc-100 shadow-2xl shadow-black/70"
 			>
 				{options.map((option) => (
 					<SelectItem
 						key={option.number}
 						value={String(option.number)}
-						className="rounded-md py-2.5 text-sm font-semibold text-zinc-300 focus:bg-white/10 focus:text-white data-[state=checked]:text-white"
+						className="rounded-lg py-2 text-xs font-medium text-zinc-300 focus:bg-white/10 focus:text-white data-[state=checked]:font-semibold data-[state=checked]:text-white"
 					>
 						{option.name}
 					</SelectItem>

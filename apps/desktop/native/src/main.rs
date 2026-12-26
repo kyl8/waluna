@@ -1360,6 +1360,7 @@ fn main() {
             anilist_auth::waluna_close_anilist_auth_window,
             waluna_relaunch,
             waluna_open_external_url,
+            waluna_is_portable,
             setup_validate_path,
             setup_run_diagnostics
         ])
@@ -1748,6 +1749,39 @@ fn waluna_open_external_url(url: String) -> Result<(), String> {
     open_external_url(&url)
 }
 
+fn is_portable_install() -> bool {
+    if std::env::var_os("WALUNA_PORTABLE")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    let Ok(exe_path) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(exe_dir) = exe_path.parent() else {
+        return false;
+    };
+    if exe_dir.join(".portable").exists() || exe_dir.join("portable.txt").exists() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let has_uninstaller = exe_dir.join("uninstall.exe").exists()
+            || exe_dir.join("unins000.exe").exists();
+        let has_portable_layout = exe_dir.join("config.toml").exists()
+            && exe_dir.join("mpv").join("libmpv-2.dll").exists();
+        if has_portable_layout && !has_uninstaller {
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn waluna_is_portable() -> bool {
+    is_portable_install()
+}
+
 fn open_external_url(raw: &str) -> Result<(), String> {
     let parsed = url::Url::parse(raw.trim()).map_err(|err| format!("URL inválida: {err}"))?;
     match parsed.scheme() {
@@ -1992,8 +2026,9 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         return Ok(());
     }
 
+    let portable_mode = is_portable_install();
     let init_script = format!(
-        r#"window.__WALUNA_DESKTOP = true; window.__WALUNA_DESKTOP_SETUP_DONE__ = true; window.__WALUNA_DESKTOP_API_URL__ = {};
+        r#"window.__WALUNA_DESKTOP = true; window.__WALUNA_DESKTOP_SETUP_DONE__ = true; window.__WALUNA_PORTABLE__ = {}; window.__WALUNA_DESKTOP_API_URL__ = {};
 // Inject window controls immediately before React loads
 (function(){{
   var interactiveSel = "button,a,input,textarea,select,summary,[role='button'],[role='link'],[contenteditable='true'],[data-waluna-no-window-drag]";
@@ -2163,6 +2198,7 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
   if (document.documentElement && document.body) mountEarlyControls();
   else document.addEventListener('DOMContentLoaded', mountEarlyControls, {{once:true}});
 }})();"#,
+        portable_mode,
         serde_json::to_string(&backend_info.api_url)?
     );
 

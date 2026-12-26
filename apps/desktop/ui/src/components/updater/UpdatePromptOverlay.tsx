@@ -1,4 +1,11 @@
-import { Check, Download, Loader2, X } from "lucide-react";
+import {
+	Check,
+	Download,
+	ExternalLink,
+	Loader2,
+	Package,
+	X,
+} from "lucide-react";
 import { useEffect } from "react";
 import {
 	clearPreviewUpdate,
@@ -6,6 +13,7 @@ import {
 	formatReleaseNotesSummary,
 	installAvailableUpdate,
 	openPreviewUpdatePrompt,
+	openUpdateReleasePage,
 	setHideStartupUpdatePrompt,
 	useAppUpdater,
 } from "@/lib/updater";
@@ -26,6 +34,10 @@ export function UpdatePromptOverlay() {
 	} = useAppUpdater();
 
 	const mandatory = Boolean(availableUpdate?.mandatory);
+	const isPortable = Boolean(availableUpdate?.isPortable);
+	const manualOnly = Boolean(
+		availableUpdate?.isPortable || availableUpdate?.manualDownloadOnly,
+	);
 	const busy = status === "downloading" || status === "installing";
 
 	useEffect(() => {
@@ -43,22 +55,43 @@ export function UpdatePromptOverlay() {
 
 	const summary = formatReleaseNotesSummary(availableUpdate.body);
 	const progressPercent = downloadProgress.percent ?? 0;
+	const primaryLabel = busy
+		? "Atualizando..."
+		: isPortable
+			? availableUpdate.portableUrl
+				? "Baixar Portable"
+				: "Baixar atualização"
+			: manualOnly
+				? "Baixar atualização"
+				: "Atualizar";
 
 	return (
 		<div
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="waluna-update-title"
-			style={{
-				fontFamily: '"Poppins", "Segoe UI", system-ui, sans-serif',
-			}}
-			className="fixed inset-0 z-[420] flex flex-col items-center justify-center overflow-hidden bg-[#050506] px-4 py-8 text-zinc-100 select-none animate-in fade-in duration-200"
+			className="waluna-overlay-font fixed inset-0 z-[420] flex flex-col items-center justify-center overflow-hidden bg-[#050506] px-4 py-8 text-zinc-100 select-none animate-in fade-in duration-200"
 		>
 			{availableUpdate.isPreview && (
 				<div className="fixed right-6 top-12 z-20 flex items-center gap-1.5">
 					<button
 						type="button"
-						onClick={() => openPreviewUpdatePrompt({ mandatory: !mandatory })}
+						onClick={() =>
+							openPreviewUpdatePrompt({ mandatory, portable: !isPortable })
+						}
+						disabled={busy}
+						className="h-7 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-50"
+					>
+						{isPortable ? "Modo instalador" : "Modo portable"}
+					</button>
+					<button
+						type="button"
+						onClick={() =>
+							openPreviewUpdatePrompt({
+								mandatory: !mandatory,
+								portable: isPortable,
+							})
+						}
 						disabled={busy}
 						className="h-7 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-50"
 					>
@@ -91,20 +124,35 @@ export function UpdatePromptOverlay() {
 					{mandatory ? "Atualização Obrigatória" : "Atualização Disponível"}
 				</h1>
 
-				<div
-					aria-hidden="true"
-					className="my-5 h-px w-20 bg-white/12"
-				/>
+				<div aria-hidden="true" className="my-5 h-px w-20 bg-white/12" />
 
-				<div className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] px-3.5 py-1 text-xs font-medium tabular-nums">
-					<span className="text-zinc-500">v{availableUpdate.currentVersion}</span>
-					<span className="text-zinc-600">→</span>
-					<span className="text-zinc-200">v{availableUpdate.version}</span>
+				<div className="flex flex-wrap items-center justify-center gap-2">
+					<div className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] px-3.5 py-1 text-xs font-medium tabular-nums">
+						<span className="text-zinc-500">
+							v{availableUpdate.currentVersion}
+						</span>
+						<span className="text-zinc-600">→</span>
+						<span className="text-zinc-200">v{availableUpdate.version}</span>
+					</div>
+
+					{isPortable && (
+						<span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-zinc-300">
+							<Package className="size-3 text-zinc-400" />
+							Modo Portable
+						</span>
+					)}
 				</div>
 
 				{summary && (
 					<p className="mt-4 max-w-xs whitespace-pre-line text-xs leading-relaxed text-zinc-400">
 						{summary}
+					</p>
+				)}
+
+				{isPortable && (
+					<p className="mt-3 max-w-xs rounded-xl bg-white/[0.035] px-3.5 py-2 text-[11.5px] leading-relaxed text-zinc-400">
+						No modo Portable a atualização é manual: baixe a nova versão e
+						substitua os arquivos da pasta.
 					</p>
 				)}
 
@@ -145,7 +193,7 @@ export function UpdatePromptOverlay() {
 					</p>
 				)}
 
-				<div className="mt-7 flex items-center justify-center gap-2.5">
+				<div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
 					<button
 						type="button"
 						onClick={() => void installAvailableUpdate()}
@@ -154,10 +202,12 @@ export function UpdatePromptOverlay() {
 					>
 						{busy ? (
 							<Loader2 className="size-3.5 animate-spin" />
+						) : manualOnly ? (
+							<ExternalLink className="size-3.5" />
 						) : (
 							<Download className="size-3.5" />
 						)}
-						{busy ? "Atualizando..." : "Atualizar"}
+						{primaryLabel}
 					</button>
 
 					{!mandatory && (
@@ -172,8 +222,20 @@ export function UpdatePromptOverlay() {
 					)}
 				</div>
 
+				{isPortable && availableUpdate.portableUrl && availableUpdate.releaseUrl && (
+					<button
+						type="button"
+						onClick={() => void openUpdateReleasePage()}
+						disabled={busy}
+						className="mt-3.5 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+					>
+						<span>Ver página da release no GitHub</span>
+						<ExternalLink className="size-3" />
+					</button>
+				)}
+
 				{!mandatory && (
-					<label className="mt-6 inline-flex cursor-pointer items-center gap-2 text-[11.5px] text-zinc-500 transition-colors hover:text-zinc-300">
+					<label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-[11.5px] text-zinc-500 transition-colors hover:text-zinc-300">
 						<span className="relative inline-flex size-4 items-center justify-center">
 							<input
 								type="checkbox"

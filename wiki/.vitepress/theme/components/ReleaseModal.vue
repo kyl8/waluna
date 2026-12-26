@@ -576,9 +576,9 @@ onBeforeUnmount(() => {
 .rm-scrim {
   position: absolute;
   inset: 0;
-  background: rgba(5, 5, 8, 0.34);
-  backdrop-filter: blur(2.5px);
-  -webkit-backdrop-filter: blur(2.5px);
+  background: rgba(3, 3, 5, 0.58);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 
 .rm-dialog {
@@ -589,12 +589,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   border-radius: 22px;
-  background: rgba(13, 13, 18, 0.64);
-  backdrop-filter: blur(28px) saturate(135%);
-  -webkit-backdrop-filter: blur(28px) saturate(135%);
+  background: rgba(9, 9, 12, 0.88);
+  backdrop-filter: blur(22px) saturate(110%);
+  -webkit-backdrop-filter: blur(22px) saturate(110%);
   color: var(--w-ink);
   font-family: var(--w-font-sans);
-  box-shadow: 0 36px 96px -18px rgba(0, 0, 0, 0.85), 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 38px 104px -18px rgba(0, 0, 0, 0.92), 0 14px 36px -12px rgba(0, 0, 0, 0.72);
 }
 
 .rm-head {
@@ -605,7 +605,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(255, 255, 255, 0.014);
   flex-shrink: 0;
 }
 

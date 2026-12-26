@@ -9,9 +9,10 @@ import { isDesktopRuntime } from "@/server/utils";
 export const APP_UPDATE_NOTIFICATION_DEDUPE_KEY = "waluna-app-update";
 export const APP_UPDATE_ACTION_ROUTE = "/__waluna-update";
 const HIDE_STARTUP_UPDATE_PROMPT_KEY = "waluna:updater:hide-startup-prompt";
-const FALLBACK_APP_VERSION = "0.1.11";
+const FALLBACK_APP_VERSION = "0.1.15";
 const GITHUB_RELEASES_API =
 	"https://api.github.com/repos/kyl8/waluna/releases?per_page=6";
+const GITHUB_RELEASES_PAGE = "https://github.com/kyl8/waluna/releases";
 
 export type AppUpdaterStatus =
 	| "idle"
@@ -29,6 +30,9 @@ export interface AvailableAppUpdate {
 	date?: string;
 	mandatory: boolean;
 	isPreview?: boolean;
+	isPortable?: boolean;
+	manualDownloadOnly?: boolean;
+	portableUrl?: string;
 	releaseUrl?: string;
 }
 
@@ -40,6 +44,7 @@ export interface UpdateDownloadProgress {
 
 export interface AppUpdaterSnapshot {
 	currentVersion: string;
+	isPortable: boolean;
 	status: AppUpdaterStatus;
 	availableUpdate: AvailableAppUpdate | null;
 	promptOpen: boolean;
@@ -65,6 +70,51 @@ interface TauriUpdateLike {
 const listeners = new Set<() => void>();
 let activeTauriUpdate: TauriUpdateLike | null = null;
 let previewDownloadTimer: number | null = null;
+let portableOverrideForTests: boolean | null = null;
+let resolvedPortableState: boolean | null = null;
+
+export function isPortableRuntime(): boolean {
+	if (portableOverrideForTests !== null) return portableOverrideForTests;
+	if (resolvedPortableState !== null) return resolvedPortableState;
+	if (typeof window === "undefined") return false;
+	const desktopWindow = window as Window & {
+		__WALUNA_PORTABLE__?: boolean;
+	};
+	return Boolean(desktopWindow.__WALUNA_PORTABLE__);
+}
+
+export async function resolvePortableRuntime(): Promise<boolean> {
+	if (portableOverrideForTests !== null) {
+		if (snapshot.isPortable !== portableOverrideForTests) {
+			emit({ isPortable: portableOverrideForTests });
+		}
+		return portableOverrideForTests;
+	}
+	if (typeof window !== "undefined") {
+		const desktopWindow = window as Window & {
+			__WALUNA_PORTABLE__?: boolean;
+		};
+		if (typeof desktopWindow.__WALUNA_PORTABLE__ === "boolean") {
+			resolvedPortableState = desktopWindow.__WALUNA_PORTABLE__;
+			if (snapshot.isPortable !== resolvedPortableState) {
+				emit({ isPortable: resolvedPortableState });
+			}
+			return resolvedPortableState;
+		}
+	}
+	if (!isDesktopRuntime()) return false;
+	try {
+		const { invoke } = await import("@tauri-apps/api/core");
+		const portable = Boolean(await invoke<boolean>("waluna_is_portable"));
+		resolvedPortableState = portable;
+		if (snapshot.isPortable !== portable) {
+			emit({ isPortable: portable });
+		}
+		return portable;
+	} catch {
+		return isPortableRuntime();
+	}
+}
 
 function readHideStartupPrompt(): boolean {
 	if (typeof window === "undefined") return false;
@@ -90,6 +140,7 @@ function writeHideStartupPrompt(value: boolean) {
 
 let snapshot: AppUpdaterSnapshot = {
 	currentVersion: FALLBACK_APP_VERSION,
+	isPortable: isPortableRuntime(),
 	status: "idle",
 	availableUpdate: null,
 	promptOpen: false,
@@ -151,16 +202,44 @@ function extractErrorMessage(error: unknown): string {
 	return "Não foi possível verificar atualizações.";
 }
 
+interface GithubReleaseAssetRecord {
+	name?: string;
+	browser_download_url?: string;
+}
+
 interface GithubReleaseRecord {
 	tag_name?: string;
 	html_url?: string;
 	body?: string | null;
 	published_at?: string | null;
 	draft?: boolean;
+	assets?: GithubReleaseAssetRecord[];
+}
+
+function pickPortableAssetUrl(
+	assets?: GithubReleaseAssetRecord[],
+): string | undefined {
+	if (!Array.isArray(assets)) return undefined;
+	const valid = assets.filter(
+		(asset): asset is { name: string; browser_download_url: string } =>
+			Boolean(asset.name && asset.browser_download_url),
+	);
+	const portableZip =
+		valid.find((asset) => {
+			const lower = asset.name.toLowerCase();
+			return lower.includes("portable") && lower.endsWith(".zip");
+		}) ??
+		valid.find((asset) => {
+			const lower = asset.name.toLowerCase();
+			return lower.includes("windows") && lower.endsWith(".zip");
+		}) ??
+		valid.find((asset) => asset.name.toLowerCase().endsWith(".zip"));
+	return portableZip?.browser_download_url;
 }
 
 async function checkGithubReleasesFallback(
 	currentVersion: string,
+	isPortable: boolean,
 ): Promise<AvailableAppUpdate | null> {
 	const response = await fetch(GITHUB_RELEASES_API, {
 		headers: { Accept: "application/vnd.github+json" },
@@ -190,6 +269,9 @@ async function checkGithubReleasesFallback(
 
 	if (!best) return null;
 	const body = best.release.body ?? "";
+	const releaseUrl =
+		best.release.html_url ||
+		`https://github.com/kyl8/waluna/releases/tag/${best.release.tag_name}`;
 	return {
 		version: best.version,
 		currentVersion,
@@ -197,9 +279,10 @@ async function checkGithubReleasesFallback(
 		date: best.release.published_at ?? undefined,
 		mandatory: isMandatoryReleaseNotes(body),
 		isPreview: false,
-		releaseUrl:
-			best.release.html_url ||
-			`https://github.com/kyl8/waluna/releases/tag/${best.release.tag_name}`,
+		isPortable,
+		manualDownloadOnly: true,
+		portableUrl: pickPortableAssetUrl(best.release.assets),
+		releaseUrl,
 	};
 }
 
@@ -242,22 +325,47 @@ function syncAppUpdateBellNotification(update: AvailableAppUpdate | null) {
 		);
 		return;
 	}
+	const manualMode = Boolean(update.isPortable || update.manualDownloadOnly);
 	pushNotification({
 		title: update.mandatory
 			? "Atualização obrigatória"
 			: "Atualização disponível",
-		message: `Waluna **v${update.version}** pronta para instalar`,
+		message: manualMode
+			? `Waluna **v${update.version}** disponível para download manual`
+			: `Waluna **v${update.version}** pronta para instalar`,
 		kind: "release",
 		priority: update.mandatory ? "critical" : "high",
 		route: APP_UPDATE_ACTION_ROUTE,
-		actionLabel: "Atualizar agora",
+		actionLabel: manualMode ? "Baixar versão" : "Atualizar agora",
 		persist: true,
 		silentToast: true,
 		dedupeKey: APP_UPDATE_NOTIFICATION_DEDUPE_KEY,
 	});
 }
 
+async function openExternalUrl(url: string): Promise<void> {
+	if (isDesktopRuntime()) {
+		const { invoke } = await import("@tauri-apps/api/core");
+		await invoke("waluna_open_external_url", { url });
+		return;
+	}
+	window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function openUpdateReleasePage(): Promise<void> {
+	const update = snapshot.availableUpdate;
+	const targetUrl = update?.releaseUrl || GITHUB_RELEASES_PAGE;
+	try {
+		await openExternalUrl(targetUrl);
+	} catch (error) {
+		const message = extractErrorMessage(error);
+		emit({ status: "error", error: message });
+		toast.error(message);
+	}
+}
+
 export async function resolveCurrentAppVersion(): Promise<string> {
+	void resolvePortableRuntime();
 	if (!isDesktopRuntime()) return snapshot.currentVersion;
 	try {
 		const { getVersion } = await import("@tauri-apps/api/app");
@@ -276,12 +384,15 @@ export async function checkForAppUpdate(options?: {
 	manual?: boolean;
 }): Promise<AvailableAppUpdate | null> {
 	const manual = Boolean(options?.manual);
-	const currentVersion = await resolveCurrentAppVersion();
+	const [currentVersion, portable] = await Promise.all([
+		resolveCurrentAppVersion(),
+		resolvePortableRuntime(),
+	]);
 
-	emit({ status: "checking", error: null });
+	emit({ status: "checking", isPortable: portable, error: null });
 
-	// 1) Try native signed Tauri updater when running inside desktop runtime.
-	if (isDesktopRuntime()) {
+	// 1) Try native signed Tauri updater ONLY for installed desktop builds (never in Portable mode).
+	if (isDesktopRuntime() && !portable) {
 		try {
 			const { check } = await import("@tauri-apps/plugin-updater");
 			const result = (await check()) as TauriUpdateLike | null;
@@ -296,6 +407,8 @@ export async function checkForAppUpdate(options?: {
 					date: result.date ?? undefined,
 					mandatory,
 					isPreview: false,
+					isPortable: false,
+					manualDownloadOnly: false,
 				};
 				syncAppUpdateBellNotification(update);
 
@@ -328,9 +441,12 @@ export async function checkForAppUpdate(options?: {
 		}
 	}
 
-	// 2) Fallback: check GitHub Releases API directly.
+	// 2) Portable mode or fallback: check GitHub Releases API directly.
 	try {
-		const fallbackUpdate = await checkGithubReleasesFallback(currentVersion);
+		const fallbackUpdate = await checkGithubReleasesFallback(
+			currentVersion,
+			portable,
+		);
 		const checkedAt = Date.now();
 		activeTauriUpdate = null;
 
@@ -381,47 +497,64 @@ export async function installAvailableUpdate(): Promise<void> {
 		return;
 	}
 
+	const manualDownload = Boolean(
+		update.isPortable || update.manualDownloadOnly,
+	);
+
+	if (update.isPreview) {
+		if (manualDownload) {
+			toast.success(
+				`Preview Portable: abriria o download de v${update.version} no navegador.`,
+			);
+			if (!update.mandatory) {
+				emit({ promptOpen: false });
+			}
+			return;
+		}
+		emit({
+			promptOpen: true,
+			status: "downloading",
+			error: null,
+			downloadProgress: { downloaded: 0, total: null, percent: 0 },
+		});
+		await runPreviewInstallSimulation(update.version);
+		return;
+	}
+
+	if (manualDownload || !activeTauriUpdate) {
+		const targetUrl =
+			(update.isPortable ? update.portableUrl : undefined) ||
+			update.releaseUrl ||
+			GITHUB_RELEASES_PAGE;
+		try {
+			await openExternalUrl(targetUrl);
+			if (update.isPortable) {
+				toast.info(
+					"Download aberto no navegador. Extraia o novo .zip para atualizar seu Waluna Portable.",
+				);
+			}
+			emit({
+				status: "available",
+				promptOpen: update.mandatory ? true : false,
+				downloadProgress: { downloaded: 0, total: null, percent: null },
+				error: null,
+			});
+			return;
+		} catch (error) {
+			emit({
+				status: "error",
+				error: extractErrorMessage(error),
+			});
+			return;
+		}
+	}
+
 	emit({
 		promptOpen: true,
 		status: "downloading",
 		error: null,
 		downloadProgress: { downloaded: 0, total: null, percent: 0 },
 	});
-
-	if (update.isPreview) {
-		await runPreviewInstallSimulation(update.version);
-		return;
-	}
-
-	if (!activeTauriUpdate) {
-		if (update.releaseUrl) {
-			try {
-				if (isDesktopRuntime()) {
-					const { invoke } = await import("@tauri-apps/api/core");
-					await invoke("waluna_open_external_url", { url: update.releaseUrl });
-				} else {
-					window.open(update.releaseUrl, "_blank", "noopener,noreferrer");
-				}
-				emit({
-					status: "available",
-					promptOpen: false,
-					downloadProgress: { downloaded: 0, total: null, percent: null },
-				});
-				return;
-			} catch (error) {
-				emit({
-					status: "error",
-					error: extractErrorMessage(error),
-				});
-				return;
-			}
-		}
-		emit({
-			status: "error",
-			error: "Pacote assinado indisponível. Baixe manualmente na página de Releases.",
-		});
-		return;
-	}
 
 	try {
 		let totalBytes: number | null = null;
@@ -521,8 +654,12 @@ function runPreviewInstallSimulation(version: string): Promise<void> {
 	});
 }
 
-export function openPreviewUpdatePrompt(options?: { mandatory?: boolean }) {
+export function openPreviewUpdatePrompt(options?: {
+	mandatory?: boolean;
+	portable?: boolean;
+}) {
 	const mandatory = Boolean(options?.mandatory);
+	const portable = options?.portable ?? isPortableRuntime();
 	const currentVersion = snapshot.currentVersion || FALLBACK_APP_VERSION;
 	const nextVersion = bumpPatchVersion(currentVersion);
 	const body = [
@@ -539,6 +676,12 @@ export function openPreviewUpdatePrompt(options?: { mandatory?: boolean }) {
 		date: new Date().toISOString(),
 		mandatory,
 		isPreview: true,
+		isPortable: portable,
+		manualDownloadOnly: portable,
+		portableUrl: portable
+			? `https://github.com/kyl8/waluna/releases/download/v${nextVersion}/Waluna-${nextVersion}-Windows-x64-Portable.zip`
+			: undefined,
+		releaseUrl: `https://github.com/kyl8/waluna/releases/tag/v${nextVersion}`,
 	};
 	activeTauriUpdate = null;
 	syncAppUpdateBellNotification(previewUpdate);
@@ -567,8 +710,16 @@ export function clearPreviewUpdate() {
 	});
 }
 
+export function setPortableRuntimeForTests(portable: boolean | null) {
+	portableOverrideForTests = portable;
+	resolvedPortableState = portable;
+	emit({ isPortable: isPortableRuntime() });
+}
+
 export function resetAppUpdaterForTests() {
 	activeTauriUpdate = null;
+	portableOverrideForTests = null;
+	resolvedPortableState = null;
 	if (previewDownloadTimer != null) {
 		window.clearInterval(previewDownloadTimer);
 		previewDownloadTimer = null;
@@ -576,6 +727,7 @@ export function resetAppUpdaterForTests() {
 	writeHideStartupPrompt(false);
 	snapshot = {
 		currentVersion: FALLBACK_APP_VERSION,
+		isPortable: isPortableRuntime(),
 		status: "idle",
 		availableUpdate: null,
 		promptOpen: false,
@@ -594,5 +746,5 @@ function bumpPatchVersion(version: string): string {
 	if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
 		return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
 	}
-	return "0.1.12";
+	return "0.1.15";
 }

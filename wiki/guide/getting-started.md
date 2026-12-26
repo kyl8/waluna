@@ -7,10 +7,10 @@ description: Baixe o Waluna no Windows ou Android e comece a assistir.
 
 ## Windows
 
-Baixe na página de [Releases](https://github.com/kyl8/waluna/releases/latest):
+Baixe na página de <DocChip type="github" label="GitHub Releases" href="https://github.com/kyl8/waluna/releases/latest" />:
 
 - **Instalador (`.exe`):** instala no sistema e recebe atualizações automáticas.
-- **Portátil (`.zip`):** extraia e abra `Waluna.exe` (já inclui `libmpv`).
+- **Portátil (`.zip`):** extraia e abra `Waluna.exe` (avisa sobre novas versões para atualização manual e já inclui `libmpv`).
 
 ## Android
 

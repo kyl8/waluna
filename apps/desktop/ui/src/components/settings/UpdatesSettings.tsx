@@ -23,6 +23,7 @@ import { openSetupWizard } from "@/server/setup";
 export function UpdatesSettings() {
 	const {
 		currentVersion,
+		isPortable,
 		status,
 		availableUpdate,
 		hideStartupUpdatePrompt,
@@ -52,9 +53,16 @@ export function UpdatesSettings() {
 						</p>
 					</div>
 				</div>
-				<span className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium tabular-nums text-zinc-300">
-					v{currentVersion}
-				</span>
+				<div className="flex items-center gap-1.5">
+					{isPortable && (
+						<span className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-zinc-400">
+							Portable
+						</span>
+					)}
+					<span className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium tabular-nums text-zinc-300">
+						v{currentVersion}
+					</span>
+				</div>
 			</div>
 
 			<div className="divide-y divide-white/[0.05] px-5">
@@ -82,7 +90,9 @@ export function UpdatesSettings() {
 								className="rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
 							>
 								<Download className="size-3.5" />
-								Atualizar para v{availableUpdate.version}
+								{availableUpdate.isPortable || isPortable
+									? `Baixar v${availableUpdate.version}`
+									: `Atualizar para v${availableUpdate.version}`}
 							</Button>
 						)}
 						<Button

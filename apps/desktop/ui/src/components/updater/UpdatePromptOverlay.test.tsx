@@ -45,4 +45,21 @@ describe("UpdatePromptOverlay", () => {
 		expect(screen.queryByRole("button", { name: "Ignorar" })).toBeNull();
 		expect(screen.queryByRole("checkbox")).toBeNull();
 	});
+
+	it("shows the same overlay adapted for manual download in Portable mode", () => {
+		openPreviewUpdatePrompt({ portable: true });
+		render(<UpdatePromptOverlay />);
+
+		expect(
+			screen.getByRole("heading", { name: "Atualização Disponível" }),
+		).toBeTruthy();
+		expect(screen.getByText("Modo Portable")).toBeTruthy();
+		expect(
+			screen.getByRole("button", { name: "Baixar Portable" }),
+		).toBeTruthy();
+		expect(
+			screen.getByRole("button", { name: "Ver página da release no GitHub" }),
+		).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Ignorar" })).toBeTruthy();
+	});
 });

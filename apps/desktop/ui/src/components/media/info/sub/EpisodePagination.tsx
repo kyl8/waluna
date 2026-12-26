@@ -35,7 +35,7 @@ export function EpisodePagination({
 	return (
 		<nav
 			aria-label={t("info.pageOf", { current: currentPage, total: totalPages })}
-			className="mt-6 flex flex-wrap items-center justify-center gap-2 border-t border-border pt-4"
+			className="waluna-overlay-font mt-6 flex flex-wrap items-center justify-center gap-2 pt-4"
 		>
 			<Button
 				variant="ghost"
@@ -44,6 +44,7 @@ export function EpisodePagination({
 				title={t("common.previous")}
 				onClick={() => onPageChange((page) => Math.max(1, page - 1))}
 				disabled={currentPage === 1}
+				className="rounded-xl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
 			>
 				<ChevronLeft size={18} />
 			</Button>
@@ -53,7 +54,7 @@ export function EpisodePagination({
 					entry === "ellipsis" ? (
 						<span
 							key={`ellipsis-${idx === 1 ? "start" : "end"}`}
-							className="px-2 text-xs font-semibold text-muted-foreground/60"
+							className="px-2 text-xs font-medium text-zinc-500"
 						>
 							...
 						</span>
@@ -65,10 +66,10 @@ export function EpisodePagination({
 							size="sm"
 							onClick={() => onPageChange(entry)}
 							aria-current={entry === currentPage ? "page" : undefined}
-							className={`h-8 min-w-8 px-2.5 text-xs font-bold tabular-nums ${
+							className={`h-8 min-w-8 rounded-xl px-2.5 text-xs font-semibold tabular-nums ${
 								entry === currentPage
-									? "bg-zinc-300 text-zinc-950 hover:bg-zinc-200"
-									: "text-muted-foreground hover:text-foreground"
+									? "bg-zinc-200 text-zinc-950 hover:bg-zinc-100"
+									: "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
 							}`}
 						>
 							{entry}
@@ -84,6 +85,7 @@ export function EpisodePagination({
 				title={t("common.next")}
 				onClick={() => onPageChange((page) => Math.min(totalPages, page + 1))}
 				disabled={currentPage === totalPages}
+				className="rounded-xl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
 			>
 				<ChevronRight size={18} />
 			</Button>

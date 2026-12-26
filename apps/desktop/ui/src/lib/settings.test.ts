@@ -37,7 +37,9 @@ describe("settings audit contracts", () => {
 			"data-waluna-profile-customizations",
 		);
 		document.documentElement.removeAttribute("data-waluna-scrollbars");
+		document.documentElement.removeAttribute("data-waluna-font");
 		document.documentElement.style.removeProperty("--waluna-font-scale");
+		document.documentElement.style.removeProperty("--waluna-font-sans");
 	});
 
 	it("migrates legacy aliases but drops settings without real consumers", () => {
@@ -90,6 +92,7 @@ describe("settings audit contracts", () => {
 			theme: "dark",
 			animations: false,
 			profileCustomizations: false,
+			fontFamily: "nunito",
 			fontScale: 1.1,
 			showScrollbars: true,
 		});
@@ -100,12 +103,26 @@ describe("settings audit contracts", () => {
 			"off",
 		);
 		expect(document.documentElement.dataset.walunaScrollbars).toBe("on");
+		expect(document.documentElement.dataset.walunaFont).toBe("nunito");
 		expect(
 			document.documentElement.style.getPropertyValue("--waluna-font-scale"),
 		).toBe("1.1");
 		expect(
+			document.documentElement.style.getPropertyValue("--waluna-font-sans"),
+		).toContain('"Nunito"');
+		expect(
 			JSON.parse(localStorage.getItem(UI_PREFERENCES_STORAGE_KEY) || "{}"),
 		).toEqual({ appearance: next });
+	});
+
+	it("defaults global typography to Poppins", () => {
+		const prefs = getAppearancePreferences();
+		expect(prefs.fontFamily).toBe("poppins");
+		applyAppearancePreferencesToDocument(prefs);
+		expect(document.documentElement.dataset.walunaFont).toBe("poppins");
+		expect(
+			document.documentElement.style.getPropertyValue("--waluna-font-sans"),
+		).toContain('"Poppins"');
 	});
 
 	it("resets the top bar layout to the default arrangement", () => {

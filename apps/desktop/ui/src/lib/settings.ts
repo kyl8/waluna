@@ -1,3 +1,10 @@
+import {
+	DEFAULT_UI_FONT_ID,
+	hydrateCustomFonts,
+	isCustomUiFontId,
+	normalizeUiFontId,
+	resolveUiFontStack,
+} from "@/lib/ui-fonts";
 import { getWalunaSettingsFn, updateWalunaSettingsFn } from "@/server/settings";
 
 const LEGACY_SETTINGS_STORAGE_KEY = "waluna-settings";
@@ -63,6 +70,7 @@ export interface AppearancePreferences {
 	theme: ThemePreference;
 	animations: boolean;
 	profileCustomizations: boolean;
+	fontFamily: string;
 	fontScale: number;
 	showScrollbars: boolean;
 	topBar: TopBarPreferences;
@@ -164,6 +172,7 @@ const APPEARANCE_DEFAULTS: AppearancePreferences = {
 	theme: "system",
 	animations: true,
 	profileCustomizations: true,
+	fontFamily: DEFAULT_UI_FONT_ID,
 	fontScale: 1,
 	showScrollbars: true,
 	topBar: TOP_BAR_DEFAULTS,
@@ -347,6 +356,7 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 		theme: themeValue(source.theme),
 		animations: booleanValue(source.animations, true),
 		profileCustomizations: booleanValue(source.profileCustomizations, true),
+		fontFamily: normalizeUiFontId(source.fontFamily),
 		fontScale: clamp(numberValue(source.fontScale, 1), 0.95, 1.1),
 		showScrollbars: booleanValue(source.showScrollbars, true),
 		topBar: normalizeTopBarPreferences(source.topBar),
@@ -587,14 +597,16 @@ export function applyAppearancePreferencesToDocument(
 	appearance: Pick<
 		AppearancePreferences,
 		"animations" | "fontScale" | "showScrollbars"
-	> & { profileCustomizations?: boolean },
+	> & { profileCustomizations?: boolean; fontFamily?: string },
 ) {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
+	const fontId = normalizeUiFontId(appearance.fontFamily);
 	root.dataset.walunaAnimations = appearance.animations ? "on" : "off";
 	root.dataset.walunaProfileCustomizations =
 		(appearance.profileCustomizations ?? true) ? "on" : "off";
 	root.dataset.walunaScrollbars = appearance.showScrollbars ? "on" : "off";
+	root.dataset.walunaFont = fontId;
 	// Backdrop sampling is opt-in. Keep the aesthetic mode available without
 	// making it the default compositor path on every machine.
 	root.dataset.walunaBackdrop =
@@ -602,6 +614,10 @@ export function applyAppearancePreferencesToDocument(
 			? "on"
 			: "off";
 	root.style.setProperty("--waluna-font-scale", String(appearance.fontScale));
+	root.style.setProperty("--waluna-font-sans", resolveUiFontStack(fontId));
+	if (isCustomUiFontId(fontId)) {
+		void hydrateCustomFonts();
+	}
 }
 
 function setSettingsSnapshot(settings: WalunaSettings) {

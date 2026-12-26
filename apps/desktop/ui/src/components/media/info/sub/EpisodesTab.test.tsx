@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { InfoEpisode } from "../types/info.types";
+import { formatEpisodeAirDate, formatEpisodeDuration } from "./EpisodeCard";
 import { EpisodesTab } from "./EpisodesTab";
 
 describe("EpisodesTab", () => {
@@ -98,5 +99,13 @@ describe("EpisodesTab", () => {
 		}
 		const ep4 = container.querySelector('[data-episode-number="4"]');
 		expect(ep4?.getAttribute("data-watched")).toBeNull();
+	});
+
+	it("formats episode air date and duration cleanly for Waluna cards", () => {
+		expect(formatEpisodeAirDate("2026-10-05", "pt-BR")).toBe("05 out 2026");
+		expect(formatEpisodeAirDate("2026-10-05", "en-US")).toBe("Oct 05, 2026");
+		expect(formatEpisodeDuration("12M")).toBe("12 min");
+		expect(formatEpisodeDuration("24m")).toBe("24 min");
+		expect(formatEpisodeDuration("1h 05m")).toBe("1h 05m");
 	});
 });

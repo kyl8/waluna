@@ -130,12 +130,7 @@ export function CatalogPending() {
 		>
 			<div className="mx-auto max-w-[1080px] px-6 pt-12 sm:px-10 sm:pt-16 lg:px-14">
 				<header className="flex flex-col items-center text-center">
-					<h1
-						style={{
-							fontFamily: '"Poppins", "Segoe UI", system-ui, sans-serif',
-						}}
-						className="text-2xl font-semibold tracking-[-0.03em] text-white sm:text-[30px]"
-					>
+					<h1 className="text-2xl font-semibold tracking-[-0.03em] text-white sm:text-[30px]">
 						O que vamos assistir?
 					</h1>
 					<div className="mt-5 w-full">

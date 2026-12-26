@@ -190,7 +190,7 @@ export function EpisodesTab(props: EpisodesTabProps) {
 	if (loading) {
 		return (
 			<div
-				className="mx-auto w-full max-w-5xl animate-in fade-in slide-in-from-bottom-2 space-y-4 duration-300"
+				className="waluna-overlay-font mx-auto w-full max-w-5xl animate-in fade-in slide-in-from-bottom-2 space-y-2.5 duration-300"
 				aria-busy="true"
 			>
 				{LOADING_EPISODES.map((slot) => (
@@ -217,7 +217,7 @@ export function EpisodesTab(props: EpisodesTabProps) {
 	};
 
 	return (
-		<div className="mx-auto w-full max-w-5xl animate-in fade-in slide-in-from-bottom-2 space-y-6 duration-300">
+		<div className="waluna-overlay-font mx-auto w-full max-w-5xl animate-in fade-in slide-in-from-bottom-2 space-y-5 duration-300">
 			{totalPages > 1 && (
 				<div className="flex flex-wrap items-center justify-center gap-3">
 					{rangeBlocks.length > 0 && activeBlock && (
@@ -235,7 +235,7 @@ export function EpisodesTab(props: EpisodesTabProps) {
 						>
 							<SelectTrigger
 								aria-label={t("info.jumpEpisodeTitle")}
-								className="h-9 min-w-[9.5rem] rounded-lg border-transparent bg-[#111113] px-3 text-xs font-bold text-zinc-100 shadow-none transition-colors hover:border-transparent hover:bg-[#18181b] focus-visible:border-transparent focus-visible:ring-white/5 data-[state=open]:border-transparent data-[state=open]:bg-[#18181b]"
+								className="waluna-overlay-font h-9 min-w-[9.5rem] rounded-xl border-transparent bg-[#111113]/90 px-3.5 text-xs font-semibold text-zinc-100 shadow-none transition-colors hover:border-transparent hover:bg-[#18181b] focus-visible:border-transparent focus-visible:ring-white/15 data-[state=open]:border-transparent data-[state=open]:bg-[#18181b]"
 							>
 								<SelectValue />
 							</SelectTrigger>
@@ -243,23 +243,19 @@ export function EpisodesTab(props: EpisodesTabProps) {
 								position="popper"
 								align="center"
 								sideOffset={6}
-								className="max-h-72 min-w-[var(--radix-select-trigger-width)] rounded-lg border-0 bg-[#111113] p-1 text-zinc-100 shadow-2xl shadow-black/70"
+								className="waluna-overlay-font max-h-72 min-w-[var(--radix-select-trigger-width)] rounded-xl border-0 bg-[#111113] p-1 text-zinc-100 shadow-2xl shadow-black/70"
 							>
 								{rangeBlocks.map((block) => (
 									<SelectItem
 										key={block.label}
 										value={block.label}
-										className="rounded-md py-2 text-xs font-semibold tabular-nums text-zinc-300 focus:bg-white/10 focus:text-white data-[state=checked]:text-white"
+										className="rounded-lg py-2 text-xs font-medium tabular-nums text-zinc-300 focus:bg-white/10 focus:text-white data-[state=checked]:font-semibold data-[state=checked]:text-white"
 									>
 										Episódios {block.label}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
-					)}
-
-					{rangeBlocks.length > 0 && (
-						<div className="h-4 w-px bg-white/10" aria-hidden="true" />
 					)}
 
 					<form
@@ -275,13 +271,13 @@ export function EpisodesTab(props: EpisodesTabProps) {
 							placeholder={t("info.jumpEpisodePlaceholder")}
 							title={t("info.jumpEpisodeTitle")}
 							aria-label={t("info.jumpEpisodeAria")}
-							className="h-9 w-32 rounded-lg border border-transparent bg-[#111113] pl-3 pr-8 text-xs font-semibold tabular-nums text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-[#18181b] focus:bg-[#18181b] focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+							className="h-9 w-32 rounded-xl border border-transparent bg-[#111113]/90 pl-3.5 pr-8 text-xs font-medium tabular-nums text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-[#18181b] focus:bg-[#18181b] focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 						/>
 						<button
 							type="submit"
 							aria-label={t("common.go")}
 							title={t("common.go")}
-							className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-white/10 hover:text-zinc-100"
+							className="absolute right-1.5 flex size-6 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/10 hover:text-zinc-100"
 						>
 							<ArrowRight className="size-3.5" aria-hidden="true" />
 						</button>
@@ -289,7 +285,7 @@ export function EpisodesTab(props: EpisodesTabProps) {
 				</div>
 			)}
 
-			<div ref={listRef} className="space-y-4">
+			<div ref={listRef} className="space-y-2.5">
 				{paginatedEpisodes.map((episode) => {
 					const isWatched = episode.number > 0 && episode.number <= watchedUpTo;
 					const epResumePercent =

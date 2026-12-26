@@ -104,7 +104,7 @@ const AnimeHoverPreviewBase = forwardRef<
 				onBlur={onPreviewBlur}
 				role="dialog"
 				className={cn(
-					"fixed left-0 top-0 z-[9999] isolate flex flex-col overflow-hidden rounded-xl bg-zinc-950 text-zinc-100 shadow-2xl motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:ease-out",
+					"waluna-overlay-font fixed left-0 top-0 z-[9999] isolate flex flex-col overflow-hidden rounded-xl bg-zinc-950 text-zinc-100 shadow-2xl motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:ease-out",
 					isVisible
 						? "pointer-events-auto opacity-100"
 						: "pointer-events-none opacity-0 motion-safe:scale-[0.98]",

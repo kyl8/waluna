@@ -1,3 +1,10 @@
+import {
+	AlertTriangle,
+	Check,
+	Info,
+	Loader2,
+	X,
+} from "lucide-react";
 import { Toaster as Sonner } from "sonner";
 import { useTheme } from "@/components/theme-provider";
 
@@ -9,28 +16,51 @@ const Toaster = ({ ...props }: ToasterProps) => {
 	return (
 		<Sonner
 			theme={theme as ToasterProps["theme"]}
-			className="toaster group"
+			className="waluna-toaster toaster group"
 			position="top-right"
 			expand={false}
 			visibleToasts={4}
 			gap={8}
 			offset={{ top: "2.75rem", right: "1rem" }}
 			mobileOffset={{ top: "0.75rem", right: "0.75rem" }}
+			icons={{
+				success: (
+					<span className="waluna-toast-badge is-success" aria-hidden="true">
+						<Check className="size-3.5 stroke-[2.5]" />
+					</span>
+				),
+				error: (
+					<span className="waluna-toast-badge is-error" aria-hidden="true">
+						<X className="size-3.5 stroke-[2.5]" />
+					</span>
+				),
+				info: (
+					<span className="waluna-toast-badge is-info" aria-hidden="true">
+						<Info className="size-3.5 stroke-[2.2]" />
+					</span>
+				),
+				warning: (
+					<span className="waluna-toast-badge is-warning" aria-hidden="true">
+						<AlertTriangle className="size-3.5 stroke-[2.2]" />
+					</span>
+				),
+				loading: (
+					<span className="waluna-toast-badge is-loading" aria-hidden="true">
+						<Loader2 className="size-3.5 animate-spin stroke-[2.2]" />
+					</span>
+				),
+			}}
 			toastOptions={{
 				duration: 3400,
 				classNames: {
-					toast:
-						"group toast group-[.toaster]:bg-zinc-950/95 group-[.toaster]:text-zinc-100 group-[.toaster]:border-0 group-[.toaster]:shadow-[0_14px_36px_rgba(0,0,0,0.78)] group-[.toaster]:rounded-xl group-[.toaster]:px-3.5 group-[.toaster]:py-2.5 group-[.toaster]:text-xs",
-					title:
-						"group-[.toast]:font-semibold group-[.toast]:text-zinc-100 group-[.toast]:text-xs",
-					description:
-						"group-[.toast]:text-zinc-400 group-[.toast]:text-[11.5px]",
-					actionButton:
-						"group-[.toast]:bg-zinc-300 group-[.toast]:text-zinc-950 font-semibold font-sans group-[.toast]:rounded-lg group-[.toast]:text-xs group-[.toast]:px-2.5 group-[.toast]:py-1",
-					cancelButton:
-						"group-[.toast]:bg-zinc-900 group-[.toast]:text-zinc-400 font-sans group-[.toast]:rounded-lg",
-					closeButton:
-						"group-[.toast]:bg-zinc-900 group-[.toast]:text-zinc-400 group-[.toast]:hover:text-zinc-100 group-[.toast]:border-0 !top-2 !right-2 h-5 w-5 group-[.toast]:rounded-full",
+					toast: "waluna-sonner-toast group toast",
+					content: "waluna-sonner-content",
+					title: "waluna-sonner-title",
+					description: "waluna-sonner-description",
+					icon: "waluna-sonner-icon",
+					actionButton: "waluna-sonner-action",
+					cancelButton: "waluna-sonner-cancel",
+					closeButton: "waluna-sonner-close",
 				},
 			}}
 			{...props}
