@@ -179,20 +179,22 @@ object WalunaAssetResolver {
 
     fun resolve(url: String?, serverUrl: String, proxyRemote: Boolean = false): String? {
         if (url.isNullOrBlank() || serverUrl.isBlank()) return url
-        if (url.startsWith('/')) {
+        val cleanUrl = url.substringBefore("#wf=").trim()
+        if (cleanUrl.isBlank()) return null
+        if (cleanUrl.startsWith('/')) {
             val normalized = when {
-                url.startsWith("/avatars/") -> "/plugins/cr_avatars$url"
-                url.startsWith("/banners/") -> "/plugins/cr_banners$url"
-                else -> url
+                cleanUrl.startsWith("/avatars/") -> "/plugins/cr_avatars$cleanUrl"
+                cleanUrl.startsWith("/banners/") -> "/plugins/cr_banners$cleanUrl"
+                else -> cleanUrl
             }
             val path = if (normalized == "/api" || normalized.startsWith("/api/")) normalized else "/api$normalized"
             return serverUrl.trimEnd('/') + path
         }
-        val parsed = runCatching { URI(url) }.getOrNull() ?: return url
+        val parsed = runCatching { URI(cleanUrl) }.getOrNull() ?: return cleanUrl
         val host = parsed.host?.lowercase().orEmpty()
         if (host !in setOf("127.0.0.1", "localhost", "0.0.0.0")) {
-            if (!proxyRemote && !requiresProxy(host)) return url
-            val encoded = URLEncoder.encode(url, Charsets.UTF_8.name()).replace("+", "%20")
+            if (!proxyRemote && !requiresProxy(host)) return cleanUrl
+            val encoded = URLEncoder.encode(cleanUrl, Charsets.UTF_8.name()).replace("+", "%20")
             return serverUrl.trimEnd('/') + "/api/images/proxy?url=$encoded"
         }
         val path = parsed.rawPath.orEmpty().let { if (it.startsWith("/api/")) it else "/api$it" }

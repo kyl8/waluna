@@ -73,17 +73,8 @@ class SourcesViewModel(private val api: WalunaApiClient) : ViewModel() {
         "Sessão de ${source.name} capturada."
     }
 
-    private fun extractAuthenticatedIds(payload: JsonObject): Set<String> {
-        val arr = payload["data"] as? JsonArray ?: return emptySet()
-        val out = hashSetOf<String>()
-        for (item in arr) {
-            val obj = item as? JsonObject ?: continue
-            val id = (obj["sourceId"] ?: obj["source_id"] ?: obj["id"])?.let { (it as? JsonPrimitive)?.contentOrNull } ?: continue
-            val authed = (obj["authenticated"] ?: obj["hasSession"] ?: obj["has_session"])?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: false
-            if (authed) out.add(id)
-        }
-        return out
-    }
+    private fun extractAuthenticatedIds(payload: JsonObject): Set<String> =
+        parseAuthenticatedSourceIds(payload)
 
     private fun requireOk(response: JsonObject, fallback: String) {
         val ok = (response["ok"] as? JsonPrimitive)?.booleanOrNull
@@ -116,4 +107,29 @@ class SourcesViewModel(private val api: WalunaApiClient) : ViewModel() {
                 .onFailure { mutableState.value = mutableState.value.copy(busyId = null, message = it.message) }
         }
     }
+}
+
+internal fun parseAuthenticatedSourceIds(payload: JsonObject): Set<String> {
+    val arr = payload["data"] as? JsonArray ?: return emptySet()
+    val out = hashSetOf<String>()
+    for (item in arr) {
+        val obj = item as? JsonObject ?: continue
+        val id = (obj["sourceId"] ?: obj["source_id"] ?: obj["id"])
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?.takeIf(String::isNotBlank)
+            ?: continue
+        val boolFlag = (obj["connected"] ?: obj["authenticated"] ?: obj["hasSession"] ?: obj["has_session"])
+            ?.let { (it as? JsonPrimitive)?.booleanOrNull }
+            ?: false
+        val statusConnected = (obj["status"] as? JsonPrimitive)?.contentOrNull
+            .equals("connected", ignoreCase = true)
+        if (boolFlag || statusConnected) {
+            out.add(id)
+            val sharedId = (obj["authSessionSource"] ?: obj["auth_session_source"])
+                ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                ?.takeIf(String::isNotBlank)
+            if (sharedId != null) out.add(sharedId)
+        }
+    }
+    return out
 }

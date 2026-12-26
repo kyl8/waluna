@@ -1,6 +1,6 @@
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -117,8 +117,16 @@ pub fn profiles_router(
         .route("/:id/pin", post(set_profile_pin).delete(clear_profile_pin))
         .route("/:id/verify-pin", post(verify_profile_pin))
         // Local media (avatar & banner upload + static serve)
-        .route("/:id/avatar", post(upload_profile_avatar))
-        .route("/:id/banner", post(upload_profile_banner))
+        // Explicit 24 MB body limit overrides Axum's 2 MiB default so animated GIFs
+        // (up to 15 MB binary or ~20 MB base64 JSON) never hit length limit errors.
+        .route(
+            "/:id/avatar",
+            post(upload_profile_avatar).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+        )
+        .route(
+            "/:id/banner",
+            post(upload_profile_banner).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+        )
         .route("/:id/media/:file", get(serve_profile_media))
         // Profile-scoped trackers
         .route("/:id/trackers", get(list_profile_trackers))
@@ -588,7 +596,7 @@ async fn handle_media_upload(
     } else {
         if body.len() > MAX_PROFILE_MEDIA_BYTES {
             return Err(AppError::BadRequest(
-                "Imagem excede o limite de 5 MB".to_string(),
+                "Imagem ou GIF excede o limite de 15 MB".to_string(),
             ));
         }
         body.to_vec()

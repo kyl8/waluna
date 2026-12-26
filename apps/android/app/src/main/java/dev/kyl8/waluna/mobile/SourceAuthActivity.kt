@@ -86,10 +86,10 @@ class SourceAuthActivity : ComponentActivity() {
     private val cookiePollHandler = Handler(Looper.getMainLooper())
     private val cookiePoll = object : Runnable {
         override fun run() {
-            val currentUrl = authWebView?.url
+            val view = authWebView
+            val currentUrl = view?.url
             if (!currentUrl.isNullOrBlank()) {
-                val cookies = CookieManager.getInstance().getCookie(currentUrl).orEmpty()
-                consumeEmbeddedCookie(currentUrl, currentUrl, cookies)
+                inspectEmbeddedSession(view, currentUrl)
             }
             if (!saving && authWebView != null) {
                 cookiePollHandler.postDelayed(this, COOKIE_POLL_INTERVAL_MS)
@@ -222,7 +222,7 @@ class SourceAuthActivity : ComponentActivity() {
                     Text("Abrir login", color = WalunaColors.Background, style = WalunaTypography.CardTitle)
                 }
             }
-            if (fallbackLoginUrl.isNotBlank() && captureHosts.isNotEmpty() && cookieNamePrefixes.isNotEmpty()) {
+            if (fallbackLoginUrl.isNotBlank()) {
                 Spacer(Modifier.size(12.dp))
                 Box(
                     Modifier
@@ -280,7 +280,7 @@ class SourceAuthActivity : ComponentActivity() {
                 if (!saving) {
                     status = "Conclua o login; o Waluna salvará a sessão automaticamente."
                 }
-                inspectCookies(url)
+                inspectEmbeddedSession(view, url)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -308,9 +308,57 @@ class SourceAuthActivity : ComponentActivity() {
         }
     }
 
-    private fun inspectCookies(pageUrl: String) {
-        val cookies = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
-        consumeEmbeddedCookie(pageUrl, pageUrl, cookies)
+    private fun inspectEmbeddedSession(view: WebView, pageUrl: String) {
+        if (saving) return
+        // 1) Check URL fragment/query for OAuth tokens on allowed hosts
+        if (SourceAuthCookieCapture.isAllowedUrl(pageUrl, captureHosts)) {
+            val inlineTokens = SourceAuthCallbackParser.parseTokensFromAnyUrl(
+                pageUrl,
+                accessTokenParam,
+                refreshTokenParam,
+            )
+            if (!inlineTokens?.accessToken.isNullOrBlank()) {
+                saveSession(
+                    accessToken = inlineTokens!!.accessToken,
+                    refreshToken = inlineTokens.refreshToken,
+                )
+                return
+            }
+        }
+        // 2) Check cookies on the current URL and every configured captureHost
+        val cm = CookieManager.getInstance()
+        val urlsToCheck = buildList {
+            add(pageUrl)
+            for (host in captureHosts) {
+                val clean = host.trim().trimStart('.').trimEnd('.')
+                if (clean.isNotBlank()) add("https://$clean/")
+            }
+        }.distinct()
+        for (url in urlsToCheck) {
+            if (saving) return
+            val cookies = cm.getCookie(url).orEmpty()
+            if (cookies.isNotBlank()) {
+                consumeEmbeddedCookie(url, url, cookies)
+                if (saving) return
+            }
+        }
+        // 3) Check browser localStorage (Supabase JS SDK stores sessions in sb-*-auth-token)
+        if (SourceAuthCookieCapture.isAllowedUrl(pageUrl, captureHosts)) {
+            view.evaluateJavascript(LOCAL_STORAGE_TOKEN_JS) { rawResult ->
+                if (saving || rawResult.isNullOrBlank() || rawResult == "null") return@evaluateJavascript
+                val decoded = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString<String>(rawResult)
+                }.getOrNull() ?: return@evaluateJavascript
+                val parsed = runCatching {
+                    kotlinx.serialization.json.Json.parseToJsonElement(decoded) as? kotlinx.serialization.json.JsonObject
+                }.getOrNull() ?: return@evaluateJavascript
+                val access = parsed["accessToken"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                val refresh = parsed["refreshToken"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                if (access != null && !saving) {
+                    saveSession(accessToken = access, refreshToken = refresh)
+                }
+            }
+        }
     }
 
     private fun consumeEmbeddedCookie(pageUrl: String, senderUrl: String, rawCookie: String) {
@@ -537,6 +585,7 @@ class SourceAuthActivity : ComponentActivity() {
         private const val PENDING_REFRESH_TOKEN_PARAM = "pending_refresh_token_param"
         private const val CALLBACK_URL = "waluna://source-auth/callback"
         private const val COOKIE_POLL_INTERVAL_MS = 500L
+        private const val LOCAL_STORAGE_TOKEN_JS = """(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';if(k.indexOf('auth-token')===-1&&k.indexOf('supabase')===-1)continue;var raw=localStorage.getItem(k);if(!raw)continue;var obj=JSON.parse(raw);var a=obj&&(obj.access_token||(obj.currentSession&&obj.currentSession.access_token));var r=obj&&(obj.refresh_token||(obj.currentSession&&obj.currentSession.refresh_token));if(a){return JSON.stringify({accessToken:String(a),refreshToken:r?String(r):''});}}}catch(e){}return null;})()"""
 
         fun createIntent(
             context: Context,
@@ -596,6 +645,21 @@ internal object SourceAuthCallbackParser {
         )
     }
 
+    fun parseTokensFromAnyUrl(
+        rawUrl: String?,
+        accessTokenParam: String,
+        refreshTokenParam: String,
+    ): SourceAuthCallback? {
+        val uri = runCatching { URI(rawUrl.orEmpty()) }.getOrNull() ?: return null
+        val values = decodeParameters(uri.rawQuery) + decodeParameters(uri.rawFragment)
+        val access = values[accessTokenParam]?.takeIf(String::isNotBlank) ?: return null
+        return SourceAuthCallback(
+            accessToken = access,
+            refreshToken = values[refreshTokenParam]?.takeIf(String::isNotBlank),
+            error = (values["error_description"] ?: values["error"])?.takeIf(String::isNotBlank),
+        )
+    }
+
     private fun decodeParameters(raw: String?): Map<String, String> = raw.orEmpty()
         .split('&')
         .mapNotNull { item ->
@@ -634,7 +698,7 @@ internal object SourceAuthCookieCapture {
             ?.joinToString("; ")
     }
 
-    private fun isAllowedUrl(rawUrl: String, captureHosts: List<String>): Boolean {
+    internal fun isAllowedUrl(rawUrl: String, captureHosts: List<String>): Boolean {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         val host = uri.host?.trimEnd('.')?.lowercase() ?: return false

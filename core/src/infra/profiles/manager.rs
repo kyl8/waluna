@@ -16,7 +16,7 @@ use super::types::{
     UserProfile,
 };
 
-pub const MAX_PROFILE_MEDIA_BYTES: usize = 5 * 1024 * 1024;
+pub const MAX_PROFILE_MEDIA_BYTES: usize = 15 * 1024 * 1024;
 const MAX_TOP_FAVORITES: usize = 5;
 const MAX_PINNED_BADGES: usize = 3;
 const MAX_BIO_CHARS: usize = 180;
@@ -336,10 +336,10 @@ impl ProfileManager {
             return Err(anyhow!("Arquivo de imagem vazio"));
         }
         if bytes.len() > MAX_PROFILE_MEDIA_BYTES {
-            return Err(anyhow!("Imagem excede o limite de 5 MB"));
+            return Err(anyhow!("Imagem ou GIF excede o limite de 15 MB"));
         }
         let ext = detect_image_extension(bytes)
-            .ok_or_else(|| anyhow!("Formato inválido: envie PNG, JPG ou WEBP"))?;
+            .ok_or_else(|| anyhow!("Formato inválido: envie PNG, JPG, WEBP ou GIF"))?;
 
         let media_dir = self.profile_media_dir(profile_id);
         fs::create_dir_all(&media_dir).context("Falha ao criar pasta de mídia do perfil")?;
@@ -395,6 +395,7 @@ impl ProfileManager {
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
             "webp" => "image/webp",
+            "gif" => "image/gif",
             _ => return Err(anyhow!("Formato não suportado")),
         };
         let path = self.profile_media_dir(profile_id).join(&safe_name);
@@ -881,6 +882,9 @@ pub fn detect_image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some("webp");
+    }
+    if bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        return Some("gif");
     }
     None
 }

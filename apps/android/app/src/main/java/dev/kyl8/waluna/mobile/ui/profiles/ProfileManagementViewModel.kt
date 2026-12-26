@@ -90,13 +90,34 @@ class ProfileManagementViewModel(
         accentColor: String?,
         pendingAvatarBytes: Pair<ByteArray, String>? = null,
         pendingBannerBytes: Pair<ByteArray, String>? = null,
+        pendingAvatarFraming: ProfileMediaFraming? = null,
+        pendingBannerFraming: ProfileMediaFraming? = null,
     ) = mutateAndReload {
-        val created = repository.createProfile(name, avatar, accentColor)
+        var created = repository.createProfile(name, avatar, accentColor)
+        var framedAvatar: String? = null
+        var framedBanner: String? = null
         if (pendingAvatarBytes != null) {
-            api.uploadProfileMedia(created.id, "avatar", pendingAvatarBytes.first, pendingAvatarBytes.second)
+            created = api.uploadProfileMedia(created.id, "avatar", pendingAvatarBytes.first, pendingAvatarBytes.second)
+            val uploadedAvatar = created.avatar
+            if (!uploadedAvatar.isNullOrBlank() && pendingAvatarFraming != null && !pendingAvatarFraming.isDefault) {
+                framedAvatar = serializeProfileMediaFraming(uploadedAvatar, pendingAvatarFraming)
+            }
         }
         if (pendingBannerBytes != null) {
-            api.uploadProfileMedia(created.id, "banner", pendingBannerBytes.first, pendingBannerBytes.second)
+            created = api.uploadProfileMedia(created.id, "banner", pendingBannerBytes.first, pendingBannerBytes.second)
+            val uploadedBanner = created.banner
+            if (!uploadedBanner.isNullOrBlank() && pendingBannerFraming != null && !pendingBannerFraming.isDefault) {
+                framedBanner = serializeProfileMediaFraming(uploadedBanner, pendingBannerFraming)
+            }
+        }
+        if (framedAvatar != null || framedBanner != null) {
+            repository.updateProfileFull(
+                created.id,
+                ProfileMutationRequest(
+                    avatar = framedAvatar,
+                    banner = framedBanner,
+                ),
+            )
         }
     }
 

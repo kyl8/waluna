@@ -203,9 +203,17 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
             onSearchBanners = viewModel::searchBannersOnline,
             onUploadMedia = null,
             onDismiss = { creating = false },
-            onSave = { name, avatar, accent, _, _, pendingAvatar, pendingBanner ->
+            onSave = { name, avatar, accent, _, _, pendingAvatar, pendingBanner, pendingAvatarFraming, pendingBannerFraming ->
                 creating = false
-                viewModel.create(name, avatar, accent, pendingAvatar, pendingBanner)
+                viewModel.create(
+                    name = name,
+                    avatar = avatar,
+                    accentColor = accent,
+                    pendingAvatarBytes = pendingAvatar,
+                    pendingBannerBytes = pendingBanner,
+                    pendingAvatarFraming = pendingAvatarFraming,
+                    pendingBannerFraming = pendingBannerFraming,
+                )
             },
             onDelete = null,
         )
@@ -227,7 +235,7 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
                 }
             },
             onDismiss = { editing = null },
-            onSave = { name, avatar, accent, bio, banner, _, _ ->
+            onSave = { name, avatar, accent, bio, banner, _, _, _, _ ->
                 editing = null
                 viewModel.update(profile, name, avatar, accent, bio, banner)
             },
@@ -290,11 +298,10 @@ private fun ActiveProfileBannerCard(
                 ),
         ) {
             profile.banner?.takeIf(String::isNotBlank)?.let { bannerUrl ->
-                WalunaImage(
-                    url = bannerUrl,
+                ProfileFramedImage(
+                    rawUrl = bannerUrl,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
                     proxyRemote = true,
                 )
             }
@@ -663,7 +670,7 @@ private fun AddManagedProfile(index: Int, onClick: () -> Unit) {
     }
 }
 
-private const val MAX_LOCAL_MEDIA_BYTES = 5 * 1024 * 1024
+private const val MAX_LOCAL_MEDIA_BYTES = 15 * 1024 * 1024
 
 @Composable
 private fun ProfileEditorSheet(
@@ -684,6 +691,8 @@ private fun ProfileEditorSheet(
         banner: String?,
         pendingAvatar: Pair<ByteArray, String>?,
         pendingBanner: Pair<ByteArray, String>?,
+        pendingAvatarFraming: ProfileMediaFraming?,
+        pendingBannerFraming: ProfileMediaFraming?,
     ) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
@@ -695,6 +704,9 @@ private fun ProfileEditorSheet(
     var selectedBanner by remember(profile?.id) { mutableStateOf(profile?.banner) }
     var pendingAvatar by remember(profile?.id) { mutableStateOf<Pair<ByteArray, String>?>(null) }
     var pendingBanner by remember(profile?.id) { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var pendingAvatarFraming by remember(profile?.id) { mutableStateOf<ProfileMediaFraming?>(null) }
+    var pendingBannerFraming by remember(profile?.id) { mutableStateOf<ProfileMediaFraming?>(null) }
+    var editorKind by remember(profile?.id) { mutableStateOf<ProfileImageEditorKind?>(null) }
     var mediaHint by remember(profile?.id) { mutableStateOf<String?>(null) }
     var mediaError by remember(profile?.id) { mutableStateOf<String?>(null) }
 
@@ -711,27 +723,33 @@ private fun ProfileEditorSheet(
             return
         }
         if (bytes.size > MAX_LOCAL_MEDIA_BYTES) {
-            mediaError = "Imagem ou GIF muito grande (limite de 5 MB)."
+            mediaError = "Imagem ou GIF muito grande (limite de 15 MB)."
             return
         }
         if (onUploadMedia != null) {
             onUploadMedia(kind, bytes, mime) { updated ->
                 if (kind == "banner") {
                     selectedBanner = updated.banner
-                    mediaHint = "Banner atualizado!"
+                    mediaHint = "Banner enviado! Ajuste o enquadramento abaixo."
+                    editorKind = ProfileImageEditorKind.BANNER
                 } else {
                     selection = selection.copy(avatar = updated.avatar)
                     customAvatar = updated.avatar.orEmpty()
-                    mediaHint = "Avatar atualizado!"
+                    mediaHint = "Foto enviada! Ajuste o enquadramento abaixo."
+                    editorKind = ProfileImageEditorKind.AVATAR
                 }
             }
         } else {
             if (kind == "banner") {
                 pendingBanner = bytes to mime
-                mediaHint = "Banner selecionado da galeria (será enviado ao salvar)."
+                pendingBannerFraming = ProfileMediaFraming.Default
+                mediaHint = "Banner selecionado da galeria (ajuste e toque em Salvar)."
+                editorKind = ProfileImageEditorKind.BANNER
             } else {
                 pendingAvatar = bytes to mime
-                mediaHint = "Avatar selecionado da galeria (será enviado ao salvar)."
+                pendingAvatarFraming = ProfileMediaFraming.Default
+                mediaHint = "Foto selecionada da galeria (ajuste e toque em Salvar)."
+                editorKind = ProfileImageEditorKind.AVATAR
             }
         }
     }
@@ -743,6 +761,10 @@ private fun ProfileEditorSheet(
     val bannerGalleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri -> handlePickedUri("banner", uri) }
+
+    val canEditAvatar = pendingAvatar != null ||
+        (!selection.avatar.isNullOrBlank() && !selection.avatar!!.startsWith("waluna://avatar/"))
+    val canEditBanner = pendingBanner != null || !selectedBanner.isNullOrBlank()
 
     WalunaBottomSheet(onDismiss = onDismiss) {
         Column(
@@ -774,27 +796,45 @@ private fun ProfileEditorSheet(
                 selected = selection,
                 syncingPack = syncingPacks,
                 onSyncPack = { onSyncPack("cr_avatars") },
-            ) { selection = it; customAvatar = it.avatar.orEmpty(); pendingAvatar = null }
-            WalunaSecondaryPill(
-                label = if (uploadingMedia) "Enviando..." else "Enviar foto / GIF do celular",
-                enabled = !uploadingMedia,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { avatarGalleryLauncher.launch("image/*") },
-            )
+            ) { selection = it; customAvatar = it.avatar.orEmpty(); pendingAvatar = null; pendingAvatarFraming = null }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WalunaSecondaryPill(
+                    label = if (uploadingMedia) "Enviando..." else "Galeria / GIF",
+                    enabled = !uploadingMedia,
+                    modifier = Modifier.weight(1f),
+                    onClick = { avatarGalleryLauncher.launch("image/*") },
+                )
+                WalunaSecondaryPill(
+                    label = "Ajustar foto",
+                    icon = WalunaIcon.EDIT,
+                    enabled = canEditAvatar && !uploadingMedia,
+                    modifier = Modifier.weight(1f),
+                    onClick = { editorKind = ProfileImageEditorKind.AVATAR },
+                )
+            }
             ProfileBannerPicker(
                 groups = bannerGroups,
                 selectedBanner = selectedBanner,
                 syncingPack = syncingPacks,
                 onSyncPack = { onSyncPack("cr_banners") },
                 onSearchOnline = onSearchBanners,
-                onSelect = { selectedBanner = it; pendingBanner = null },
+                onSelect = { selectedBanner = it; pendingBanner = null; pendingBannerFraming = null },
             )
-            WalunaSecondaryPill(
-                label = if (uploadingMedia) "Enviando..." else "Enviar banner / GIF do celular",
-                enabled = !uploadingMedia,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { bannerGalleryLauncher.launch("image/*") },
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WalunaSecondaryPill(
+                    label = if (uploadingMedia) "Enviando..." else "Galeria / GIF",
+                    enabled = !uploadingMedia,
+                    modifier = Modifier.weight(1f),
+                    onClick = { bannerGalleryLauncher.launch("image/*") },
+                )
+                WalunaSecondaryPill(
+                    label = "Ajustar banner",
+                    icon = WalunaIcon.EDIT,
+                    enabled = canEditBanner && !uploadingMedia,
+                    modifier = Modifier.weight(1f),
+                    onClick = { editorKind = ProfileImageEditorKind.BANNER },
+                )
+            }
             EditorField("URL do avatar", customAvatar) {
                 customAvatar = it
                 selection = selection.copy(avatar = it.trim().ifBlank { null })
@@ -815,11 +855,47 @@ private fun ProfileEditorSheet(
                             selectedBanner?.trim()?.ifBlank { null },
                             pendingAvatar,
                             pendingBanner,
+                            pendingAvatarFraming,
+                            pendingBannerFraming,
                         )
                     },
                 )
             }
         }
+    }
+
+    editorKind?.let { kind ->
+        val isAvatar = kind == ProfileImageEditorKind.AVATAR
+        ProfileImageEditorDialog(
+            kind = kind,
+            rawUrl = if (isAvatar) selection.avatar else selectedBanner,
+            localBytes = if (isAvatar) pendingAvatar?.first else pendingBanner?.first,
+            initialFraming = if (isAvatar) pendingAvatarFraming else pendingBannerFraming,
+            onDismiss = { editorKind = null },
+            onApply = { nextFraming ->
+                if (isAvatar) {
+                    if (pendingAvatar != null) {
+                        pendingAvatarFraming = nextFraming
+                    } else {
+                        val currentUrl = selection.avatar.orEmpty()
+                        val updated = serializeProfileMediaFraming(currentUrl, nextFraming)
+                        selection = selection.copy(avatar = updated.ifBlank { null })
+                        customAvatar = updated
+                    }
+                    mediaHint = "Enquadramento da foto aplicado! Toque em Salvar."
+                } else {
+                    if (pendingBanner != null) {
+                        pendingBannerFraming = nextFraming
+                    } else {
+                        val currentUrl = selectedBanner.orEmpty()
+                        val updated = serializeProfileMediaFraming(currentUrl, nextFraming)
+                        selectedBanner = updated.ifBlank { null }
+                    }
+                    mediaHint = "Enquadramento do banner aplicado! Toque em Salvar."
+                }
+                editorKind = null
+            },
+        )
     }
 }
 

@@ -64,16 +64,21 @@ internal fun StreamingSource.mobileAuthLaunch(): MobileAuthLaunch? {
     val resolvedStartUrl = mobileConfig?.startUrl?.takeIf(String::isNotBlank)
         ?: authConfig.loginUrl?.takeIf(String::isNotBlank)
         ?: return null
-    val loginHost = runCatching { URI(resolvedStartUrl).host }
+    val sanitizedForUri = resolvedStartUrl
+        .replace("{callbackUrlEncoded}", "waluna%3A%2F%2Fsource-auth%2Fcallback")
+        .replace("{callbackUrl}", "waluna://source-auth/callback")
+    val loginHost = runCatching { URI(sanitizedForUri).host }
         .getOrNull()
         ?.trim()
         ?.takeIf(String::isNotBlank)
+        ?: authConfig.loginUrl?.let { runCatching { URI(it).host }.getOrNull()?.trim()?.takeIf(String::isNotBlank) }
+    val hosts = mobileConfig?.captureHosts?.takeIf(List<String>::isNotEmpty)
+        ?: loginHost?.let(::listOf)
         ?: return null
     return MobileAuthLaunch(
         startUrl = resolvedStartUrl,
         mode = mobileConfig?.mode ?: "embedded_cookie",
-        captureHosts = mobileConfig?.captureHosts?.takeIf(List<String>::isNotEmpty)
-            ?: listOf(loginHost),
+        captureHosts = hosts,
         cookieNamePrefixes = mobileConfig?.cookieNamePrefixes?.takeIf(List<String>::isNotEmpty)
             ?: listOf("*"),
         accessTokenParam = mobileConfig?.accessTokenParam ?: "access_token",
@@ -194,6 +199,7 @@ private fun SourceRow(
     onCapture: () -> Unit,
 ) {
     val hasMobileLogin = source.mobileAuthLaunch() != null
+    val supportsAuth = source.hasAuth || hasMobileLogin
     Column(
         Modifier
             .fillMaxWidth()
@@ -236,7 +242,7 @@ private fun SourceRow(
                 style = WalunaTypography.Micro,
                 modifier = Modifier.clip(RoundedCornerShape(WalunaShapes.Pill)).background(WalunaColors.SurfaceRaised).padding(horizontal = 9.dp, vertical = 4.dp),
             )
-            if (source.hasAuth) {
+            if (supportsAuth) {
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(WalunaShapes.Pill))
@@ -260,7 +266,7 @@ private fun SourceRow(
             }
         }
 
-        if (source.hasAuth) {
+        if (supportsAuth) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

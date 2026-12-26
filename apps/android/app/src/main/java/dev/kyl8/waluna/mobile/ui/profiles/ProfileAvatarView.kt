@@ -80,12 +80,12 @@ internal fun ProfileAvatarView(
                 fontSize = (size.value * .22f).coerceIn(13f, 30f).sp,
             )
             if (!avatar.isNullOrBlank() && !avatar.startsWith("waluna://avatar/")) {
-                WalunaImage(
-                    avatar,
-                    name,
-                    Modifier.fillMaxSize().clip(CircleShape),
-                    ContentScale.Crop,
+                ProfileFramedImage(
+                    rawUrl = avatar,
+                    contentDescription = name,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
                     proxyRemote = true,
+                    backgroundColor = Color.Transparent,
                 )
             }
         }

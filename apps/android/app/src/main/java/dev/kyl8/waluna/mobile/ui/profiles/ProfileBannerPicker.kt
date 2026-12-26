@@ -91,11 +91,10 @@ internal fun ProfileBannerPicker(
                 contentAlignment = Alignment.Center,
             ) {
                 if (!selectedBanner.isNullOrBlank()) {
-                    WalunaImage(
-                        url = selectedBanner,
+                    ProfileFramedImage(
+                        rawUrl = selectedBanner,
                         contentDescription = "Banner selecionado",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
                         proxyRemote = true,
                     )
                 } else {
@@ -233,11 +232,10 @@ private fun BannerPickerDialog(
                 contentAlignment = Alignment.Center,
             ) {
                 if (!selection.isNullOrBlank()) {
-                    WalunaImage(
-                        url = selection,
+                    ProfileFramedImage(
+                        rawUrl = selection,
                         contentDescription = "Prévia do banner",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
                         proxyRemote = true,
                     )
                 } else {
