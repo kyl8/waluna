@@ -165,7 +165,11 @@ body:has(.waluna-landing) .VPContent.is-home {
 }
 
 .VPSidebarItem.level-0 {
-  padding-bottom: 18px !important;
+  padding-bottom: 26px !important;
+}
+
+.VPSidebarItem.level-0 > .item {
+  padding-bottom: 6px !important;
 }
 
 .VPSidebarItem.level-0 > .item > .text {
@@ -175,10 +179,16 @@ body:has(.waluna-landing) .VPContent.is-home {
   color: var(--w-ink-subtle) !important;
 }
 
+.VPSidebarItem.level-0 > .items {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
 .VPSidebarItem.level-1 .link {
-  border-radius: 8px;
-  padding: 5px 10px !important;
-  margin-left: -10px;
+  border-radius: 9px;
+  padding: 7px 12px !important;
+  margin-left: -12px;
   transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 

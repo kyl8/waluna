@@ -62,7 +62,31 @@ const copied = ref<{ slug: string; target: CopyTarget } | null>(null);
 const pinnedLines = ref<Set<number>>(new Set());
 const detailRef = ref<HTMLElement | null>(null);
 const searchInputRef = ref<HTMLInputElement | null>(null);
+const filtersRef = ref<HTMLElement | null>(null);
+const openMenu = ref<"module" | "category" | null>(null);
 let copyTimer: number | undefined;
+
+function toggleMenu(name: "module" | "category") {
+	openMenu.value = openMenu.value === name ? null : name;
+}
+
+function chooseModule(value: string) {
+	moduleFilter.value = value;
+	openMenu.value = null;
+}
+
+function chooseCategory(value: string) {
+	categoryFilter.value = value;
+	openMenu.value = null;
+}
+
+function onDocumentPointerDown(ev: PointerEvent) {
+	if (!openMenu.value) return;
+	const target = ev.target as Node | null;
+	if (target && filtersRef.value && !filtersRef.value.contains(target)) {
+		openMenu.value = null;
+	}
+}
 
 const normalizedQuery = computed(() => normalize(query.value.trim()));
 
@@ -73,24 +97,32 @@ const runtimeScopedEntries = computed(() =>
 		: apiEntries.filter((e) => e.runtime === runtimeFilter.value),
 );
 
-const availableModules = computed(() =>
-	Array.from(new Set(runtimeScopedEntries.value.map((e) => e.module))),
-);
+const availableModules = computed(() => {
+	const counts = new Map<string, number>();
+	for (const e of runtimeScopedEntries.value) {
+		counts.set(e.module, (counts.get(e.module) ?? 0) + 1);
+	}
+	return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+});
 
-const availableCategories = computed(() =>
-	Array.from(new Set(runtimeScopedEntries.value.map((e) => e.category))),
-);
+const availableCategories = computed(() => {
+	const counts = new Map<string, number>();
+	for (const e of runtimeScopedEntries.value) {
+		counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
+	}
+	return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+});
 
 watch(runtimeFilter, () => {
 	if (
 		moduleFilter.value !== "all" &&
-		!availableModules.value.includes(moduleFilter.value)
+		!availableModules.value.some((m) => m.name === moduleFilter.value)
 	) {
 		moduleFilter.value = "all";
 	}
 	if (
 		categoryFilter.value !== "all" &&
-		!availableCategories.value.includes(categoryFilter.value)
+		!availableCategories.value.some((c) => c.name === categoryFilter.value)
 	) {
 		categoryFilter.value = "all";
 	}
@@ -268,6 +300,10 @@ function onGlobalKeydown(ev: KeyboardEvent) {
 	const tag = (ev.target as HTMLElement | null)?.tagName;
 	const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
+	if (ev.key === "Escape" && openMenu.value) {
+		openMenu.value = null;
+		return;
+	}
 	if (ev.key === "/" && !inInput && !ev.ctrlKey && !ev.metaKey) {
 		ev.preventDefault();
 		searchInputRef.value?.focus();
@@ -310,11 +346,13 @@ onMounted(() => {
 	syncFromHash();
 	window.addEventListener("hashchange", syncFromHash);
 	window.addEventListener("keydown", onGlobalKeydown);
+	document.addEventListener("pointerdown", onDocumentPointerDown);
 });
 
 onBeforeUnmount(() => {
 	window.removeEventListener("hashchange", syncFromHash);
 	window.removeEventListener("keydown", onGlobalKeydown);
+	document.removeEventListener("pointerdown", onDocumentPointerDown);
 	window.clearTimeout(copyTimer);
 });
 </script>
@@ -396,35 +434,133 @@ onBeforeUnmount(() => {
 					</button>
 				</div>
 
-				<div class="ar-filters">
-					<div class="ar-select-box">
-						<span class="ar-select-prefix">Módulo</span>
-						<select v-model="moduleFilter" aria-label="Filtrar por módulo">
-							<option value="all">Todos</option>
-							<option v-for="mod in availableModules" :key="mod" :value="mod">
-								{{ mod }}
-							</option>
-						</select>
-						<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
-							<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
-						</svg>
+				<div ref="filtersRef" class="ar-filters">
+					<!-- CUSTOM WALUNA MODULE DROPDOWN -->
+					<div class="ar-dropdown" :class="{ 'is-open': openMenu === 'module' }">
+						<button
+							type="button"
+							class="ar-dd-trigger"
+							:aria-expanded="openMenu === 'module'"
+							aria-haspopup="listbox"
+							@click="toggleMenu('module')"
+						>
+							<span class="ar-select-prefix">Módulo</span>
+							<span class="ar-dd-value" :class="{ 'is-mono': moduleFilter !== 'all' }">
+								{{ moduleFilter === "all" ? "Todos" : moduleFilter }}
+							</span>
+							<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
+								<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+							</svg>
+						</button>
+
+						<Transition name="ar-menu">
+							<div
+								v-if="openMenu === 'module'"
+								class="ar-dd-menu"
+								role="listbox"
+								aria-label="Selecionar módulo"
+							>
+								<button
+									type="button"
+									role="option"
+									class="ar-dd-option"
+									:class="{ 'is-selected': moduleFilter === 'all' }"
+									:aria-selected="moduleFilter === 'all'"
+									@click="chooseModule('all')"
+								>
+									<span class="ar-dd-opt-label">Todos os módulos</span>
+									<span class="ar-dd-opt-right">
+										<em>{{ runtimeScopedEntries.length }}</em>
+										<svg v-if="moduleFilter === 'all'" viewBox="0 0 16 16" aria-hidden="true">
+											<path d="m3.5 8.5 3 3 6-6.5" />
+										</svg>
+									</span>
+								</button>
+
+								<button
+									v-for="mod in availableModules"
+									:key="mod.name"
+									type="button"
+									role="option"
+									class="ar-dd-option"
+									:class="{ 'is-selected': moduleFilter === mod.name }"
+									:aria-selected="moduleFilter === mod.name"
+									@click="chooseModule(mod.name)"
+								>
+									<span class="ar-dd-opt-label is-mono">{{ mod.name }}</span>
+									<span class="ar-dd-opt-right">
+										<em>{{ mod.count }}</em>
+										<svg v-if="moduleFilter === mod.name" viewBox="0 0 16 16" aria-hidden="true">
+											<path d="m3.5 8.5 3 3 6-6.5" />
+										</svg>
+									</span>
+								</button>
+							</div>
+						</Transition>
 					</div>
 
-					<div class="ar-select-box">
-						<span class="ar-select-prefix">Categoria</span>
-						<select v-model="categoryFilter" aria-label="Filtrar por categoria">
-							<option value="all">Todas</option>
-							<option
-								v-for="cat in availableCategories"
-								:key="cat"
-								:value="cat"
+					<!-- CUSTOM WALUNA CATEGORY DROPDOWN -->
+					<div class="ar-dropdown" :class="{ 'is-open': openMenu === 'category' }">
+						<button
+							type="button"
+							class="ar-dd-trigger"
+							:aria-expanded="openMenu === 'category'"
+							aria-haspopup="listbox"
+							@click="toggleMenu('category')"
+						>
+							<span class="ar-select-prefix">Categoria</span>
+							<span class="ar-dd-value">
+								{{ categoryFilter === "all" ? "Todas" : categoryFilter }}
+							</span>
+							<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
+								<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+							</svg>
+						</button>
+
+						<Transition name="ar-menu">
+							<div
+								v-if="openMenu === 'category'"
+								class="ar-dd-menu"
+								role="listbox"
+								aria-label="Selecionar categoria"
 							>
-								{{ cat }}
-							</option>
-						</select>
-						<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
-							<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
-						</svg>
+								<button
+									type="button"
+									role="option"
+									class="ar-dd-option"
+									:class="{ 'is-selected': categoryFilter === 'all' }"
+									:aria-selected="categoryFilter === 'all'"
+									@click="chooseCategory('all')"
+								>
+									<span class="ar-dd-opt-label">Todas as categorias</span>
+									<span class="ar-dd-opt-right">
+										<em>{{ runtimeScopedEntries.length }}</em>
+										<svg v-if="categoryFilter === 'all'" viewBox="0 0 16 16" aria-hidden="true">
+											<path d="m3.5 8.5 3 3 6-6.5" />
+										</svg>
+									</span>
+								</button>
+
+								<button
+									v-for="cat in availableCategories"
+									:key="cat.name"
+									type="button"
+									role="option"
+									class="ar-dd-option"
+									:class="{ 'is-selected': categoryFilter === cat.name }"
+									:aria-selected="categoryFilter === cat.name"
+									@click="chooseCategory(cat.name)"
+								>
+									<span class="ar-dd-opt-label">{{ cat.name }}</span>
+									<span class="ar-dd-opt-right">
+										<em>{{ cat.count }}</em>
+										<svg v-if="categoryFilter === cat.name" viewBox="0 0 16 16" aria-hidden="true">
+											<path d="m3.5 8.5 3 3 6-6.5" />
+										</svg>
+									</span>
+								</button>
+							</div>
+						</Transition>
 					</div>
 
 					<button
@@ -912,19 +1048,32 @@ onBeforeUnmount(() => {
 	gap: 8px;
 }
 
-.ar-select-box {
+.ar-dropdown {
 	position: relative;
+}
+
+.ar-dd-trigger {
 	display: inline-flex;
 	align-items: center;
+	gap: 8px;
 	height: 40px;
+	min-width: 174px;
 	padding: 0 12px;
+	border: 0;
 	border-radius: 10px;
 	background: #0a0a0d;
-	gap: 8px;
+	color: var(--w-ink);
+	font-size: 12.5px;
+	cursor: pointer;
 	transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
-.ar-select-box:focus-within {
+.ar-dd-trigger:hover {
+	background: #14141a;
+}
+
+.ar-dropdown.is-open .ar-dd-trigger {
+	background: #14141a;
 	box-shadow: 0 0 0 2px rgba(244, 244, 245, 0.14);
 }
 
@@ -933,42 +1082,140 @@ onBeforeUnmount(() => {
 	font-size: 11px;
 	font-weight: 500;
 	color: var(--w-ink-subtle);
-	pointer-events: none;
 	flex-shrink: 0;
 }
 
-.ar-select-box select {
-	appearance: none;
-	-webkit-appearance: none;
-	height: 100%;
-	min-width: 116px;
-	max-width: 185px;
-	padding-right: 22px;
-	border: 0;
-	background: transparent;
-	color: var(--w-ink);
-	font-size: 12.5px;
+.ar-dd-value {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
 	font-weight: 500;
-	cursor: pointer;
-	outline: none;
+	color: var(--w-ink);
 }
 
-.ar-select-box select option {
-	background: #121216;
-	color: var(--w-ink);
+.ar-dd-value.is-mono,
+.ar-dd-opt-label.is-mono {
+	font-family: var(--w-font-mono);
+	font-size: 12px;
 }
 
 .ar-chevron {
-	position: absolute;
-	right: 10px;
 	width: 14px;
 	height: 14px;
+	flex-shrink: 0;
 	fill: none;
 	stroke: var(--w-ink-subtle);
 	stroke-width: 1.75;
 	stroke-linecap: round;
 	stroke-linejoin: round;
-	pointer-events: none;
+	transition: transform 180ms ease, stroke 140ms ease;
+}
+
+.ar-dropdown.is-open .ar-chevron {
+	transform: rotate(180deg);
+	stroke: var(--w-ink);
+}
+
+.ar-dd-menu {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	z-index: 50;
+	min-width: 248px;
+	max-height: 320px;
+	overflow-y: auto;
+	padding: 8px 6px;
+	border-radius: 13px;
+	background: #121217;
+	box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.92), 0 8px 20px -6px rgba(0, 0, 0, 0.65);
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	scrollbar-gutter: stable;
+}
+
+.ar-dd-menu::-webkit-scrollbar-track {
+	background: transparent;
+	margin: 10px 0;
+}
+
+.ar-dd-option {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #c4c4cc;
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ar-dd-option:hover {
+	background: rgba(255, 255, 255, 0.05);
+	color: var(--w-ink);
+}
+
+.ar-dd-option.is-selected {
+	background: var(--w-surface-active);
+	color: var(--w-ink);
+	font-weight: 500;
+}
+
+.ar-dd-opt-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ar-dd-opt-right {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	flex-shrink: 0;
+}
+
+.ar-dd-opt-right em {
+	font-style: normal;
+	font-family: var(--w-font-mono);
+	font-size: 10.5px;
+	color: #63636e;
+	font-variant-numeric: tabular-nums;
+}
+
+.ar-dd-option.is-selected .ar-dd-opt-right em {
+	color: #a1a1aa;
+}
+
+.ar-dd-opt-right svg {
+	width: 13px;
+	height: 13px;
+	fill: none;
+	stroke: var(--w-ink);
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.ar-menu-enter-active,
+.ar-menu-leave-active {
+	transition: opacity 150ms ease, transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+	transform-origin: top right;
+}
+
+.ar-menu-enter-from,
+.ar-menu-leave-to {
+	opacity: 0;
+	transform: translateY(-6px) scale(0.97);
 }
 
 .ar-clear {
@@ -1004,6 +1251,7 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	max-height: calc(100vh - 112px);
+	padding: 12px 6px 12px 12px;
 	border-radius: 16px;
 	background: #0e0e12;
 	overflow: hidden;
@@ -1011,7 +1259,12 @@ onBeforeUnmount(() => {
 
 .ar-list {
 	overflow-y: auto;
-	padding: 12px;
+	padding: 0 8px 0 0;
+}
+
+.ar-list::-webkit-scrollbar-track {
+	background: transparent;
+	margin: 6px 0;
 }
 
 .ar-group + .ar-group {
@@ -1568,14 +1821,16 @@ onBeforeUnmount(() => {
 		grid-template-columns: 1fr 1fr;
 	}
 
-	.ar-select-box {
-		width: 100%;
-	}
-
-	.ar-select-box select {
+	.ar-dropdown,
+	.ar-dd-trigger {
 		width: 100%;
 		min-width: 0;
-		max-width: none;
+	}
+
+	.ar-dd-menu {
+		left: 0;
+		right: auto;
+		min-width: 100%;
 	}
 
 	.ar-clear {
