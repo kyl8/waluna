@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute } from "vitepress";
 import { apiEntries, apiRuntimeLabels } from "../data/api-reference";
 import type { ApiEntry } from "../data/api-types";
 import { highlightCode, highlightCodeLines } from "./highlight";
+
+const route = useRoute();
+const isEn = computed(() => route.path.startsWith("/en/"));
 
 type RuntimeFilter = "all" | ApiEntry["runtime"];
 type CopyTarget = "example" | "signature" | "link";
@@ -367,12 +371,12 @@ onBeforeUnmount(() => {
 						<circle cx="8.5" cy="8.5" r="5.5" />
 						<path d="m13 13 4 4" />
 					</svg>
-					<span class="ar-sr-only">Buscar na referência de APIs</span>
+					<span class="ar-sr-only">{{ isEn ? "Search API reference" : "Buscar na referência de APIs" }}</span>
 					<input
 						ref="searchInputRef"
 						v-model="query"
 						type="search"
-						placeholder="Buscar por método, módulo, permissão ou comportamento..."
+						:placeholder="isEn ? 'Search by method, module, permission, or behavior...' : 'Buscar por método, módulo, permissão ou comportamento...'"
 						autocomplete="off"
 						spellcheck="false"
 					/>
@@ -381,14 +385,14 @@ onBeforeUnmount(() => {
 							v-if="query"
 							type="button"
 							class="ar-search-clear"
-							aria-label="Limpar busca"
+							:aria-label="isEn ? 'Clear search' : 'Limpar busca'"
 							@click="query = ''"
 						>
 							<svg viewBox="0 0 16 16" aria-hidden="true">
 								<path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" />
 							</svg>
 						</button>
-						<kbd v-else class="ar-kbd" title="Pressione / para buscar">/</kbd>
+						<kbd v-else class="ar-kbd" :title="isEn ? 'Press / to search' : 'Pressione / para buscar'">/</kbd>
 						<span class="ar-count-pill">{{ resultLabel }}</span>
 					</div>
 				</label>
@@ -398,7 +402,7 @@ onBeforeUnmount(() => {
 				<div
 					class="ar-runtimes"
 					role="group"
-					aria-label="Filtrar por runtime"
+					:aria-label="isEn ? 'Filter by runtime' : 'Filtrar por runtime'"
 				>
 					<button
 						type="button"
@@ -407,7 +411,7 @@ onBeforeUnmount(() => {
 						:aria-pressed="runtimeFilter === 'all'"
 						@click="setRuntime('all')"
 					>
-						<span>Todos</span>
+						<span>{{ isEn ? "All" : "Todos" }}</span>
 						<em>{{ RUNTIME_COUNTS.all }}</em>
 					</button>
 					<button
@@ -444,9 +448,9 @@ onBeforeUnmount(() => {
 							aria-haspopup="listbox"
 							@click="toggleMenu('module')"
 						>
-							<span class="ar-select-prefix">Módulo</span>
+							<span class="ar-select-prefix">{{ isEn ? "Module" : "Módulo" }}</span>
 							<span class="ar-dd-value" :class="{ 'is-mono': moduleFilter !== 'all' }">
-								{{ moduleFilter === "all" ? "Todos" : moduleFilter }}
+								{{ moduleFilter === "all" ? (isEn ? "All" : "Todos") : moduleFilter }}
 							</span>
 							<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
 								<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
@@ -458,7 +462,7 @@ onBeforeUnmount(() => {
 								v-if="openMenu === 'module'"
 								class="ar-dd-menu"
 								role="listbox"
-								aria-label="Selecionar módulo"
+								:aria-label="isEn ? 'Select module' : 'Selecionar módulo'"
 							>
 								<button
 									type="button"
@@ -468,7 +472,7 @@ onBeforeUnmount(() => {
 									:aria-selected="moduleFilter === 'all'"
 									@click="chooseModule('all')"
 								>
-									<span class="ar-dd-opt-label">Todos os módulos</span>
+									<span class="ar-dd-opt-label">{{ isEn ? "All modules" : "Todos os módulos" }}</span>
 									<span class="ar-dd-opt-right">
 										<em>{{ runtimeScopedEntries.length }}</em>
 										<svg v-if="moduleFilter === 'all'" viewBox="0 0 16 16" aria-hidden="true">
@@ -508,9 +512,9 @@ onBeforeUnmount(() => {
 							aria-haspopup="listbox"
 							@click="toggleMenu('category')"
 						>
-							<span class="ar-select-prefix">Categoria</span>
+							<span class="ar-select-prefix">{{ isEn ? "Category" : "Categoria" }}</span>
 							<span class="ar-dd-value">
-								{{ categoryFilter === "all" ? "Todas" : categoryFilter }}
+								{{ categoryFilter === "all" ? (isEn ? "All" : "Todas") : categoryFilter }}
 							</span>
 							<svg class="ar-chevron" viewBox="0 0 16 16" aria-hidden="true">
 								<path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
@@ -522,7 +526,7 @@ onBeforeUnmount(() => {
 								v-if="openMenu === 'category'"
 								class="ar-dd-menu"
 								role="listbox"
-								aria-label="Selecionar categoria"
+								:aria-label="isEn ? 'Select category' : 'Selecionar categoria'"
 							>
 								<button
 									type="button"
@@ -532,7 +536,7 @@ onBeforeUnmount(() => {
 									:aria-selected="categoryFilter === 'all'"
 									@click="chooseCategory('all')"
 								>
-									<span class="ar-dd-opt-label">Todas as categorias</span>
+									<span class="ar-dd-opt-label">{{ isEn ? "All categories" : "Todas as categorias" }}</span>
 									<span class="ar-dd-opt-right">
 										<em>{{ runtimeScopedEntries.length }}</em>
 										<svg v-if="categoryFilter === 'all'" viewBox="0 0 16 16" aria-hidden="true">
@@ -605,7 +609,7 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 				<div v-else class="ar-empty-list">
-					Nenhuma API corresponde aos filtros atuais.
+					{{ isEn ? "No API matches the current filters." : "Nenhuma API corresponde aos filtros atuais." }}
 				</div>
 			</aside>
 
@@ -661,13 +665,13 @@ onBeforeUnmount(() => {
 							<p class="ar-summary">{{ activeEntry.summary }}</p>
 
 							<div class="ar-permission">
-								<span>Permissão</span>
+								<span>{{ isEn ? "Permission" : "Permissão" }}</span>
 								<code>{{ activeEntry.permission }}</code>
 							</div>
 
 							<div class="ar-signature">
 								<div class="ar-signature-bar">
-									<span>Assinatura</span>
+									<span>{{ isEn ? "Signature" : "Assinatura" }}</span>
 									<button
 										type="button"
 										class="ar-copy"
@@ -678,8 +682,8 @@ onBeforeUnmount(() => {
 									>
 										{{
 											isCopied(activeEntry.slug, "signature")
-												? "Copiado"
-												: "Copiar"
+												? (isEn ? "Copied" : "Copiado")
+												: (isEn ? "Copy" : "Copiar")
 										}}
 									</button>
 								</div>
@@ -688,20 +692,20 @@ onBeforeUnmount(() => {
 						</header>
 
 						<div class="ar-section">
-							<h3>Comportamento</h3>
+							<h3>{{ isEn ? "Behavior" : "Comportamento" }}</h3>
 							<p>{{ activeEntry.behavior }}</p>
 						</div>
 
 						<div class="ar-section">
-							<h3>Parâmetros</h3>
+							<h3>{{ isEn ? "Parameters" : "Parâmetros" }}</h3>
 							<div v-if="activeEntry.params.length" class="ar-table-wrap">
 								<table class="ar-table">
 									<thead>
 										<tr>
-											<th>Parâmetro</th>
-											<th>Tipo</th>
-											<th>Obrigatório</th>
-											<th>Descrição</th>
+											<th>{{ isEn ? "Parameter" : "Parâmetro" }}</th>
+											<th>{{ isEn ? "Type" : "Tipo" }}</th>
+											<th>{{ isEn ? "Required" : "Obrigatório" }}</th>
+											<th>{{ isEn ? "Description" : "Descrição" }}</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -717,7 +721,7 @@ onBeforeUnmount(() => {
 													class="ar-required"
 													:class="{ 'is-required': field.required }"
 												>
-													{{ field.required ? "Sim" : "Não" }}
+													{{ field.required ? (isEn ? "Yes" : "Sim") : (isEn ? "No" : "Não") }}
 												</span>
 											</td>
 											<td>{{ field.description }}</td>
@@ -725,18 +729,18 @@ onBeforeUnmount(() => {
 									</tbody>
 								</table>
 							</div>
-							<p v-else class="ar-muted">Esta API não recebe parâmetros.</p>
+							<p v-else class="ar-muted">{{ isEn ? "This API takes no parameters." : "Esta API não recebe parâmetros." }}</p>
 						</div>
 
 						<div class="ar-section">
-							<h3>Retorno</h3>
+							<h3>{{ isEn ? "Returns" : "Retorno" }}</h3>
 							<div v-if="activeEntry.returns.length" class="ar-table-wrap">
 								<table class="ar-table">
 									<thead>
 										<tr>
-											<th>Nome</th>
-											<th>Tipo</th>
-											<th>Descrição</th>
+											<th>{{ isEn ? "Name" : "Nome" }}</th>
+											<th>{{ isEn ? "Type" : "Tipo" }}</th>
+											<th>{{ isEn ? "Description" : "Descrição" }}</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -752,7 +756,7 @@ onBeforeUnmount(() => {
 									</tbody>
 								</table>
 							</div>
-							<p v-else class="ar-muted">Sem retorno documentado.</p>
+							<p v-else class="ar-muted">{{ isEn ? "No return value documented." : "Sem retorno documentado." }}</p>
 						</div>
 
 						<div class="ar-section">
@@ -764,9 +768,9 @@ onBeforeUnmount(() => {
 											:class="activeEntry.runtime === 'lua' ? 'is-lua' : 'is-js'"
 											aria-hidden="true"
 										/>
-										<span>Exemplo</span>
+										<span>{{ isEn ? "Example" : "Exemplo" }}</span>
 										<em>{{ exampleLanguage }}</em>
-										<em>{{ exampleLines.length }} linhas</em>
+										<em>{{ exampleLines.length }} {{ isEn ? "lines" : "linhas" }}</em>
 									</div>
 									<button
 										type="button"
@@ -776,15 +780,15 @@ onBeforeUnmount(() => {
 									>
 										{{
 											isCopied(activeEntry.slug, "example")
-												? "Copiado"
-												: "Copiar exemplo"
+												? (isEn ? "Copied" : "Copiado")
+												: (isEn ? "Copy example" : "Copiar exemplo")
 										}}
 									</button>
 								</div>
 								<div
 									class="ar-code"
 									role="region"
-									:aria-label="`Exemplo de ${activeEntry.name}`"
+									:aria-label="`${isEn ? 'Example for' : 'Exemplo de'} ${activeEntry.name}`"
 								>
 									<div
 										v-for="(line, index) in exampleLines"
@@ -795,7 +799,7 @@ onBeforeUnmount(() => {
 										<button
 											type="button"
 											class="ar-line-number"
-											title="Destacar linha"
+											:title="isEn ? 'Highlight line' : 'Destacar linha'"
 											@click="togglePinLine(index)"
 										>
 											{{ index + 1 }}
@@ -808,28 +812,28 @@ onBeforeUnmount(() => {
 
 						<div class="ar-section ar-notes-grid">
 							<div class="ar-note-card">
-								<h3>Uso prático</h3>
+								<h3>{{ isEn ? "Practical usage" : "Uso prático" }}</h3>
 								<p>{{ activeEntry.usage }}</p>
 							</div>
 							<div class="ar-note-card">
-								<h3>Integração</h3>
+								<h3>{{ isEn ? "Integration" : "Integração" }}</h3>
 								<p>{{ activeEntry.integration }}</p>
 							</div>
 						</div>
 
 						<div v-if="activeEntry.notes" class="ar-section">
-							<h3>Observações</h3>
+							<h3>{{ isEn ? "Notes" : "Observações" }}</h3>
 							<p>{{ activeEntry.notes }}</p>
 						</div>
 					</section>
 
 					<div v-else key="empty" class="ar-empty-detail">
-						<h2>Nenhuma API encontrada</h2>
+						<h2>{{ isEn ? "No API found" : "Nenhuma API encontrada" }}</h2>
 						<p>
-							Tente outro termo ou remova os filtros de runtime, módulo e categoria.
+							{{ isEn ? "Try another query or clear runtime, module, and category filters." : "Tente outro termo ou remova os filtros de runtime, módulo e categoria." }}
 						</p>
 						<button type="button" class="ar-clear" @click="clearFilters">
-							Limpar filtros
+							{{ isEn ? "Clear filters" : "Limpar filtros" }}
 						</button>
 					</div>
 				</Transition>

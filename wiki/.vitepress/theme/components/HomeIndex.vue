@@ -159,8 +159,8 @@ const COPY: Record<Lang, CopyBundle> = {
               {
                 id: "android-library",
                 src: mobileMedia.library,
-                label: "Biblioteca mobile",
-                alt: "Biblioteca do Waluna no Android",
+                label: "Detalhes e episódios",
+                alt: "Tela de detalhes e episódios do Waluna no Android",
                 dropHint: "android-library.png",
               },
             ]
@@ -335,8 +335,8 @@ const COPY: Record<Lang, CopyBundle> = {
               {
                 id: "android-library",
                 src: mobileMedia.library,
-                label: "Mobile library",
-                alt: "Waluna Android library",
+                label: "Details & episodes",
+                alt: "Waluna Android anime details and episodes screen",
                 dropHint: "android-library.png",
               },
             ]
@@ -913,11 +913,15 @@ onMounted(async () => {
   allowMotion.value = !prefersReducedMotion();
 
   try {
-    const saved = localStorage.getItem("waluna_site_lang");
-    if (saved === "pt" || saved === "en") {
-      lang.value = saved;
-    } else if (!navigator.language.toLowerCase().startsWith("pt")) {
+    if (window.location.pathname.startsWith("/en/")) {
       lang.value = "en";
+    } else {
+      const saved = localStorage.getItem("waluna_site_lang");
+      if (saved === "pt" || saved === "en") {
+        lang.value = saved;
+      } else if (!navigator.language.toLowerCase().startsWith("pt")) {
+        lang.value = "en";
+      }
     }
   } catch {
     // Default pt
@@ -1243,7 +1247,10 @@ onUnmounted(() => {
             </a>
           </div>
 
-          <a class="cta-secondary" :href="withBase('/guide/getting-started.html')">
+          <a
+            class="cta-secondary"
+            :href="withBase(lang === 'en' ? '/en/guide/getting-started.html' : '/guide/getting-started.html')"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
@@ -1581,7 +1588,7 @@ onUnmounted(() => {
           </svg>
           <span>{{ t.footer.extensions }}</span>
         </a>
-        <a :href="withBase('/guide/getting-started.html')">
+        <a :href="withBase(lang === 'en' ? '/en/guide/getting-started.html' : '/guide/getting-started.html')">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
             <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
@@ -1595,7 +1602,7 @@ onUnmounted(() => {
           </svg>
           <span>{{ t.footer.releases }}</span>
         </a>
-        <a :href="withBase('/llms.txt')" target="_blank">
+        <a :href="withBase(lang === 'en' ? '/en/llms.txt' : '/llms.txt')" target="_blank">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
             <polyline points="14 2 14 8 20 8" />

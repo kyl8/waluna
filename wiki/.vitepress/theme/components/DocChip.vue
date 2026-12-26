@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { useRoute } from "vitepress";
+
+const route = useRoute();
+const isEn = computed(() => route.path.startsWith("/en/"));
 
 const props = defineProps<{
   type: "json" | "github" | "lua" | "js" | "copy" | "link";
@@ -55,7 +59,7 @@ onBeforeUnmount(() => {
     type="button"
     class="w-chip is-copy"
     :class="{ 'is-copied': copied }"
-    :title="copied ? 'Copiado' : `Copiar ${copyText || label}`"
+    :title="copied ? (isEn ? 'Copied' : 'Copiado') : `${isEn ? 'Copy' : 'Copiar'} ${copyText || label}`"
     @click="handleCopy"
   >
     <span class="w-chip-icon" aria-hidden="true">
@@ -67,7 +71,7 @@ onBeforeUnmount(() => {
         <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
       </svg>
     </span>
-    <span class="w-chip-label is-mono">{{ copied ? "Copiado" : label }}</span>
+    <span class="w-chip-label is-mono">{{ copied ? (isEn ? "Copied" : "Copiado") : label }}</span>
   </button>
 
   <a

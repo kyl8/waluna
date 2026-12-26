@@ -5,8 +5,14 @@ import { useRoute, withBase } from "vitepress";
 const route = useRoute();
 
 const isHome = computed(
-  () => route.path === "/" || route.path === "/index.html",
+  () =>
+    route.path === "/" ||
+    route.path === "/index.html" ||
+    route.path === "/en/" ||
+    route.path === "/en/index.html",
 );
+
+const isEn = computed(() => route.path.startsWith("/en/"));
 </script>
 
 <template>
@@ -25,7 +31,7 @@ const isHome = computed(
           <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
           <path d="M16.75 13.5v6.5M13.5 16.75h6.5" />
         </svg>
-        <span>Extensões</span>
+        <span>{{ isEn ? "Extensions" : "Extensões" }}</span>
       </a>
       <a href="https://github.com/kyl8/waluna/releases" target="_blank" rel="noreferrer">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -34,14 +40,14 @@ const isHome = computed(
         </svg>
         <span>Releases</span>
       </a>
-      <a :href="withBase('/llms.txt')" target="_blank">
+      <a :href="withBase(isEn ? '/en/llms.txt' : '/llms.txt')" target="_blank">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
         </svg>
         <span>llms.txt</span>
       </a>
-      <a :href="withBase('/llms-full.txt')" target="_blank">
+      <a :href="withBase(isEn ? '/en/llms-full.txt' : '/llms-full.txt')" target="_blank">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
@@ -52,11 +58,11 @@ const isHome = computed(
     </div>
 
     <p class="site-credit-sig">
-      <span>Criado com</span>
+      <span>{{ isEn ? "Made with" : "Criado com" }}</span>
       <svg class="site-heart" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z" />
       </svg>
-      <span>por</span>
+      <span>{{ isEn ? "by" : "por" }}</span>
       <a href="https://github.com/kyl8" target="_blank" rel="noreferrer" class="site-author">kyl</a>
     </p>
   </footer>

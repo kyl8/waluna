@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRoute } from "vitepress";
 import { highlightCodeLines } from "./highlight";
+
+const route = useRoute();
+const isEn = computed(() => route.path.startsWith("/en/"));
 
 type Method = "GET" | "POST";
 type ShellId = "curl" | "powershell" | "javascript";
@@ -463,7 +467,7 @@ onBeforeUnmount(() => {
 						</button>
 					</div>
 					<button type="button" class="pg-copy" @click="copySnippet">
-						{{ copied ? "Copiado" : "Copiar" }}
+						{{ copied ? (isEn ? "Copied" : "Copiado") : (isEn ? "Copy" : "Copiar") }}
 					</button>
 				</div>
 
@@ -483,7 +487,7 @@ onBeforeUnmount(() => {
 				<div class="pg-response-bar">
 					<div class="pg-response-status">
 						<span class="pg-status">200 OK</span>
-						<span class="pg-sim">resposta simulada</span>
+						<span class="pg-sim">{{ isEn ? "simulated response" : "resposta simulada" }}</span>
 					</div>
 					<div class="pg-response-actions">
 						<span class="pg-latency">{{ activeOperation.latency }}</span>
@@ -493,14 +497,14 @@ onBeforeUnmount(() => {
 							:disabled="running"
 							@click="runExample"
 						>
-							{{ running ? "Executando..." : "Executar" }}
+							{{ running ? (isEn ? "Running..." : "Executando...") : (isEn ? "Run" : "Executar") }}
 						</button>
 					</div>
 				</div>
 
 				<Transition name="w-panel" mode="out-in">
 					<div v-if="running" key="running" class="pg-running" role="status">
-						Executando {{ activeOperation.method }} {{ activeOperation.path }}...
+						{{ isEn ? "Running" : "Executando" }} {{ activeOperation.method }} {{ activeOperation.path }}...
 					</div>
 					<div v-else-if="hasRun" :key="activeOperation.id" class="pg-response-code">
 						<div
@@ -513,7 +517,7 @@ onBeforeUnmount(() => {
 						</div>
 					</div>
 					<div v-else key="idle" class="pg-running">
-						Clique em Executar para ver a resposta.
+						{{ isEn ? "Click Run to inspect the response." : "Clique em Executar para ver a resposta." }}
 					</div>
 				</Transition>
 			</div>

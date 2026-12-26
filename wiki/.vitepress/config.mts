@@ -12,7 +12,7 @@ interface DocEntry {
   summary: string
 }
 
-const LLMS_DOCS: DocEntry[] = [
+const LLMS_DOCS_PT: DocEntry[] = [
   {
     section: 'Guia',
     title: 'Instalação',
@@ -67,7 +67,7 @@ const LLMS_DOCS: DocEntry[] = [
     title: 'Publicar no Marketplace',
     file: 'guides/marketplace-publish.md',
     urlPath: '/guides/marketplace-publish.html',
-    summary: 'Schema do marketplace.json e publicação em kyl8/waluna-extensions.',
+    summary: 'Schema do marketplace.json e publicação em kyl8/waluna-extensions ou repositório próprio.',
   },
   {
     section: 'Referência',
@@ -82,6 +82,79 @@ const LLMS_DOCS: DocEntry[] = [
     file: 'guides/debug-publish.md',
     urlPath: '/guides/debug-publish.html',
     summary: 'Reload local, códigos de erro e checklist.',
+  },
+]
+
+const LLMS_DOCS_EN: DocEntry[] = [
+  {
+    section: 'Guide',
+    title: 'Installation',
+    file: 'en/guide/getting-started.md',
+    urlPath: '/en/guide/getting-started.html',
+    summary: 'Download Waluna for Windows and Android and complete first launch.',
+  },
+  {
+    section: 'Guide',
+    title: 'Extensions',
+    file: 'en/guide/marketplace.md',
+    urlPath: '/en/guide/marketplace.html',
+    summary: 'Install sources and plugins via gh:kyl8/waluna-extensions.',
+  },
+  {
+    section: 'Guide',
+    title: 'Mobile & Waluna Server',
+    file: 'en/guide/mobile.md',
+    urlPath: '/en/guide/mobile.html',
+    summary: 'LAN connection, standalone Waluna Server APK, and automatic latency switching.',
+  },
+  {
+    section: 'Guide',
+    title: 'Profiles & AniList',
+    file: 'en/guide/profiles-and-sync.md',
+    urlPath: '/en/guide/profiles-and-sync.html',
+    summary: 'Isolated profiles and automatic two-way AniList sync.',
+  },
+  {
+    section: 'Guide',
+    title: 'Troubleshooting',
+    file: 'en/guide/troubleshooting.md',
+    urlPath: '/en/guide/troubleshooting.html',
+    summary: 'Cloudflare, LAN discovery, occupied ports, and cache.',
+  },
+  {
+    section: 'Develop',
+    title: 'JS Sources (waluna.*)',
+    file: 'en/sources/guide.md',
+    urlPath: '/en/sources/guide.html',
+    summary: 'sourceType contracts, manifest, and the complete QuickJS waluna.* API.',
+  },
+  {
+    section: 'Develop',
+    title: 'Lua Plugins (waluna.*)',
+    file: 'en/plugins/overview.md',
+    urlPath: '/en/plugins/overview.html',
+    summary: 'plugin.json manifest, on_* vs filter_* hooks, and the complete Lua 5.4 waluna.* API.',
+  },
+  {
+    section: 'Develop',
+    title: 'Publishing to Marketplace',
+    file: 'en/guides/marketplace-publish.md',
+    urlPath: '/en/guides/marketplace-publish.html',
+    summary: 'marketplace.json schema and publishing to kyl8/waluna-extensions or your own repo.',
+  },
+  {
+    section: 'Reference',
+    title: 'API Index',
+    file: 'en/reference/apis.md',
+    urlPath: '/en/reference/apis.html',
+    summary: 'Searchable index of Lua 5.4 and QuickJS signatures.',
+  },
+  {
+    section: 'Reference',
+    title: 'Debug & Testing',
+    file: 'en/guides/debug-publish.md',
+    urlPath: '/en/guides/debug-publish.html',
+    summary: 'Local hot-reload, standardized error codes, and endpoint workbench.',
   },
 ]
 
@@ -102,22 +175,35 @@ function cleanMarkdownForLlm(raw: string): string {
   return text
 }
 
-function generateLlmFiles(srcDir: string, outDir: string) {
+function generateLocaleLlmFiles(
+  srcDir: string,
+  outDir: string,
+  docs: DocEntry[],
+  opts: {
+    subDir?: string
+    summary: string
+    fullDocLabel: string
+    repoLabel: string
+    extLabel: string
+    fullTitle: string
+  },
+) {
   const sections = new Map<string, DocEntry[]>()
-  for (const doc of LLMS_DOCS) {
+  for (const doc of docs) {
     const list = sections.get(doc.section) || []
     list.push(doc)
     sections.set(doc.section, list)
   }
 
+  const prefix = opts.subDir ? `/${opts.subDir}` : ''
   const llmsLines: string[] = [
     '# Waluna',
     '',
-    '> Player local de animes para Windows e Android (com modo standalone via Waluna Server), sync bidirecional com AniList e extensões em QuickJS e Lua 5.4.',
+    `> ${opts.summary}`,
     '',
-    `- Documentação completa: ${SITE_ORIGIN}/llms-full.txt`,
-    '- Repositório: https://github.com/kyl8/waluna',
-    '- Extensões oficiais: https://github.com/kyl8/waluna-extensions',
+    `- ${opts.fullDocLabel}: ${SITE_ORIGIN}${prefix}/llms-full.txt`,
+    `- ${opts.repoLabel}: https://github.com/kyl8/waluna`,
+    `- ${opts.extLabel}: https://github.com/kyl8/waluna-extensions`,
     '',
   ]
 
@@ -129,36 +215,24 @@ function generateLlmFiles(srcDir: string, outDir: string) {
     llmsLines.push('')
   }
 
-  const fullChunks: string[] = [
-    '# Waluna: Documentação Completa',
-    '',
-  ]
+  const fullChunks: string[] = [`# ${opts.fullTitle}`, '']
 
-  for (const entry of LLMS_DOCS) {
+  for (const entry of docs) {
     const absPath = path.resolve(srcDir, entry.file)
     if (!fs.existsSync(absPath)) continue
     const raw = fs.readFileSync(absPath, 'utf8')
     const cleaned = cleanMarkdownForLlm(raw)
-    fullChunks.push(
-      '---',
-      '',
-      `<!-- ${SITE_ORIGIN}${entry.urlPath} -->`,
-      '',
-      cleaned,
-      '',
-    )
+    fullChunks.push('---', '', `<!-- ${SITE_ORIGIN}${entry.urlPath} -->`, '', cleaned, '')
   }
 
-  fs.mkdirSync(outDir, { recursive: true })
-  fs.writeFileSync(path.join(outDir, 'llms.txt'), llmsLines.join('\n'), 'utf8')
-  fs.writeFileSync(path.join(outDir, 'llms-full.txt'), fullChunks.join('\n'), 'utf8')
+  const targetDir = opts.subDir ? path.join(outDir, opts.subDir) : outDir
+  fs.mkdirSync(targetDir, { recursive: true })
+  fs.writeFileSync(path.join(targetDir, 'llms.txt'), llmsLines.join('\n'), 'utf8')
+  fs.writeFileSync(path.join(targetDir, 'llms-full.txt'), fullChunks.join('\n'), 'utf8')
 }
 
 export default defineConfig({
-  lang: 'pt-BR',
   title: 'Waluna',
-  description:
-    'Player local de animes para Windows e Android, com sincronização AniList e ecossistema de extensões.',
   appearance: 'force-dark',
   cleanUrls: false,
   lastUpdated: false,
@@ -183,7 +257,23 @@ export default defineConfig({
   ],
 
   buildEnd(siteConfig) {
-    generateLlmFiles(siteConfig.srcDir, siteConfig.outDir)
+    generateLocaleLlmFiles(siteConfig.srcDir, siteConfig.outDir, LLMS_DOCS_PT, {
+      summary:
+        'Player local de animes para Windows e Android (com modo standalone via Waluna Server), sync bidirecional com AniList e extensões em QuickJS e Lua 5.4.',
+      fullDocLabel: 'Documentação completa',
+      repoLabel: 'Repositório',
+      extLabel: 'Extensões oficiais',
+      fullTitle: 'Waluna: Documentação Completa',
+    })
+    generateLocaleLlmFiles(siteConfig.srcDir, siteConfig.outDir, LLMS_DOCS_EN, {
+      subDir: 'en',
+      summary:
+        'Local anime player for Windows and Android (with standalone Waluna Server mode), two-way AniList sync, and QuickJS + Lua 5.4 extensions.',
+      fullDocLabel: 'Full documentation',
+      repoLabel: 'Repository',
+      extLabel: 'Official extensions',
+      fullTitle: 'Waluna: Complete Documentation',
+    })
   },
 
   themeConfig: {
@@ -193,73 +283,155 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
-        translations: {
-          button: { buttonText: 'Buscar', buttonAriaLabel: 'Buscar' },
-          modal: {
-            noResultsText: 'Nada encontrado para',
-            resetButtonTitle: 'Limpar',
-            footer: {
-              selectText: 'abrir',
-              navigateText: 'navegar',
-              closeText: 'fechar',
+        locales: {
+          root: {
+            translations: {
+              button: { buttonText: 'Buscar', buttonAriaLabel: 'Buscar' },
+              modal: {
+                noResultsText: 'Nada encontrado para',
+                resetButtonTitle: 'Limpar',
+                footer: {
+                  selectText: 'abrir',
+                  navigateText: 'navegar',
+                  closeText: 'fechar',
+                },
+              },
+            },
+          },
+          en: {
+            translations: {
+              button: { buttonText: 'Search', buttonAriaLabel: 'Search' },
+              modal: {
+                noResultsText: 'No results for',
+                resetButtonTitle: 'Clear',
+                footer: {
+                  selectText: 'open',
+                  navigateText: 'navigate',
+                  closeText: 'close',
+                },
+              },
             },
           },
         },
       },
     },
 
-    nav: [
-      { text: 'Guia', link: '/guide/getting-started' },
-      { text: 'Sources', link: '/sources/guide' },
-      { text: 'Plugins', link: '/plugins/overview' },
-      { text: 'APIs', link: '/reference/apis' },
-      { text: 'llms.txt', link: '/llms.txt', target: '_blank' },
-    ],
-
-    sidebar: [
-      {
-        text: 'Guia',
-        items: [
-          { text: 'Instalação', link: '/guide/getting-started' },
-          { text: 'Extensões', link: '/guide/marketplace' },
-          { text: 'Mobile e Waluna Server', link: '/guide/mobile' },
-          { text: 'Perfis e AniList', link: '/guide/profiles-and-sync' },
-          { text: 'Problemas Comuns', link: '/guide/troubleshooting' },
-        ],
-      },
-      {
-        text: 'Desenvolver',
-        items: [
-          { text: 'Sources JS (waluna.*)', link: '/sources/guide' },
-          { text: 'Plugins Lua (waluna.*)', link: '/plugins/overview' },
-          { text: 'Publicar no Marketplace', link: '/guides/marketplace-publish' },
-          { text: 'Debug e Testes', link: '/guides/debug-publish' },
-        ],
-      },
-      {
-        text: 'Referência',
-        items: [
-          { text: 'Índice de APIs', link: '/reference/apis' },
-          { text: 'Arquitetura', link: '/architecture' },
-        ],
-      },
-    ],
-
-    socialLinks: [
-      { icon: 'github', link: 'https://github.com/kyl8/waluna' },
-    ],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/kyl8/waluna' }],
 
     outline: {
       level: [2, 3],
-      label: 'Nesta página',
     },
+  },
 
-    docFooter: {
-      prev: 'Anterior',
-      next: 'Próximo',
+  locales: {
+    root: {
+      label: 'Português',
+      lang: 'pt-BR',
+      description:
+        'Player local de animes para Windows e Android, com sincronização AniList e ecossistema de extensões.',
+      themeConfig: {
+        nav: [
+          { text: 'Guia', link: '/guide/getting-started' },
+          { text: 'Sources', link: '/sources/guide' },
+          { text: 'Plugins', link: '/plugins/overview' },
+          { text: 'APIs', link: '/reference/apis' },
+          { text: 'llms.txt', link: '/llms.txt', target: '_blank' },
+        ],
+        sidebar: [
+          {
+            text: 'Guia',
+            items: [
+              { text: 'Instalação', link: '/guide/getting-started' },
+              { text: 'Extensões', link: '/guide/marketplace' },
+              { text: 'Mobile e Waluna Server', link: '/guide/mobile' },
+              { text: 'Perfis e AniList', link: '/guide/profiles-and-sync' },
+              { text: 'Problemas Comuns', link: '/guide/troubleshooting' },
+            ],
+          },
+          {
+            text: 'Desenvolver',
+            items: [
+              { text: 'Sources JS (waluna.*)', link: '/sources/guide' },
+              { text: 'Plugins Lua (waluna.*)', link: '/plugins/overview' },
+              { text: 'Publicar no Marketplace', link: '/guides/marketplace-publish' },
+              { text: 'Debug e Testes', link: '/guides/debug-publish' },
+            ],
+          },
+          {
+            text: 'Referência',
+            items: [
+              { text: 'Índice de APIs', link: '/reference/apis' },
+              { text: 'Arquitetura', link: '/architecture' },
+            ],
+          },
+        ],
+        outline: {
+          level: [2, 3],
+          label: 'Nesta página',
+        },
+        docFooter: {
+          prev: 'Anterior',
+          next: 'Próximo',
+        },
+        returnToTopLabel: 'Topo',
+        sidebarMenuLabel: 'Menu',
+        langMenuLabel: 'Idioma',
+      },
     },
-
-    returnToTopLabel: 'Topo',
-    sidebarMenuLabel: 'Menu',
+    en: {
+      label: 'English',
+      lang: 'en-US',
+      link: '/en/',
+      description:
+        'Local anime player for Windows and Android, with AniList sync and an open extension ecosystem.',
+      themeConfig: {
+        nav: [
+          { text: 'Guide', link: '/en/guide/getting-started' },
+          { text: 'Sources', link: '/en/sources/guide' },
+          { text: 'Plugins', link: '/en/plugins/overview' },
+          { text: 'APIs', link: '/en/reference/apis' },
+          { text: 'llms.txt', link: '/en/llms.txt', target: '_blank' },
+        ],
+        sidebar: [
+          {
+            text: 'Guide',
+            items: [
+              { text: 'Installation', link: '/en/guide/getting-started' },
+              { text: 'Extensions', link: '/en/guide/marketplace' },
+              { text: 'Mobile & Waluna Server', link: '/en/guide/mobile' },
+              { text: 'Profiles & AniList', link: '/en/guide/profiles-and-sync' },
+              { text: 'Troubleshooting', link: '/en/guide/troubleshooting' },
+            ],
+          },
+          {
+            text: 'Develop',
+            items: [
+              { text: 'JS Sources (waluna.*)', link: '/en/sources/guide' },
+              { text: 'Lua Plugins (waluna.*)', link: '/en/plugins/overview' },
+              { text: 'Publishing to Marketplace', link: '/en/guides/marketplace-publish' },
+              { text: 'Debug & Testing', link: '/en/guides/debug-publish' },
+            ],
+          },
+          {
+            text: 'Reference',
+            items: [
+              { text: 'API Index', link: '/en/reference/apis' },
+              { text: 'Architecture', link: '/en/architecture' },
+            ],
+          },
+        ],
+        outline: {
+          level: [2, 3],
+          label: 'On this page',
+        },
+        docFooter: {
+          prev: 'Previous',
+          next: 'Next',
+        },
+        returnToTopLabel: 'Top',
+        sidebarMenuLabel: 'Menu',
+        langMenuLabel: 'Language',
+      },
+    },
   },
 })

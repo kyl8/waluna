@@ -6,8 +6,13 @@ import gsap from "gsap";
 const route = useRoute();
 const progressPct = ref(0);
 const isHome = computed(
-  () => route.path === "/" || route.path === "/index.html",
+  () =>
+    route.path === "/" ||
+    route.path === "/index.html" ||
+    route.path === "/en/" ||
+    route.path === "/en/index.html",
 );
+const isEn = computed(() => route.path.startsWith("/en/"));
 
 const COLLAPSED_HEIGHT = 360;
 const COLLAPSE_LINE_THRESHOLD = 24;
@@ -106,17 +111,33 @@ function enhanceSingleBlock(block: HTMLElement) {
   body.appendChild(preEl);
 
   // 2. Full-width borderless Waluna editor header
+  const en = isEn.value;
+  const lineUnit = en
+    ? lineCount === 1
+      ? "line"
+      : "lines"
+    : lineCount === 1
+      ? "linha"
+      : "linhas";
+  const wrapLabel = en ? "Wrap" : "Quebrar";
+  const copyLabel = en ? "Copy" : "Copiar";
+  const copiedLabel = en ? "Copied" : "Copiado";
+  const showAllLabel = en
+    ? `Show all (${lineCount} lines)`
+    : `Mostrar tudo (${lineCount} linhas)`;
+  const collapseLabel = en ? "Collapse" : "Recolher";
+
   const header = document.createElement("div");
   header.className = "w-code-head";
   header.innerHTML = `
     <div class="w-code-lang">
       <span class="w-code-icon" style="color:${meta.color}">${meta.icon}</span>
       <span class="w-code-label">${meta.label}</span>
-      <span class="w-code-lines">${lineCount} ${lineCount === 1 ? "linha" : "linhas"}</span>
+      <span class="w-code-lines">${lineCount} ${lineUnit}</span>
     </div>
     <div class="w-code-actions">
-      <button type="button" class="w-code-btn w-wrap-btn" title="Alternar quebra de linha">Quebrar</button>
-      <button type="button" class="w-code-btn w-copy-btn" title="Copiar código">Copiar</button>
+      <button type="button" class="w-code-btn w-wrap-btn" title="${en ? "Toggle line wrap" : "Alternar quebra de linha"}">${wrapLabel}</button>
+      <button type="button" class="w-code-btn w-copy-btn" title="${en ? "Copy code" : "Copiar código"}">${copyLabel}</button>
     </div>
   `;
 
@@ -141,10 +162,10 @@ function enhanceSingleBlock(block: HTMLElement) {
       document.execCommand("copy");
       ta.remove();
     }
-    copyBtn.textContent = "Copiado";
+    copyBtn.textContent = copiedLabel;
     copyBtn.classList.add("is-copied");
     window.setTimeout(() => {
-      copyBtn.textContent = "Copiar";
+      copyBtn.textContent = copyLabel;
       copyBtn.classList.remove("is-copied");
     }, 1600);
   });
@@ -157,7 +178,7 @@ function enhanceSingleBlock(block: HTMLElement) {
     const lineNumNodes = lnWrapper.querySelectorAll<HTMLElement>(".line-number");
     const codeLines = preEl.querySelectorAll<HTMLElement>("code > .line");
     lineNumNodes.forEach((numEl, idx) => {
-      numEl.title = "Destacar linha";
+      numEl.title = en ? "Highlight line" : "Destacar linha";
       numEl.addEventListener("click", () => {
         numEl.classList.toggle("w-line-pinned");
         codeLines[idx]?.classList.toggle("w-line-pinned");
@@ -180,7 +201,7 @@ function enhanceSingleBlock(block: HTMLElement) {
     expandBtn.type = "button";
     expandBtn.className = "w-code-expand-btn";
     expandBtn.setAttribute("aria-expanded", "false");
-    expandBtn.innerHTML = `<span>Mostrar tudo (${lineCount} linhas)</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+    expandBtn.innerHTML = `<span>${showAllLabel}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
 
     let timer: number | undefined;
     expandBtn.addEventListener("click", () => {
@@ -193,7 +214,7 @@ function enhanceSingleBlock(block: HTMLElement) {
         body.style.maxHeight = `${targetHeight}px`;
         expandBtn.setAttribute("aria-expanded", "true");
         expandBtn.classList.add("is-open");
-        expandBtn.innerHTML = `<span>Recolher</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+        expandBtn.innerHTML = `<span>${collapseLabel}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
         timer = window.setTimeout(() => {
           if (!body.classList.contains("w-is-collapsed")) {
             body.style.maxHeight = "none";
@@ -206,7 +227,7 @@ function enhanceSingleBlock(block: HTMLElement) {
         body.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
         expandBtn.setAttribute("aria-expanded", "false");
         expandBtn.classList.remove("is-open");
-        expandBtn.innerHTML = `<span>Mostrar tudo (${lineCount} linhas)</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+        expandBtn.innerHTML = `<span>${showAllLabel}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
       }
     });
 
@@ -289,11 +310,11 @@ const HEADING_ICONS: Array<{ test: RegExp; svg: string }> = [
     svg: `<svg class="is-fill" viewBox="0 0 24 24"><path d="M17.53 8.11 19.1 5.4a.42.42 0 0 0-.15-.57.42.42 0 0 0-.57.15l-1.6 2.77a9.74 9.74 0 0 0-9.56 0L5.62 4.98a.42.42 0 0 0-.57-.15.42.42 0 0 0-.15.57l1.57 2.71C3.97 9.48 2.24 12.02 2 15h20c-.24-2.98-1.97-5.52-4.47-6.89zM7.5 12.75a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm9 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8z"/></svg>`,
   },
   {
-    test: /primeira abertura|começar|início/i,
+    test: /primeira abertura|começar|início|first launch|getting started/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8L5.5 9.5l4.7-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>`,
   },
   {
-    test: /conectado ao pc|lan|encontra o pc/i,
+    test: /conectado ao pc|lan|encontra o pc|connected to your pc|cannot find your pc/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14 0"/><path d="M8.5 16.1a6 6 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>`,
   },
   {
@@ -301,27 +322,27 @@ const HEADING_ICONS: Array<{ test: RegExp; svg: string }> = [
     svg: `<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/><circle cx="8" cy="7.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="8" cy="16.5" r="0.8" fill="currentColor" stroke="none"/></svg>`,
   },
   {
-    test: /latência|troca automática/i,
+    test: /latência|troca automática|automatic latency/i,
     svg: `<svg viewBox="0 0 24 24"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg>`,
   },
   {
-    test: /login|cloudflare/i,
+    test: /login|cloudflare|signing in/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg>`,
   },
   {
-    test: /como instalar/i,
+    test: /como instalar|how to install/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>`,
   },
   {
-    test: /gerenciar|porta/i,
+    test: /gerenciar|porta|manage|port 8080/i,
     svg: `<svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>`,
   },
   {
-    test: /anilist|sincroniza/i,
+    test: /anilist|sincroniza|stays in sync/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.2L3 8"/><path d="M3 4v4h4"/><path d="M3 12a9 9 0 0 0 15.5 6.2L21 16"/><path d="M21 20v-4h-4"/></svg>`,
   },
   {
-    test: /source sem|episódios ou capas/i,
+    test: /source sem|episódios ou capas|missing episodes/i,
     svg: `<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-3-3 2.3-2.3z"/></svg>`,
   },
 ];

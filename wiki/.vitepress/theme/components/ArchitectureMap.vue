@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useRoute } from "vitepress";
 
 interface MapNode {
 	id: string;
@@ -30,7 +31,10 @@ interface Flow {
 	steps: FlowStep[];
 }
 
-const layers: MapLayer[] = [
+const route = useRoute();
+const isEn = computed(() => route.path.startsWith("/en/"));
+
+const LAYERS_PT: MapLayer[] = [
 	{
 		id: "clients",
 		step: "01",
@@ -135,7 +139,112 @@ const layers: MapLayer[] = [
 	},
 ];
 
-const flows: Flow[] = [
+const LAYERS_EN: MapLayer[] = [
+	{
+		id: "clients",
+		step: "01",
+		label: "Clients",
+		hint: "apps/",
+		nodes: [
+			{
+				id: "desktop",
+				title: "Desktop",
+				subtitle: "Tauri v2, React 19 and direct IPC with zero network overhead.",
+				paths: ["apps/desktop/ui/", "apps/desktop/native/src/"],
+			},
+			{
+				id: "android",
+				title: "Android and Waluna Server",
+				subtitle: "Compose app with automatic discovery and embedded JNI core.",
+				paths: ["apps/android/app/", "apps/android/server-app/"],
+			},
+			{
+				id: "player",
+				title: "Native player",
+				subtitle: "Win32 libmpv surface on desktop and libmpv / libVLC on mobile.",
+				paths: ["apps/desktop/native/src/mpv.rs"],
+			},
+		],
+	},
+	{
+		id: "core",
+		step: "02",
+		label: "Rust Core",
+		hint: "core/src/",
+		nodes: [
+			{
+				id: "entry",
+				title: "HTTP Router, IPC and LAN",
+				subtitle: "Axum :8080, NativeApiRouter, UDP 45889 and live events on /ws.",
+				paths: ["core/src/core.rs", "core/src/network.rs", "core/src/api/handlers/ws.rs"],
+			},
+			{
+				id: "sources",
+				title: "QuickJS Sources",
+				subtitle: "rquickjs sandbox with cache, per-profile cookies and isolated auth.",
+				paths: ["core/src/infra/sources/manager.rs", "core/src/infra/sources/quickjs_runtime.rs"],
+			},
+			{
+				id: "proxy",
+				title: "Media proxy",
+				subtitle: "Rewrites HLS playlists, injects headers and serves Range requests.",
+				paths: ["core/src/api/handlers/sources/registry/media_proxy.rs"],
+			},
+			{
+				id: "torrent",
+				title: "librqbit Torrents",
+				subtitle: "Header pre-buffer and sequential piece prioritization.",
+				paths: ["core/src/infra/torrent/client.rs", "core/src/infra/torrent/stream_priority.rs"],
+			},
+			{
+				id: "plugins",
+				title: "Lua 5.4 Plugins",
+				subtitle: "HookBus, declarative permissions, mlua sandbox and UI slots.",
+				paths: ["core/src/plugins/manager.rs", "core/src/plugins/lua_runtime.rs"],
+			},
+			{
+				id: "storage",
+				title: "SQLite WAL and profiles",
+				subtitle: "Library, progress, backup, isolated profiles and AniList sync.",
+				paths: ["core/src/db/", "core/src/infra/library/manager.rs"],
+			},
+		],
+	},
+	{
+		id: "external",
+		step: "03",
+		label: "External network",
+		hint: "outbound",
+		nodes: [
+			{
+				id: "providers",
+				title: "Source providers",
+				subtitle: "HTTP requests and on-demand helper browser.",
+				paths: ["core/src/infra/sources/quickjs_runtime.rs"],
+			},
+			{
+				id: "metadata",
+				title: "AniList, TMDB and AniZip",
+				subtitle: "Metadata, posters, synopses and thumbnails with local cache.",
+				paths: ["core/src/infra/external/"],
+			},
+			{
+				id: "torrent_providers",
+				title: "Torrent indexers",
+				subtitle: "Release search across Nyaa and NekoBT.",
+				paths: ["core/src/infra/torrent/providers/"],
+			},
+			{
+				id: "discord",
+				title: "Discord RPC",
+				subtitle: "Rich Presence controlled by authorized plugins.",
+				paths: ["core/src/plugins/services/discord.rs"],
+			},
+		],
+	},
+];
+
+const FLOWS_PT: Flow[] = [
 	{
 		id: "streams",
 		label: "Busca e reprodução",
@@ -255,10 +364,132 @@ const flows: Flow[] = [
 	},
 ];
 
-const activeFlowId = ref(flows[0].id);
+const FLOWS_EN: Flow[] = [
+	{
+		id: "streams",
+		label: "Search and playback",
+		description: "From clicking an episode to video playback, through QuickJS and the media proxy.",
+		nodes: ["desktop", "android", "player", "entry", "sources", "proxy", "providers", "metadata"],
+		steps: [
+			{
+				title: "Client sends the request",
+				desc: "Desktop uses direct IPC through NativeApiRouter. Android picks the lowest latency server across LAN and local Waluna Server.",
+				paths: ["apps/desktop/native/src/main.rs", "core/src/network.rs"],
+			},
+			{
+				title: "SourceManager builds context",
+				desc: "Resolves active profile, authenticated session, source settings and manifest timeout.",
+				paths: ["core/src/api/handlers/sources/registry.rs", "core/src/infra/sources/manager.rs"],
+			},
+			{
+				title: "QuickJS sandbox extracts streams",
+				desc: "Runs search, getEpisodes and getStreams with a 64 MiB limit and in-memory cache.",
+				paths: ["core/src/infra/sources/quickjs_runtime.rs"],
+			},
+			{
+				title: "Proxy handles headers and HLS",
+				desc: "Rewrites HLS manifests, injects private Referer/Cookies and serves seeks via SparseRangeCache.",
+				paths: ["core/src/api/handlers/sources/registry/media_proxy.rs"],
+			},
+			{
+				title: "Player starts video",
+				desc: "libmpv or libVLC opens the proxied URL while AniList, TMDB and AniZip enrich metadata.",
+				paths: ["apps/desktop/native/src/mpv.rs", "core/src/infra/external/"],
+			},
+		],
+	},
+	{
+		id: "torrent",
+		label: "On-demand torrent",
+		description: "Sequential piece priority and HTTP Range streaming to watch while downloading.",
+		nodes: ["desktop", "android", "player", "entry", "torrent", "torrent_providers"],
+		steps: [
+			{
+				title: "Search indexers",
+				desc: "Queries Nyaa and NekoBT returning releases with seeders, resolution and size.",
+				paths: ["core/src/api/handlers/torrent_provider.rs", "core/src/infra/torrent/providers/"],
+			},
+			{
+				title: "librqbit session",
+				desc: "Adds magnet or .torrent and selects only the file chosen by the user.",
+				paths: ["core/src/api/handlers/torrent.rs", "core/src/infra/torrent/client.rs"],
+			},
+			{
+				title: "Streaming priority",
+				desc: "StreamPriorityManager prioritizes container headers and pieces closest to playback time.",
+				paths: ["core/src/infra/torrent/stream_priority.rs"],
+			},
+			{
+				title: "HTTP Range delivery",
+				desc: "GET /torrents/:id/stream/:file_id serves partial bytes enabling instant seeking.",
+				paths: ["core/src/api/handlers/stream.rs"],
+			},
+		],
+	},
+	{
+		id: "plugins",
+		label: "Lua 5.4 plugins",
+		description: "Isolated hooks, explicit permissions, UI slots and WebSocket integrations.",
+		nodes: ["desktop", "entry", "plugins", "storage", "discord"],
+		steps: [
+			{
+				title: "Events enter HookBus",
+				desc: "Route, playback and library updates arrive at POST /plugins/context/update.",
+				paths: ["core/src/api/handlers/plugins.rs", "core/src/plugins/hook_bus.rs"],
+			},
+			{
+				title: "Manifest and permission check",
+				desc: "PluginManager validates plugin.json, checks capabilities and reuses bytecode cache.",
+				paths: ["core/src/plugins/manager.rs", "core/src/plugins/permissions.rs"],
+			},
+			{
+				title: "Clean VM execution",
+				desc: "Each hook runs in a Lua 5.4 sandbox with a 4 MiB ceiling and instruction limit.",
+				paths: ["core/src/plugins/lua_runtime.rs"],
+			},
+			{
+				title: "UI, events and Discord RPC",
+				desc: "Slots and toasts stream over /ws; Rich Presence routes through its dedicated service.",
+				paths: ["core/src/plugins/services/ui.rs", "core/src/plugins/services/discord.rs"],
+			},
+		],
+	},
+	{
+		id: "library",
+		label: "Library and profiles",
+		description: "Progress, isolated profiles, shared sessions and AniList synchronization.",
+		nodes: ["desktop", "android", "entry", "storage", "sources", "metadata"],
+		steps: [
+			{
+				title: "Library and profile routes",
+				desc: "/library and /profiles manage progress, lists, backups and instant profile switching.",
+				paths: ["core/src/api/handlers/library.rs", "core/src/api/handlers/profiles.rs"],
+			},
+			{
+				title: "Manager rules",
+				desc: "LibraryManager and ProfileManager keep entries, favorites and settings isolated per profile.",
+				paths: ["core/src/infra/library/manager.rs", "core/src/infra/profiles/manager.rs"],
+			},
+			{
+				title: "SQLite WAL persistence",
+				desc: "sqlx writes to waluna.db with foreign key enforcement and conflict resolution.",
+				paths: ["core/src/db/mod.rs", "core/src/db/repositories/"],
+			},
+			{
+				title: "Sessions and two-way sync",
+				desc: "Source sessions stay bound to the active profile while sync keeps AniList aligned.",
+				paths: ["core/src/infra/sources/manager.rs"],
+			},
+		],
+	},
+];
+
+const layers = computed(() => (isEn.value ? LAYERS_EN : LAYERS_PT));
+const flows = computed(() => (isEn.value ? FLOWS_EN : FLOWS_PT));
+const activeFlowId = ref("streams");
 
 const activeFlow = computed(
-	() => flows.find((flow) => flow.id === activeFlowId.value) ?? flows[0],
+	() => flows.value.find((flow) => flow.id === activeFlowId.value) ?? flows.value[0],
 );
 
 function selectFlow(id: string) {
@@ -266,9 +497,9 @@ function selectFlow(id: string) {
 }
 
 function selectFlowForNode(nodeId: string) {
-	const matching = flows.find(
+	const matching = flows.value.find(
 		(f) => f.id !== activeFlowId.value && f.nodes.includes(nodeId),
-	) ?? flows.find((f) => f.nodes.includes(nodeId));
+	) ?? flows.value.find((f) => f.nodes.includes(nodeId));
 	if (matching) {
 		activeFlowId.value = matching.id;
 	}
@@ -282,7 +513,7 @@ function isActive(nodeId: string) {
 <template>
 	<div class="am-shell">
 		<div class="am-top">
-			<div class="am-tabs" role="tablist" aria-label="Fluxos da arquitetura">
+			<div class="am-tabs" role="tablist" :aria-label="isEn ? 'Architecture flows' : 'Fluxos da arquitetura'">
 				<button
 					v-for="flow in flows"
 					:key="flow.id"
@@ -340,11 +571,11 @@ function isActive(nodeId: string) {
 			<section
 				:key="activeFlow.id"
 				class="am-sequence"
-				:aria-label="`Etapas de ${activeFlow.label}`"
+				:aria-label="isEn ? `Steps for ${activeFlow.label}` : `Etapas de ${activeFlow.label}`"
 			>
 				<header class="am-sequence-head">
-					<h3>Sequência do fluxo</h3>
-					<span>{{ activeFlow.steps.length }} etapas</span>
+					<h3>{{ isEn ? "Flow sequence" : "Sequência do fluxo" }}</h3>
+					<span>{{ activeFlow.steps.length }} {{ isEn ? "steps" : "etapas" }}</span>
 				</header>
 				<ol class="am-steps">
 					<li v-for="(step, idx) in activeFlow.steps" :key="step.title" class="am-step">
