@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vitepress";
-import { apiEntries, apiRuntimeLabels } from "../data/api-reference";
+import { apiEntries, apiEntriesEn, apiRuntimeLabels } from "../data/api-reference";
 import type { ApiEntry } from "../data/api-types";
 import { highlightCode, highlightCodeLines } from "./highlight";
 
 const route = useRoute();
 const isEn = computed(() => route.path.startsWith("/en/"));
+const activeEntries = computed(() => (isEn.value ? apiEntriesEn : apiEntries));
 
 type RuntimeFilter = "all" | ApiEntry["runtime"];
 type CopyTarget = "example" | "signature" | "link";
@@ -18,44 +19,55 @@ function normalize(value: string) {
 		.toLowerCase();
 }
 
-const SEARCH_INDEX = apiEntries.map((entry) => ({
-	entry,
-	blob: normalize(
-		[
-			entry.slug,
-			entry.kind,
-			entry.module,
-			entry.category,
-			entry.name,
-			entry.title,
-			entry.signature,
-			entry.permission,
-			entry.summary,
-			entry.behavior,
-			entry.usage,
-			entry.integration,
-			entry.notes ?? "",
-			...(entry.aliases ?? []),
-			entry.example,
-			...entry.params.flatMap((field) => [
-				field.name,
-				field.type,
-				field.description,
-			]),
-			...entry.returns.flatMap((field) => [
-				field.name,
-				field.type,
-				field.description,
-			]),
-		].join(" "),
-	),
-}));
+function buildSearchIndex(entries: ApiEntry[]) {
+	return entries.map((entry) => ({
+		entry,
+		blob: normalize(
+			[
+				entry.slug,
+				entry.kind,
+				entry.module,
+				entry.category,
+				entry.name,
+				entry.title,
+				entry.signature,
+				entry.permission,
+				entry.summary,
+				entry.behavior,
+				entry.usage,
+				entry.integration,
+				entry.notes ?? "",
+				...(entry.aliases ?? []),
+				entry.example,
+				...entry.params.flatMap((field) => [
+					field.name,
+					field.type,
+					field.description,
+				]),
+				...entry.returns.flatMap((field) => [
+					field.name,
+					field.type,
+					field.description,
+				]),
+			].join(" "),
+		),
+	}));
+}
 
-const RUNTIME_COUNTS = {
-	all: apiEntries.length,
-	lua: apiEntries.filter((entry) => entry.runtime === "lua").length,
-	quickjs: apiEntries.filter((entry) => entry.runtime === "quickjs").length,
-};
+const SEARCH_INDEX_PT = buildSearchIndex(apiEntries);
+const SEARCH_INDEX_EN = buildSearchIndex(apiEntriesEn);
+const activeSearchIndex = computed(() =>
+	isEn.value ? SEARCH_INDEX_EN : SEARCH_INDEX_PT,
+);
+
+const runtimeCounts = computed(() => {
+	const list = activeEntries.value;
+	return {
+		all: list.length,
+		lua: list.filter((entry) => entry.runtime === "lua").length,
+		quickjs: list.filter((entry) => entry.runtime === "quickjs").length,
+	};
+});
 
 const query = ref("");
 const runtimeFilter = ref<RuntimeFilter>("all");
@@ -97,8 +109,8 @@ const normalizedQuery = computed(() => normalize(query.value.trim()));
 // Runtime-scoped options so Module & Category dropdowns stay connected to active runtime
 const runtimeScopedEntries = computed(() =>
 	runtimeFilter.value === "all"
-		? apiEntries
-		: apiEntries.filter((e) => e.runtime === runtimeFilter.value),
+		? activeEntries.value
+		: activeEntries.value.filter((e) => e.runtime === runtimeFilter.value),
 );
 
 const availableModules = computed(() => {
@@ -132,11 +144,15 @@ watch(runtimeFilter, () => {
 	}
 });
 
+watch(isEn, () => {
+	categoryFilter.value = "all";
+});
+
 const filteredEntries = computed(() => {
 	const tokens = normalizedQuery.value
 		? normalizedQuery.value.split(/\s+/).filter(Boolean)
 		: [];
-	return SEARCH_INDEX.filter(({ entry, blob }) => {
+	return activeSearchIndex.value.filter(({ entry, blob }) => {
 		if (runtimeFilter.value !== "all" && entry.runtime !== runtimeFilter.value) {
 			return false;
 		}
@@ -189,9 +205,11 @@ const hasActiveFilters = computed(
 );
 
 const resultLabel = computed(() => {
-	const total = apiEntries.length;
+	const total = activeEntries.value.length;
 	const shown = filteredEntries.value.length;
-	return shown === total ? `${total} APIs` : `${shown} de ${total}`;
+	return shown === total
+		? `${total} APIs`
+		: `${shown} ${isEn.value ? "of" : "de"} ${total}`;
 });
 
 const exampleLines = computed(() => {
@@ -337,7 +355,7 @@ function onGlobalKeydown(ev: KeyboardEvent) {
 function syncFromHash() {
 	if (typeof window === "undefined") return;
 	const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-	if (hash && apiEntries.some((entry) => entry.slug === hash)) {
+	if (hash && activeEntries.value.some((entry) => entry.slug === hash)) {
 		query.value = "";
 		runtimeFilter.value = "all";
 		moduleFilter.value = "all";
@@ -412,7 +430,7 @@ onBeforeUnmount(() => {
 						@click="setRuntime('all')"
 					>
 						<span>{{ isEn ? "All" : "Todos" }}</span>
-						<em>{{ RUNTIME_COUNTS.all }}</em>
+						<em>{{ runtimeCounts.all }}</em>
 					</button>
 					<button
 						type="button"
@@ -423,7 +441,7 @@ onBeforeUnmount(() => {
 					>
 						<span class="ar-rt-dot is-lua" aria-hidden="true" />
 						<span>Lua 5.4</span>
-						<em>{{ RUNTIME_COUNTS.lua }}</em>
+						<em>{{ runtimeCounts.lua }}</em>
 					</button>
 					<button
 						type="button"
@@ -434,7 +452,7 @@ onBeforeUnmount(() => {
 					>
 						<span class="ar-rt-dot is-js" aria-hidden="true" />
 						<span>QuickJS</span>
-						<em>{{ RUNTIME_COUNTS.quickjs }}</em>
+						<em>{{ runtimeCounts.quickjs }}</em>
 					</button>
 				</div>
 
@@ -573,7 +591,7 @@ onBeforeUnmount(() => {
 						class="ar-clear"
 						@click="clearFilters"
 					>
-						Limpar
+						{{ isEn ? "Clear" : "Limpar" }}
 					</button>
 				</div>
 			</div>
@@ -581,7 +599,7 @@ onBeforeUnmount(() => {
 
 		<!-- CONNECTED WORKSPACE: SIDEBAR + ANIMATED DETAIL PANE -->
 		<div class="ar-layout">
-			<aside class="ar-sidebar" aria-label="Índice de APIs">
+			<aside class="ar-sidebar" :aria-label="isEn ? 'API Index' : 'Índice de APIs'">
 				<div v-if="groupedEntries.length" class="ar-list">
 					<div
 						v-for="group in groupedEntries"
@@ -640,12 +658,12 @@ onBeforeUnmount(() => {
 								<button
 									type="button"
 									class="ar-anchor"
-									:title="`Copiar link direto para ${activeEntry.name}`"
+									:title="isEn ? `Copy direct link to ${activeEntry.name}` : `Copiar link direto para ${activeEntry.name}`"
 									@click="copyDeepLink(activeEntry.slug)"
 								>
 									{{
 										isCopied(activeEntry.slug, "link")
-											? "Link copiado"
+											? (isEn ? "Link copied" : "Link copiado")
 											: `#${activeEntry.slug}`
 									}}
 								</button>
