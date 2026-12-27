@@ -572,22 +572,32 @@ body:has(.waluna-landing) .VPContent.is-home {
   padding: 2px 6px;
 }
 
-.vp-doc table {
-  display: block;
+.vp-doc table:not(.ar-table) {
+  display: table;
   width: 100%;
-  overflow-x: auto;
+  margin: 22px 0;
   border-collapse: collapse;
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
   border-radius: 12px;
+  overflow: hidden;
+  background: #0c0c10;
 }
 
-.vp-doc th {
-  background: var(--w-surface);
-  color: var(--w-ink);
+.vp-doc table:not(.ar-table) th {
+  padding: 11px 16px;
+  background: #14141a;
+  color: var(--w-ink-muted);
   font-family: var(--w-font-display);
+  font-size: 12px;
   font-weight: 500;
   text-align: left;
+}
+
+.vp-doc table:not(.ar-table) td {
+  padding: 11px 16px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .vp-doc tr {
@@ -607,6 +617,17 @@ body:has(.waluna-landing) .VPContent.is-home {
 
 .vp-doc tr:last-child td {
   border-bottom: none;
+}
+
+@media (max-width: 640px) {
+  .vp-doc table:not(.ar-table) {
+    font-size: 0.82rem;
+  }
+
+  .vp-doc table:not(.ar-table) th,
+  .vp-doc table:not(.ar-table) td {
+    padding: 9px 11px;
+  }
 }
 
 .vp-doc .custom-block {
