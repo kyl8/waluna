@@ -96,6 +96,10 @@ class SourceAuthActivity : ComponentActivity() {
     private var pkceApiKey = ""
     private var switchAccount = false
     private var activePkceSession: SupabasePkceSession? = null
+    private var loopbackServer: PkceLoopbackCallbackServer? = null
+    private var useEmbeddedWebViewForPkce by mutableStateOf(false)
+    private var pkceCompleted by mutableStateOf(false)
+    private var isActivityResumed = false
     private var opening by mutableStateOf(false)
     private var pageLoading by mutableStateOf(false)
     private var saving = false
@@ -123,10 +127,15 @@ class SourceAuthActivity : ComponentActivity() {
         get() = mode == MODE_EMBEDDED_SUPABASE_PKCE
 
     private val usesEmbeddedWebView: Boolean
-        get() = embeddedCookieMode || embeddedPkceMode
+        get() = embeddedCookieMode || (embeddedPkceMode && useEmbeddedWebViewForPkce)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isPkceDoneUri(intent.data)) {
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
         restoreConfiguration(intent)
         if (embeddedPkceMode && activePkceSession == null) {
             activePkceSession = runCatching {
@@ -150,7 +159,15 @@ class SourceAuthActivity : ComponentActivity() {
             return
         }
         rememberConfiguration()
-        if (!usesEmbeddedWebView && savedInstanceState == null) {
+        if (embeddedPkceMode) {
+            val startedLoopback = startPkceLoopbackServer()
+            if (!startedLoopback) {
+                // Port unavailable: fall back seamlessly to desktop-UA embedded WebView.
+                useEmbeddedWebViewForPkce = true
+            } else if (savedInstanceState == null) {
+                window.decorView.post { openExternalLogin() }
+            }
+        } else if (!usesEmbeddedWebView && savedInstanceState == null) {
             window.decorView.post { openExternalLogin() }
         }
     }
@@ -158,6 +175,15 @@ class SourceAuthActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isPkceDoneUri(intent.data)) {
+            if (pkceCompleted) {
+                setResult(RESULT_OK)
+                finish()
+            } else if (saving) {
+                status = "Salvando a sessão no Waluna…"
+            }
+            return
+        }
         consumeCallback(intent.data)
     }
 
@@ -257,14 +283,20 @@ class SourceAuthActivity : ComponentActivity() {
                     Text("Abrir login", color = WalunaColors.Background, style = WalunaTypography.CardTitle)
                 }
             }
-            if (fallbackLoginUrl.isNotBlank()) {
+            if (embeddedPkceMode || fallbackLoginUrl.isNotBlank()) {
                 Spacer(Modifier.size(12.dp))
                 Box(
                     Modifier
                         .background(WalunaColors.SurfaceRaised, RoundedCornerShape(14.dp))
                         .clickable(enabled = !saving) {
-                            startUrl = fallbackLoginUrl
-                            mode = MODE_EMBEDDED_COOKIE
+                            if (embeddedPkceMode) {
+                                loopbackServer?.close()
+                                loopbackServer = null
+                                useEmbeddedWebViewForPkce = true
+                            } else {
+                                startUrl = fallbackLoginUrl
+                                mode = MODE_EMBEDDED_COOKIE
+                            }
                             opening = false
                         }
                         .padding(horizontal = 18.dp, vertical = 11.dp),
@@ -290,14 +322,22 @@ class SourceAuthActivity : ComponentActivity() {
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            databaseEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
             loadsImagesAutomatically = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             safeBrowsingEnabled = true
-            userAgentString = userAgentString
-                .replace("; wv", "")
-                .replace("Version/4.0 ", "")
+            userAgentString = if (embeddedPkceMode) {
+                // Desktop Chrome UA prevents Discord OAuth from stalling on mobile app-handoff screen inside WebView.
+                DESKTOP_CHROME_UA
+            } else {
+                userAgentString
+                    .replace("; wv", "")
+                    .replace("Version/4.0 ", "")
+            }
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -375,29 +415,52 @@ class SourceAuthActivity : ComponentActivity() {
         }
     }
 
-    private fun tryInterceptPkceCallback(view: WebView, url: String): Boolean {
+    private fun startPkceLoopbackServer(): Boolean {
         val pkce = activePkceSession ?: return false
-        val matched = SupabasePkceFlow.matchCallback(pkce.redirectUrl, url) ?: return false
-        view.stopLoading()
-        pageLoading = false
-        if (saving) return true
+        loopbackServer?.close()
+        val server = PkceLoopbackCallbackServer.tryStart(
+            redirectUrl = pkce.redirectUrl,
+            deepLinkReturnUrl = CALLBACK_URL,
+            onCallback = { matched ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    handlePkceMatch(pkce, matched)
+                }
+            },
+        ) ?: return false
+        loopbackServer = server
+        return true
+    }
+
+    private fun handlePkceMatch(pkce: SupabasePkceSession, matched: SupabasePkceCallbackMatch) {
+        if (saving || pkceCompleted) return
         if (!matched.error.isNullOrBlank()) {
             status = "A autorização foi recusada: ${matched.error}"
-            return true
+            opening = false
+            return
         }
         if (!matched.accessToken.isNullOrBlank()) {
             saveSession(
                 accessToken = matched.accessToken,
                 refreshToken = matched.refreshToken,
             )
-            return true
+            return
         }
         val code = matched.code
         if (code.isNullOrBlank()) {
             status = "O retorno da autorização veio sem código. Tente novamente."
-            return true
+            opening = false
+            return
         }
         exchangePkceCode(pkce, code)
+    }
+
+    private fun tryInterceptPkceCallback(view: WebView, url: String): Boolean {
+        val pkce = activePkceSession ?: return false
+        val matched = SupabasePkceFlow.matchCallback(pkce.redirectUrl, url) ?: return false
+        view.stopLoading()
+        pageLoading = false
+        handlePkceMatch(pkce, matched)
         return true
     }
 
@@ -495,6 +558,20 @@ class SourceAuthActivity : ComponentActivity() {
 
     private fun openExternalLogin() {
         if (opening) return
+        if (embeddedPkceMode && loopbackServer == null) {
+            activePkceSession = runCatching {
+                SupabasePkceFlow.create(
+                    authorizationUrl = pkceAuthorizationUrl,
+                    tokenUrl = pkceTokenUrl,
+                    redirectUrl = pkceRedirectUrl,
+                    apiKey = pkceApiKey,
+                )
+            }.getOrNull()
+            if (!startPkceLoopbackServer()) {
+                useEmbeddedWebViewForPkce = true
+                return
+            }
+        }
         val authUri = resolvedStartUri()
         if (authUri == null) {
             status = "A source forneceu uma URL de login inválida."
@@ -521,7 +598,26 @@ class SourceAuthActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
+        if (pkceCompleted) {
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
         if (!saving && !usesEmbeddedWebView) opening = false
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
+    }
+
+    private fun isPkceDoneUri(uri: Uri?): Boolean {
+        if (uri == null) return false
+        val isCallback = uri.scheme.equals("waluna", ignoreCase = true) &&
+            (uri.host.equals("source-auth", ignoreCase = true) || uri.host.equals("auth", ignoreCase = true)) &&
+            uri.path == "/callback"
+        return isCallback && uri.getQueryParameter("pkce_done") == "1"
     }
 
     private fun consumeCallback(uri: Uri?): Boolean {
@@ -583,8 +679,15 @@ class SourceAuthActivity : ComponentActivity() {
                 }
             }.onSuccess {
                 clearPendingConfiguration()
+                loopbackServer?.close()
+                loopbackServer = null
+                pkceCompleted = true
                 setResult(RESULT_OK)
-                finish()
+                if (isActivityResumed || usesEmbeddedWebView) {
+                    finish()
+                } else {
+                    status = "Conectado! Voltando para o Waluna…"
+                }
             }.onFailure { error ->
                 if (!rawCookie.isNullOrBlank()) {
                     lastRejectedCookie = rawCookie
@@ -682,6 +785,8 @@ class SourceAuthActivity : ComponentActivity() {
     }.getOrNull()
 
     override fun onDestroy() {
+        loopbackServer?.close()
+        loopbackServer = null
         cookiePollHandler.removeCallbacks(cookiePoll)
         authWebView?.apply {
             stopLoading()
@@ -734,6 +839,8 @@ class SourceAuthActivity : ComponentActivity() {
         private const val PENDING_PKCE_API_KEY = "pending_pkce_api_key"
         private const val CALLBACK_URL = "waluna://source-auth/callback"
         private const val COOKIE_POLL_INTERVAL_MS = 500L
+        private const val DESKTOP_CHROME_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
         private const val LOCAL_STORAGE_TOKEN_JS = """(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';if(k.indexOf('auth-token')===-1&&k.indexOf('supabase')===-1)continue;var raw=localStorage.getItem(k);if(!raw)continue;var obj=JSON.parse(raw);var a=obj&&(obj.access_token||(obj.currentSession&&obj.currentSession.access_token));var r=obj&&(obj.refresh_token||(obj.currentSession&&obj.currentSession.refresh_token));if(a){return JSON.stringify({accessToken:String(a),refreshToken:r?String(r):''});}}}catch(e){}return null;})()"""
 
         fun createIntent(
