@@ -39,6 +39,7 @@ export function InfoTabPanel({
 
 	return (
 		<EpisodesTab
+			anime={anime}
 			episodes={episodes}
 			loading={loadingEpisodes}
 			libraryEntry={libraryEntry}

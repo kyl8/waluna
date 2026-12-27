@@ -9,12 +9,14 @@ import {
 } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
 import type { LibraryAnime } from "@/server/library";
-import type { InfoEpisode } from "../types/info.types";
+import type { InfoAnime, InfoEpisode } from "../types/info.types";
+import { resolveUpcomingRelease } from "../utils/upcoming-release";
 import { EmptyState } from "./EmptyState";
 import { EpisodeCard } from "./EpisodeCard";
 import { EpisodePagination } from "./EpisodePagination";
 
 interface LoadedEpisodesTabProps {
+	anime?: InfoAnime;
 	loading: boolean;
 	episodes: InfoEpisode[];
 	libraryEntry?: LibraryAnime | null;
@@ -201,9 +203,10 @@ export function EpisodesTab(props: EpisodesTabProps) {
 	}
 
 	if (episodes.length === 0) {
+		const upcoming = resolveUpcomingRelease(loadedProps?.anime);
 		return (
 			<div className="mx-auto w-full max-w-5xl">
-				<EmptyState type="Episodes" />
+				<EmptyState type="Episodes" upcoming={upcoming} />
 			</div>
 		);
 	}

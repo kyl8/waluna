@@ -295,7 +295,12 @@ internal fun DetailsContent(
                     )
                 }
                 if (episodes.isEmpty()) {
-                    item(key = "episode-empty") { MessageState("Nenhum episódio disponível.", null) {} }
+                    val upcoming = resolveUpcomingReleaseMobile(bundle.anime)
+                    if (upcoming != null) {
+                        item(key = "episode-upcoming") { UpcomingReleaseCard(upcoming) }
+                    } else {
+                        item(key = "episode-empty") { MessageState("Nenhum episódio disponível.", null) {} }
+                    }
                 } else {
                     itemsIndexed(episodes, key = { index, ep -> "${ep.uid.ifBlank { "${ep.seasonNumber ?: ep.season}-${ep.number}" }}:$index" }) { _, episode ->
                         EpisodeRow(episode, bundle.libraryItem) { onEpisode(episode.number) }
@@ -507,6 +512,130 @@ private fun HeroMetadata(bundle: AnimeDetailsBundle) {
                     Text(icon, color = color, style = WalunaTypography.Meta, modifier = Modifier.padding(end = 4.dp))
                 }
                 Text(label, color = color, style = WalunaTypography.Meta)
+            }
+        }
+    }
+}
+
+private data class UpcomingReleaseMobile(
+    val title: String,
+    val description: String,
+    val scheduleLabel: String?,
+)
+
+private fun resolveUpcomingReleaseMobile(anime: AnimeDto): UpcomingReleaseMobile? {
+    val statusRaw = "${anime.status.orEmpty()} ${anime.statusLabel.orEmpty()}".uppercase()
+    val explicitlyUpcoming = statusRaw.contains("NOT_YET_RELEASED") ||
+        statusRaw.contains("UPCOMING") ||
+        statusRaw.contains("EM BREVE") ||
+        statusRaw.contains("NÃO LANÇADO")
+
+    val today = java.time.LocalDate.now()
+    val d = anime.startDate
+    val effectiveYear = d?.year ?: anime.year
+    val seasonMonth = when ((anime.season ?: anime.seasonLabel).orEmpty().trim().uppercase()) {
+        "WINTER", "INVERNO" -> 1
+        "SPRING", "PRIMAVERA" -> 4
+        "SUMMER", "VERÃO", "VERAO" -> 7
+        "FALL", "AUTUMN", "OUTONO" -> 10
+        else -> null
+    }
+    val seasonPt = when ((anime.season ?: anime.seasonLabel).orEmpty().trim().uppercase()) {
+        "WINTER", "INVERNO" -> "Inverno"
+        "SPRING", "PRIMAVERA" -> "Primavera"
+        "SUMMER", "VERÃO", "VERAO" -> "Verão"
+        "FALL", "AUTUMN", "OUTONO" -> "Outono"
+        else -> anime.seasonLabel?.takeIf(String::isNotBlank)
+    }
+    val monthsPt = listOf(
+        "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+        "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+    )
+
+    val dateIsFuture = when {
+        d?.year != null && d.month != null && d.day != null -> runCatching {
+            java.time.LocalDate.of(d.year, d.month, d.day).isAfter(today)
+        }.getOrDefault(false)
+        d?.year != null && d.month != null ->
+            d.year > today.year || (d.year == today.year && d.month > today.monthValue)
+        effectiveYear != null && seasonMonth != null ->
+            effectiveYear > today.year || (effectiveYear == today.year && seasonMonth > today.monthValue)
+        effectiveYear != null -> effectiveYear > today.year
+        else -> false
+    }
+
+    if (!explicitlyUpcoming && !dateIsFuture) return null
+
+    val (schedule, desc) = when {
+        d?.year != null && d.month != null && d.day != null && d.month in 1..12 -> {
+            val label = "${d.day} de ${monthsPt[d.month - 1]} de ${d.year}"
+            label to "Estreia prevista para $label."
+        }
+        d?.year != null && d.month != null && d.month in 1..12 -> {
+            val label = "${monthsPt[d.month - 1].replaceFirstChar(Char::uppercase)} de ${d.year}"
+            label to "Programado para $label."
+        }
+        seasonPt != null && effectiveYear != null -> {
+            val label = "$seasonPt de $effectiveYear"
+            label to "Programado para $label."
+        }
+        effectiveYear != null -> "$effectiveYear" to "Programado para $effectiveYear."
+        seasonPt != null -> seasonPt to "Programado para $seasonPt."
+        else -> null to "A data de estreia ainda não foi anunciada."
+    }
+
+    return UpcomingReleaseMobile(
+        title = "Este anime ainda não lançou",
+        description = desc,
+        scheduleLabel = schedule,
+    )
+}
+
+@Composable
+private fun UpcomingReleaseCard(info: UpcomingReleaseMobile) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(WalunaColors.Surface)
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.05f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            WalunaGlyph(WalunaIcon.CALENDAR, Modifier.size(18.dp), WalunaColors.TextSecondary)
+        }
+        Text(
+            info.title,
+            color = WalunaColors.Text,
+            style = WalunaTypography.CardTitle,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            info.description,
+            color = WalunaColors.TextMuted,
+            style = WalunaTypography.Meta,
+            textAlign = TextAlign.Center,
+        )
+        info.scheduleLabel?.let { label ->
+            Row(
+                Modifier
+                    .padding(top = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                WalunaGlyph(WalunaIcon.CALENDAR, Modifier.size(12.dp), WalunaColors.TextMuted)
+                Text(label, color = WalunaColors.Text, style = WalunaTypography.Micro)
             }
         }
     }

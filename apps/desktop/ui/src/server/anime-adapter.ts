@@ -195,6 +195,7 @@ export interface UnifiedAnime {
 	season: string;
 	airedString: string;
 	startDate?: string;
+	startDateParts?: { year?: number; month?: number; day?: number };
 	endDate?: string;
 	broadcast?: string;
 	duration: string;
@@ -609,6 +610,20 @@ export function normalizeAnimeData(
 		seasonLabel: rawData.seasonLabel,
 		airedString: rawData.aired?.string || formatDate(rawData.startDate),
 		startDate: formatDate(rawData.startDate),
+		startDateParts:
+			rawData.startDate &&
+			typeof rawData.startDate === "object" &&
+			Number.isFinite(Number(rawData.startDate.year))
+				? {
+						year: Number(rawData.startDate.year),
+						month: Number.isFinite(Number(rawData.startDate.month))
+							? Number(rawData.startDate.month)
+							: undefined,
+						day: Number.isFinite(Number(rawData.startDate.day))
+							? Number(rawData.startDate.day)
+							: undefined,
+					}
+				: undefined,
 		endDate: formatDate(rawData.endDate),
 		broadcast: rawData.broadcast?.string,
 		duration: String(rawData.duration || "?"),
