@@ -29,6 +29,7 @@ import {
 	OptimizedImage,
 	toWalunaImageUrl,
 } from "@/components/ui/optimized-image";
+import { translateGenre } from "@/lib/i18n";
 import {
 	useProfileStats,
 	useProfileTimeline,
@@ -1132,9 +1133,10 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 					) : (
 						<div className="flex flex-1 flex-col justify-center gap-1">
 							{filteredTopGenres.slice(0, 6).map((genre) => {
+								const translatedGenre = translateGenre(genre.genre);
 								const selection: ProfileHighlightSelection = {
 									key: genre.genre,
-									label: genre.genre,
+									label: translatedGenre,
 									emptyLabel: "Nenhum anime nesse gênero.",
 									items: genre.highlights ?? [],
 								};
@@ -1165,7 +1167,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									>
 										<div className="flex justify-between gap-2 text-xs">
 											<span className="truncate text-zinc-200">
-												{genre.genre}
+												{translatedGenre}
 											</span>
 											<span className="tabular-nums text-zinc-500">
 												{genre.count}

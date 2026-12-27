@@ -8,6 +8,7 @@ import {
 	filterUniqueHomeItems,
 } from "@/features/home/utils/home-dedup";
 import { useCatalogAnime, useCatalogGenres } from "@/hooks/useCatalog";
+import { useI18n } from "@/lib/i18n";
 import {
 	normalizeAnimeList,
 	type UnifiedAnimeItem,
@@ -101,6 +102,7 @@ function GenreMediaRow({
 	onItemsChange: (genre: string, items: UnifiedAnimeItem[]) => void;
 	parentVisible: boolean;
 }) {
+	const { translateGenre } = useI18n();
 	const visibility = useDeferredVisibility<HTMLDivElement>();
 	const isActive = parentVisible && visibility.isVisible;
 	const filters = useMemo<CatalogFilters>(
@@ -154,7 +156,7 @@ function GenreMediaRow({
 	return (
 		<div ref={visibility.ref} className="waluna-offscreen-section">
 			<MediaRow
-				title={genre}
+				title={translateGenre(genre)}
 				items={items}
 				isLoading={!isActive || page1.isPending || (needsPage2 && page2.isPending)}
 			/>

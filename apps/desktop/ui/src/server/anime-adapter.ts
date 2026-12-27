@@ -784,11 +784,7 @@ export function normalizeEpisodes(response: any): UnifiedEpisode[] {
 				const episodeKey = String(ep.number ?? ep.episode ?? (ep.uid || "0"));
 				const titles = ep.titles ?? {};
 				const title = resolveEpisodeTitleLabel(titles, ep.title, episodeKey);
-				const description =
-					ep.synopsis ||
-					ep.overview ||
-					ep.summary ||
-					"no description available.";
+				const description = ep.synopsis || ep.overview || ep.summary || "";
 				const image = ep.artwork?.thumbnail || ep.image || ep.thumbnail || "";
 
 				return {

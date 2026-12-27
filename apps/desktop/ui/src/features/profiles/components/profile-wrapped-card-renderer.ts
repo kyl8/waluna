@@ -1,5 +1,6 @@
 import { applyPalette, GIFEncoder, quantize } from "gifenc";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
+import { translateGenre } from "@/lib/i18n";
 import type { ProfileStats, UserProfile } from "@/server/profiles";
 import { getClientApiUrl } from "@/server/utils";
 import {
@@ -966,7 +967,7 @@ function drawGenres(
 	const pillH = 29;
 	for (const genre of topGenres) {
 		ctx.font = `500 11px ${FONT_STACK}`;
-		const label = fitText(ctx, genre.genre, 155);
+		const label = fitText(ctx, translateGenre(genre.genre), 155);
 		const textW = ctx.measureText(label).width;
 		const pillW = textW + 34;
 		if (gx + pillW > RIGHT_X + RIGHT_COL_W) break;

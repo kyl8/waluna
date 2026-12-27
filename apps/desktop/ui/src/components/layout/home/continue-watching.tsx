@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useRef } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { LibraryAnime } from "@/server/library";
 import { ContinueWatchingCard } from "./continue-watching-card";
 import {
@@ -10,6 +11,7 @@ import {
 } from "./media-row";
 
 export function ContinueWatching({ items }: { items: LibraryAnime[] }) {
+	const { t } = useI18n();
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const scrollBusyRef = useRef(false);
 	const {
@@ -48,17 +50,17 @@ export function ContinueWatching({ items }: { items: LibraryAnime[] }) {
 	return (
 		<section
 			className="group/row relative z-10 animate-in fade-in duration-300"
-			aria-label="Continuar assistindo"
+			aria-label={t("home.continueWatching")}
 		>
 			<div className="relative mb-3 flex min-h-7 items-center justify-between px-5 sm:px-7">
 				<h2 className="text-base font-semibold tracking-tight text-zinc-100 md:text-lg">
-					Continuar assistindo
+					{t("home.continueWatching")}
 				</h2>
 				<Link
 					to="/library"
 					className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors duration-150 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25"
 				>
-					Ver biblioteca
+					{t("home.viewLibrary")}
 					<ArrowRight
 						size={13}
 						className="transition-transform duration-150 group-hover/row:translate-x-0.5"

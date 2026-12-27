@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { formatAnimeSeason } from "@/lib/anime-season";
 import { formatInformativeGenres } from "@/lib/genre-icons";
+import { translateAnimeFormat, translateAnimeStatus } from "@/lib/i18n";
 import type { UnifiedStudio } from "@/server/anime-adapter";
 import type { InfoAnime } from "../types/info.types";
 import {
@@ -300,13 +301,17 @@ export function AboutAnime({
 						<AboutFact
 							icon={Activity}
 							label="Status"
-							value={knownValue(anime.statusLabel || anime.status)}
+							value={knownValue(
+								anime.statusLabel || translateAnimeStatus(anime.status),
+							)}
 							className="sm:border-r"
 						/>
 						<AboutFact
 							icon={Film}
 							label="Formato"
-							value={knownValue(anime.formatLabel || anime.format)}
+							value={knownValue(
+								anime.formatLabel || translateAnimeFormat(anime.format),
+							)}
 						/>
 						<AboutFact
 							icon={CalendarDays}

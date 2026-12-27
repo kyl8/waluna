@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
 	normalizeUiLocale,
 	t,
+	translateAnimeFormat,
+	translateAnimeStatus,
 	translateEmptyStateType,
+	translateGenre,
 	translateInfoTab,
 	translatePersonRole,
+	translateTagCategory,
 } from "./i18n";
 
 describe("i18n", () => {
@@ -22,6 +26,31 @@ describe("i18n", () => {
 		expect(translatePersonRole("MAIN")).toBe("Principal");
 		expect(translatePersonRole("SUPPORTING")).toBe("Coadjuvante");
 		expect(translatePersonRole("Original Creator")).toBe("Criador original");
+	});
+
+	it("translates genres, statuses, formats, and tag categories in both locales", () => {
+		expect(translateGenre("Adventure", "pt-BR")).toBe("Aventura");
+		expect(translateGenre("Action", "pt-BR")).toBe("Ação");
+		expect(translateGenre("Sci-Fi", "pt-BR")).toBe("Ficção Científica");
+		expect(translateGenre("Slice of Life", "pt-BR")).toBe("Cotidiano");
+		expect(translateGenre("Aventura", "en-US")).toBe("Adventure");
+		expect(translateGenre("Ficção Científica", "en-US")).toBe("Sci-Fi");
+
+		expect(translateAnimeStatus("NOT_YET_RELEASED", "pt-BR")).toBe("Em breve");
+		expect(translateAnimeStatus("RELEASING", "pt-BR")).toBe("Em exibição");
+		expect(translateAnimeStatus("FINISHED", "pt-BR")).toBe("Finalizado");
+		expect(translateAnimeStatus("RELEASING", "en-US")).toBe("Airing");
+
+		expect(translateAnimeFormat("TV", "pt-BR")).toBe("Série");
+		expect(translateAnimeFormat("MOVIE", "pt-BR")).toBe("Filme");
+		expect(translateAnimeFormat("MOVIE", "en-US")).toBe("Movie");
+
+		expect(translateTagCategory("Theme-Sci-Fi", "pt-BR")).toBe(
+			"Tema · Ficção Científica",
+		);
+		expect(translateTagCategory("Cast-Main Cast", "pt-BR")).toBe(
+			"Elenco · Elenco principal",
+		);
 	});
 
 	it("localizes torrent search controls in both supported locales", () => {

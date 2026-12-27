@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useInfoSettings } from "@/components/media/info/hooks/useInfoSettings";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 import { TrendingCard } from "./trendingcard";
@@ -31,6 +32,7 @@ export function MediaRow({
 	isLoading = false,
 	eagerPosterCount = 0,
 }: MediaRowProps) {
+	const { t } = useI18n();
 	const settings = useInfoSettings();
 	const displayItems = useDisambiguatedItems(items);
 	const showSkeletons = isLoading && displayItems.length === 0;
@@ -96,7 +98,7 @@ export function MediaRow({
 						to="/catalog"
 						className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors duration-150 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25"
 					>
-						Ver mais
+						{t("home.seeMore")}
 						<ArrowRight
 							size={13}
 							className="transition-transform duration-150 group-hover/row:translate-x-0.5"
@@ -187,13 +189,16 @@ export function RowArrowButton({
 	visible: boolean;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	const Icon = direction === "left" ? ChevronLeft : ChevronRight;
 
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			aria-label={direction === "left" ? "Scroll row left" : "Scroll row right"}
+			aria-label={
+				direction === "left" ? t("home.scrollLeft") : t("home.scrollRight")
+			}
 			aria-hidden={!visible}
 			tabIndex={visible ? 0 : -1}
 			className={cn(

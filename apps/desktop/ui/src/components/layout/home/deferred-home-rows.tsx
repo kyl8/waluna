@@ -5,6 +5,7 @@ import {
 	filterUniqueHomeItems,
 } from "@/features/home/utils/home-dedup";
 import { useAllTimePopular, useUpcomingAnime } from "@/hooks/useTrending";
+import { useI18n } from "@/lib/i18n";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 import { MediaRow } from "./media-row";
 
@@ -21,6 +22,7 @@ export function DeferredAllTimePopularRow({
 	excludedItems = [],
 	onItemsChange,
 }: DeferredRowProps) {
+	const { t } = useI18n();
 	const visibility = useDeferredVisibility<HTMLDivElement>();
 	const allTime = useAllTimePopular(visibility.isVisible);
 	const exclusions = useMemo(
@@ -56,7 +58,7 @@ export function DeferredAllTimePopularRow({
 	return (
 		<div ref={visibility.ref} className="waluna-offscreen-section">
 			<MediaRow
-				title="Mais populares"
+				title={t("home.allTimePopular")}
 				items={items}
 				isLoading={allTime.isLoading}
 			/>
@@ -68,6 +70,7 @@ export function DeferredComingSoonRow({
 	excludedItems = [],
 	onItemsChange,
 }: DeferredRowProps) {
+	const { t } = useI18n();
 	const visibility = useDeferredVisibility<HTMLDivElement>();
 	const upcoming = useUpcomingAnime(visibility.isVisible);
 	const exclusions = useMemo(
@@ -100,7 +103,11 @@ export function DeferredComingSoonRow({
 
 	return (
 		<div ref={visibility.ref} className="waluna-offscreen-section">
-			<MediaRow title="Em breve" items={items} isLoading={upcoming.isLoading} />
+			<MediaRow
+				title={t("home.comingSoon")}
+				items={items}
+				isLoading={upcoming.isLoading}
+			/>
 		</div>
 	);
 }

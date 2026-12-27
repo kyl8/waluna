@@ -8,6 +8,7 @@ import {
 import { MediaRow } from "@/components/layout/home/media-row";
 import { RandomAnimeCta } from "@/components/layout/home/random-anime-cta";
 import { SectionErrorBoundary } from "@/components/runtime/SectionErrorBoundary";
+import { useI18n } from "@/lib/i18n";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 import { useHomePage } from "../hooks/useHomePage";
 import { GenreBrowseSection } from "./GenreBrowseSection";
@@ -23,6 +24,7 @@ function sameItemIds(
 }
 
 export function DesktopHomeScreen() {
+	const { t } = useI18n();
 	const home = useHomePage();
 	const [allTimeItems, setAllTimeItems] = useState<readonly UnifiedAnimeItem[]>(
 		[],
@@ -70,7 +72,7 @@ export function DesktopHomeScreen() {
 				</SectionErrorBoundary>
 				<SectionErrorBoundary>
 					<MediaRow
-						title="Populares nesta temporada"
+						title={t("home.popularThisSeason")}
 						items={home.seasonAnimes}
 						isLoading={home.seasonIsLoading}
 						eagerPosterCount={12}
@@ -78,7 +80,7 @@ export function DesktopHomeScreen() {
 				</SectionErrorBoundary>
 				<SectionErrorBoundary>
 					<MediaRow
-						title="Em alta agora"
+						title={t("home.trendingNow")}
 						items={home.trendingAnimes}
 						isLoading={home.trendingIsLoading}
 					/>

@@ -1,4 +1,5 @@
 import { formatAnimeSeason } from "@/lib/anime-season";
+import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
 
 export interface UpcomingReleaseSource {
 	status?: string;
@@ -35,6 +36,45 @@ const MONTHS_PT = [
 	"novembro",
 	"dezembro",
 ];
+
+const MONTHS_EN = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+];
+
+function seasonLabelForLocale(raw?: string, locale: UiLocale = "pt-BR"): string {
+	const value = (raw || "").trim().toUpperCase();
+	if (locale === "en-US") {
+		if (value.includes("WINTER") || value.includes("INVERNO")) return "Winter";
+		if (value.includes("SPRING") || value.includes("PRIMAVERA")) return "Spring";
+		if (
+			value.includes("SUMMER") ||
+			value.includes("VERÃO") ||
+			value.includes("VERAO")
+		) {
+			return "Summer";
+		}
+		if (
+			value.includes("FALL") ||
+			value.includes("AUTUMN") ||
+			value.includes("OUTONO")
+		) {
+			return "Fall";
+		}
+		return (raw || "").trim();
+	}
+	return formatAnimeSeason(raw);
+}
 
 function seasonStartMonth(raw?: string): number | null {
 	const value = (raw || "").trim().toUpperCase();
@@ -118,6 +158,7 @@ function capitalize(text: string): string {
 export function resolveUpcomingRelease(
 	anime?: UpcomingReleaseSource | null,
 	now: Date = new Date(),
+	locale: UiLocale = getUiLocale(),
 ): UpcomingReleaseInfo | null {
 	if (!anime) return null;
 
@@ -142,7 +183,10 @@ export function resolveUpcomingRelease(
 	const dateParts = parseStartDateParts(anime);
 	const fallbackYear = parseYear(anime.year);
 	const effectiveYear = dateParts?.year ?? fallbackYear;
-	const seasonFormatted = formatAnimeSeason(anime.seasonLabel || anime.season);
+	const seasonFormatted = seasonLabelForLocale(
+		anime.seasonLabel || anime.season,
+		locale,
+	);
 	const seasonMonth = seasonStartMonth(anime.season || anime.seasonLabel);
 
 	let dateIsFuture = false;
@@ -175,40 +219,50 @@ export function resolveUpcomingRelease(
 		return null;
 	}
 
+	const months = locale === "en-US" ? MONTHS_EN : MONTHS_PT;
 	let scheduleLabel: string | null = null;
-	let description = "A data de estreia ainda não foi anunciada.";
 
 	if (dateParts?.year && dateParts.month && dateParts.day) {
-		const monthName = MONTHS_PT[dateParts.month - 1];
+		const monthName = months[dateParts.month - 1];
 		if (monthName) {
-			scheduleLabel = `${dateParts.day} de ${monthName} de ${dateParts.year}`;
-			description = `Estreia prevista para ${scheduleLabel}.`;
+			scheduleLabel =
+				locale === "en-US"
+					? `${monthName} ${dateParts.day}, ${dateParts.year}`
+					: `${dateParts.day} de ${monthName} de ${dateParts.year}`;
 		}
 	} else if (dateParts?.year && dateParts.month) {
-		const monthName = MONTHS_PT[dateParts.month - 1];
+		const monthName = months[dateParts.month - 1];
 		if (monthName) {
-			scheduleLabel = `${capitalize(monthName)} de ${dateParts.year}`;
-			description = `Programado para ${scheduleLabel}.`;
+			scheduleLabel =
+				locale === "en-US"
+					? `${monthName} ${dateParts.year}`
+					: `${capitalize(monthName)} de ${dateParts.year}`;
 		}
 	} else if (seasonFormatted && effectiveYear) {
-		scheduleLabel = `${seasonFormatted} de ${effectiveYear}`;
-		description = `Programado para ${scheduleLabel}.`;
+		scheduleLabel =
+			locale === "en-US"
+				? `${seasonFormatted} ${effectiveYear}`
+				: `${seasonFormatted} de ${effectiveYear}`;
 	} else if (effectiveYear) {
 		scheduleLabel = String(effectiveYear);
-		description = `Programado para ${scheduleLabel}.`;
 	} else if (seasonFormatted) {
 		scheduleLabel = seasonFormatted;
-		description = `Programado para ${scheduleLabel}.`;
 	}
+
+	const description = scheduleLabel
+		? t("info.upcomingScheduled", undefined, locale)
+		: t("info.upcomingUnannounced", undefined, locale);
 
 	let countdownLabel: string | null = null;
 	if (daysUntil !== null && daysUntil > 0 && daysUntil <= 180) {
 		countdownLabel =
-			daysUntil === 1 ? "Estreia amanhã" : `Em ${daysUntil} dias`;
+			daysUntil === 1
+				? t("info.upcomingTomorrow", undefined, locale)
+				: t("info.upcomingInDays", { days: daysUntil }, locale);
 	}
 
 	return {
-		title: "Este anime ainda não lançou",
+		title: t("info.upcomingTitle", undefined, locale),
 		description,
 		scheduleLabel,
 		countdownLabel,

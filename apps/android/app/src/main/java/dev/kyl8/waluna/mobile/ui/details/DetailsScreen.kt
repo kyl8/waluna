@@ -521,6 +521,7 @@ private data class UpcomingReleaseMobile(
     val title: String,
     val description: String,
     val scheduleLabel: String?,
+    val countdownLabel: String?,
 )
 
 private fun resolveUpcomingReleaseMobile(anime: AnimeDto): UpcomingReleaseMobile? {
@@ -552,9 +553,17 @@ private fun resolveUpcomingReleaseMobile(anime: AnimeDto): UpcomingReleaseMobile
         "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
     )
 
+    var daysUntil: Long? = null
     val dateIsFuture = when {
         d?.year != null && d.month != null && d.day != null -> runCatching {
-            java.time.LocalDate.of(d.year, d.month, d.day).isAfter(today)
+            val target = java.time.LocalDate.of(d.year, d.month, d.day)
+            val diff = java.time.temporal.ChronoUnit.DAYS.between(today, target)
+            if (diff > 0) {
+                daysUntil = diff
+                true
+            } else {
+                false
+            }
         }.getOrDefault(false)
         d?.year != null && d.month != null ->
             d.year > today.year || (d.year == today.year && d.month > today.monthValue)
@@ -566,28 +575,30 @@ private fun resolveUpcomingReleaseMobile(anime: AnimeDto): UpcomingReleaseMobile
 
     if (!explicitlyUpcoming && !dateIsFuture) return null
 
-    val (schedule, desc) = when {
-        d?.year != null && d.month != null && d.day != null && d.month in 1..12 -> {
-            val label = "${d.day} de ${monthsPt[d.month - 1]} de ${d.year}"
-            label to "Estreia prevista para $label."
-        }
-        d?.year != null && d.month != null && d.month in 1..12 -> {
-            val label = "${monthsPt[d.month - 1].replaceFirstChar(Char::uppercase)} de ${d.year}"
-            label to "Programado para $label."
-        }
-        seasonPt != null && effectiveYear != null -> {
-            val label = "$seasonPt de $effectiveYear"
-            label to "Programado para $label."
-        }
-        effectiveYear != null -> "$effectiveYear" to "Programado para $effectiveYear."
-        seasonPt != null -> seasonPt to "Programado para $seasonPt."
-        else -> null to "A data de estreia ainda não foi anunciada."
+    val schedule = when {
+        d?.year != null && d.month != null && d.day != null && d.month in 1..12 ->
+            "${d.day} de ${monthsPt[d.month - 1]} de ${d.year}"
+        d?.year != null && d.month != null && d.month in 1..12 ->
+            "${monthsPt[d.month - 1].replaceFirstChar(Char::uppercase)} de ${d.year}"
+        seasonPt != null && effectiveYear != null -> "$seasonPt de $effectiveYear"
+        effectiveYear != null -> "$effectiveYear"
+        seasonPt != null -> seasonPt
+        else -> null
+    }
+    val desc = if (schedule != null) {
+        "Estreia prevista"
+    } else {
+        "A data de estreia ainda não foi anunciada."
+    }
+    val countdown = daysUntil?.takeIf { it in 1..180 }?.let { days ->
+        if (days == 1L) "Estreia amanhã" else "Em $days dias"
     }
 
     return UpcomingReleaseMobile(
         title = "Este anime ainda não lançou",
         description = desc,
         scheduleLabel = schedule,
+        countdownLabel = countdown,
     )
 }
 
@@ -601,7 +612,7 @@ private fun UpcomingReleaseCard(info: UpcomingReleaseMobile) {
             .background(WalunaColors.Surface)
             .padding(horizontal = 20.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
@@ -612,6 +623,7 @@ private fun UpcomingReleaseCard(info: UpcomingReleaseMobile) {
         ) {
             WalunaGlyph(WalunaIcon.CALENDAR, Modifier.size(18.dp), WalunaColors.TextSecondary)
         }
+        Spacer(Modifier.height(2.dp))
         Text(
             info.title,
             color = WalunaColors.Text,
@@ -624,18 +636,40 @@ private fun UpcomingReleaseCard(info: UpcomingReleaseMobile) {
             style = WalunaTypography.Meta,
             textAlign = TextAlign.Center,
         )
-        info.scheduleLabel?.let { label ->
-            Row(
-                Modifier
-                    .padding(top = 4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (info.scheduleLabel != null || info.countdownLabel != null) {
+            WalunaGlyph(
+                WalunaIcon.CHEVRON_DOWN,
+                Modifier.padding(vertical = 2.dp).size(13.dp),
+                WalunaColors.TextFaint,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WalunaGlyph(WalunaIcon.CALENDAR, Modifier.size(12.dp), WalunaColors.TextMuted)
-                Text(label, color = WalunaColors.Text, style = WalunaTypography.Micro)
+                info.scheduleLabel?.let { label ->
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WalunaGlyph(WalunaIcon.CALENDAR, Modifier.size(12.dp), WalunaColors.TextMuted)
+                        Text(label, color = WalunaColors.Text, style = WalunaTypography.Micro)
+                    }
+                }
+                info.countdownLabel?.let { badge ->
+                    Text(
+                        badge,
+                        color = WalunaColors.Background,
+                        style = WalunaTypography.Micro,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(WalunaColors.Accent)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
     }
@@ -853,15 +887,15 @@ private fun DetailsTabContent(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InfoCard("Status", bundle.anime.statusLabel ?: bundle.anime.status ?: "—", Modifier.weight(1f))
-            InfoCard("Formato", bundle.anime.formatLabel ?: bundle.anime.format ?: "—", Modifier.weight(1f))
+            InfoCard("Status", bundle.anime.statusLabel ?: statusLabelPt(bundle.anime.status), Modifier.weight(1f))
+            InfoCard("Formato", bundle.anime.formatLabel ?: formatLabelPt(bundle.anime.format), Modifier.weight(1f))
             InfoCard("Duração", bundle.anime.durationMinutes?.let { "$it min" } ?: "—", Modifier.weight(1f))
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InfoCard("Temporada", bundle.anime.seasonLabel ?: bundle.anime.season ?: "—", Modifier.weight(1f))
+            InfoCard("Temporada", bundle.anime.seasonLabel ?: seasonLabelPt(bundle.anime.season), Modifier.weight(1f))
             InfoCard(
                 label = "Origem",
                 value = sourceLabel(bundle.anime.sourceMaterial),
@@ -1220,6 +1254,37 @@ private fun roleLabel(value: String): String = when (value.uppercase()) {
     "DIRECTOR" -> "Direção"
     "SERIES COMPOSITION" -> "Composição da série"
     else -> value.ifBlank { "Equipe" }
+}
+
+private fun statusLabelPt(value: String?): String = when (value?.trim()?.uppercase()) {
+    "RELEASING", "CURRENTLY_AIRING", "AIRING" -> "Em exibição"
+    "FINISHED", "FINISHED_AIRING", "COMPLETED" -> "Finalizado"
+    "NOT_YET_RELEASED", "NOT_YET_AIRED", "UPCOMING" -> "Em breve"
+    "CANCELLED", "CANCELED" -> "Cancelado"
+    "HIATUS" -> "Em hiato"
+    null, "" -> "—"
+    else -> value
+}
+
+private fun formatLabelPt(value: String?): String = when (value?.trim()?.uppercase()) {
+    "TV" -> "Série"
+    "TV_SHORT" -> "TV Curta"
+    "MOVIE" -> "Filme"
+    "OVA" -> "OVA"
+    "ONA" -> "ONA"
+    "SPECIAL" -> "Especial"
+    "MUSIC" -> "Música"
+    null, "" -> "—"
+    else -> value
+}
+
+private fun seasonLabelPt(value: String?): String = when (value?.trim()?.uppercase()) {
+    "WINTER" -> "Inverno"
+    "SPRING" -> "Primavera"
+    "SUMMER" -> "Verão"
+    "FALL", "AUTUMN" -> "Outono"
+    null, "" -> "—"
+    else -> value
 }
 
 private fun sourceLabel(value: String?): String = when (value) {

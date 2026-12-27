@@ -5,6 +5,14 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useI18n } from "@/lib/i18n";
+
+function normalizeSearch(value: string) {
+	return value
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.toLowerCase();
+}
 
 interface GenreTagPickerProps {
 	genres: string[];
@@ -29,15 +37,24 @@ export function GenreTagPicker({
 	onToggleTag,
 	onClear,
 }: GenreTagPickerProps) {
+	const { translateGenre } = useI18n();
 	const [query, setQuery] = useState("");
 
-	const q = query.trim().toLowerCase();
+	const q = normalizeSearch(query.trim());
 	const filteredGenres = useMemo(
-		() => (q ? genres.filter((g) => g.toLowerCase().includes(q)) : genres),
-		[genres, q],
+		() =>
+			q
+				? genres.filter(
+						(g) =>
+							normalizeSearch(g).includes(q) ||
+							normalizeSearch(translateGenre(g)).includes(q),
+					)
+				: genres,
+		[genres, q, translateGenre],
 	);
 	const filteredTags = useMemo(
-		() => (q ? tags.filter((t) => t.toLowerCase().includes(q)) : tags),
+		() =>
+			q ? tags.filter((t) => normalizeSearch(t).includes(q)) : tags,
 		[tags, q],
 	);
 
@@ -46,7 +63,9 @@ export function GenreTagPicker({
 		totalSelected === 0
 			? "Gêneros"
 			: totalSelected === 1
-				? [...selectedGenres, ...selectedTags][0]
+				? selectedGenres.length === 1
+					? translateGenre(selectedGenres[0])
+					: selectedTags[0]
 				: `${totalSelected} selecionados`;
 
 	return (
@@ -93,7 +112,7 @@ export function GenreTagPicker({
 							{filteredGenres.map((genre) => (
 								<Row
 									key={`g-${genre}`}
-									label={genre}
+									label={translateGenre(genre)}
 									active={selectedGenres.includes(genre)}
 									onClick={() => onToggleGenre(genre)}
 								/>

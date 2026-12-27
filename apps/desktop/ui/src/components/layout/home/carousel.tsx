@@ -24,6 +24,7 @@ import {
 } from "@/lib/app-performance-lifecycle";
 import { resolveClearLogo } from "@/lib/artwork";
 import { resolveGenreIcon, selectInformativeGenres } from "@/lib/genre-icons";
+import { t } from "@/lib/i18n";
 import {
 	normalizeAnimeData,
 	type UnifiedAnime,
@@ -212,7 +213,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 		return (
 			<section
 				className="group relative isolate w-full overflow-hidden bg-background text-foreground"
-				aria-label="Featured anime loading"
+				aria-label={t("home.featuredLoading")}
 				aria-busy="true"
 				onMouseLeave={() => setPaused(false)}
 			>
@@ -523,7 +524,7 @@ function HeroCarouselEmpty() {
 	return (
 		<section
 			className="waluna-home-hero-height relative isolate w-full overflow-hidden bg-background"
-			aria-label="Featured anime unavailable"
+			aria-label={t("home.featuredUnavailable")}
 		>
 			<div className="absolute inset-0 bg-[radial-gradient(circle_at_72%_24%,hsl(var(--primary)/0.08),transparent_34%)]" />
 			<div className="waluna-home-gutter waluna-home-hero-height relative flex items-end pb-20 pt-24 2xl:pb-24">

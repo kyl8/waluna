@@ -21,6 +21,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { translateGenre } from "@/lib/i18n";
 import {
 	directionSymbol,
 	formatRelativeSyncTime,
@@ -676,7 +677,7 @@ export function LibraryTransferModal({
 																	: "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100",
 															)}
 														>
-															<span>{genre.label}</span>
+															<span>{translateGenre(genre.label)}</span>
 															<span
 																className={cn(
 																	"tabular-nums",

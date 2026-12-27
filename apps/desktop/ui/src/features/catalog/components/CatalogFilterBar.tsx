@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	countryOptions,
@@ -37,6 +38,7 @@ interface ActivePill {
 }
 
 export function CatalogFilterBar(props: CatalogFilterBarProps) {
+	const { translateGenre } = useI18n();
 	const [showAdvanced, setShowAdvanced] = useState(false);
 	const advBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -129,7 +131,7 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 		for (const genre of filters.genres) {
 			pills.push({
 				key: `g:${genre}`,
-				label: genre,
+				label: translateGenre(genre),
 				onRemove: () => onToggleGenre(genre),
 			});
 		}
@@ -141,7 +143,7 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 			});
 		}
 		return pills;
-	}, [props]);
+	}, [props, translateGenre]);
 
 	if ("loading" in props) {
 		return (

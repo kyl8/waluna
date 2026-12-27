@@ -82,7 +82,7 @@ export function normalizeAnime(
 		anime.titleRomaji ||
 		anime.titleEnglish ||
 		anime.title ||
-		(rank ? `Title #${rank}` : "Unknown Title");
+		(rank ? `Título #${rank}` : "Título desconhecido");
 	const cover =
 		anime.artwork?.coverLarge ||
 		anime.artwork?.coverMedium ||

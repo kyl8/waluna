@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { translateGenre } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	getAllTimePopularAnimeFn,
@@ -69,7 +70,7 @@ function pickRealGenre(item: UnifiedAnimeItem): string | null {
 		const trimmed = String(g || "").trim();
 		if (!trimmed) continue;
 		if (IGNORED_GENRES.has(trimmed.toLowerCase())) continue;
-		return trimmed;
+		return translateGenre(trimmed);
 	}
 	return null;
 }

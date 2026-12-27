@@ -1,5 +1,6 @@
 import { RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	countryOptions,
@@ -50,6 +51,7 @@ export function AdvancedPanel({
 	onClose,
 	triggerRef,
 }: AdvancedPanelProps) {
+	const { translateGenre, translateTagCategory } = useI18n();
 	const ref = useRef<HTMLDivElement>(null);
 	const [tab, setTab] = useState<PanelTab>("general");
 	const [tagQuery, setTagQuery] = useState("");
@@ -279,7 +281,7 @@ export function AdvancedPanel({
 							{genres.map((genre) => (
 								<Chip
 									key={`g-${genre}`}
-									label={genre}
+									label={translateGenre(genre)}
 									active={filters.genres.includes(genre)}
 									onClick={() => onToggleGenre(genre)}
 								/>
@@ -308,7 +310,7 @@ export function AdvancedPanel({
 									anyLabel="Todas categorias"
 									options={tagCategories.map((c) => ({
 										value: c,
-										label: c.replace(/-/g, " · "),
+										label: translateTagCategory(c),
 									}))}
 									onChange={(v) => setActiveTagCategory(v || "all")}
 								/>
@@ -324,7 +326,7 @@ export function AdvancedPanel({
 								{visibleTagGroups.map(([category, catTags]) => (
 									<div key={category}>
 										<p className="mb-1.5 text-[10.5px] font-medium text-zinc-500">
-											{category.replace(/-/g, " · ")}
+											{translateTagCategory(category)}
 										</p>
 										<div className="flex flex-wrap gap-1.5">
 											{catTags.map((tag) => (
