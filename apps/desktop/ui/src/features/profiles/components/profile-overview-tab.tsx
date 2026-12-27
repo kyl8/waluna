@@ -747,7 +747,8 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 		const sorted = [...heatmapDays].sort((a, b) =>
 			a.date.localeCompare(b.date),
 		);
-		const endDate = parseDateKey(sorted[sorted.length - 1]?.date ?? todayKey);
+		const latestDate = sorted[sorted.length - 1]?.date ?? todayKey;
+		const endDate = parseDateKey(latestDate > todayKey ? latestDate : todayKey);
 		if (!endDate) return empty;
 		const startDate = new Date(
 			Date.UTC(
@@ -839,13 +840,18 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									</span>
 									<div className="flex items-center justify-center gap-1.5">
 										<FlameStreakIcon
-											lit={(stats?.currentStreakDays ?? 0) >= 2}
+											lit={(stats?.currentStreakDays ?? 0) >= 1}
 											className="size-5 shrink-0"
 										/>
 										<p className="truncate text-xl font-bold tabular-nums text-zinc-100 sm:text-2xl">
 											{kpi.value}
 										</p>
 									</div>
+									{(stats?.longestStreakDays ?? 0) > 0 && (
+										<span className="truncate text-[10px] tabular-nums text-zinc-500">
+											Recorde {stats?.longestStreakDays}d
+										</span>
+									)}
 								</>
 							) : (
 								<>

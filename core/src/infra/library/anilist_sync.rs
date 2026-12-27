@@ -1746,6 +1746,7 @@ async fn apply_snapshot_and_details_to_local(
     let Some(mut row) = lib_repo::get_item(pool, profile_id, anilist_id).await? else {
         return Ok(());
     };
+    let prev_progress = row.progress;
     row.status = snapshot.status.clone();
     row.progress = snapshot.progress.max(0);
     row.current_episode = row.current_episode.max(row.progress);
@@ -1763,7 +1764,19 @@ async fn apply_snapshot_and_details_to_local(
     }
     row.updated_at = now;
     let mut tx = pool.begin().await?;
-    let _ = lib_repo::save_entry_tx(&mut tx, &row).await?;
+    let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
+    if saved.progress > prev_progress {
+        let _ = super::manager::record_progress_delta_history_tx(
+            &mut tx,
+            profile_id,
+            saved.id,
+            prev_progress,
+            saved.progress,
+            saved.duration_ms,
+            now,
+        )
+        .await;
+    }
     tx.commit().await?;
     Ok(())
 }

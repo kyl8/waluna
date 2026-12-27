@@ -159,6 +159,12 @@ data class ProfileBadgeDto(
 )
 
 @Serializable
+data class ProfileHeatmapDayDto(
+    val date: String = "",
+    val count: Int = 0,
+)
+
+@Serializable
 data class ProfileStatsDto(
     val profileId: String = "",
     val totalWatchMinutes: Int = 0,
@@ -170,6 +176,7 @@ data class ProfileStatsDto(
     val longestStreakDays: Int = 0,
     val scoreDistribution: List<ProfileScoreBucketDto> = emptyList(),
     val topGenres: List<ProfileGenreCountDto> = emptyList(),
+    val heatmap: List<ProfileHeatmapDayDto> = emptyList(),
     val badges: List<ProfileBadgeDto> = emptyList(),
 )
 

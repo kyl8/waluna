@@ -208,6 +208,7 @@ function invalidateLibrary(
 	queryClient.invalidateQueries({ queryKey: libraryKeys.planned });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.counts });
 	queryClient.invalidateQueries({ queryKey: libraryKeys.stats });
+	queryClient.invalidateQueries({ queryKey: ["profiles"] });
 	if (id !== undefined)
 		queryClient.invalidateQueries({ queryKey: libraryKeys.anime(id) });
 }

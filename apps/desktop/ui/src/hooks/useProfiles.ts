@@ -286,7 +286,7 @@ export function useProfileStats(profileId?: string) {
 		queryKey: profileKeys.stats(profileId || ""),
 		queryFn: () => getProfileStatsFn({ data: profileId || "" }),
 		enabled: Boolean(profileId),
-		staleTime: 1000 * 60 * 5,
+		staleTime: 1000 * 15,
 		gcTime: 1000 * 60 * 30,
 	});
 }
@@ -301,7 +301,7 @@ export function useProfileTimeline(
 		queryFn: () =>
 			getProfileTimelineFn({ data: { id: profileId || "", date, limit } }),
 		enabled: Boolean(profileId),
-		staleTime: 1000 * 60 * 5,
+		staleTime: 1000 * 15,
 		gcTime: 1000 * 60 * 30,
 	});
 }

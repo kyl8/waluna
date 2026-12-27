@@ -135,6 +135,17 @@ impl ProfileManager {
         };
 
         self.insert_profile_row(&profile).await?;
+        if existing.is_empty() {
+            *self.active_id.lock().await = profile.id.clone();
+            let _ = sqlx::query(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('active_profile_id', ?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            )
+            .bind(&profile.id)
+            .bind(now)
+            .execute(&self.pool)
+            .await;
+        }
         Ok(profile)
     }
 
@@ -538,6 +549,23 @@ impl ProfileManager {
         session.touch_for_save(profile_id, source_id);
         let now = now_ms();
         let json = serde_json::to_string(&session)?;
+
+        // Ensure the target profile row exists so source_auth's FOREIGN KEY (profile_id)
+        // never fails on fresh installs (e.g. Waluna Server Android before profile setup).
+        sqlx::query(
+            "INSERT OR IGNORE INTO profiles (id, name, created_at, updated_at)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(profile_id)
+        .bind(if profile_id == "default" {
+            "Principal"
+        } else {
+            profile_id
+        })
+        .bind(now)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
 
         sqlx::query(
             "INSERT INTO source_auth (source_id, profile_id, has_auth, auth_type, payload_json, expires_at, created_at, updated_at)

@@ -413,12 +413,9 @@ private fun ProfileStatsSection(stats: ProfileStatsDto) {
             StatCard("Animes", stats.totalAnimeCount.toString(), Modifier.weight(1f))
             StatCard("Episódios", stats.episodesWatched.toString(), Modifier.weight(1f))
             StatCard("Horas", "${hours}h", Modifier.weight(1f))
-            StatCard(
-                "Nota",
-                if (stats.meanScore > 0.0) String.format(Locale.ROOT, "%.1f", stats.meanScore) else "—",
-                Modifier.weight(1f),
-            )
+            StatCard("Sequência", "${stats.currentStreakDays}d", Modifier.weight(1f))
         }
+        ProfileActivityHeatmapCard(stats)
         if (topGenres.isNotEmpty()) {
             Column(
                 Modifier
@@ -458,6 +455,86 @@ private fun ProfileStatsSection(stats: ProfileStatsDto) {
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(WalunaShapes.Pill))
                                     .background(WalunaColors.Accent.copy(alpha = 0.85f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileActivityHeatmapCard(stats: ProfileStatsDto) {
+    val recentDays = remember(stats.heatmap) {
+        stats.heatmap.takeLast(112) // 16 weeks (7 x 16)
+    }
+    val weeks = remember(recentDays) { recentDays.chunked(7) }
+    val activeDays = remember(recentDays) { recentDays.count { it.count > 0 } }
+    val totalRecentEps = remember(recentDays) { recentDays.sumOf { it.count } }
+    val maxCount = remember(recentDays) { (recentDays.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1) }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(WalunaColors.Surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Atividade", color = WalunaColors.Text, style = WalunaTypography.Section)
+                Text(
+                    "$totalRecentEps episódios · $activeDays dias ativos",
+                    color = WalunaColors.TextFaint,
+                    style = WalunaTypography.Micro,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    if (stats.longestStreakDays > 0) "Recorde ${stats.longestStreakDays}d" else "Sem sequência",
+                    color = WalunaColors.TextSecondary,
+                    style = WalunaTypography.Micro,
+                )
+                if (stats.meanScore > 0.0) {
+                    Text(
+                        "Nota ${String.format(Locale.ROOT, "%.1f", stats.meanScore)}",
+                        color = WalunaColors.TextFaint,
+                        style = WalunaTypography.Micro,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+
+        if (weeks.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            ) {
+                weeks.forEach { week ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        week.forEach { day ->
+                            val alpha = when {
+                                day.count <= 0 -> 0.06f
+                                day.count.toFloat() / maxCount.toFloat() <= 0.25f -> 0.28f
+                                day.count.toFloat() / maxCount.toFloat() <= 0.5f -> 0.52f
+                                day.count.toFloat() / maxCount.toFloat() <= 0.75f -> 0.76f
+                                else -> 1f
+                            }
+                            Box(
+                                Modifier
+                                    .size(13.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        if (day.count > 0) {
+                                            WalunaColors.Accent.copy(alpha = alpha)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                    ),
                             )
                         }
                     }

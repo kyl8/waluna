@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{anyhow, Result};
-use chrono::{DateTime, Duration, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -1051,7 +1051,7 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
     let mut night_highlights = PeriodHighlightAccum::default();
 
     for row in &history {
-        if let Some(dt) = DateTime::<Utc>::from_timestamp_millis(row.watched_at) {
+        if let Some(dt) = local_datetime_from_ms(row.watched_at) {
             *daily_counts.entry(dt.date_naive()).or_insert(0) += 1;
             let key = row
                 .anilist_id
@@ -1104,7 +1104,7 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
         night: night_highlights.top(),
     };
 
-    let today = Utc::now().date_naive();
+    let today = Local::now().date_naive();
     let (current_streak_days, longest_streak_days) = compute_streaks(&daily_counts, today);
 
     let mut heatmap = Vec::with_capacity(365);
@@ -1631,9 +1631,13 @@ pub async fn compare_profiles(
 // Internal Helpers
 // ============================================================================
 
+fn local_datetime_from_ms(ts_ms: i64) -> Option<DateTime<Local>> {
+    DateTime::<Utc>::from_timestamp_millis(ts_ms).map(|dt| dt.with_timezone(&Local))
+}
+
 fn ms_to_iso_date(ts_ms: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ts_ms)
-        .unwrap_or_else(Utc::now)
+    local_datetime_from_ms(ts_ms)
+        .unwrap_or_else(Local::now)
         .format("%Y-%m-%d")
         .to_string()
 }
@@ -1747,13 +1751,21 @@ mod tests {
 
     #[tokio::test]
     async fn stats_streaks_heatmap_badges_and_compare_work_end_to_end() {
+        use chrono::TimeZone;
+
         let pool = test_pool().await;
-        let now = Utc::now();
-        let today_noon = now.date_naive().and_hms_opt(14, 0, 0).unwrap();
-        let today_dawn = now.date_naive().and_hms_opt(2, 30, 0).unwrap();
-        let yesterday_night = (now.date_naive() - Duration::days(1))
-            .and_hms_opt(21, 0, 0)
-            .unwrap();
+        let today = Local::now().date_naive();
+        let local_ms = |date: NaiveDate, h: u32, m: u32| -> i64 {
+            let naive = date.and_hms_opt(h, m, 0).unwrap();
+            Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .unwrap()
+                .timestamp_millis()
+        };
+        let today_noon_ms = local_ms(today, 14, 0);
+        let today_dawn_ms = local_ms(today, 2, 30);
+        let yesterday_night_ms = local_ms(today - Duration::days(1), 21, 0);
 
         // Insert library entries for p1 and p2
         sqlx::query(
@@ -1765,20 +1777,20 @@ mod tests {
              (3, 'p2', 154587, 'Frieren', 'https://img/frieren.jpg', 'COMPLETED', 28, 9.0, 1000, 2000, ?),
              (4, 'p2', 21, 'One Piece', 'https://img/op.jpg', 'PLANNING', 0, 0.0, 1000, 2000, NULL)",
         )
-        .bind(today_noon.and_utc().timestamp_millis())
-        .bind(today_noon.and_utc().timestamp_millis())
+        .bind(today_noon_ms)
+        .bind(today_noon_ms)
         .execute(&pool)
         .await
         .unwrap();
 
         // 5 episodes today (1 at dawn + 4 at afternoon) + 1 yesterday night -> streak 2 + marathon + night_owl
         let ts_list = [
-            today_dawn.and_utc().timestamp_millis(),
-            today_noon.and_utc().timestamp_millis(),
-            today_noon.and_utc().timestamp_millis() + 1000,
-            today_noon.and_utc().timestamp_millis() + 2000,
-            today_noon.and_utc().timestamp_millis() + 3000,
-            yesterday_night.and_utc().timestamp_millis(),
+            today_dawn_ms,
+            today_noon_ms,
+            today_noon_ms + 1000,
+            today_noon_ms + 2000,
+            today_noon_ms + 3000,
+            yesterday_night_ms,
         ];
         for (idx, ts) in ts_list.iter().enumerate() {
             sqlx::query(

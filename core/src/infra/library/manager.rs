@@ -423,9 +423,22 @@ impl LibraryManager {
             updated_at: now,
         };
 
+        let prev_progress = existing.as_ref().map(|r| r.progress).unwrap_or(0);
         let saved = lib_repo::save_entry_tx(&mut tx, &row).await?;
         if saved.status == "WATCHING" {
             lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
+        }
+        if saved.progress > prev_progress && (existing.is_some() || saved.status == "WATCHING") {
+            record_progress_delta_history_tx(
+                &mut tx,
+                &profile_id,
+                saved.id,
+                prev_progress,
+                saved.progress,
+                saved.duration_ms,
+                now,
+            )
+            .await?;
         }
         tx.commit().await?;
         self.enqueue_anilist_upsert(&profile_id, &saved).await;
@@ -611,6 +624,18 @@ impl LibraryManager {
             || patch.last_position_ms.is_some_and(|v| v > 0)
         {
             lib_repo::set_continue_dismissed_tx(&mut tx, &profile_id, saved.id, false).await?;
+        }
+        if saved.progress > prev_progress {
+            record_progress_delta_history_tx(
+                &mut tx,
+                &profile_id,
+                saved.id,
+                prev_progress,
+                saved.progress,
+                saved.duration_ms,
+                now,
+            )
+            .await?;
         }
         tx.commit().await?;
 
@@ -1050,6 +1075,53 @@ async fn ensure_profile_row_tx(
     .bind(now)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Records completed `watch_history` entries when progress advances via manual
+/// library edits or upserts so profile Activity, Heatmap, and Streaks stay accurate.
+/// Caps individual episode expansion at 12 per edit so marking a long series
+/// COMPLETED does not flood a single day with dozens of synthetic events.
+pub(crate) async fn record_progress_delta_history_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    profile_id: &str,
+    entry_id: i64,
+    prev_progress: i64,
+    new_progress: i64,
+    duration_ms: i64,
+    watched_at: i64,
+) -> Result<()> {
+    let delta = new_progress - prev_progress;
+    if delta <= 0 {
+        return Ok(());
+    }
+    if delta <= 12 {
+        for (offset, ep) in ((prev_progress + 1)..=new_progress).enumerate() {
+            let _ = prog_repo::append_completed_history_tx(
+                tx,
+                profile_id,
+                entry_id,
+                ep,
+                None,
+                0,
+                duration_ms,
+                watched_at + offset as i64,
+            )
+            .await?;
+        }
+    } else {
+        let _ = prog_repo::append_completed_history_tx(
+            tx,
+            profile_id,
+            entry_id,
+            new_progress,
+            None,
+            0,
+            duration_ms,
+            watched_at,
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -1695,5 +1767,46 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(mgr.continue_watching().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_episode_patch_records_watch_history_and_updates_streak() {
+        let mgr = setup_manager().await;
+        mgr.upsert_anime(UpsertLibraryAnimeRequest {
+            anilist_id: 950,
+            mal_id: None,
+            title: "Frieren".to_string(),
+            poster: "poster.jpg".to_string(),
+            banner: None,
+            total_episodes: Some(28),
+            source_id: None,
+            status: Some(LibraryStatus::Watching),
+            favorite: None,
+            score: None,
+            episodes_watched: Some(2),
+            rewatch_count: None,
+            notes: None,
+            started_at: None,
+            completed_at: None,
+        })
+        .await
+        .unwrap();
+
+        mgr.patch_entry(
+            950,
+            PatchLibraryEntryRequest {
+                episodes_watched: Some(4),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let stats = crate::infra::profiles::analytics::compute_profile_stats(&mgr.pool, "default")
+            .await
+            .unwrap();
+        assert_eq!(stats.current_streak_days, 1);
+        assert_eq!(stats.longest_streak_days, 1);
+        assert_eq!(stats.heatmap.last().unwrap().count, 4);
     }
 }
