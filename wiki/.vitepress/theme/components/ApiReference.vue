@@ -1661,18 +1661,29 @@ onBeforeUnmount(() => {
 	color: #c4c4cc;
 }
 
-.vp-doc .ar-table th:not(:last-child),
-.vp-doc .ar-table td:not(:last-child),
-.ar-table th:not(:last-child),
-.ar-table td:not(:last-child) {
+.vp-doc .ar-table th:first-child,
+.vp-doc .ar-table td:first-child,
+.ar-table th:first-child,
+.ar-table td:first-child {
 	width: 1%;
 	white-space: nowrap;
 }
 
+.vp-doc .ar-table th:nth-child(2),
 .vp-doc .ar-table td:nth-child(2),
+.ar-table th:nth-child(2),
 .ar-table td:nth-child(2) {
-	max-width: 240px;
+	width: auto;
+	max-width: 260px;
 	white-space: normal;
+}
+
+.vp-doc .ar-table th:nth-child(3):not(:last-child),
+.vp-doc .ar-table td:nth-child(3):not(:last-child),
+.ar-table th:nth-child(3):not(:last-child),
+.ar-table td:nth-child(3):not(:last-child) {
+	width: 1%;
+	white-space: nowrap;
 }
 
 .vp-doc .ar-table th:last-child,
@@ -1696,9 +1707,11 @@ onBeforeUnmount(() => {
 }
 
 .ar-table code.ar-type {
+	display: inline-block;
 	color: #7dd3fc;
 	white-space: normal;
-	overflow-wrap: anywhere;
+	word-break: normal;
+	overflow-wrap: break-word;
 }
 
 .ar-required {
