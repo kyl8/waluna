@@ -50,6 +50,7 @@ jobs:
           WALUNA_DOCS_ORIGIN: https://waluna.kyl8.dev
           WALUNA_ANALYTICS_SCRIPT_URL: ${{ secrets.WALUNA_ANALYTICS_SCRIPT_URL }}
           WALUNA_ANALYTICS_WEBSITE_ID: ${{ secrets.WALUNA_ANALYTICS_WEBSITE_ID }}
+          WALUNA_ANALYTICS_HOST_URL: ${{ secrets.WALUNA_ANALYTICS_HOST_URL }}
         run: npm run docs:build
 
       - name: Upload Pages artifact

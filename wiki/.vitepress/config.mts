@@ -19,6 +19,29 @@ function normalizeAnalyticsWebsiteId(rawId: string, rawScript: string): string {
   return (fromScript?.[1] || '').trim()
 }
 
+function normalizeAnalyticsHostUrl(rawHost: string, rawScript: string, scriptUrl: string): string {
+  const trimmed = rawHost.trim()
+  if (trimmed) {
+    const match = trimmed.match(/data-host-url=["']([^"']+)["']/i)
+    return (match?.[1] || trimmed).trim().replace(/\/+$/, '')
+  }
+  const fromScript = rawScript.match(/data-host-url=["']([^"']+)["']/i)
+  if (fromScript?.[1]) {
+    return fromScript[1].trim().replace(/\/+$/, '')
+  }
+  if (!scriptUrl) return ''
+  try {
+    const parsed = new URL(scriptUrl)
+    // Auto-route events through the same first-party proxy origin when using a custom script domain
+    if (!parsed.hostname.endsWith('umami.is') && !parsed.hostname.endsWith('umami.dev')) {
+      return parsed.origin
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return ''
+}
+
 const SITE_ORIGIN = process.env.WALUNA_DOCS_ORIGIN || 'https://waluna.kyl8.dev'
 const OG_IMAGE_URL = `${SITE_ORIGIN}/og-preview.jpg`
 const RAW_ANALYTICS_SCRIPT = process.env.WALUNA_ANALYTICS_SCRIPT_URL || ''
@@ -26,6 +49,11 @@ const ANALYTICS_SCRIPT_URL = normalizeAnalyticsScriptUrl(RAW_ANALYTICS_SCRIPT)
 const ANALYTICS_WEBSITE_ID = normalizeAnalyticsWebsiteId(
   process.env.WALUNA_ANALYTICS_WEBSITE_ID || '',
   RAW_ANALYTICS_SCRIPT,
+)
+const ANALYTICS_HOST_URL = normalizeAnalyticsHostUrl(
+  process.env.WALUNA_ANALYTICS_HOST_URL || '',
+  RAW_ANALYTICS_SCRIPT,
+  ANALYTICS_SCRIPT_URL,
 )
 
 interface DocEntry {
@@ -319,6 +347,7 @@ export default defineConfig({
             {
               defer: '',
               src: ANALYTICS_SCRIPT_URL,
+              ...(ANALYTICS_HOST_URL ? { 'data-host-url': ANALYTICS_HOST_URL } : {}),
               ...(ANALYTICS_WEBSITE_ID ? { 'data-website-id': ANALYTICS_WEBSITE_ID } : {}),
             },
           ] as [string, Record<string, string>],
