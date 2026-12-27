@@ -25,11 +25,11 @@ const NEXT_PAGE_SKELETON_SLOTS = Array.from(
 	(_, index) => `next-${index}`,
 );
 const VIRTUALIZATION_THRESHOLD = 48;
-const ROW_CLASS = "flex flex-wrap justify-center gap-x-5 gap-y-7";
+const ROW_CLASS = "flex flex-wrap justify-center gap-x-4 gap-y-5 sm:gap-x-5";
 const SLOT_CLASS =
 	"min-w-0 flex-none w-[calc((100%+1.25rem)/var(--similar-columns)-1.25rem)]";
 const SKELETON_GRID_CLASS =
-	"grid grid-cols-[repeat(var(--similar-columns),minmax(0,1fr))] gap-x-5 gap-y-7";
+	"grid grid-cols-[repeat(var(--similar-columns),minmax(0,1fr))] gap-x-4 gap-y-5 sm:gap-x-5";
 
 export function getSimilarColumns(contentWidth: number) {
 	const posterWidth = 150;
@@ -92,7 +92,7 @@ function VirtualizedMoreLikeThisGrid({
 	const rowCount = rows.length;
 	const virtualizer = useWindowVirtualizer({
 		count: rowCount,
-		estimateSize: () => 332,
+		estimateSize: () => 272,
 		getItemKey: (rowIndex) => {
 			const first = rows[rowIndex]?.[0];
 			return first ? `mlt-row:${first.id}` : `mlt-row:${rowIndex}`;
@@ -132,14 +132,18 @@ function VirtualizedMoreLikeThisGrid({
 						key={virtualRow.key}
 						ref={virtualizer.measureElement}
 						data-index={virtualRow.index}
-						className={`absolute left-0 top-0 w-full pb-6 ${ROW_CLASS}`}
+						className={`absolute left-0 top-0 w-full pb-5 ${ROW_CLASS}`}
 						style={{
 							transform: `translateY(${virtualRow.start - scrollMargin}px)`,
 						}}
 					>
-						{rowItems.map((item) => (
+						{rowItems.map((item, colIndex) => (
 							<div key={item.id} className={SLOT_CLASS}>
-								<MoreLikeThisCard item={item} fluid />
+								<MoreLikeThisCard
+									item={item}
+									fluid
+									index={virtualRow.index * 6 + colIndex}
+								/>
 							</div>
 						))}
 					</div>
@@ -218,27 +222,27 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 	return (
 		<section
 			ref={sectionRef}
-			className="animate-in fade-in slide-in-from-bottom-4 mx-auto w-full max-w-6xl space-y-7 pb-16 duration-500"
+			className="animate-in fade-in slide-in-from-bottom-4 mx-auto w-full max-w-6xl space-y-6 pb-16 duration-500"
 			style={{ "--similar-columns": columns } as CSSProperties}
 			aria-labelledby={headingId}
 			aria-busy={isLoading || isFetchingNextPage || undefined}
 		>
 			<h4
 				id={headingId}
-				className="text-center text-xl font-semibold tracking-tight text-foreground"
+				className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-500"
 			>
 				Títulos similares
 			</h4>
 
 			{isError && items.length === 0 ? (
-				<div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-10 text-center">
+				<div className="flex flex-col items-center justify-center gap-3.5 rounded-2xl bg-[#111114] px-6 py-10 text-center">
 					<p className="text-sm text-zinc-400">
 						Não foi possível carregar títulos similares agora.
 					</p>
 					<button
 						type="button"
 						onClick={() => void refetch()}
-						className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/10"
+						className="rounded-full bg-white/[0.06] px-4 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.97]"
 					>
 						Tentar novamente
 					</button>
@@ -257,12 +261,16 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 					onLoadMore={() => void fetchNextPage()}
 				/>
 			) : (
-				<div className="space-y-7">
-					{rows.map((row) => (
+				<div className="space-y-5">
+					{rows.map((row, rowIndex) => (
 						<div key={row[0].id} className={ROW_CLASS}>
-							{row.map((item) => (
+							{row.map((item, colIndex) => (
 								<div key={item.id} className={SLOT_CLASS}>
-									<MoreLikeThisCard item={item} fluid />
+									<MoreLikeThisCard
+										item={item}
+										fluid
+										index={rowIndex * columns + colIndex}
+									/>
 								</div>
 							))}
 						</div>
@@ -271,7 +279,7 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 			)}
 
 			{isFetchingNextPage && (
-				<div className={`${SKELETON_GRID_CLASS} pt-2`}>
+				<div className={`${SKELETON_GRID_CLASS} pt-1`}>
 					{NEXT_PAGE_SKELETON_SLOTS.map((slot) => (
 						<MoreLikeThisCard key={slot} loading fluid />
 					))}
@@ -283,23 +291,23 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 				className="flex min-h-8 items-center justify-center pt-2"
 			>
 				{isFetchingNextPage && (
-					<span className="inline-flex items-center gap-2 text-xs text-zinc-400">
+					<span className="inline-flex items-center gap-2 text-xs text-zinc-500">
 						<Loader2 className="size-3.5 animate-spin" />
-						Carregando mais títulos similares...
+						Carregando mais...
 					</span>
 				)}
 				{!isLoading && !isFetchingNextPage && hasMore && (
 					<button
 						type="button"
 						onClick={() => void fetchNextPage()}
-						className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+						className="rounded-full bg-white/[0.06] px-5 py-2 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.11] hover:text-zinc-100 active:scale-[0.97]"
 					>
 						Carregar mais títulos
 					</button>
 				)}
 				{!isLoading && !hasMore && items.length > PAGE_SIZE && (
-					<span className="text-xs text-zinc-500">
-						Todos os títulos similares foram carregados
+					<span className="text-[11px] text-zinc-600">
+						Fim das recomendações
 					</span>
 				)}
 			</div>
