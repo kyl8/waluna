@@ -1,5 +1,10 @@
-import { formatAnimeSeason } from "@/lib/anime-season";
-import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
+import {
+	getUiLocale,
+	normalizeUiLocale,
+	t,
+	type UiLocale,
+} from "@/lib/i18n";
+import { translateSeasonName } from "./info-utils";
 
 export interface UpcomingReleaseSource {
 	status?: string;
@@ -53,27 +58,7 @@ const MONTHS_EN = [
 ];
 
 function seasonLabelForLocale(raw?: string, locale: UiLocale = "pt-BR"): string {
-	const value = (raw || "").trim().toUpperCase();
-	if (locale === "en-US") {
-		if (value.includes("WINTER") || value.includes("INVERNO")) return "Winter";
-		if (value.includes("SPRING") || value.includes("PRIMAVERA")) return "Spring";
-		if (
-			value.includes("SUMMER") ||
-			value.includes("VERÃO") ||
-			value.includes("VERAO")
-		) {
-			return "Summer";
-		}
-		if (
-			value.includes("FALL") ||
-			value.includes("AUTUMN") ||
-			value.includes("OUTONO")
-		) {
-			return "Fall";
-		}
-		return (raw || "").trim();
-	}
-	return formatAnimeSeason(raw);
+	return translateSeasonName(raw, locale);
 }
 
 function seasonStartMonth(raw?: string): number | null {
@@ -219,30 +204,51 @@ export function resolveUpcomingRelease(
 		return null;
 	}
 
-	const months = locale === "en-US" ? MONTHS_EN : MONTHS_PT;
+	const normalizedLocale = normalizeUiLocale(locale);
+	const isEnglish = normalizedLocale.toLowerCase().startsWith("en");
+	const isPortuguese = normalizedLocale.toLowerCase().startsWith("pt");
+	const months = isEnglish ? MONTHS_EN : MONTHS_PT;
 	let scheduleLabel: string | null = null;
 
 	if (dateParts?.year && dateParts.month && dateParts.day) {
-		const monthName = months[dateParts.month - 1];
-		if (monthName) {
-			scheduleLabel =
-				locale === "en-US"
-					? `${monthName} ${dateParts.day}, ${dateParts.year}`
-					: `${dateParts.day} de ${monthName} de ${dateParts.year}`;
+		if (isEnglish) {
+			const monthName = months[dateParts.month - 1];
+			if (monthName) {
+				scheduleLabel = `${monthName} ${dateParts.day}, ${dateParts.year}`;
+			}
+		} else if (isPortuguese) {
+			const monthName = months[dateParts.month - 1];
+			if (monthName) {
+				scheduleLabel = `${dateParts.day} de ${monthName} de ${dateParts.year}`;
+			}
+		} else {
+			scheduleLabel = new Intl.DateTimeFormat(normalizedLocale, {
+				year: "numeric",
+				month: "long",
+				day: "numeric",
+			}).format(new Date(dateParts.year, dateParts.month - 1, dateParts.day));
 		}
 	} else if (dateParts?.year && dateParts.month) {
-		const monthName = months[dateParts.month - 1];
-		if (monthName) {
-			scheduleLabel =
-				locale === "en-US"
-					? `${monthName} ${dateParts.year}`
-					: `${capitalize(monthName)} de ${dateParts.year}`;
+		if (isEnglish) {
+			const monthName = months[dateParts.month - 1];
+			if (monthName) {
+				scheduleLabel = `${monthName} ${dateParts.year}`;
+			}
+		} else if (isPortuguese) {
+			const monthName = months[dateParts.month - 1];
+			if (monthName) {
+				scheduleLabel = `${capitalize(monthName)} de ${dateParts.year}`;
+			}
+		} else {
+			scheduleLabel = new Intl.DateTimeFormat(normalizedLocale, {
+				year: "numeric",
+				month: "long",
+			}).format(new Date(dateParts.year, dateParts.month - 1, 1));
 		}
 	} else if (seasonFormatted && effectiveYear) {
-		scheduleLabel =
-			locale === "en-US"
-				? `${seasonFormatted} ${effectiveYear}`
-				: `${seasonFormatted} de ${effectiveYear}`;
+		scheduleLabel = isPortuguese
+			? `${seasonFormatted} de ${effectiveYear}`
+			: `${seasonFormatted} ${effectiveYear}`;
 	} else if (effectiveYear) {
 		scheduleLabel = String(effectiveYear);
 	} else if (seasonFormatted) {
@@ -250,19 +256,19 @@ export function resolveUpcomingRelease(
 	}
 
 	const description = scheduleLabel
-		? t("info.upcomingScheduled", undefined, locale)
-		: t("info.upcomingUnannounced", undefined, locale);
+		? t("info.upcomingScheduled", undefined, normalizedLocale)
+		: t("info.upcomingUnannounced", undefined, normalizedLocale);
 
 	let countdownLabel: string | null = null;
 	if (daysUntil !== null && daysUntil > 0 && daysUntil <= 180) {
 		countdownLabel =
 			daysUntil === 1
-				? t("info.upcomingTomorrow", undefined, locale)
-				: t("info.upcomingInDays", { days: daysUntil }, locale);
+				? t("info.upcomingTomorrow", undefined, normalizedLocale)
+				: t("info.upcomingInDays", { days: daysUntil }, normalizedLocale);
 	}
 
 	return {
-		title: t("info.upcomingTitle", undefined, locale),
+		title: t("info.upcomingTitle", undefined, normalizedLocale),
 		description,
 		scheduleLabel,
 		countdownLabel,

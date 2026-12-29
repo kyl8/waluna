@@ -128,7 +128,15 @@ private fun AnimatedProfileChoice(profile: UserProfile, index: Int, active: Bool
             .walunaPressable(pressedScale = .95f, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 118.dp, selected = active, cosmetics = profile.cosmetics)
+        ProfileAvatarView(
+            profile.name,
+            profile.avatar,
+            profile.accentColor,
+            118.dp,
+            selected = active,
+            cosmetics = profile.cosmetics,
+            decoration = profile.avatarDecoration,
+        )
         Text(
             profile.name,
             color = WalunaColors.Text,
@@ -193,6 +201,7 @@ fun ProfileWelcomeScreen(profile: UserProfile, onComplete: () -> Unit) {
                 .shadow(28.dp, CircleShape),
             selected = false,
             cosmetics = profile.cosmetics,
+            decoration = profile.avatarDecoration,
         )
         Text("Bem-vindo(a), ${profile.name}", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 26.dp))
         CircularProgressIndicator(Modifier.padding(top = 22.dp).size(18.dp), color = WalunaColors.TextMuted, strokeWidth = 2.dp)

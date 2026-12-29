@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
+import { t as translate, useI18n } from "@/lib/i18n";
 import { walunaSocket } from "@/lib/waluna-socket";
 import type { JsonObject, JsonValue } from "@/server/json";
 import { type PluginUiView, triggerPluginFn } from "@/server/plugins";
@@ -99,12 +100,13 @@ function parseModalPayload(
 		}
 	}
 	if (buttons.length === 0) {
-		buttons.push({ label: "Fechar" });
+		buttons.push({ label: translate("common.close") });
 	}
 	return { id, pluginId, title, description, fields, buttons };
 }
 
 export function PluginRuntimeOverlays() {
+	const { t } = useI18n();
 	const [modal, setModal] = useState<OpenPluginModal | null>(null);
 	const [formValues, setFormValues] = useState<Record<string, JsonValue>>({});
 	const [submitting, setSubmitting] = useState(false);
@@ -240,12 +242,12 @@ export function PluginRuntimeOverlays() {
 				data: { id: modal.pluginId, hook, payload },
 			});
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao executar ação do plugin");
+				toast.error(res.error || t("runtime.pluginActionError"));
 			} else {
 				setModal(null);
 			}
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(`${t("common.error")}: ${String(err)}`);
 		} finally {
 			setSubmitting(false);
 		}
@@ -264,7 +266,10 @@ export function PluginRuntimeOverlays() {
 						<DialogHeader>
 							<DialogTitle>{modal.title}</DialogTitle>
 							<DialogDescription className="text-zinc-500">
-								{modal.description || `Ação solicitada por ${modal.pluginId}`}
+								{modal.description ||
+									t("runtime.pluginActionRequestedBy", {
+										pluginId: modal.pluginId,
+									})}
 							</DialogDescription>
 						</DialogHeader>
 						{modal.fields.length > 0 && (
@@ -405,7 +410,7 @@ export function PluginRuntimeOverlays() {
 						<button
 							type="button"
 							onClick={() => setActiveView(null)}
-							aria-label="Fechar view do plugin"
+							aria-label={t("runtime.pluginCloseViewAria")}
 							className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
 						>
 							<X className="size-3.5" />

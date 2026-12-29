@@ -1,3 +1,4 @@
+import { getUiLocale, normalizeUiLocale, t, type UiLocale } from "@/lib/i18n";
 import type { AiringRelease, AiringSeason } from "@/server/anime";
 import type { LibraryAnime } from "@/server/library";
 import type { NekoBtMedia, TorrentResult } from "@/server/torrent-providers";
@@ -13,30 +14,25 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-const DAY_TITLE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-	weekday: "long",
-	day: "2-digit",
-	month: "short",
-});
-const LOCAL_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-	hour: "2-digit",
-	minute: "2-digit",
-});
-const LOCAL_CALENDAR_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-	day: "numeric",
-	month: "long",
-	year: "numeric",
-});
-const LOCAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-	day: "2-digit",
-	month: "short",
-	hour: "2-digit",
-	minute: "2-digit",
-});
-const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-	month: "long",
-	year: "numeric",
-});
+const dayTitleFormatters = new Map<string, Intl.DateTimeFormat>();
+const localTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const localCalendarDateFormatters = new Map<string, Intl.DateTimeFormat>();
+const localDateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const monthYearFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(
+	cache: Map<string, Intl.DateTimeFormat>,
+	locale: UiLocale,
+	options: Intl.DateTimeFormatOptions,
+) {
+	const key = normalizeUiLocale(locale);
+	let formatter = cache.get(key);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat(key, options);
+		cache.set(key, formatter);
+	}
+	return formatter;
+}
 
 export function localDayKey(timestampMs: number) {
 	const date = new Date(timestampMs);
@@ -54,64 +50,114 @@ function isSameLocalDay(aMs: number, bMs: number) {
 export function formatCalendarDayTitle(
 	timestampMs: number,
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
-	if (isSameLocalDay(timestampMs, nowMs)) return "Hoje";
+	if (isSameLocalDay(timestampMs, nowMs))
+		return t("calendar.today", undefined, locale);
 	const tomorrow = shiftLocalDay(nowMs, 1);
-	if (isSameLocalDay(timestampMs, tomorrow)) return "Amanhã";
+	if (isSameLocalDay(timestampMs, tomorrow))
+		return t("calendar.tomorrow", undefined, locale);
 	const yesterday = shiftLocalDay(nowMs, -1);
-	if (isSameLocalDay(timestampMs, yesterday)) return "Ontem";
-	const label = DAY_TITLE_FORMATTER.format(new Date(timestampMs));
+	if (isSameLocalDay(timestampMs, yesterday))
+		return t("calendar.yesterday", undefined, locale);
+	const formatter = getFormatter(dayTitleFormatters, locale, {
+		weekday: "long",
+		day: "2-digit",
+		month: "short",
+	});
+	const label = formatter.format(new Date(timestampMs));
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-export function formatLocalTime(timestampMs: number) {
-	return LOCAL_TIME_FORMATTER.format(new Date(timestampMs));
+export function formatLocalTime(
+	timestampMs: number,
+	locale: UiLocale = getUiLocale(),
+) {
+	return getFormatter(localTimeFormatters, locale, {
+		hour: "2-digit",
+		minute: "2-digit",
+	}).format(new Date(timestampMs));
 }
 
-export function formatLocalCalendarDate(timestampMs: number) {
-	return LOCAL_CALENDAR_DATE_FORMATTER.format(new Date(timestampMs));
+export function formatLocalCalendarDate(
+	timestampMs: number,
+	locale: UiLocale = getUiLocale(),
+) {
+	return getFormatter(localCalendarDateFormatters, locale, {
+		day: "numeric",
+		month: "long",
+		year: "numeric",
+	}).format(new Date(timestampMs));
 }
 
-export function formatLocalDateTime(timestampMs: number) {
-	return LOCAL_DATE_TIME_FORMATTER.format(new Date(timestampMs));
+export function formatLocalDateTime(
+	timestampMs: number,
+	locale: UiLocale = getUiLocale(),
+) {
+	return getFormatter(localDateTimeFormatters, locale, {
+		day: "2-digit",
+		month: "short",
+		hour: "2-digit",
+		minute: "2-digit",
+	}).format(new Date(timestampMs));
 }
 
 export function formatAiringCountdown(
 	airingAtSeconds: number,
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
 	const diffMs = airingAtSeconds * 1000 - nowMs;
 	const absolute = Math.abs(diffMs);
-	if (absolute < 30_000) return "agora";
+	if (absolute < 30_000) return t("calendar.countdown.now", undefined, locale);
 
 	if (diffMs > 0) {
 		if (absolute < HOUR_MS) {
 			const minutes = Math.max(1, Math.ceil(absolute / MINUTE_MS));
-			return `em ${minutes} min`;
+			return t("calendar.countdown.inMin", { minutes }, locale);
 		}
 		if (absolute < DAY_MS) {
 			const hours = Math.max(1, Math.floor(absolute / HOUR_MS));
 			const minutes = Math.floor((absolute % HOUR_MS) / MINUTE_MS);
-			return minutes > 0 ? `em ${hours}h ${minutes}min` : `em ${hours}h`;
+			return minutes > 0
+				? t("calendar.countdown.inHoursMin", { hours, minutes }, locale)
+				: t("calendar.countdown.inHours", { hours }, locale);
 		}
-		if (isTomorrow(airingAtSeconds * 1000, nowMs)) return "amanhã";
+		if (isTomorrow(airingAtSeconds * 1000, nowMs))
+			return t("calendar.countdown.tomorrow", undefined, locale);
 		const days = Math.ceil(absolute / DAY_MS);
-		return `em ${days} ${days === 1 ? "dia" : "dias"}`;
+		return t(
+			days === 1 ? "calendar.countdown.inDayOne" : "calendar.countdown.inDayMany",
+			{ days },
+			locale,
+		);
 	}
 
 	if (absolute < HOUR_MS) {
 		const minutes = Math.max(1, Math.floor(absolute / MINUTE_MS));
-		return `lançado há ${minutes} min`;
+		return t("calendar.countdown.airedMinAgo", { minutes }, locale);
 	}
 	if (absolute < DAY_MS) {
 		const hours = Math.max(1, Math.floor(absolute / HOUR_MS));
-		return `lançado há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+		return t(
+			hours === 1
+				? "calendar.countdown.airedHourOne"
+				: "calendar.countdown.airedHourMany",
+			{ hours },
+			locale,
+		);
 	}
 	if (isSameLocalDay(airingAtSeconds * 1000, shiftLocalDay(nowMs, -1))) {
-		return "lançado ontem";
+		return t("calendar.countdown.airedYesterday", undefined, locale);
 	}
 	const days = Math.floor(absolute / DAY_MS);
-	return `lançado há ${days} ${days === 1 ? "dia" : "dias"}`;
+	return t(
+		days === 1
+			? "calendar.countdown.airedDayOne"
+			: "calendar.countdown.airedDayMany",
+		{ days },
+		locale,
+	);
 }
 
 export function getAiringState(airingAtSeconds: number, nowMs = Date.now()) {
@@ -126,12 +172,14 @@ export function filterCalendarReleases(
 	search: string,
 	filter: CalendarFilter,
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
-	const query = search.trim().toLocaleLowerCase("pt-BR");
+	const normalizedLocale = normalizeUiLocale(locale);
+	const query = search.trim().toLocaleLowerCase(normalizedLocale);
 	return releases.filter((release) => {
 		if (
 			query &&
-			!release.displayTitle.toLocaleLowerCase("pt-BR").includes(query)
+			!release.displayTitle.toLocaleLowerCase(normalizedLocale).includes(query)
 		) {
 			return false;
 		}
@@ -207,7 +255,7 @@ export interface MonthCalendarCell {
 	timestampMs: number;
 }
 
-const holidayCacheByYear = new Map<number, Map<string, string>>();
+const holidayCacheByLocaleAndYear = new Map<string, Map<string, string>>();
 
 function computeEasterDate(year: number): Date {
 	const a = year % 19;
@@ -227,20 +275,28 @@ function computeEasterDate(year: number): Date {
 	return new Date(year, month, day);
 }
 
-function getBrazilHolidaysForYear(year: number): Map<string, string> {
-	const cached = holidayCacheByYear.get(year);
+function getBrazilHolidaysForYear(
+	year: number,
+	locale: UiLocale = getUiLocale(),
+): Map<string, string> {
+	const normalized = normalizeUiLocale(locale);
+	const cacheKey = `${normalized}:${year}`;
+	const cached = holidayCacheByLocaleAndYear.get(cacheKey);
 	if (cached) return cached;
 
 	const map = new Map<string, string>([
-		[`${year}-01-01`, "Ano Novo"],
-		[`${year}-04-21`, "Tiradentes"],
-		[`${year}-05-01`, "Dia do Trabalho"],
-		[`${year}-09-07`, "Independência"],
-		[`${year}-10-12`, "N. Sra. Aparecida"],
-		[`${year}-11-02`, "Finados"],
-		[`${year}-11-15`, "Proclamação da República"],
-		[`${year}-11-20`, "Consciência Negra"],
-		[`${year}-12-25`, "Natal"],
+		[`${year}-01-01`, t("calendar.holiday.newYear", undefined, normalized)],
+		[`${year}-04-21`, t("calendar.holiday.tiradentes", undefined, normalized)],
+		[`${year}-05-01`, t("calendar.holiday.laborDay", undefined, normalized)],
+		[`${year}-09-07`, t("calendar.holiday.independence", undefined, normalized)],
+		[`${year}-10-12`, t("calendar.holiday.aparecida", undefined, normalized)],
+		[`${year}-11-02`, t("calendar.holiday.allSouls", undefined, normalized)],
+		[`${year}-11-15`, t("calendar.holiday.republic", undefined, normalized)],
+		[
+			`${year}-11-20`,
+			t("calendar.holiday.blackAwareness", undefined, normalized),
+		],
+		[`${year}-12-25`, t("calendar.holiday.christmas", undefined, normalized)],
 	]);
 
 	const easter = computeEasterDate(year);
@@ -253,24 +309,30 @@ function getBrazilHolidaysForYear(year: number): Map<string, string> {
 		map.set(localDayKey(date.getTime()), label);
 	};
 
-	addOffset(-48, "Carnaval");
-	addOffset(-47, "Carnaval");
-	addOffset(-2, "Sexta-Feira Santa");
-	addOffset(0, "Páscoa");
-	addOffset(60, "Corpus Christi");
+	const carnival = t("calendar.holiday.carnival", undefined, normalized);
+	addOffset(-48, carnival);
+	addOffset(-47, carnival);
+	addOffset(-2, t("calendar.holiday.goodFriday", undefined, normalized));
+	addOffset(0, t("calendar.holiday.easter", undefined, normalized));
+	addOffset(60, t("calendar.holiday.corpusChristi", undefined, normalized));
 
-	holidayCacheByYear.set(year, map);
+	holidayCacheByLocaleAndYear.set(cacheKey, map);
 	return map;
 }
 
-export function getBrazilHolidayName(year: number, key: string): string | null {
-	return getBrazilHolidaysForYear(year).get(key) ?? null;
+export function getBrazilHolidayName(
+	year: number,
+	key: string,
+	locale: UiLocale = getUiLocale(),
+): string | null {
+	return getBrazilHolidaysForYear(year, locale).get(key) ?? null;
 }
 
 export function buildMonthCalendarGrid(
 	year: number,
 	month: number,
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ): MonthCalendarCell[] {
 	const firstDay = new Date(year, month, 1);
 	const startOffset = firstDay.getDay();
@@ -293,7 +355,7 @@ export function buildMonthCalendarGrid(
 			inCurrentMonth: date.getMonth() === month && cellYear === year,
 			isToday: key === todayKey,
 			isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
-			holiday: getBrazilHolidayName(cellYear, key),
+			holiday: getBrazilHolidayName(cellYear, key, locale),
 			timestampMs,
 		});
 	}
@@ -330,8 +392,15 @@ export function getDefaultMonthForSeason(
 	return { year, month: seasonStartMonth[season] };
 }
 
-export function formatMonthYearLabel(year: number, month: number) {
-	const label = MONTH_YEAR_FORMATTER.format(new Date(year, month, 1));
+export function formatMonthYearLabel(
+	year: number,
+	month: number,
+	locale: UiLocale = getUiLocale(),
+) {
+	const label = getFormatter(monthYearFormatters, locale, {
+		month: "long",
+		year: "numeric",
+	}).format(new Date(year, month, 1));
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -394,15 +463,22 @@ export function filterReleaseGroupsByLibrary(
 export function groupEpisodeItemsByDay(
 	items: EpisodeCalendarItem[],
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
-	return groupByDay(items, (item) => item.release.airingAt * 1000, nowMs);
+	return groupByDay(items, (item) => item.release.airingAt * 1000, nowMs, locale);
 }
 
 export function groupAiringReleasesByDay(
 	releases: AiringRelease[],
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
-	return groupByDay(releases, (release) => release.airingAt * 1000, nowMs);
+	return groupByDay(
+		releases,
+		(release) => release.airingAt * 1000,
+		nowMs,
+		locale,
+	);
 }
 
 export function groupCalendarReleases(
@@ -450,6 +526,7 @@ export function groupCalendarReleases(
 export function groupReleaseGroupsByDay(
 	groups: CalendarReleaseGroup[],
 	nowMs = Date.now(),
+	locale: UiLocale = getUiLocale(),
 ) {
 	const dated = groups.filter(
 		(group): group is CalendarReleaseGroup & { uploadedAt: number } =>
@@ -459,36 +536,46 @@ export function groupReleaseGroupsByDay(
 		dated,
 		(group) => group.uploadedAt,
 		nowMs,
+		locale,
 	);
 	const unknown = groups.filter((group) => group.uploadedAt === null);
 	if (unknown.length > 0) {
 		result.push({
 			key: "unknown-date",
-			title: "Data desconhecida",
+			title: t("calendar.unknownDate", undefined, locale),
 			items: unknown,
 		});
 	}
 	return result;
 }
 
-export function formatReleaseEpisode(group: CalendarReleaseGroup) {
+export function formatReleaseEpisode(
+	group: CalendarReleaseGroup,
+	locale: UiLocale = getUiLocale(),
+) {
 	const numbers = group.episodes
 		.map((episode) => episode.absolute ?? episode.episode)
 		.filter((value): value is number => value !== null)
 		.sort((a, b) => a - b);
-	if (numbers.length === 1) return `Episódio ${numbers[0]}`;
+	if (numbers.length === 1)
+		return t("calendar.episodeLabel", { episode: numbers[0] }, locale);
 	if (numbers.length > 1) {
 		const first = numbers[0];
 		const last = numbers[numbers.length - 1];
 		return group.batch
-			? `Batch · episódios ${first}–${last}`
-			: `Episódios ${first}–${last}`;
+			? t("calendar.releases.batchEpisodesRange", { first, last }, locale)
+			: t("calendar.releases.episodesRange", { first, last }, locale);
 	}
-	if (group.batch) return "Batch";
-	if (group.episodeIds.length === 1) return "Episódio identificado";
+	if (group.batch) return t("calendar.releases.batch", undefined, locale);
+	if (group.episodeIds.length === 1)
+		return t("calendar.releases.identifiedEpisode", undefined, locale);
 	if (group.episodeIds.length > 1)
-		return `${group.episodeIds.length} episódios`;
-	return "Release";
+		return t(
+			"calendar.releases.episodesCount",
+			{ count: group.episodeIds.length },
+			locale,
+		);
+	return t("calendar.releases.releaseLabel", undefined, locale);
 }
 
 export function getSingleReleaseEpisode(group: CalendarReleaseGroup) {
@@ -496,8 +583,12 @@ export function getSingleReleaseEpisode(group: CalendarReleaseGroup) {
 	return group.episodes[0].absolute ?? group.episodes[0].episode ?? undefined;
 }
 
-export function formatBytes(bytes: number | null) {
-	if (!bytes || bytes <= 0) return "Tamanho desconhecido";
+export function formatBytes(
+	bytes: number | null,
+	locale: UiLocale = getUiLocale(),
+) {
+	if (!bytes || bytes <= 0)
+		return t("calendar.releases.unknownSize", undefined, locale);
 	const units = ["B", "KB", "MB", "GB", "TB"];
 	const index = Math.min(
 		Math.floor(Math.log(bytes) / Math.log(1024)),
@@ -533,6 +624,7 @@ function groupByDay<T>(
 	items: T[],
 	getTimestamp: (item: T) => number,
 	nowMs: number,
+	locale: UiLocale = getUiLocale(),
 ): CalendarDay<T>[] {
 	const groups = new Map<string, CalendarDay<T>>();
 	for (const item of items) {
@@ -540,7 +632,7 @@ function groupByDay<T>(
 		const key = localDayKey(timestamp);
 		const current = groups.get(key) ?? {
 			key,
-			title: formatCalendarDayTitle(timestamp, nowMs),
+			title: formatCalendarDayTitle(timestamp, nowMs, locale),
 			items: [],
 		};
 		current.items.push(item);

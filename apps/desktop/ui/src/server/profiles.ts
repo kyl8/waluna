@@ -1,4 +1,9 @@
 import { createServerFn } from "./client-fn";
+import type {
+	NameStyleConfig,
+	ResolvedAvatarDecoration,
+	ResolvedNameplate,
+} from "./cosmetics";
 import type { JsonObject } from "./json";
 import { rustFetch as fetch, getApiUrl } from "./utils";
 
@@ -33,27 +38,12 @@ export interface ProfilePlayback {
 
 export interface ProfileCosmetics {
 	avatarFrame?: string;
-	nameStyle?: string;
-	nameFont?: string;
-	titleStyle?: string;
-	titleFont?: string;
 	bannerEffect?: string;
-	selectedTitle?: string;
 	unlockedAll?: boolean;
 	customLevel?: number | null;
 	customLevelLabel?: string | null;
-	customTitle?: string | null;
-	customTitleColor?: string | null;
-	customTitleColorEnd?: string | null;
-	customTitleAnimated?: boolean;
 	customBadgeLabel?: string | null;
 	customBadgeColor?: string | null;
-	customBadgeColorEnd?: string | null;
-	customBadgeFont?: string | null;
-	customBadgeAnimated?: boolean;
-	customNameColor?: string | null;
-	customNameColorEnd?: string | null;
-	customNameAnimated?: boolean;
 	customFrameColor?: string | null;
 	customFrameColorEnd?: string | null;
 	customFrameStyle?: string | null;
@@ -70,6 +60,9 @@ export interface UserProfile {
 	topFavorites?: string[];
 	pinnedBadges?: string[];
 	cosmetics?: ProfileCosmetics;
+	avatarDecoration?: ResolvedAvatarDecoration | null;
+	nameplate?: ResolvedNameplate | null;
+	nameStyle?: NameStyleConfig | null;
 	createdAt: number;
 	updatedAt: number;
 	preferences: ProfilePreferences;

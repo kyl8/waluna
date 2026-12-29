@@ -314,6 +314,7 @@ private fun HomeHeroCarousel(
                         accentColor = activeProfile?.accentColor,
                         size = 34.dp,
                         cosmetics = activeProfile?.cosmetics,
+                        decoration = activeProfile?.avatarDecoration,
                     )
                 }
             }

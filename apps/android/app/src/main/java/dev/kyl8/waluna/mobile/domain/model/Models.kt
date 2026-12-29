@@ -199,9 +199,16 @@ data class PlaybackSettings(
 )
 
 @Serializable
+data class CosmeticsSettings(
+    val enableProfileCosmetics: Boolean = true,
+    val animateCosmeticsOnHoverOnly: Boolean = false,
+)
+
+@Serializable
 data class WalunaSettings(
     val content: ContentSettings = ContentSettings(),
     val playback: PlaybackSettings = PlaybackSettings(),
+    val cosmetics: CosmeticsSettings = CosmeticsSettings(),
 )
 
 @Serializable
@@ -213,6 +220,13 @@ data class SettingsPatchRequest(
 data class SettingsPatch(
     val content: ContentSettingsPatch? = null,
     val playback: PlaybackSettingsPatch? = null,
+    val cosmetics: CosmeticsSettingsPatch? = null,
+)
+
+@Serializable
+data class CosmeticsSettingsPatch(
+    val enableProfileCosmetics: Boolean? = null,
+    val animateCosmeticsOnHoverOnly: Boolean? = null,
 )
 
 @Serializable
@@ -406,6 +420,112 @@ data class ProfileCosmetics(
 )
 
 @Serializable
+data class AvatarDecorationDto(
+    val id: String = "",
+    val name: String = "",
+    val packId: String? = null,
+    val url: String = "",
+    val staticUrl: String? = null,
+    val scale: Float = 1.2f,
+    val animated: Boolean = false,
+    val isCustom: Boolean = false,
+    val remoteUrl: String? = null,
+)
+
+@Serializable
+data class NameplateDto(
+    val id: String = "",
+    val name: String = "",
+    val packId: String? = null,
+    val url: String = "",
+    val staticUrl: String? = null,
+    val paletteColor: String? = null,
+    val animated: Boolean = false,
+    val isCustom: Boolean = false,
+    val isVideo: Boolean = false,
+    val remoteUrl: String? = null,
+)
+
+@Serializable
+data class NameStyleDto(
+    val effect: String = "none",
+    val colors: List<String> = emptyList(),
+    val font: String = "default",
+    val speed: Float = 1.0f,
+)
+
+@Serializable
+data class CosmeticPackSummaryDto(
+    val id: String = "",
+    val name: String = "",
+    val version: String = "1.0.0",
+    val sourceUrl: String = "",
+    val etag: String? = null,
+    val enabled: Boolean = true,
+    val lastSyncedAt: Long? = null,
+    val itemCount: Int = 0,
+)
+
+@Serializable
+data class CosmeticPackItemDto(
+    val id: String = "",
+    val type: String = "decoration",
+    val packId: String = "",
+    val packName: String = "",
+    val name: String = "",
+    val category: String = "general",
+    val source: String = "",
+    val animated: Boolean = false,
+    val isVideo: Boolean = false,
+    val url: String = "",
+    val staticUrl: String? = null,
+    val scale: Float = 1.2f,
+    val paletteColor: String? = null,
+    val sha256: String? = null,
+    val cached: Boolean = false,
+)
+
+@Serializable
+data class CosmeticsPacksResponseDto(
+    val ok: Boolean = false,
+    val enabled: Boolean = true,
+    val animateOnHoverOnly: Boolean = false,
+    val packs: List<CosmeticPackSummaryDto> = emptyList(),
+    val items: List<CosmeticPackItemDto> = emptyList(),
+    val error: String? = null,
+)
+
+@Serializable
+data class CosmeticPackRefreshResponseDto(
+    val ok: Boolean = false,
+    val notModified: Boolean = false,
+    val data: CosmeticPackSummaryDto? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class CosmeticPackDeleteResponseDto(
+    val ok: Boolean = false,
+    val deleted: Boolean = false,
+    val prunedAssets: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
+data class DecorationMutationResponseDto(
+    val ok: Boolean = false,
+    val data: AvatarDecorationDto? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class NameplateMutationResponseDto(
+    val ok: Boolean = false,
+    val data: NameplateDto? = null,
+    val error: String? = null,
+)
+
+@Serializable
 data class UserProfile(
     val id: String,
     val name: String,
@@ -417,6 +537,9 @@ data class UserProfile(
     val topFavorites: List<String> = emptyList(),
     val pinnedBadges: List<String> = emptyList(),
     val cosmetics: ProfileCosmetics? = null,
+    val avatarDecoration: AvatarDecorationDto? = null,
+    val nameplate: NameplateDto? = null,
+    val nameStyle: NameStyleDto? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val preferences: UserProfilePreferences = UserProfilePreferences(),

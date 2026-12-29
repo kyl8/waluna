@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { NavBtn } from "./NavBtn";
 import { PageBubble } from "./PageBubble";
 
@@ -17,22 +18,25 @@ export function PaginationNav({
 	pages,
 	onPageChange,
 }: PaginationNavProps) {
+	const { t } = useI18n();
 	return (
 		<div className="flex flex-wrap items-center justify-center gap-1.5">
 			<NavBtn
 				onClick={() => onPageChange(1)}
 				disabled={currentPage === 1 || isFetching}
-				label="Primeira página"
+				label={t("catalog.pagination.firstPage")}
 			>
 				<ChevronsLeft className="size-4" />
 			</NavBtn>
 			<NavBtn
 				onClick={() => onPageChange(currentPage - 1)}
 				disabled={currentPage === 1 || isFetching}
-				label="Página anterior"
+				label={t("catalog.pagination.prevPage")}
 			>
 				<ChevronLeft className="size-4" />
-				<span className="hidden text-xs font-semibold sm:inline">Anterior</span>
+				<span className="hidden text-xs font-semibold sm:inline">
+					{t("common.previous")}
+				</span>
 			</NavBtn>
 			<div className="flex items-center gap-1">
 				{pages.map((page) =>
@@ -57,9 +61,11 @@ export function PaginationNav({
 			<NavBtn
 				onClick={() => onPageChange(currentPage + 1)}
 				disabled={!hasMore || isFetching}
-				label="Próxima página"
+				label={t("catalog.pagination.nextPage")}
 			>
-				<span className="hidden text-xs font-semibold sm:inline">Próxima</span>
+				<span className="hidden text-xs font-semibold sm:inline">
+					{t("common.next")}
+				</span>
 				<ChevronRight className="size-4" />
 			</NavBtn>
 		</div>

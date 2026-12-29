@@ -16,11 +16,39 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import {
 	NEKOBT_VIDEO_CODECS,
 	NEKOBT_VIDEO_TYPES,
 } from "@/lib/torrent/providers/nekobt";
 import type { ReleaseCalendarFilters } from "../types/calendar.types";
+
+const VIDEO_TYPE_KEYS: Partial<Record<number, TranslationKey>> = {
+	0: "torrents.videoType.other",
+	1: "torrents.videoType.vhs",
+	2: "torrents.videoType.laserDisc",
+	3: "torrents.videoType.tvEncode",
+	4: "torrents.videoType.tvRaw",
+	5: "torrents.videoType.dvdRemux",
+	6: "torrents.videoType.dvdEncode",
+	7: "torrents.videoType.webMini",
+	8: "torrents.videoType.webEncode",
+	9: "torrents.videoType.webDl",
+	11: "torrents.videoType.bdDisc",
+	12: "torrents.videoType.bdMini",
+	13: "torrents.videoType.bdEncode",
+	14: "torrents.videoType.bdRemux",
+	15: "torrents.videoType.hybrid",
+	16: "torrents.videoType.dvdDisc",
+};
+
+const VIDEO_CODEC_KEYS: Partial<Record<number, TranslationKey>> = {
+	0: "torrents.videoCodec.other",
+	1: "torrents.videoCodec.h264",
+	2: "torrents.videoCodec.h265",
+	3: "torrents.videoCodec.av1",
+	4: "torrents.videoCodec.vp9",
+};
 
 export interface ReleaseFilterOptions {
 	audioLanguages: string[];
@@ -41,10 +69,16 @@ export function ReleaseFiltersDialog({
 	onOpenChange: (open: boolean) => void;
 	onApply: (filters: ReleaseCalendarFilters) => void;
 }) {
+	const { t } = useI18n();
 	const [draft, setDraft] = useState(filters);
 	useEffect(() => {
 		if (open) setDraft(filters);
 	}, [filters, open]);
+
+	const booleanOptions = [
+		{ value: "true", label: t("calendar.filtersDialog.yes") },
+		{ value: "false", label: t("calendar.filtersDialog.no") },
+	];
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -56,10 +90,10 @@ export function ReleaseFiltersDialog({
 						</div>
 						<div className="space-y-0.5 text-left">
 							<DialogTitle className="text-base font-semibold">
-								Filtros de releases
+								{t("calendar.filtersDialog.title")}
 							</DialogTitle>
 							<DialogDescription className="text-xs text-zinc-400">
-								Aplicados diretamente na busca do nekoBT.
+								{t("calendar.filtersDialog.description")}
 							</DialogDescription>
 						</div>
 					</div>
@@ -67,7 +101,7 @@ export function ReleaseFiltersDialog({
 
 				<div className="grid gap-x-4 gap-y-4 px-6 py-4 sm:grid-cols-2">
 					<FilterSelect
-						label="Qualidade"
+						label={t("calendar.releases.fact.quality")}
 						value={stringValue(draft.videoType)}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -75,13 +109,16 @@ export function ReleaseFiltersDialog({
 								videoType: numberValue(value),
 							}))
 						}
-						options={NEKOBT_VIDEO_TYPES.map((item) => ({
-							value: String(item.id),
-							label: item.name,
-						}))}
+						options={NEKOBT_VIDEO_TYPES.map((item) => {
+							const key = VIDEO_TYPE_KEYS[item.id];
+							return {
+								value: String(item.id),
+								label: key ? t(key) : item.name,
+							};
+						})}
 					/>
 					<FilterSelect
-						label="Codec"
+						label={t("calendar.releases.fact.codec")}
 						value={stringValue(draft.videoCodec)}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -89,13 +126,16 @@ export function ReleaseFiltersDialog({
 								videoCodec: numberValue(value),
 							}))
 						}
-						options={NEKOBT_VIDEO_CODECS.map((item) => ({
-							value: String(item.id),
-							label: item.name,
-						}))}
+						options={NEKOBT_VIDEO_CODECS.map((item) => {
+							const key = VIDEO_CODEC_KEYS[item.id];
+							return {
+								value: String(item.id),
+								label: key ? t(key) : item.name,
+							};
+						})}
 					/>
 					<FilterSelect
-						label="Áudio"
+						label={t("calendar.releases.lang.audio")}
 						value={draft.audioLanguage ?? "all"}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -106,7 +146,7 @@ export function ReleaseFiltersDialog({
 						options={options.audioLanguages.map(languageOption)}
 					/>
 					<FilterSelect
-						label="Legendas"
+						label={t("calendar.releases.lang.subtitles")}
 						value={draft.subtitleLanguage ?? "all"}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -117,7 +157,7 @@ export function ReleaseFiltersDialog({
 						options={options.subtitleLanguages.map(languageOption)}
 					/>
 					<FilterSelect
-						label="Grupo"
+						label={t("calendar.releases.fact.group")}
 						value={draft.groupId ?? "all"}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -131,7 +171,7 @@ export function ReleaseFiltersDialog({
 						}))}
 					/>
 					<FilterSelect
-						label="Batch"
+						label={t("calendar.releases.batch")}
 						value={booleanValue(draft.batch)}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -142,7 +182,7 @@ export function ReleaseFiltersDialog({
 						options={booleanOptions}
 					/>
 					<FilterSelect
-						label="Hardsub"
+						label={t("calendar.releases.hardsub")}
 						value={booleanValue(draft.hardsub)}
 						onChange={(value) =>
 							setDraft((current) => ({
@@ -161,7 +201,7 @@ export function ReleaseFiltersDialog({
 						className="h-9 rounded-lg px-4 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={() => setDraft(emptyReleaseFilters())}
 					>
-						Limpar
+						{t("common.clear")}
 					</Button>
 					<Button
 						type="button"
@@ -171,7 +211,7 @@ export function ReleaseFiltersDialog({
 							onOpenChange(false);
 						}}
 					>
-						Aplicar filtros
+						{t("calendar.filtersDialog.apply")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -202,6 +242,7 @@ function FilterSelect({
 	options: Array<{ value: string; label: string }>;
 	onChange: (value: string) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="space-y-1.5">
 			<span className="block text-xs font-medium text-zinc-400">{label}</span>
@@ -210,7 +251,7 @@ function FilterSelect({
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent className="border-0 bg-zinc-900 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100">
-					<SelectItem value="all">Todos</SelectItem>
+					<SelectItem value="all">{t("calendar.scope.all")}</SelectItem>
 					{options.map((option) => (
 						<SelectItem key={option.value} value={option.value}>
 							{option.label}
@@ -221,11 +262,6 @@ function FilterSelect({
 		</div>
 	);
 }
-
-const booleanOptions = [
-	{ value: "true", label: "Sim" },
-	{ value: "false", label: "Não" },
-];
 
 function stringValue(value: number | null) {
 	return value === null ? "all" : String(value);

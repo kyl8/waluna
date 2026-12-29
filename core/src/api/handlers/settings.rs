@@ -20,6 +20,67 @@ use crate::{
 const SETTINGS_KEY: &str = "waluna_settings_v2";
 const LEGACY_SETTINGS_KEY: &str = "waluna_settings_v1";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CosmeticsSettings {
+    pub enable_profile_cosmetics: bool,
+    pub animate_cosmetics_on_hover_only: bool,
+}
+
+impl Default for CosmeticsSettings {
+    fn default() -> Self {
+        Self {
+            enable_profile_cosmetics: true,
+            animate_cosmetics_on_hover_only: false,
+        }
+    }
+}
+
+pub async fn load_cosmetics_settings(pool: &sqlx::SqlitePool) -> CosmeticsSettings {
+    let raw = db::repositories::settings::get(pool, SETTINGS_KEY)
+        .await
+        .ok()
+        .flatten();
+    let Some(raw) = raw else {
+        return CosmeticsSettings::default();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return CosmeticsSettings::default();
+    };
+    let normalized = normalize_settings(&value);
+    CosmeticsSettings {
+        enable_profile_cosmetics: normalized
+            .pointer("/cosmetics/enableProfileCosmetics")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        animate_cosmetics_on_hover_only: normalized
+            .pointer("/cosmetics/animateCosmeticsOnHoverOnly")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+#[cfg(test)]
+pub async fn set_cosmetics_settings_for_test(
+    pool: &sqlx::SqlitePool,
+    enable_profile_cosmetics: bool,
+    animate_cosmetics_on_hover_only: bool,
+) {
+    let mut current = default_settings();
+    current["cosmetics"] = json!({
+        "enableProfileCosmetics": enable_profile_cosmetics,
+        "animateCosmeticsOnHoverOnly": animate_cosmetics_on_hover_only,
+    });
+    let now = chrono::Utc::now().timestamp_millis();
+    db::repositories::settings::set(
+        pool,
+        SETTINGS_KEY,
+        &serde_json::to_string(&current).expect("serialize test settings"),
+        now,
+    )
+    .await
+    .expect("persist test settings");
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
@@ -51,6 +112,7 @@ pub fn settings_router(state: CoreState) -> Router {
         .route("/storage/open", post(open_path))
         .route("/cache/info", get(get_cache_info))
         .route("/cache/clear", post(clear_cache))
+        .route("/cache/warm", post(warm_cache))
         .route("/maintenance/local-data", post(clear_local_data))
         .with_state(state)
 }
@@ -96,19 +158,58 @@ async fn reset_settings(State(state): State<CoreState>) -> impl IntoResponse {
 async fn get_cache_info(State(state): State<CoreState>) -> impl IntoResponse {
     let cache = CacheManager::global();
     let paths = cache.paths();
-    let targets = temporary_cache_targets(paths);
-    let total_size_bytes =
-        tokio::task::spawn_blocking(move || targets.into_iter().filter_map(dir_size).sum::<u64>())
-            .await
-            .unwrap_or(0);
+    let other_targets = temporary_cache_targets(paths);
+    let other_temp_bytes = tokio::task::spawn_blocking(move || {
+        other_targets.into_iter().filter_map(dir_size).sum::<u64>()
+    })
+    .await
+    .unwrap_or(0);
+
+    let image_stats = crate::infra::image_cache::get_stats_in_pool(&state.db_pool).await;
+    let meta_stats =
+        crate::infra::external::metadata_cache::get_stats_in_pool(&state.db_pool).await;
+    let providers = crate::infra::external::circuit_breaker::circuit_breakers().snapshot();
+    let warmup = crate::infra::cache_pin::warmup_status_snapshot();
+
+    let pinned_total = image_stats
+        .pinned_bytes
+        .saturating_add(meta_stats.pinned_bytes);
+    let temporary_total = image_stats
+        .temporary_bytes
+        .saturating_add(meta_stats.temporary_bytes)
+        .saturating_add(other_temp_bytes);
+
     Json(json!({
         "ok": true,
         "data": {
             "baseDir": paths.base.clone(),
             "dataDir": state.paths.data_dir,
-            "totalSizeBytes": total_size_bytes,
+            "totalSizeBytes": pinned_total.saturating_add(temporary_total),
+            "maxImageCacheMb": image_stats.max_mb,
+            "pinned": {
+                "metadataCount": meta_stats.pinned_count,
+                "metadataBytes": meta_stats.pinned_bytes,
+                "imageCount": image_stats.pinned_count,
+                "imageBytes": image_stats.pinned_bytes,
+                "totalBytes": pinned_total,
+            },
+            "temporary": {
+                "metadataCount": meta_stats.temporary_count,
+                "metadataBytes": meta_stats.temporary_bytes,
+                "imageCount": image_stats.temporary_count,
+                "imageBytes": image_stats.temporary_bytes,
+                "otherBytes": other_temp_bytes,
+                "totalBytes": temporary_total,
+            },
+            "providers": providers,
+            "warmup": warmup,
         }
     }))
+}
+
+async fn warm_cache(State(state): State<CoreState>) -> impl IntoResponse {
+    let status = crate::infra::cache_pin::trigger_library_warmup(state.db_pool.clone());
+    Json(json!({ "ok": true, "data": status }))
 }
 
 async fn open_path(
@@ -278,6 +379,10 @@ pub(crate) fn default_settings() -> Value {
             "executablePath": browser.executable_path,
             "cdpUrl": browser.cdp_url,
             "flaresolverrUrl": browser.flaresolverr_url,
+        },
+        "cosmetics": {
+            "enableProfileCosmetics": true,
+            "animateCosmeticsOnHoverOnly": false,
         }
     })
 }
@@ -380,6 +485,20 @@ fn normalize_settings(input: &Value) -> Value {
         .and_then(Value::as_bool)
         .unwrap_or(true);
     let browser = normalized_browser(input, &defaults["browser"]);
+    let enable_profile_cosmetics = input
+        .pointer("/cosmetics/enableProfileCosmetics")
+        .or_else(|| input.pointer("/cosmetics/enable_profile_cosmetics"))
+        .or_else(|| input.get("enable_profile_cosmetics"))
+        .or_else(|| input.get("enableProfileCosmetics"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let animate_cosmetics_on_hover_only = input
+        .pointer("/cosmetics/animateCosmeticsOnHoverOnly")
+        .or_else(|| input.pointer("/cosmetics/animate_cosmetics_on_hover_only"))
+        .or_else(|| input.get("animate_cosmetics_on_hover_only"))
+        .or_else(|| input.get("animateCosmeticsOnHoverOnly"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     json!({
         "content": {
             "hideAdultContent": hide_adult,
@@ -407,6 +526,10 @@ fn normalize_settings(input: &Value) -> Value {
         },
         "torrent": normalized_torrent(input).unwrap_or_else(|| defaults["torrent"].clone()),
         "browser": browser,
+        "cosmetics": {
+            "enableProfileCosmetics": enable_profile_cosmetics,
+            "animateCosmeticsOnHoverOnly": animate_cosmetics_on_hover_only,
+        }
     })
 }
 
@@ -441,15 +564,68 @@ fn normalized_browser(input: &Value, default_browser: &Value) -> Value {
     })
 }
 
-fn validated_settings_patch(patch: Value) -> Result<Value, &'static str> {
+fn validated_settings_patch(mut patch: Value) -> Result<Value, &'static str> {
     let object = patch
-        .as_object()
+        .as_object_mut()
         .ok_or("A configuração enviada precisa ser um objeto")?;
-    if object
-        .keys()
-        .any(|key| !matches!(key.as_str(), "content" | "playback" | "browser"))
-    {
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "content"
+                | "playback"
+                | "browser"
+                | "cosmetics"
+                | "enable_profile_cosmetics"
+                | "animate_cosmetics_on_hover_only"
+        )
+    }) {
         return Err("Configuração desconhecida");
+    }
+
+    // Normalize optional top-level snake_case aliases into the `cosmetics` section.
+    let top_enable = object.remove("enable_profile_cosmetics");
+    let top_hover = object.remove("animate_cosmetics_on_hover_only");
+    if top_enable.is_some() || top_hover.is_some() {
+        let entry = object
+            .entry("cosmetics".to_string())
+            .or_insert_with(|| json!({}));
+        let map = entry
+            .as_object_mut()
+            .ok_or("Configuração de cosméticos inválida")?;
+        if let Some(v) = top_enable {
+            map.insert("enableProfileCosmetics".to_string(), v);
+        }
+        if let Some(v) = top_hover {
+            map.insert("animateCosmeticsOnHoverOnly".to_string(), v);
+        }
+    }
+
+    if let Some(cosmetics) = object.get_mut("cosmetics") {
+        let cosmetics = cosmetics
+            .as_object_mut()
+            .ok_or("Configuração de cosméticos inválida")?;
+        if cosmetics.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "enableProfileCosmetics"
+                    | "animateCosmeticsOnHoverOnly"
+                    | "enable_profile_cosmetics"
+                    | "animate_cosmetics_on_hover_only"
+            )
+        }) {
+            return Err("Configuração de cosméticos desconhecida");
+        }
+        if let Some(v) = cosmetics.remove("enable_profile_cosmetics") {
+            cosmetics.insert("enableProfileCosmetics".to_string(), v);
+        }
+        if let Some(v) = cosmetics.remove("animate_cosmetics_on_hover_only") {
+            cosmetics.insert("animateCosmeticsOnHoverOnly".to_string(), v);
+        }
+        for value in cosmetics.values() {
+            if !value.is_boolean() {
+                return Err("Configuração de cosméticos inválida");
+            }
+        }
     }
     if let Some(browser) = object.get("browser") {
         let browser = browser
@@ -591,7 +767,16 @@ fn deep_merge(base: &mut Value, patch: Value) {
 async fn clear_temporary_cache(state: &CoreState) -> anyhow::Result<Value> {
     let cache = CacheManager::global();
     let paths = cache.paths();
-    // Do not delete downloads or an active HLS session from Settings.
+    // Do not delete downloads, an active HLS session, or PINNED library metadata/images.
+    let cleared_meta =
+        crate::infra::external::metadata_cache::clear_temporary_metadata_in_pool(&state.db_pool)
+            .await
+            .unwrap_or(0);
+    let (removed_images, image_freed_bytes) =
+        crate::infra::image_cache::clear_temporary_images_in_pool(&state.db_pool)
+            .await
+            .unwrap_or((0, 0));
+
     let targets = temporary_cache_targets(paths);
     let before = targets
         .iter()
@@ -613,14 +798,19 @@ async fn clear_temporary_cache(state: &CoreState) -> anyhow::Result<Value> {
         .iter()
         .filter_map(|path| dir_size(path.clone()))
         .sum::<u64>();
-    Ok(json!({ "freedBytes": before.saturating_sub(after) }))
+    let freed = before.saturating_sub(after).saturating_add(image_freed_bytes);
+    Ok(json!({
+        "freedBytes": freed,
+        "clearedMetadata": cleared_meta,
+        "removedImages": removed_images,
+        "pinnedPreserved": true,
+    }))
 }
 
 fn temporary_cache_targets(paths: &CachePaths) -> Vec<PathBuf> {
     vec![
         paths.base.join("metadata"),
         paths.base.join("tmdb"),
-        paths.base.join("images"),
         paths.base.join("direct"),
         paths.tmp.clone(),
     ]

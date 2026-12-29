@@ -121,6 +121,7 @@ userkeys.json
 /scripts/lain.txt
 /docs/*
 !/docs/screenshots/
+!/docs/TRANSLATING.md
 
 # Unused local art drafts & pose references
 /apps/assets/_drafts/

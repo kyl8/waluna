@@ -6,6 +6,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useI18n } from "@/lib/i18n";
 import type { SourceEpisodeItem } from "@/server/streams";
 import { useStreamingSourceSelection } from "./hooks/useStreamingSourceSelection";
 import { EmptySourceState } from "./sub/EmptySourceState";
@@ -26,6 +27,7 @@ export function StreamingSourceModal({
 	animeId,
 	infoSource,
 }: StreamingSourceModalProps) {
+	const { t } = useI18n();
 	const navigate = useNavigate();
 	const sources = useStreamingSourceSelection(infoSource);
 
@@ -62,9 +64,9 @@ export function StreamingSourceModal({
 				className="flex h-[min(42rem,calc(100dvh-2rem))] overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl sm:max-w-[780px]"
 			>
 				<DialogHeader className="sr-only">
-					<DialogTitle>Selecionar source de streaming</DialogTitle>
+					<DialogTitle>{t("streamingModal.title")}</DialogTitle>
 					<DialogDescription>
-						Escolha uma source externa e um episódio para abrir o player.
+						{t("streamingModal.description")}
 					</DialogDescription>
 				</DialogHeader>
 

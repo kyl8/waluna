@@ -4,6 +4,7 @@ import type {
 	PlayerScrobbleTelemetry,
 } from "@/components/player/player-contract";
 import { useLibraryAnime, useSaveLibraryProgress } from "@/hooks/useLibrary";
+import { useI18n } from "@/lib/i18n";
 import type { SaveLibraryProgressInput } from "@/server/library";
 import {
 	formatResumeTime,
@@ -98,6 +99,7 @@ export function useWatchResume({
 	sourceId,
 	sourceEpisode,
 }: UseWatchResumeArgs) {
+	const { t } = useI18n();
 	const numericSourceAnimeId = Number(sourceAnimeId);
 	const libraryAnime = useLibraryAnime(
 		numericSourceAnimeId,
@@ -179,18 +181,23 @@ export function useWatchResume({
 					if (res?.scrobbled) {
 						showNotice({
 							kind: "scrobbled",
-							message: `Ep. ${formatEpisodeNumber(epNum)} concluído · salvo na biblioteca`,
+							message: t("watch.scrobble.completedSaved", {
+								ep: formatEpisodeNumber(epNum),
+							}),
 						});
 					} else {
 						showNotice({
 							kind: "saved",
-							message: `Progresso do Ep. ${formatEpisodeNumber(epNum)} salvo (${formatResumeTime(pos)})`,
+							message: t("watch.scrobble.progressSaved", {
+								ep: formatEpisodeNumber(epNum),
+								time: formatResumeTime(pos),
+							}),
 						});
 					}
 				},
 			});
 		},
-		[showNotice],
+		[showNotice, t],
 	);
 
 	useEffect(() => {
@@ -378,14 +385,16 @@ export function useWatchResume({
 						if (res && res.scrobbled === false) {
 							showNotice({
 								kind: "scrobbled",
-								message: `Ep. ${epLabel} concluído · já salvo na biblioteca`,
+								message: t("watch.scrobble.completedAlreadySaved", {
+									ep: epLabel,
+								}),
 							});
 						} else {
 							showNotice({
 								kind: "scrobbled",
 								message: isDone
-									? `Ep. ${epLabel} concluído · anime marcado como completo`
-									: `Ep. ${epLabel} concluído · salvo na biblioteca`,
+									? t("watch.scrobble.completedAnimeDone", { ep: epLabel })
+									: t("watch.scrobble.completedSaved", { ep: epLabel }),
 							});
 						}
 					},
@@ -406,7 +415,9 @@ export function useWatchResume({
 							libraryStatus:
 								prev?.episodeKey === episodeKey ? prev.libraryStatus : null,
 							lastError:
-								err instanceof Error ? err.message : "Falha ao salvar scrobble",
+								err instanceof Error
+									? err.message
+									: t("watch.scrobble.saveError"),
 						}));
 					},
 				});
@@ -447,7 +458,9 @@ export function useWatchResume({
 							libraryProgress: same ? prev.libraryProgress : null,
 							libraryStatus: same ? prev.libraryStatus : null,
 							lastError:
-								err instanceof Error ? err.message : "Falha ao salvar progresso",
+								err instanceof Error
+									? err.message
+									: t("watch.scrobble.progressError"),
 						};
 					});
 				},
@@ -476,6 +489,7 @@ export function useWatchResume({
 			sourceAnimeTitle,
 			sourceEpisode,
 			sourceId,
+			t,
 		],
 	);
 
@@ -510,10 +524,10 @@ export function useWatchResume({
 		let reason: string | null = null;
 		if (!validId) {
 			state = "unavailable";
-			reason = "Sem ID AniList vinculado para sincronizar";
+			reason = t("watch.scrobble.reasonNoAnilistId");
 		} else if (!sourceAnimeTitle) {
 			state = "unavailable";
-			reason = "Aguardando metadados do anime";
+			reason = t("watch.scrobble.reasonWaitingMeta");
 		} else if (activeRecord?.lastError) {
 			state = "error";
 		} else if (activeRecord?.saving) {
@@ -521,7 +535,7 @@ export function useWatchResume({
 		} else if (isScrobbled) {
 			state = "scrobbled";
 		} else if (alreadyCompletedInDb) {
-			reason = "Episódio já consta como concluído (rewatch)";
+			reason = t("watch.scrobble.reasonAlreadyCompleted");
 		}
 
 		return {
@@ -551,6 +565,7 @@ export function useWatchResume({
 		playerEpisodesCount,
 		scrobbleRecord,
 		sourceAnimeTitle,
+		t,
 	]);
 
 	const forceScrobble = useCallback(() => {
@@ -644,8 +659,8 @@ export function useWatchResume({
 				showNotice({
 					kind: "scrobbled",
 					message: isDone
-						? `Ep. ${epLabel} salvo · anime marcado como completo`
-						: `Ep. ${epLabel} salvo na biblioteca (manual)`,
+						? t("watch.scrobble.manualAnimeDone", { ep: epLabel })
+						: t("watch.scrobble.manualSaved", { ep: epLabel }),
 				});
 			},
 			onError: (err) => {
@@ -665,7 +680,9 @@ export function useWatchResume({
 					libraryStatus:
 						prev?.episodeKey === episodeKey ? prev.libraryStatus : null,
 					lastError:
-						err instanceof Error ? err.message : "Falha ao forçar scrobble",
+						err instanceof Error
+							? err.message
+							: t("watch.scrobble.forceError"),
 				}));
 			},
 		});
@@ -690,6 +707,7 @@ export function useWatchResume({
 		sourceAnimeTitle,
 		sourceEpisode,
 		sourceId,
+		t,
 	]);
 
 	return {

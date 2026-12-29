@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { useI18n } from "@/lib/i18n";
 import { type WalunaSocketStatus, walunaSocket } from "@/lib/waluna-socket";
 
 export function useWalunaSocket(
@@ -26,13 +27,14 @@ export function WalunaSocketStatusBanner({
 }: {
 	status: WalunaSocketStatus;
 }) {
+	const { t } = useI18n();
 	if (status !== "reconnecting" && status !== "unavailable") return null;
 
 	return (
 		<div className="fixed bottom-4 left-1/2 z-[9999] -translate-x-1/2 rounded-md border border-white/10 bg-zinc-950/95 px-3 py-2 text-xs font-medium text-zinc-200 shadow-xl backdrop-blur">
 			{status === "reconnecting"
-				? "Reconectando ao Waluna Desktop..."
-				: "Waluna Desktop indisponível. Verifique se o PC continua na mesma rede Wi-Fi."}
+				? t("runtime.socket.reconnecting")
+				: t("runtime.socket.unavailable")}
 		</div>
 	);
 }

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { PlaybackSettings } from "@/hooks/usePlaybackSettings";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { CaptionAppearance } from "../constants/captions";
 import type { AudioTrack, QualityLevel, SubtitleTrack } from "../player-types";
@@ -60,6 +61,7 @@ interface LunaActionControlsProps {
 }
 
 export function LunaActionControls(props: LunaActionControlsProps) {
+	const { t } = useI18n();
 	return (
 		<div className="flex items-center gap-0.5">
 			{props.speed !== 1 && (
@@ -70,8 +72,8 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 			{props.onMiniplayer && (
 				<button
 					type="button"
-					aria-label="Miniplayer"
-					title="Miniplayer (I)"
+					aria-label={t("player.controls.miniplayer")}
+					title={t("player.controls.miniplayerShortcut")}
 					onClick={props.onMiniplayer}
 					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
 				>
@@ -81,8 +83,8 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 			{props.onPictureInPicture && (
 				<button
 					type="button"
-					aria-label="Picture-in-Picture"
-					title="Picture-in-Picture"
+					aria-label={t("player.more.pip")}
+					title={t("player.more.pip")}
 					onClick={props.onPictureInPicture}
 					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
 				>
@@ -100,7 +102,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 							? "bg-white/15 text-white"
 							: "text-white/80 hover:bg-white/10 hover:text-white",
 					)}
-					title="Legendas"
+					title={t("player.settings.subtitles")}
 				>
 					<Subtitles size={20} />
 				</button>
@@ -111,7 +113,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 				>
 					<div className="flex items-center justify-between px-3.5 py-2.5">
 						<span className="text-[13px] font-medium text-zinc-200">
-							Legendas
+							{t("player.settings.subtitles")}
 						</span>
 					</div>
 					<div className="mx-2 border-t border-zinc-900" />
@@ -132,7 +134,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					type="button"
 					onClick={props.onNextEpisode}
 					className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
-					title="Próximo episódio"
+					title={t("player.controls.nextEpisode")}
 				>
 					<SkipForward size={20} />
 				</button>
@@ -148,7 +150,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 							? "bg-white/15 text-white"
 							: "text-white/80 hover:bg-white/10 hover:text-white",
 					)}
-					title="Configurações"
+					title={t("player.controls.settings")}
 				>
 					<Settings
 						size={20}
@@ -167,7 +169,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 				<button
 					type="button"
 					data-popup-trigger
-					aria-label="Mais opções"
+					aria-label={t("player.controls.moreOptions")}
 					onClick={() => props.onTogglePopup("more")}
 					className={cn(
 						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
@@ -197,7 +199,11 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 			</div>
 			<button
 				type="button"
-				aria-label={props.isFullscreen ? "Sair da tela cheia" : "Tela cheia"}
+				aria-label={
+					props.isFullscreen
+						? t("player.controls.exitFullscreen")
+						: t("player.controls.fullscreen")
+				}
 				className="rounded-full p-2 text-white/80 transition-[color,background-color,transform] hover:bg-white/10 hover:text-white active:scale-90"
 				onClick={props.onToggleFullscreen}
 			>

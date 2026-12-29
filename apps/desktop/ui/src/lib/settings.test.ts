@@ -84,6 +84,10 @@ describe("settings audit contracts", () => {
 				preferredSubtitleLang: "",
 				subtitleDelayEnabled: true,
 			},
+			cosmetics: {
+				enableProfileCosmetics: true,
+				animateCosmeticsOnHoverOnly: false,
+			},
 		});
 	});
 
@@ -230,6 +234,8 @@ describe("settings audit contracts", () => {
 			showTime: true,
 			notificationsEnabled: true,
 			notificationsPosition: "right",
+			watchTogetherEnabled: true,
+			watchTogetherPosition: "right",
 			metricsEnabled: true,
 			metricsPosition: "right",
 			showRam: true,
@@ -283,6 +289,8 @@ describe("settings audit contracts", () => {
 			showTime: true,
 			notificationsEnabled: false,
 			notificationsPosition: "center",
+			watchTogetherEnabled: true,
+			watchTogetherPosition: "right",
 			metricsEnabled: true,
 			metricsPosition: "center",
 			showRam: true,
@@ -297,6 +305,7 @@ describe("settings audit contracts", () => {
 				"cpuGhz",
 				"temperature",
 				"server",
+				"watchTogether",
 			],
 			itemPositions: {},
 		});
@@ -318,6 +327,7 @@ describe("settings audit contracts", () => {
 		expect(inSlot(beforeFirst, "right")).toEqual([
 			"ram",
 			"notifications",
+			"watchTogether",
 			"cpu",
 			"cpuGhz",
 			"temperature",
@@ -328,6 +338,7 @@ describe("settings audit contracts", () => {
 		expect(inSlot(between, "right")).toEqual([
 			"notifications",
 			"ram",
+			"watchTogether",
 			"cpu",
 			"cpuGhz",
 			"temperature",
@@ -347,6 +358,7 @@ describe("settings audit contracts", () => {
 		);
 		expect(inSlot(intoEmptyCenter, "center")).toEqual(["notifications"]);
 		expect(inSlot(intoEmptyCenter, "right")).toEqual([
+			"watchTogether",
 			"ram",
 			"cpu",
 			"cpuGhz",
@@ -357,6 +369,7 @@ describe("settings audit contracts", () => {
 		const clamped = placeTopBarItemAt(initial, "ram", "right", 999);
 		expect(inSlot(clamped, "right")).toEqual([
 			"notifications",
+			"watchTogether",
 			"cpu",
 			"cpuGhz",
 			"temperature",
@@ -436,6 +449,7 @@ describe("settings audit contracts", () => {
 			"cpu",
 			"cpuGhz",
 			"temperature",
+			"watchTogether",
 		]);
 		expect(migrated.itemPositions).toEqual({
 			ram: 0.4,

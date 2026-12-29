@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, KeyRound, Loader2, Pencil, Trash2, Wifi, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -6,55 +7,61 @@ import {
 	type ApiKeyName,
 	type ApiKeyStatus,
 	type ApiKeys,
-	getPersistedApiKeyStatus,
 	removeApiKey,
 	setApiKeys,
 } from "@/config/apiKeys";
+import {
+	apiKeyStatusQueryOptions,
+	settingsQueryKeys,
+} from "@/hooks/usePreloadSettings";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function ApiKeysSettings() {
+	const { t } = useI18n();
+	const queryClient = useQueryClient();
+	const statusQuery = useQuery(apiKeyStatusQueryOptions());
 	const [keys, setKeysState] = useState<ApiKeys>({});
-	const [persistedStatus, setPersistedStatus] = useState<ApiKeyStatus>({});
+	const [persistedStatus, setPersistedStatus] = useState<ApiKeyStatus>(
+		() => statusQuery.data ?? {},
+	);
 	const [editing, setEditing] = useState<Partial<Record<ApiKeyName, boolean>>>(
 		{},
 	);
 	const [testResult, setTestResult] = useState<
 		Partial<Record<ApiKeyName, "ok" | "error">>
 	>({});
-	const [statusLoaded, setStatusLoaded] = useState(false);
+	const [statusLoaded, setStatusLoaded] = useState(() =>
+		Boolean(statusQuery.data),
+	);
 	const [savingKey, setSavingKey] = useState<ApiKeyName | null>(null);
 	const [testing, setTesting] = useState<ApiKeyName | null>(null);
 
 	useEffect(() => {
-		let cancelled = false;
-		void getPersistedApiKeyStatus()
-			.then((status) => {
-				if (!cancelled) setPersistedStatus(status);
-			})
-			.catch((error) => {
-				if (!cancelled) toast.error(errorMessage(error));
-			})
-			.finally(() => {
-				if (!cancelled) setStatusLoaded(true);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
+		if (statusQuery.data) {
+			setPersistedStatus(statusQuery.data);
+			setStatusLoaded(true);
+		} else if (statusQuery.isError) {
+			toast.error(errorMessage(statusQuery.error));
+			setStatusLoaded(true);
+		}
+	}, [statusQuery.data, statusQuery.isError, statusQuery.error]);
 
 	async function saveOne(name: ApiKeyName) {
 		const value = keys[name]?.trim();
 		if (!value) {
-			toast.info("Informe a nova chave para salvar.");
+			toast.info(t("settingsKeys.enterKeyToSave"));
 			return;
 		}
 		setSavingKey(name);
 		try {
-			setPersistedStatus(await setApiKeys({ [name]: value }));
+			const nextStatus = await setApiKeys({ [name]: value });
+			setPersistedStatus(nextStatus);
+			queryClient.setQueryData(settingsQueryKeys.apiKeyStatus, nextStatus);
 			setKeysState((current) => ({ ...current, [name]: "" }));
 			setEditing((current) => ({ ...current, [name]: false }));
 			setTestResult((current) => ({ ...current, [name]: undefined }));
-			toast.success("Chave salva.");
+			toast.success(t("settingsKeys.saved"));
 		} catch (error) {
 			toast.error(errorMessage(error));
 		} finally {
@@ -70,11 +77,13 @@ export function ApiKeysSettings() {
 		}
 		setSavingKey(name);
 		try {
-			setPersistedStatus(await removeApiKey(name));
+			const nextStatus = await removeApiKey(name);
+			setPersistedStatus(nextStatus);
+			queryClient.setQueryData(settingsQueryKeys.apiKeyStatus, nextStatus);
 			setKeysState((current) => ({ ...current, [name]: "" }));
 			setEditing((current) => ({ ...current, [name]: false }));
 			setTestResult((current) => ({ ...current, [name]: undefined }));
-			toast.success("Chave removida.");
+			toast.success(t("settingsKeys.removed"));
 		} catch (error) {
 			toast.error(errorMessage(error));
 		} finally {
@@ -97,11 +106,14 @@ export function ApiKeysSettings() {
 			});
 			if (!result.ok) {
 				throw new Error(
-					result.error || `Resposta HTTP ${result.status ?? "inválida"}`,
+					result.error ||
+						t("settingsKeys.httpError", {
+							status: result.status ?? t("settingsKeys.invalidStatus"),
+						}),
 				);
 			}
 			setTestResult((current) => ({ ...current, [name]: "ok" }));
-			toast.success("Conexão validada.");
+			toast.success(t("settingsKeys.connectionValidated"));
 		} catch (error) {
 			setTestResult((current) => ({ ...current, [name]: "error" }));
 			toast.error(errorMessage(error));
@@ -118,10 +130,10 @@ export function ApiKeysSettings() {
 				</div>
 				<div>
 					<h2 className="text-sm font-semibold leading-tight text-zinc-100">
-						Metadados
+						{t("settingsKeys.title")}
 					</h2>
 					<p className="mt-0.5 text-xs text-zinc-500">
-						Chaves armazenadas apenas no backend nativo.
+						{t("settingsKeys.description")}
 					</p>
 				</div>
 			</div>
@@ -134,6 +146,12 @@ export function ApiKeysSettings() {
 					const isTesting = testing === definition.name;
 					const draft = keys[definition.name] || "";
 					const result = testResult[definition.name];
+					const description =
+						definition.name === "fanartTv"
+							? t("settingsKeys.desc.fanartTv")
+							: definition.name === "tmdb"
+								? t("settingsKeys.desc.tmdb")
+								: definition.description;
 
 					return (
 						<div key={definition.name} className="py-4">
@@ -142,9 +160,7 @@ export function ApiKeysSettings() {
 									<p className="text-[13px] font-semibold text-zinc-100">
 										{definition.label}
 									</p>
-									<p className="mt-0.5 text-xs text-zinc-500">
-										{definition.description}
-									</p>
+									<p className="mt-0.5 text-xs text-zinc-500">{description}</p>
 								</div>
 								<span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400">
 									<span
@@ -153,7 +169,9 @@ export function ApiKeysSettings() {
 											configured ? "bg-zinc-400" : "bg-zinc-700",
 										)}
 									/>
-									{configured ? "Ativa" : "Opcional"}
+									{configured
+										? t("settingsKeys.statusActive")
+										: t("common.optional")}
 								</span>
 							</div>
 
@@ -181,7 +199,9 @@ export function ApiKeysSettings() {
 											) : (
 												<Wifi className="size-3" />
 											)}
-											{result === "ok" ? "Conectado" : "Testar"}
+											{result === "ok"
+												? t("settingsKeys.connected")
+												: t("settingsKeys.test")}
 										</button>
 										<button
 											type="button"
@@ -199,14 +219,16 @@ export function ApiKeysSettings() {
 											className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-45"
 										>
 											<Pencil className="size-3" />
-											Trocar
+											{t("settingsKeys.change")}
 										</button>
 										<button
 											type="button"
 											onClick={() => void remove(definition.name)}
 											disabled={isSaving}
-											aria-label={`Remover chave ${definition.label}`}
-											title="Remover chave"
+											aria-label={t("settingsKeys.removeAria", {
+												label: definition.label,
+											})}
+											title={t("settingsKeys.removeTitle")}
 											className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-500 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-45"
 										>
 											<Trash2 className="size-3.5" />
@@ -236,7 +258,9 @@ export function ApiKeysSettings() {
 											}
 										}}
 										placeholder={
-											configured ? "Cole a nova chave" : "Cole sua API key"
+											configured
+												? t("settingsKeys.placeholderNewKey")
+												: t("settingsKeys.placeholderKey")
 										}
 										className="h-8 min-w-[180px] flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none"
 									/>
@@ -260,7 +284,9 @@ export function ApiKeysSettings() {
 										) : (
 											<Wifi className="size-3.5" />
 										)}
-										{result === "ok" ? "OK" : "Testar"}
+										{result === "ok"
+											? t("settingsKeys.ok")
+											: t("settingsKeys.test")}
 									</button>
 									<button
 										type="button"
@@ -268,7 +294,7 @@ export function ApiKeysSettings() {
 										disabled={isSaving || !statusLoaded || !draft.trim()}
 										className="inline-flex h-8 shrink-0 items-center rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
 									>
-										{isSaving ? "Salvando..." : "Salvar"}
+										{isSaving ? t("common.saving") : t("common.save")}
 									</button>
 									{configured && (
 										<button
@@ -283,7 +309,7 @@ export function ApiKeysSettings() {
 													[definition.name]: "",
 												}));
 											}}
-											aria-label="Cancelar"
+											aria-label={t("common.cancel")}
 											className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 										>
 											<X className="size-3.5" />

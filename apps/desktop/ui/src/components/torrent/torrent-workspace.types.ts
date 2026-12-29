@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { FileText, HardDrive, Users } from "lucide-react";
+import type { TranslationKey } from "@/lib/i18n";
 
 export type WorkspaceSection = "torrents" | "files" | "peers";
 
@@ -10,10 +11,10 @@ export interface TorrentWorkspaceProps {
 
 export const SECTION_META: Array<{
 	id: WorkspaceSection;
-	label: string;
+	labelKey: TranslationKey;
 	icon: LucideIcon;
 }> = [
-	{ id: "torrents", label: "Torrents", icon: HardDrive },
-	{ id: "files", label: "Arquivos", icon: FileText },
-	{ id: "peers", label: "Peers", icon: Users },
+	{ id: "torrents", labelKey: "torrentUi.tabs.torrents", icon: HardDrive },
+	{ id: "files", labelKey: "torrentUi.tabs.files", icon: FileText },
+	{ id: "peers", labelKey: "torrentUi.tabs.peers", icon: Users },
 ];

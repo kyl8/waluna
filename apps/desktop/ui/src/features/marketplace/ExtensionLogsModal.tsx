@@ -8,6 +8,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { MonokaiJson, tryPrettyJson } from "@/components/ui/monokai-json";
+import { useI18n } from "@/lib/i18n";
 import {
 	clearExtensionLogs,
 	type ExtensionLogEntry,
@@ -30,9 +31,9 @@ const LEVEL_CLS: Record<string, string> = {
 	debug: "bg-zinc-800/80 text-zinc-400",
 };
 
-function formatTime(ts: string): string {
+function formatTime(ts: string, locale: string): string {
 	try {
-		return new Date(ts).toLocaleTimeString("pt-BR", {
+		return new Date(ts).toLocaleTimeString(locale, {
 			hour: "2-digit",
 			minute: "2-digit",
 			second: "2-digit",
@@ -50,6 +51,7 @@ export function ExtensionLogsModal({
 	onOpenChange,
 	onCleared,
 }: ExtensionLogsModalProps) {
+	const { t, locale } = useI18n();
 	const [entries, setEntries] = useState<ExtensionLogEntry[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [clearing, setClearing] = useState(false);
@@ -59,13 +61,13 @@ export function ExtensionLogsModal({
 		try {
 			const res = await getExtensionLogs(kind, id);
 			if (res.ok) setEntries(res.data ?? []);
-			else toast.error(res.error || "Falha ao ler logs");
+			else toast.error(res.error || t("marketplace.logs.loadError"));
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setLoading(false);
 		}
-	}, [id, kind]);
+	}, [id, kind, t]);
 
 	useEffect(() => {
 		if (open) void load();
@@ -78,10 +80,10 @@ export function ExtensionLogsModal({
 			if (res.ok) {
 				setEntries([]);
 				onCleared?.();
-				toast.success("Logs limpos");
+				toast.success(t("marketplace.logs.cleared"));
 			}
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setClearing(false);
 		}
@@ -97,7 +99,7 @@ export function ExtensionLogsModal({
 								{name}
 							</DialogTitle>
 							<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-400">
-								Logs
+								{t("marketplace.logs.badge")}
 							</span>
 						</div>
 						{entries.length > 0 && (
@@ -108,7 +110,7 @@ export function ExtensionLogsModal({
 								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-50"
 							>
 								<Trash2 className="size-3" />
-								Limpar
+								{t("common.clear")}
 							</button>
 						)}
 					</div>
@@ -118,11 +120,13 @@ export function ExtensionLogsModal({
 					{loading && (
 						<div className="flex items-center gap-2 p-2 text-zinc-500">
 							<Loader2 className="size-3.5 animate-spin" />
-							Carregando...
+							{t("common.loading")}
 						</div>
 					)}
 					{!loading && entries.length === 0 && (
-						<div className="p-2 text-zinc-500">Sem logs.</div>
+						<div className="p-2 text-zinc-500">
+							{t("marketplace.logs.empty")}
+						</div>
 					)}
 					<div className="space-y-1.5">
 						{entries.map((entry, idx) => {
@@ -140,7 +144,7 @@ export function ExtensionLogsModal({
 											{entry.level}
 										</span>
 										<span className="text-[10px] tabular-nums text-zinc-600">
-											{formatTime(entry.ts)}
+											{formatTime(entry.ts, locale)}
 										</span>
 									</div>
 									{pretty ? (

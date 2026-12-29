@@ -39,6 +39,13 @@ import { useLibraryAllEntries } from "@/hooks/useLibrary";
 import { useStartDownload } from "@/hooks/useTorrent";
 import { useTorrentPlayback } from "@/hooks/useTorrentPlayback";
 import { useTorrentProviderConfig } from "@/hooks/useTorrentProviderConfig";
+import {
+	getUiLocale,
+	type TranslationKey,
+	t as translate,
+	type UiLocale,
+	useI18n,
+} from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentResult } from "@/server/torrent-providers";
 import {
@@ -80,13 +87,17 @@ const LOADING_RELEASES = [
 	"eight",
 ];
 
-const releaseScopes: Array<{ id: EpisodeCalendarScope; label: string }> = [
-	{ id: "all", label: "Todos" },
-	{ id: "my-list", label: "Minha lista" },
-	{ id: "watching", label: "Assistindo" },
+const releaseScopes: Array<{
+	id: EpisodeCalendarScope;
+	labelKey: TranslationKey;
+}> = [
+	{ id: "all", labelKey: "calendar.scope.all" },
+	{ id: "my-list", labelKey: "calendar.scope.myList" },
+	{ id: "watching", labelKey: "calendar.scope.watching" },
 ];
 
 export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
+	const { t, locale } = useI18n();
 	const [filters, setFilters] = useState<ReleaseCalendarFilters>(() =>
 		emptyReleaseFilters(),
 	);
@@ -181,8 +192,8 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 		[groups, visibleGroupCount],
 	);
 	const days = useMemo(
-		() => groupReleaseGroupsByDay(visibleGroups),
-		[visibleGroups],
+		() => groupReleaseGroupsByDay(visibleGroups, Date.now(), locale),
+		[locale, visibleGroups],
 	);
 	const filterOptions = useMemo(
 		() => mergeFilterOptions(seenFilterOptionsRef.current, releases),
@@ -287,10 +298,10 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 			});
 			if (response.ok === false) {
 				throw new Error(
-					response.error || "Não foi possível iniciar o download.",
+					response.error || t("calendar.releases.downloadError"),
 				);
 			}
-			toast.success("Download iniciado.");
+			toast.success(t("calendar.releases.downloadStarted"));
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : String(error));
 		} finally {
@@ -300,7 +311,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 
 	const loadingContent = (
 		<div className="space-y-4" aria-busy="true">
-			<span className="sr-only">Carregando releases</span>
+			<span className="sr-only">{t("calendar.releases.loadingSr")}</span>
 			<CalendarDayHeader loading />
 			<div
 				className={cn(
@@ -327,15 +338,15 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	if (config.isError) {
 		return (
 			<CalendarMessage
-				title="Configuração indisponível"
-				copy="Não foi possível verificar a configuração do provider de torrents."
+				title={t("calendar.releases.configErrorTitle")}
+				copy={t("calendar.releases.configErrorCopy")}
 				action={
 					<button
 						type="button"
 						onClick={() => config.refetch()}
 						className="h-9 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 					>
-						Tentar novamente
+						{t("calendar.retry")}
 					</button>
 				}
 			/>
@@ -345,14 +356,14 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 		return (
 			<CalendarMessage
 				icon={Radio}
-				title="Ative o nekoBT"
-				copy="O calendário de releases usa os metadados avançados do nekoBT. Selecione o provider e configure uma API key para continuar."
+				title={t("calendar.releases.enableTitle")}
+				copy={t("calendar.releases.enableCopy")}
 				action={
 					<Link
 						to="/settings"
 						className="inline-flex h-9 items-center rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 					>
-						Abrir configurações
+						{t("calendar.releases.openSettings")}
 					</Link>
 				}
 			/>
@@ -362,12 +373,12 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 	return (
 		<section
 			ref={layout.containerRef}
-			aria-label="Calendário de releases"
+			aria-label={t("calendar.releases.sectionAria")}
 			className="space-y-7"
 		>
 			<div className="flex flex-wrap items-center gap-2">
 				<label className="group relative min-w-[14rem] flex-1 sm:max-w-xs">
-					<span className="sr-only">Buscar releases</span>
+					<span className="sr-only">{t("calendar.releases.searchSr")}</span>
 					<Search
 						className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-500 transition-colors group-focus-within:text-zinc-300"
 						aria-hidden="true"
@@ -376,7 +387,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 						type="search"
 						value={searchInput}
 						onChange={(event) => setSearchInput(event.target.value)}
-						placeholder="Buscar anime ou release"
+						placeholder={t("calendar.releases.searchPlaceholder")}
 						className="h-10 w-full rounded-xl border-0 bg-zinc-900/55 pl-9 pr-9 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:bg-zinc-900/85 focus:bg-zinc-900 focus:ring-1 focus:ring-zinc-700"
 					/>
 					{searchInput ? (
@@ -384,7 +395,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 							type="button"
 							onClick={() => setSearchInput("")}
 							className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-							aria-label="Limpar busca"
+							aria-label={t("calendar.releases.clearSearchAria")}
 						>
 							{searchInput.trim() !== searchQuery ? (
 								<Loader2 className="size-3.5 animate-spin" />
@@ -401,7 +412,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 					className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-900/55 px-3.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
 				>
 					<Filter className="size-3.5" aria-hidden="true" />
-					Filtros
+					{t("calendar.releases.filters")}
 					{activeFilterCount > 0 && (
 						<span className="inline-flex size-4 items-center justify-center rounded-full bg-zinc-300 text-[10px] font-semibold tabular-nums text-zinc-950">
 							{activeFilterCount}
@@ -415,7 +426,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 						onClick={() => setFilters(emptyReleaseFilters())}
 						className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
 					>
-						Limpar filtros
+						{t("common.clearFilters")}
 					</button>
 				)}
 
@@ -442,7 +453,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 											: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
 									)}
 								>
-									<span>{item.label}</span>
+									<span>{t(item.labelKey)}</span>
 									{count !== null && count > 0 && (
 										<span
 											className={cn(
@@ -468,7 +479,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 							className={cn("size-3.5", query.isFetching && "animate-spin")}
 							aria-hidden="true"
 						/>
-						Atualizar
+						{t("calendar.releases.refresh")}
 					</button>
 				</div>
 			</div>
@@ -481,22 +492,22 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 				loadingContent
 			) : query.isError ? (
 				<CalendarMessage
-					title="nekoBT indisponível"
-					copy="Não foi possível carregar releases agora. Sua chave pode ser testada nas configurações."
+					title={t("calendar.releases.errorTitle")}
+					copy={t("calendar.releases.errorCopy")}
 					action={
 						<button
 							type="button"
 							onClick={() => query.refetch()}
 							className="h-9 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
-							Tentar novamente
+							{t("calendar.retry")}
 						</button>
 					}
 				/>
 			) : days.length === 0 ? (
 				<CalendarMessage
-					title="Nenhum release"
-					copy="Nenhum release encontrado com os filtros atuais."
+					title={t("calendar.releases.emptyTitle")}
+					copy={t("calendar.releases.emptyCopy")}
 				/>
 			) : (
 				<div
@@ -536,7 +547,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 										onDownload={(release) => handleDownload(release, group)}
 										onDetails={(release) =>
 											setDetailsSelection(
-												createDetailsSelection(group, release),
+												createDetailsSelection(group, release, locale),
 											)
 										}
 										onWatch={(release) =>
@@ -587,7 +598,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 										}
 										className="inline-flex h-9 items-center gap-2 rounded-lg bg-zinc-900 px-4 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 									>
-										Carregar mais releases
+										{t("calendar.releases.loadMore")}
 									</button>
 								</div>
 							)}
@@ -617,7 +628,7 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 				onDetails={(release) => {
 					if (gridAlternatives) {
 						setDetailsSelection(
-							createDetailsSelection(gridAlternatives, release),
+							createDetailsSelection(gridAlternatives, release, locale),
 						);
 					}
 				}}
@@ -658,9 +669,9 @@ export function ReleaseCalendar({ viewMode }: { viewMode: ContentViewMode }) {
 			>
 				<DialogContent className="w-[min(94vw,54rem)] rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-[54rem]">
 					<DialogHeader className="sr-only">
-						<DialogTitle>Selecionar arquivo do release</DialogTitle>
+						<DialogTitle>{t("calendar.releases.filePickerTitle")}</DialogTitle>
 						<DialogDescription>
-							Escolha qual arquivo do torrent reproduzir ou baixar.
+							{t("calendar.releases.filePickerDesc")}
 						</DialogDescription>
 					</DialogHeader>
 					{playback.filePickerState && (
@@ -704,6 +715,7 @@ const ReleaseCard = memo(function ReleaseCard({
 	onWatch?: (release: TorrentResult) => void;
 	loading?: boolean;
 }) {
+	const { t, locale } = useI18n();
 	if (loading || !group) {
 		if (viewMode === "grid") {
 			return (
@@ -797,18 +809,25 @@ const ReleaseCard = memo(function ReleaseCard({
 					)}
 					<div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-zinc-950/80 via-zinc-950/25 to-transparent" />
 					<div className="absolute left-2 top-2 rounded-md bg-zinc-950/90 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
-						{formatReleaseEpisode(group)}
+						{formatReleaseEpisode(group, locale)}
 					</div>
 					<ReleaseInfoButton
-						label={`Ver detalhes de ${group.media?.title || primary.title}`}
+						label={t("calendar.releases.viewDetailsAria", {
+							title: group.media?.title || primary.title,
+						})}
 						onClick={() => onDetails(primary)}
 					/>
 					{alternativeCount > 0 && (
 						<button
 							type="button"
 							onClick={onToggle}
-							aria-label={`${alternativeCount} outro${alternativeCount === 1 ? " release" : "s releases"}`}
-							title="Ver releases alternativos"
+							aria-label={t(
+								alternativeCount === 1
+									? "calendar.releases.altAriaOne"
+									: "calendar.releases.altAriaMany",
+								{ count: alternativeCount },
+							)}
+							title={t("calendar.releases.altTitle")}
 							className="absolute right-9 top-2 z-10 inline-flex h-6 min-w-6 items-center justify-center px-1 text-[11px] font-semibold tabular-nums text-zinc-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
 						>
 							+{alternativeCount}
@@ -839,7 +858,9 @@ const ReleaseCard = memo(function ReleaseCard({
 					)}
 					<div className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-zinc-950/75 to-transparent" />
 					<ReleaseInfoButton
-						label={`Ver detalhes de ${group.media?.title || primary.title}`}
+						label={t("calendar.releases.viewDetailsAria", {
+							title: group.media?.title || primary.title,
+						})}
 						onClick={() => onDetails(primary)}
 					/>
 				</div>
@@ -870,6 +891,7 @@ function ReleaseCardContent({
 	onDetails: (release: TorrentResult) => void;
 	onWatch: (release: TorrentResult) => void;
 }) {
+	const { t, locale } = useI18n();
 	const { primary } = group;
 	const otherReleases = group.releases.slice(1);
 	return (
@@ -892,7 +914,7 @@ function ReleaseCardContent({
 					</h3>
 					{viewMode === "list" && (
 						<p className="mt-1 text-xs font-medium text-zinc-300">
-							{formatReleaseEpisode(group)}
+							{formatReleaseEpisode(group, locale)}
 						</p>
 					)}
 					<ReleaseCardMetadata release={primary} />
@@ -916,14 +938,14 @@ function ReleaseCardContent({
 					>
 						<ActionButton
 							icon={Play}
-							label="Assistir"
+							label={t("calendar.releases.watch")}
 							busy={startingTitle === primary.title}
 							onClick={() => onWatch(primary)}
 							primary
 						/>
 						<ActionButton
 							icon={Download}
-							label="Baixar"
+							label={t("calendar.releases.download")}
 							busy={
 								downloadingId ===
 								(primary.id ?? primary.infohash ?? primary.title)
@@ -939,8 +961,12 @@ function ReleaseCardContent({
 							className="mt-2.5 flex w-full items-center justify-between rounded-md py-1 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
 						>
 							<span>
-								+ {otherReleases.length} outro
-								{otherReleases.length === 1 ? " release" : "s releases"}
+								{t(
+									otherReleases.length === 1
+										? "calendar.releases.altExpandOne"
+										: "calendar.releases.altExpandMany",
+									{ count: otherReleases.length },
+								)}
 							</span>
 							{expanded ? (
 								<ChevronUp className="size-3.5" aria-hidden="true" />
@@ -967,27 +993,29 @@ function ReleaseCardContent({
 									<button
 										type="button"
 										onClick={() => onDetails(release)}
-										aria-label={`Ver detalhes de ${release.title}`}
-										title="Ver detalhes"
+										aria-label={t("calendar.releases.viewDetailsAria", {
+											title: release.title,
+										})}
+										title={t("calendar.releases.viewDetailsTitle")}
 										className="inline-flex size-5 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:text-zinc-100"
 									>
 										<Info className="size-3.5" aria-hidden="true" />
 									</button>
 								</div>
 								<p className="mt-0.5 truncate text-[11px] text-zinc-400">
-									{formatReleaseSummaryLine(release)}
+									{formatReleaseSummaryLine(release, locale)}
 								</p>
 							</div>
 							<div className="grid grid-cols-2 gap-1.5">
 								<ActionButton
 									icon={Play}
-									label="Assistir"
+									label={t("calendar.releases.watch")}
 									busy={startingTitle === release.title}
 									onClick={() => onWatch(release)}
 								/>
 								<ActionButton
 									icon={Download}
-									label="Baixar"
+									label={t("calendar.releases.download")}
 									busy={
 										downloadingId ===
 										(release.id ?? release.infohash ?? release.title)
@@ -1003,17 +1031,25 @@ function ReleaseCardContent({
 	);
 }
 
-function formatReleaseSummaryLine(release: TorrentResult): string {
+function formatReleaseSummaryLine(
+	release: TorrentResult,
+	locale: UiLocale = getUiLocale(),
+): string {
 	const parts = [
 		release.quality.videoType?.name,
 		release.quality.videoCodec?.name,
-		formatBytes(release.sizeBytes),
-		`${release.seeders} seeders`,
+		formatBytes(release.sizeBytes, locale),
+		translate(
+			"calendar.releases.seedersCount",
+			{ count: release.seeders },
+			locale,
+		),
 	].filter(Boolean);
 	return parts.join(" · ");
 }
 
 function ReleaseCardMetadata({ release }: { release: TorrentResult }) {
+	const { locale } = useI18n();
 	const techMeta = [
 		getReleaseGroupName(release),
 		release.quality.videoType?.name,
@@ -1029,7 +1065,7 @@ function ReleaseCardMetadata({ release }: { release: TorrentResult }) {
 				{techMeta.join(" · ")}
 			</p>
 			<div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-zinc-400">
-				<span>{formatBytes(release.sizeBytes)}</span>
+				<span>{formatBytes(release.sizeBytes, locale)}</span>
 				<span
 					className={cn(
 						"inline-flex items-center gap-1.5",
@@ -1056,6 +1092,7 @@ function ReleaseMetadata({
 	release: TorrentResult;
 	compact?: boolean;
 }) {
+	const { t, locale } = useI18n();
 	const languages = getReleaseLanguageCodes(release);
 	return (
 		<div className={cn("flex flex-wrap gap-1.5", compact ? "mt-2" : "mt-3")}>
@@ -1066,31 +1103,39 @@ function ReleaseMetadata({
 			{release.quality.videoCodec?.name && (
 				<MetadataPill>{release.quality.videoCodec.name}</MetadataPill>
 			)}
-			<MetadataPill>{formatBytes(release.sizeBytes)}</MetadataPill>
+			<MetadataPill>{formatBytes(release.sizeBytes, locale)}</MetadataPill>
 			{languages.length > 0 && (
 				<MetadataPill>{languages.join(" / ").toUpperCase()}</MetadataPill>
 			)}
 			{!compact && (
 				<>
 					<MetadataPill tone={release.seeders > 0 ? "emerald" : "neutral"}>
-						{release.seeders} seeders
+						{t("calendar.releases.seedersCount", { count: release.seeders })}
 					</MetadataPill>
 					{release.health !== null && (
 						<MetadataPill tone={healthTone(release.health)}>
-							Health {release.health}%
+							{t("calendar.releases.healthPercent", {
+								percent: release.health,
+							})}
 						</MetadataPill>
 					)}
 					{release.uploadedAt && (
 						<MetadataPill>
-							{formatLocalDateTime(release.uploadedAt)}
+							{formatLocalDateTime(release.uploadedAt, locale)}
 						</MetadataPill>
 					)}
-					{release.release.batch && <MetadataPill>Batch</MetadataPill>}
+					{release.release.batch && (
+						<MetadataPill>{t("calendar.releases.batch")}</MetadataPill>
+					)}
 					{release.quality.hardsub && (
-						<MetadataPill tone="amber">Hardsub</MetadataPill>
+						<MetadataPill tone="amber">
+							{t("calendar.releases.hardsub")}
+						</MetadataPill>
 					)}
 					{release.upgradedTo && (
-						<MetadataPill tone="amber">Possui atualização</MetadataPill>
+						<MetadataPill tone="amber">
+							{t("calendar.releases.hasUpgrade")}
+						</MetadataPill>
 					)}
 				</>
 			)}
@@ -1174,12 +1219,13 @@ function ReleaseInfoButton({
 	label: string;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"
 			onClick={onClick}
 			aria-label={label}
-			title="Ver detalhes"
+			title={t("calendar.releases.viewDetailsTitle")}
 			className="absolute right-2 top-2 z-10 inline-flex size-6 items-center justify-center text-zinc-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
 		>
 			<Info className="size-4" aria-hidden="true" />
@@ -1204,17 +1250,24 @@ function ReleaseAlternativesDialog({
 	onDetails: (release: TorrentResult) => void;
 	onWatch: (release: TorrentResult) => void;
 }) {
+	const { t, locale } = useI18n();
 	const alternatives = group?.releases.slice(1) ?? [];
+	const episodeLabel = group
+		? formatReleaseEpisode(group, locale)
+		: t("calendar.releases.releaseLabel");
 	return (
 		<Dialog open={Boolean(group)} onOpenChange={onOpenChange}>
 			<DialogContent className="gap-0 overflow-hidden rounded-2xl border-0 bg-zinc-950 p-0 text-zinc-100 shadow-2xl data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-2xl">
 				<DialogHeader className="px-6 pb-3 pt-5 pr-12 text-left">
 					<DialogTitle className="line-clamp-1 text-base font-semibold">
-						{group?.media?.title || group?.primary.title || "Outros releases"}
+						{group?.media?.title ||
+							group?.primary.title ||
+							t("calendar.releases.otherReleases")}
 					</DialogTitle>
 					<DialogDescription className="text-xs text-zinc-400">
-						{group ? formatReleaseEpisode(group) : "Release"} · escolha uma
-						alternativa
+						{t("calendar.releases.chooseAlternative", {
+							episode: episodeLabel,
+						})}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="episode-source-scrollbar max-h-[min(65vh,34rem)] divide-y divide-white/[0.05] overflow-y-auto px-5 pb-4 pt-1">
@@ -1224,7 +1277,9 @@ function ReleaseAlternativesDialog({
 							className="relative py-3.5 transition-colors"
 						>
 							<ReleaseInfoButton
-								label={`Ver detalhes de ${release.title}`}
+								label={t("calendar.releases.viewDetailsAria", {
+									title: release.title,
+								})}
 								onClick={() => onDetails(release)}
 							/>
 							<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center">
@@ -1240,14 +1295,14 @@ function ReleaseAlternativesDialog({
 								<div className="grid grid-cols-2 gap-1.5">
 									<ActionButton
 										icon={Play}
-										label="Assistir"
+										label={t("calendar.releases.watch")}
 										busy={startingTitle === release.title}
 										onClick={() => onWatch(release)}
 										primary
 									/>
 									<ActionButton
 										icon={Download}
-										label="Baixar"
+										label={t("calendar.releases.download")}
 										busy={
 											downloadingId ===
 											(release.id ?? release.infohash ?? release.title)
@@ -1275,11 +1330,12 @@ interface ReleaseDetailsSelection {
 function createDetailsSelection(
 	group: CalendarReleaseGroup,
 	release: TorrentResult,
+	locale: UiLocale = getUiLocale(),
 ): ReleaseDetailsSelection {
 	return {
 		release,
 		animeTitle: group.media?.title || release.autoTitle || release.title,
-		episodeLabel: formatReleaseEpisode(group),
+		episodeLabel: formatReleaseEpisode(group, locale),
 		episodeNumber: getSingleReleaseEpisode(group),
 		posterUrl: group.media?.bannerUrl ?? null,
 	};
@@ -1300,6 +1356,7 @@ function ReleaseDetailsDialog({
 	onWatch: (release: TorrentResult) => void;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const { t, locale } = useI18n();
 	const details = useTorrentReleaseDetails(selection?.release ?? null);
 	const release = details.data ?? selection?.release ?? null;
 	const hasRichContent = Boolean(
@@ -1339,17 +1396,21 @@ function ReleaseDetailsDialog({
 						)}
 						<div className="min-w-0">
 							<DialogTitle className="line-clamp-1 text-base font-semibold tracking-tight text-zinc-100">
-								{selection?.animeTitle || "Detalhes do release"}
+								{selection?.animeTitle ||
+									t("calendar.releases.detailsFallbackTitle")}
 							</DialogTitle>
 							<DialogDescription className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400">
-								<span>{selection?.episodeLabel || "Release"}</span>
+								<span>
+									{selection?.episodeLabel ||
+										t("calendar.releases.releaseLabel")}
+								</span>
 								<span className="text-zinc-600">·</span>
 								<span>nekoBT</span>
 								{release?.uploadedAt && (
 									<>
 										<span className="text-zinc-600">·</span>
 										<span className="tabular-nums">
-											{formatLocalDateTime(release.uploadedAt)}
+											{formatLocalDateTime(release.uploadedAt, locale)}
 										</span>
 									</>
 								)}
@@ -1374,18 +1435,18 @@ function ReleaseDetailsDialog({
 										className="size-3.5 animate-spin"
 										aria-hidden="true"
 									/>
-									Carregando metadados completos
+									{t("calendar.releases.loadingFullMeta")}
 								</div>
 							)}
 							{details.isError && (
 								<div className="rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-									Detalhes completos indisponíveis. Exibindo dados da busca.
+									{t("calendar.releases.detailsErrorBanner")}
 								</div>
 							)}
 
 							<section className="space-y-1.5">
 								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-									Release
+									{t("calendar.releases.releaseLabel")}
 								</p>
 								<p className="break-words rounded-xl bg-zinc-900/50 px-3.5 py-2.5 text-xs leading-5 text-zinc-200">
 									{release.title}
@@ -1395,14 +1456,14 @@ function ReleaseDetailsDialog({
 							<div className="grid grid-cols-2 gap-2">
 								<ActionButton
 									icon={Play}
-									label="Assistir"
+									label={t("calendar.releases.watch")}
 									busy={startingTitle === release.title}
 									onClick={() => onWatch(release)}
 									primary
 								/>
 								<ActionButton
 									icon={Download}
-									label="Baixar"
+									label={t("calendar.releases.download")}
 									busy={
 										downloadingId ===
 										(release.id ?? release.infohash ?? release.title)
@@ -1418,36 +1479,45 @@ function ReleaseDetailsDialog({
 								)}
 							>
 								<DetailFact
-									label="Grupo"
+									label={t("calendar.releases.fact.group")}
 									value={getReleaseGroupName(release)}
 								/>
 								<DetailFact
-									label="Qualidade"
-									value={release.quality.videoType?.name || "Não informada"}
+									label={t("calendar.releases.fact.quality")}
+									value={
+										release.quality.videoType?.name ||
+										t("calendar.releases.notInformedFem")
+									}
 								/>
 								<DetailFact
-									label="Codec"
-									value={release.quality.videoCodec?.name || "Não informado"}
+									label={t("calendar.releases.fact.codec")}
+									value={
+										release.quality.videoCodec?.name ||
+										t("calendar.releases.notInformed")
+									}
 								/>
 								<DetailFact
-									label="Tamanho"
-									value={formatBytes(release.sizeBytes)}
+									label={t("calendar.releases.fact.size")}
+									value={formatBytes(release.sizeBytes, locale)}
 								/>
 								<DetailFact
-									label="Seeders"
+									label={t("calendar.releases.fact.seeders")}
 									value={String(release.seeders)}
 									accent={release.seeders > 0}
 								/>
-								<DetailFact label="Leechers" value={String(release.leechers)} />
 								<DetailFact
-									label="Completos"
+									label={t("calendar.releases.fact.leechers")}
+									value={String(release.leechers)}
+								/>
+								<DetailFact
+									label={t("calendar.releases.fact.completed")}
 									value={String(release.completed)}
 								/>
 								<DetailFact
-									label="Health"
+									label={t("calendar.releases.fact.health")}
 									value={
 										release.health === null
-											? "Não informado"
+											? t("calendar.releases.notInformed")
 											: `${release.health}%`
 									}
 								/>
@@ -1461,20 +1531,26 @@ function ReleaseDetailsDialog({
 								Boolean(release.animetosho) ||
 								release.origin.importedFromNyaa !== null) && (
 								<div className="flex flex-wrap gap-1.5">
-									{release.release.batch && <MetadataPill>Batch</MetadataPill>}
+									{release.release.batch && (
+										<MetadataPill>{t("calendar.releases.batch")}</MetadataPill>
+									)}
 									{release.quality.hardsub && (
-										<MetadataPill tone="amber">Hardsub</MetadataPill>
+										<MetadataPill tone="amber">
+											{t("calendar.releases.hardsub")}
+										</MetadataPill>
 									)}
 									{release.upgradedTo && (
 										<MetadataPill tone="amber">
-											Possui versão atualizada
+											{t("calendar.releases.hasUpdatedVersion")}
 										</MetadataPill>
 									)}
 									{Boolean(release.animetosho) && (
 										<MetadataPill>AnimeTosho</MetadataPill>
 									)}
 									{release.origin.importedFromNyaa !== null && (
-										<MetadataPill>Importado do Nyaa</MetadataPill>
+										<MetadataPill>
+											{t("calendar.releases.importedFromNyaa")}
+										</MetadataPill>
 									)}
 								</div>
 							)}
@@ -1483,7 +1559,9 @@ function ReleaseDetailsDialog({
 						{hasRichContent && (
 							<div className="episode-source-scrollbar min-w-0 space-y-5 overflow-y-auto px-6 pb-6 pt-1 sm:px-7 lg:border-l lg:border-white/[0.06] lg:pl-6">
 								{release.description && (
-									<ReleaseDetailSection title="Descrição">
+									<ReleaseDetailSection
+										title={t("calendar.releases.section.description")}
+									>
 										<Suspense
 											fallback={<Skeleton height={112} borderRadius={12} />}
 										>
@@ -1493,13 +1571,15 @@ function ReleaseDetailsDialog({
 								)}
 
 								{release.screenshots.length > 0 && (
-									<ReleaseDetailSection title="Screenshots">
+									<ReleaseDetailSection
+										title={t("calendar.releases.section.screenshots")}
+									>
 										<div className="grid gap-2 sm:grid-cols-2">
 											{release.screenshots.slice(0, 4).map((screenshot) => (
 												<OptimizedImage
 													key={screenshot}
 													src={screenshot}
-													alt="Screenshot do release"
+													alt={t("calendar.releases.screenshotAlt")}
 													variant="original"
 													className="aspect-video overflow-hidden rounded-xl bg-zinc-900"
 													imgClassName="size-full object-cover"
@@ -1511,7 +1591,9 @@ function ReleaseDetailsDialog({
 
 								{release.files && release.files.length > 0 && (
 									<ReleaseDetailSection
-										title={`Arquivos · ${release.files.length}`}
+										title={t("calendar.releases.section.files", {
+											count: release.files.length,
+										})}
 									>
 										<div className="divide-y divide-white/[0.05] overflow-hidden rounded-xl bg-zinc-900/40">
 											{release.files.slice(0, 10).map((file) => (
@@ -1526,13 +1608,15 @@ function ReleaseDetailsDialog({
 														{file.name}
 													</span>
 													<span className="shrink-0 tabular-nums text-zinc-400">
-														{formatBytes(file.length)}
+														{formatBytes(file.length, locale)}
 													</span>
 												</div>
 											))}
 											{release.files.length > 10 && (
 												<p className="px-3.5 py-2.5 text-xs text-zinc-400">
-													+ {release.files.length - 10} arquivos
+													{t("calendar.releases.moreFiles", {
+														count: release.files.length - 10,
+													})}
 												</p>
 											)}
 										</div>
@@ -1540,7 +1624,9 @@ function ReleaseDetailsDialog({
 								)}
 
 								{release.mediainfo && (
-									<ReleaseDetailSection title="MediaInfo">
+									<ReleaseDetailSection
+										title={t("calendar.releases.section.mediainfo")}
+									>
 										<pre className="episode-source-scrollbar overflow-x-auto whitespace-pre-wrap rounded-xl bg-zinc-900/45 p-4 font-mono text-[11px] leading-5 text-zinc-300">
 											{release.mediainfo}
 										</pre>
@@ -1556,11 +1642,15 @@ function ReleaseDetailsDialog({
 }
 
 function ReleaseDetailLanguages({ release }: { release: TorrentResult }) {
+	const { t } = useI18n();
 	const entries = [
-		["Áudio", release.quality.audioLanguages],
-		["Legendas", release.quality.subtitleLanguages],
-		["Fansub", release.quality.fansubLanguages],
-		["Forced", release.quality.forcedSubtitleLanguages],
+		[t("calendar.releases.lang.audio"), release.quality.audioLanguages],
+		[t("calendar.releases.lang.subtitles"), release.quality.subtitleLanguages],
+		[t("calendar.releases.lang.fansub"), release.quality.fansubLanguages],
+		[
+			t("calendar.releases.lang.forced"),
+			release.quality.forcedSubtitleLanguages,
+		],
 	].filter((entry): entry is [string, string[]] => entry[1].length > 0);
 	if (entries.length === 0) return null;
 

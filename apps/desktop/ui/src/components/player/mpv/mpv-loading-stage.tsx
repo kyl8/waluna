@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { LunaTopControls } from "../luna/luna-top-controls";
 import type { ResumePrompt } from "../player-contract";
@@ -55,6 +56,7 @@ export function MpvLoadingIndicator({
 	className?: string;
 	imageSrc?: string;
 }) {
+	const { t } = useI18n();
 	const [failedSrc, setFailedSrc] = useState<string>();
 	const [mascotFailed, setMascotFailed] = useState(false);
 	const custom = imageSrc && imageSrc !== failedSrc ? imageSrc : undefined;
@@ -100,7 +102,7 @@ export function MpvLoadingIndicator({
 					/>
 				)}
 			</div>
-			<span>Carregando vídeo…</span>
+			<span>{t("player.loading.video")}</span>
 		</output>
 	);
 }
@@ -140,13 +142,14 @@ function MpvResumeScreen({
 	episodeTitle?: string;
 	preview?: string;
 }) {
+	const { t } = useI18n();
 	const titleId = useId();
 	const descriptionId = useId();
 	const continueButton = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		continueButton.current?.focus();
 	}, []);
-	const displayTitle = title?.trim() || "Continuar assistindo";
+	const displayTitle = title?.trim() || t("player.resume.fallbackTitle");
 
 	return (
 		<div className="relative z-10 mx-auto flex min-h-full w-full max-w-[1440px] items-center px-5 pb-12 pt-24 sm:px-10 lg:px-16">
@@ -197,7 +200,7 @@ function MpvResumeScreen({
 							aria-hidden="true"
 							className="size-4 shrink-0 text-zinc-500"
 						/>
-						<span>Você parou em</span>
+						<span>{t("player.resume.stoppedAt")}</span>
 						<span className="font-semibold tabular-nums text-zinc-100">
 							{resumePrompt.timeLabel}
 						</span>
@@ -210,7 +213,7 @@ function MpvResumeScreen({
 							className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 						>
 							<Play aria-hidden="true" className="size-4 fill-current" />
-							Continuar de onde parei
+							{t("player.resume.continueWhereLeft")}
 						</Button>
 						<Button
 							type="button"
@@ -219,7 +222,7 @@ function MpvResumeScreen({
 							className="h-12 transform-gpu rounded-lg bg-zinc-900 px-5 text-[15px] font-medium text-zinc-200 transition-[background-color,color,transform] duration-150 hover:bg-zinc-800 hover:text-zinc-100 active:scale-[0.98] focus-visible:ring-zinc-400"
 						>
 							<RotateCcw aria-hidden="true" className="size-4" />
-							Do começo
+							{t("player.resume.fromStart")}
 						</Button>
 					</div>
 				</section>
@@ -262,17 +265,24 @@ export function PlayerEndedScreen({
 	onReplay: () => void;
 	onBack?: () => void;
 }) {
+	const { t } = useI18n();
 	const titleId = useId();
 	const primaryButton = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		primaryButton.current?.focus();
 	}, []);
-	const displayTitle = title?.trim() || "Episódio concluído";
+	const displayTitle = title?.trim() || t("player.ended.completed");
 	const previewSrc = nextEpisode?.image || poster;
+	const nextEpisodeLabel = nextEpisode
+		? t("player.episodes.episodeNumber", { number: nextEpisode.number })
+		: "";
 	const subtitle = nextEpisode
-		? nextEpisode.title && nextEpisode.title !== `Episódio ${nextEpisode.number}`
-			? `Episódio ${nextEpisode.number} · ${nextEpisode.title}`
-			: `Episódio ${nextEpisode.number}`
+		? nextEpisode.title &&
+			nextEpisode.title !== `Episódio ${nextEpisode.number}` &&
+			nextEpisode.title !== `Episode ${nextEpisode.number}` &&
+			nextEpisode.title !== nextEpisodeLabel
+			? `${nextEpisodeLabel} · ${nextEpisode.title}`
+			: nextEpisodeLabel
 		: episodeTitle;
 
 	return (
@@ -328,14 +338,20 @@ export function PlayerEndedScreen({
 								<span>{subtitle}</span>
 								{nextEpisode && skippedFillers > 0 && (
 									<span className="text-xs font-normal text-zinc-500">
-										+{skippedFillers} filler{skippedFillers > 1 ? "s" : ""}
+										{skippedFillers === 1
+											? t("player.upNext.skippedFiller", {
+													count: skippedFillers,
+												})
+											: t("player.upNext.skippedFillers", {
+													count: skippedFillers,
+												})}
 									</span>
 								)}
 							</p>
 						)}
 						{!nextEpisode && (
 							<p className="waluna-resume-episode mt-1.5 text-sm text-zinc-500">
-								Episódio concluído
+								{t("player.ended.completed")}
 							</p>
 						)}
 						<div className="waluna-resume-actions mt-7 flex items-center gap-3">
@@ -347,7 +363,7 @@ export function PlayerEndedScreen({
 									className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 								>
 									<Play aria-hidden="true" className="size-4 fill-current" />
-									Próximo episódio
+									{t("player.controls.nextEpisode")}
 								</Button>
 							) : (
 								<Button
@@ -357,14 +373,14 @@ export function PlayerEndedScreen({
 									className="h-12 transform-gpu rounded-lg bg-zinc-300 px-5 text-[15px] font-semibold text-zinc-950 shadow-lg transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98] focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
 								>
 									<RotateCcw aria-hidden="true" className="size-4" />
-									Assistir novamente
+									{t("player.ended.replay")}
 								</Button>
 							)}
 							{onBack && (
 								<button
 									type="button"
-									aria-label="Voltar"
-									title="Voltar"
+									aria-label={t("player.controls.back")}
+									title={t("player.controls.back")}
 									onClick={onBack}
 									className="inline-flex size-12 shrink-0 transform-gpu items-center justify-center rounded-lg bg-zinc-900 text-zinc-200 transition-[background-color,color,transform] duration-150 hover:bg-zinc-800 hover:text-white active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400"
 								>
@@ -413,13 +429,14 @@ export function MpvLoadingStage({
 	backdrop?: string;
 	elevated?: boolean;
 }) {
+	const { t } = useI18n();
 	const backdropSrc = backdrop || poster;
 	const previewSrc = poster || backdrop;
 
 	return createPortal(
 		<section
 			data-desktop-mpv-loading
-			aria-label="Player de vídeo"
+			aria-label={t("player.aria.videoPlayer")}
 			className={cn(
 				"fixed inset-0 overflow-auto bg-zinc-950 text-zinc-100",
 				elevated ? "z-[205]" : "z-[200]",

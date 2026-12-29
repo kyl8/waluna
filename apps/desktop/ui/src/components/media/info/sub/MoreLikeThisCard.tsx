@@ -5,6 +5,7 @@ import { normalizeScore } from "@/components/anime-card/utils/anime-card-utils";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MoreLikeThisItem } from "@/hooks/useMoreLikeThis";
+import { useI18n } from "@/lib/i18n";
 
 const POSTER_SIZES =
 	"(max-width: 640px) 44vw, (max-width: 1024px) 24vw, (max-width: 1440px) 16vw, 200px";
@@ -19,6 +20,7 @@ export const MoreLikeThisCard = memo(function MoreLikeThisCard({
 	fluid?: boolean;
 	index?: number;
 }) {
+	const { t, translateAnimeFormat } = useI18n();
 	const loading = !item;
 	const widthClass = fluid ? "w-full" : "w-36 flex-none snap-start sm:w-40";
 
@@ -46,7 +48,10 @@ export const MoreLikeThisCard = memo(function MoreLikeThisCard({
 		item.artwork?.banner ||
 		item.banner;
 	const year = `${item.year ?? ""}`.match(/\d{4}/)?.[0] ?? "";
-	const format = item.formatLabel || item.type || "";
+	const rawFormat = item.format || item.type;
+	const format = rawFormat
+		? translateAnimeFormat(rawFormat)
+		: item.formatLabel || "";
 	const rating = normalizeScore(item.score);
 	const staggerDelay = index < 18 ? `${index * 18}ms` : undefined;
 
@@ -59,7 +64,7 @@ export const MoreLikeThisCard = memo(function MoreLikeThisCard({
 				to="/info/$id"
 				params={{ id: String(item.id) }}
 				preload={false}
-				aria-label={`Abrir ${title}`}
+				aria-label={t("infoPage.openTitle", { title })}
 				className="relative block aspect-[2/3] w-full transform-gpu overflow-hidden rounded-xl bg-[#111114] shadow-[0_12px_28px_rgba(0,0,0,0.45)] outline-none transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-zinc-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090b]"
 			>
 				{poster ? (

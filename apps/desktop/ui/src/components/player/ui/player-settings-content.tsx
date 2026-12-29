@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { PlaybackSettings } from "@/hooks/usePlaybackSettings";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { CAPTION_SIZES, type CaptionAppearance } from "../constants/captions";
 import type { SettingsPage } from "../luna/luna-player.types";
@@ -123,6 +124,7 @@ function SubtitleOptionButton({
 	selected: boolean;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	const language =
 		item.language &&
 		item.language !== "und" &&
@@ -135,7 +137,11 @@ function SubtitleOptionButton({
 			type="button"
 			onClick={onClick}
 			aria-pressed={selected}
-			aria-label={[item.label, language, item.isDefault && "Padrão"]
+			aria-label={[
+				item.label,
+				language,
+				item.isDefault && t("player.settings.defaultBadge"),
+			]
 				.filter(Boolean)
 				.join(", ")}
 			className={cn(
@@ -151,7 +157,7 @@ function SubtitleOptionButton({
 					</span>
 					{item.isDefault && (
 						<span className="mt-0.5 shrink-0 rounded bg-cyan-400/15 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-cyan-300">
-							Padrão
+							{t("player.settings.defaultBadge")}
 						</span>
 					)}
 				</span>
@@ -193,15 +199,18 @@ export function SubtitleListContent({
 	subtitleDelayEnabled?: boolean;
 	onSubtitleDelayChange?: (nextSeconds: number) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div>
 			{subtitleDelayEnabled && onSubtitleDelayChange && (
 				<div className="flex items-center justify-between gap-2 px-3 py-2">
-					<span className="text-[11px] font-medium text-zinc-400">Atraso</span>
+					<span className="text-[11px] font-medium text-zinc-400">
+						{t("player.settings.delay")}
+					</span>
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
-							aria-label="Diminuir atraso da legenda"
+							aria-label={t("player.settings.delayDecreaseAria")}
 							onClick={() =>
 								onSubtitleDelayChange(
 									Math.round((subtitleDelay - 0.1) * 10) / 10,
@@ -213,8 +222,8 @@ export function SubtitleListContent({
 						</button>
 						<button
 							type="button"
-							aria-label="Zerar atraso da legenda"
-							title="Resetar (0.0s)"
+							aria-label={t("player.settings.delayResetAria")}
+							title={t("player.settings.delayResetTitle")}
 							onClick={() => onSubtitleDelayChange(0)}
 							className="inline-flex h-6 min-w-12 items-center justify-center gap-1 rounded-md bg-white/[0.04] px-1.5 text-[11px] font-medium tabular-nums text-zinc-100 transition-colors hover:bg-white/[0.1]"
 						>
@@ -225,7 +234,7 @@ export function SubtitleListContent({
 						</button>
 						<button
 							type="button"
-							aria-label="Aumentar atraso da legenda"
+							aria-label={t("player.settings.delayIncreaseAria")}
 							onClick={() =>
 								onSubtitleDelayChange(
 									Math.round((subtitleDelay + 0.1) * 10) / 10,
@@ -243,7 +252,7 @@ export function SubtitleListContent({
 					selected={selectedSubtitle === "off"}
 					onClick={() => onSelect("off")}
 				>
-					<span className="font-medium">Desligado</span>
+					<span className="font-medium">{t("player.settings.off")}</span>
 				</OptionButton>
 				{subtitles.map((item) => (
 					<SubtitleOptionButton
@@ -321,13 +330,14 @@ export function PlayerSettingsContent({
 	playbackSettings,
 	onPatchPlayback,
 }: PlayerSettingsContentProps) {
+	const { t } = useI18n();
 	const content = (() => {
 		switch (settingsPage) {
 		case "speed":
 			return (
 				<>
 					<PageHeader
-						title="Velocidade"
+						title={t("player.settings.speed")}
 						onBack={() => setSettingsPage("main")}
 					/>
 					<Divider />
@@ -339,7 +349,7 @@ export function PlayerSettingsContent({
 								onClick={() => handleSpeed(item)}
 							>
 								<span className="font-medium">
-									{item === 1 ? "Normal" : `${item}x`}
+									{item === 1 ? t("player.settings.speedNormal") : `${item}x`}
 								</span>
 							</OptionButton>
 						))}
@@ -351,7 +361,7 @@ export function PlayerSettingsContent({
 			return (
 				<>
 					<PageHeader
-						title="Qualidade"
+						title={t("player.settings.quality")}
 						onBack={() => setSettingsPage("main")}
 					/>
 					<Divider />
@@ -360,7 +370,7 @@ export function PlayerSettingsContent({
 							selected={selectedQuality === "auto"}
 							onClick={() => handleQuality("auto")}
 						>
-							<span className="font-medium">Auto</span>
+							<span className="font-medium">{t("player.settings.auto")}</span>
 						</OptionButton>
 						{qualities.map((item) => (
 							<OptionButton
@@ -378,7 +388,10 @@ export function PlayerSettingsContent({
 		case "subtitles":
 			return (
 				<>
-					<PageHeader title="Legendas" onBack={() => setSettingsPage("main")} />
+					<PageHeader
+						title={t("player.settings.subtitles")}
+						onBack={() => setSettingsPage("main")}
+					/>
 					<Divider />
 					<SubtitleListContent
 						selectedSubtitle={selectedSubtitle}
@@ -394,7 +407,10 @@ export function PlayerSettingsContent({
 		case "audio":
 			return (
 				<>
-					<PageHeader title="Áudio" onBack={() => setSettingsPage("main")} />
+					<PageHeader
+						title={t("player.settings.audio")}
+						onBack={() => setSettingsPage("main")}
+					/>
 					<Divider />
 					<div className="space-y-1 px-1.5 py-1">
 						{audioTracks.map((item) => (
@@ -428,7 +444,7 @@ export function PlayerSettingsContent({
 			return (
 				<>
 					<PageHeader
-						title="Tamanho da legenda"
+						title={t("player.settings.captionSize")}
 						onBack={() => setSettingsPage("main")}
 					/>
 					<Divider />
@@ -443,7 +459,7 @@ export function PlayerSettingsContent({
 										"font-semibold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]",
 									)}
 								>
-									Prévia de legenda
+									{t("player.settings.captionPreview")}
 								</span>
 							</div>
 						</div>
@@ -451,7 +467,7 @@ export function PlayerSettingsContent({
 
 					<div className="px-3 pb-3 pt-1">
 						<section>
-							<SectionLabel>Tamanho</SectionLabel>
+							<SectionLabel>{t("player.settings.sizeLabel")}</SectionLabel>
 							<div className="grid grid-cols-2 gap-1.5">
 								{CAPTION_SIZES.map((item) => (
 									<button
@@ -470,13 +486,12 @@ export function PlayerSettingsContent({
 												: inactiveOptionClass,
 										)}
 									>
-										{item.label}
+										{t(item.labelKey)}
 									</button>
 								))}
 							</div>
 							<p className="mt-2 text-[10px] leading-relaxed text-zinc-500">
-								Apenas o tamanho muda. Cor, fonte e estilo originais da legenda
-								são preservados.
+								{t("player.settings.captionSizeHint")}
 							</p>
 						</section>
 					</div>
@@ -489,13 +504,13 @@ export function PlayerSettingsContent({
 			return (
 				<>
 					<PageHeader
-						title="Reprodução"
+						title={t("player.settings.playback")}
 						onBack={() => setSettingsPage("main")}
 					/>
 					<Divider />
 					<div className="space-y-0.5 px-1.5 py-1.5">
 						<PlayerToggleRow
-							label="Volume exponencial"
+							label={t("player.playback.exponentialVolume")}
 							checked={playbackSettings.exponentialVolume}
 							onToggle={() =>
 								onPatchPlayback({
@@ -504,7 +519,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Autoplay próximo"
+							label={t("player.playback.autoplayNext")}
 							checked={playbackSettings.autoplayNext}
 							onToggle={() =>
 								onPatchPlayback({
@@ -513,7 +528,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Pular fillers"
+							label={t("player.playback.skipFillers")}
 							checked={playbackSettings.skipFillers}
 							onToggle={() =>
 								onPatchPlayback({
@@ -522,7 +537,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Miniplayer (I)"
+							label={t("player.controls.miniplayerShortcut")}
 							checked={playbackSettings.miniplayerEnabled}
 							onToggle={() =>
 								onPatchPlayback({
@@ -532,7 +547,7 @@ export function PlayerSettingsContent({
 						/>
 						{playbackSettings.miniplayerEnabled && (
 							<PlayerToggleRow
-								label="Voltar p/ miniplayer"
+								label={t("player.playback.backToMiniplayer")}
 								checked={playbackSettings.backToMiniplayer}
 								onToggle={() =>
 									onPatchPlayback({
@@ -542,7 +557,7 @@ export function PlayerSettingsContent({
 							/>
 						)}
 						<PlayerToggleRow
-							label="PiP ao dar Alt+Tab"
+							label={t("player.playback.pipOnBlur")}
 							checked={playbackSettings.onWindowBlurAction === "pip"}
 							onToggle={() =>
 								onPatchPlayback({
@@ -554,7 +569,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Atalho +85s (S)"
+							label={t("player.playback.quickSkip85s")}
 							checked={playbackSettings.quickSkip85sEnabled}
 							onToggle={() =>
 								onPatchPlayback({
@@ -563,7 +578,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Scroll p/ volume"
+							label={t("player.playback.wheelVolume")}
 							checked={playbackSettings.wheelVolumeEnabled}
 							onToggle={() =>
 								onPatchPlayback({
@@ -572,7 +587,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Duplo clique tela cheia"
+							label={t("player.playback.doubleClickFullscreen")}
 							checked={playbackSettings.doubleClickFullscreenEnabled}
 							onToggle={() =>
 								onPatchPlayback({
@@ -582,7 +597,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Lembrar idiomas"
+							label={t("player.playback.rememberTrackLanguages")}
 							checked={playbackSettings.rememberTrackLanguages}
 							onToggle={() =>
 								onPatchPlayback({
@@ -592,7 +607,7 @@ export function PlayerSettingsContent({
 							}
 						/>
 						<PlayerToggleRow
-							label="Atraso de legenda"
+							label={t("player.playback.subtitleDelay")}
 							checked={playbackSettings.subtitleDelayEnabled}
 							onToggle={() =>
 								onPatchPlayback({
@@ -610,20 +625,20 @@ export function PlayerSettingsContent({
 				<div className="space-y-1 p-1.5">
 					<SettingsItem
 						icon={Subtitles}
-						label="Legendas"
+						label={t("player.settings.subtitles")}
 						value={currentSubLabel}
 						onClick={() => setSettingsPage("subtitles")}
 					/>
 					<SettingsItem
 						icon={Gauge}
-						label="Velocidade"
+						label={t("player.settings.speed")}
 						value={speed === 1 ? "1x" : `${speed}x`}
 						onClick={() => setSettingsPage("speed")}
 					/>
 					{qualities.length > 0 && (
 						<SettingsItem
 							icon={Layers}
-							label="Qualidade"
+							label={t("player.settings.quality")}
 							value={currentQualityLabel}
 							onClick={() => setSettingsPage("quality")}
 						/>
@@ -631,21 +646,21 @@ export function PlayerSettingsContent({
 					{audioTracks.length > 0 && (
 						<SettingsItem
 							icon={AudioLines}
-							label="Áudio"
+							label={t("player.settings.audio")}
 							value={currentAudioLabel}
 							onClick={() => setSettingsPage("audio")}
 						/>
 					)}
 					<SettingsItem
 						icon={Type}
-						label="Tamanho da legenda"
+						label={t("player.settings.captionSize")}
 						value=""
 						onClick={() => setSettingsPage("captions-appearance")}
 					/>
 					{playbackSettings && onPatchPlayback && (
 						<SettingsItem
 							icon={SlidersHorizontal}
-							label="Reprodução"
+							label={t("player.settings.playback")}
 							value=""
 							onClick={() => setSettingsPage("playback")}
 						/>

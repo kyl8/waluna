@@ -1,14 +1,11 @@
 import { applyPalette, GIFEncoder, quantize } from "gifenc";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
-import { translateGenre } from "@/lib/i18n";
+import { getUiLocale, t, translateGenre, type UiLocale } from "@/lib/i18n";
 import type { ProfileStats, UserProfile } from "@/server/profiles";
 import { getClientApiUrl } from "@/server/utils";
 import {
-	getFontFamilyString,
 	getFrameColors,
-	getNameStylePresentation,
-	getOwnerBadgePresentation,
-	getTitleStylePresentation,
+	getLocalizedBadgeName,
 	normalizeBadgeRarity,
 	RARITY_META,
 	resolveProfileAppearance,
@@ -65,17 +62,25 @@ const GENRE_LABEL_Y = 478;
 const GENRE_PILL_Y = 490;
 const FOOTER_DIVIDER_Y = 572;
 
-const PERIOD_LABELS: Record<string, string> = {
-	dawn: "Madrugada",
-	morning: "Manhã",
-	afternoon: "Tarde",
-	night: "Noite",
-};
+function getWrappedPeriodLabel(period: string, locale: UiLocale): string {
+	switch (period) {
+		case "dawn":
+			return t("profileOverview.period.dawn", undefined, locale);
+		case "morning":
+			return t("profileOverview.period.morning", undefined, locale);
+		case "afternoon":
+			return t("profileOverview.period.afternoon", undefined, locale);
+		default:
+			return t("profileOverview.period.night", undefined, locale);
+	}
+}
 
 type Rgb = [number, number, number];
 
 export interface WrappedCardAssets {
 	avatar: HTMLImageElement | null;
+	decoration: HTMLImageElement | null;
+	nameplate: HTMLImageElement | null;
 	banner: HTMLImageElement | null;
 	brandLogo: HTMLImageElement | null;
 	covers: Array<HTMLImageElement | null>;
@@ -143,6 +148,7 @@ export function revokeObjectUrls(objectUrls: string[]) {
 export async function loadWrappedCardAssets(
 	profile: UserProfile,
 	favorites: WrappedFavoriteItem[],
+	includeCosmetics = true,
 ) {
 	const objectUrls: string[] = [];
 	const favoriteItems = favorites.slice(0, 5);
@@ -150,22 +156,34 @@ export async function loadWrappedCardAssets(
 		profile.avatar && !profile.avatar.startsWith("waluna://avatar/")
 			? profile.avatar
 			: undefined;
+	const decorationSource = includeCosmetics
+		? profile.avatarDecoration?.staticUrl || profile.avatarDecoration?.url
+		: undefined;
+	const nameplateSource = includeCosmetics
+		? profile.nameplate?.staticUrl ||
+			(!profile.nameplate?.isVideo ? profile.nameplate?.url : undefined)
+		: undefined;
 
-	const [avatar, banner, brandLogo, ...rest] = await Promise.all([
-		loadCanvasImage(resolveCardImageSource(avatarSource), objectUrls),
-		loadCanvasImage(resolveCardImageSource(profile.banner), objectUrls),
-		loadCanvasImage("/brand/logo.svg", objectUrls),
-		...favoriteItems.map((item) =>
-			loadCanvasImage(resolveCardImageSource(item.coverUrl), objectUrls),
-		),
-		...favoriteItems.map((item) =>
-			loadCanvasImage(resolveCardImageSource(item.logo), objectUrls),
-		),
-	]);
+	const [avatar, decoration, nameplate, banner, brandLogo, ...rest] =
+		await Promise.all([
+			loadCanvasImage(resolveCardImageSource(avatarSource), objectUrls),
+			loadCanvasImage(resolveCardImageSource(decorationSource), objectUrls),
+			loadCanvasImage(resolveCardImageSource(nameplateSource), objectUrls),
+			loadCanvasImage(resolveCardImageSource(profile.banner), objectUrls),
+			loadCanvasImage("/brand/logo.svg", objectUrls),
+			...favoriteItems.map((item) =>
+				loadCanvasImage(resolveCardImageSource(item.coverUrl), objectUrls),
+			),
+			...favoriteItems.map((item) =>
+				loadCanvasImage(resolveCardImageSource(item.logo), objectUrls),
+			),
+		]);
 
 	const count = favoriteItems.length;
 	const assets: WrappedCardAssets = {
 		avatar,
+		decoration,
+		nameplate,
 		banner,
 		brandLogo,
 		covers: rest.slice(0, count),
@@ -349,19 +367,25 @@ function getInitials(name: string) {
 	return initials || "W";
 }
 
-function formatNumber(value: number, fractionDigits = 0) {
-	return new Intl.NumberFormat("pt-BR", {
+function formatNumber(
+	value: number,
+	fractionDigits = 0,
+	locale: UiLocale = getUiLocale(),
+) {
+	return new Intl.NumberFormat(locale, {
 		minimumFractionDigits: fractionDigits,
 		maximumFractionDigits: fractionDigits,
 	}).format(value);
 }
 
-function createLayer() {
+function createLayer(locale: UiLocale = getUiLocale()) {
 	const canvas = document.createElement("canvas");
 	canvas.width = WRAPPED_CARD_WIDTH;
 	canvas.height = WRAPPED_CARD_HEIGHT;
 	const ctx = canvas.getContext("2d");
-	if (!ctx) throw new Error("Canvas 2D indisponível");
+	if (!ctx) {
+		throw new Error(t("profileWrapped.canvasUnavailable", undefined, locale));
+	}
 	return { canvas, ctx };
 }
 
@@ -491,7 +515,46 @@ function drawHeader(
 	profile: UserProfile,
 	stats: ProfileStats | undefined,
 	accent: Rgb,
+	locale: UiLocale,
 ) {
+	if (assets.nameplate && profile.nameplate) {
+		const npX = HEADER_AVATAR_X - 8;
+		const npY = HEADER_AVATAR_Y - 6;
+		const npW = WRAPPED_CARD_WIDTH - PAD - 210 - npX;
+		const npH = HEADER_AVATAR_SIZE + 12;
+		const npRgb = resolveColorRgb(
+			profile.nameplate.paletteColor ?? undefined,
+			accent,
+		);
+		ctx.save();
+		drawRoundedRect(ctx, npX, npY, npW, npH, 16);
+		ctx.clip();
+		const tint = ctx.createLinearGradient(npX, npY, npX + npW, npY);
+		tint.addColorStop(0, "rgba(14, 14, 17, 0.72)");
+		tint.addColorStop(0.55, rgba(npRgb, 0.16));
+		tint.addColorStop(1, rgba(npRgb, 0.30));
+		ctx.fillStyle = tint;
+		ctx.fillRect(npX, npY, npW, npH);
+		ctx.globalAlpha = 0.62;
+		drawCoverImage(
+			ctx,
+			assets.nameplate,
+			npX + npW * 0.25,
+			npY,
+			npW * 0.75,
+			npH,
+			{ x: 100, y: 50, zoom: 1, flipX: false, flipY: false },
+		);
+		const veil = ctx.createLinearGradient(npX, npY, npX + npW * 0.75, npY);
+		veil.addColorStop(0, "rgba(12, 12, 15, 0.86)");
+		veil.addColorStop(0.5, "rgba(12, 12, 15, 0.38)");
+		veil.addColorStop(1, "rgba(12, 12, 15, 0)");
+		ctx.globalAlpha = 1;
+		ctx.fillStyle = veil;
+		ctx.fillRect(npX, npY, npW, npH);
+		ctx.restore();
+	}
+
 	drawAvatar(ctx, assets, profile, accent);
 
 	// Waluna brand mark (refined monochrome, top right)
@@ -522,56 +585,20 @@ function drawHeader(
 		ctx.restore();
 	}
 
-	const appearance = resolveProfileAppearance(profile, stats);
-	const nameStyle = getNameStylePresentation(profile.cosmetics);
-	const titleStyle = getTitleStylePresentation(profile.cosmetics);
-	const ownerBadgeStyle = getOwnerBadgePresentation(profile.cosmetics);
-	const nameFontFamily = getFontFamilyString(profile.cosmetics?.nameFont);
-	const titleFontFamily = getFontFamilyString(profile.cosmetics?.titleFont);
-	const badgeFontFamily = getFontFamilyString(
-		profile.cosmetics?.customBadgeFont,
-	);
+	const appearance = resolveProfileAppearance(profile, stats, locale);
 	const maxTextW =
 		WRAPPED_CARD_WIDTH - PAD - logoReservedW - 24 - HEADER_TEXT_X;
 
 	ctx.save();
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.font = `700 32px ${nameFontFamily}`;
+	ctx.font = `700 32px ${FONT_STACK}`;
 	const displayName = fitText(ctx, profile.name.slice(0, 32), maxTextW - 110);
-	const nameWidth = ctx.measureText(displayName).width;
-
-	if (nameStyle.colors.length >= 2) {
-		const grad = ctx.createLinearGradient(
-			HEADER_TEXT_X,
-			46,
-			HEADER_TEXT_X + Math.max(120, nameWidth),
-			78,
-		);
-		const stops = nameStyle.colors;
-		stops.forEach((col, i) => {
-			grad.addColorStop(i / Math.max(1, stops.length - 1), col);
-		});
-		ctx.fillStyle = grad;
-	} else {
-		ctx.fillStyle = nameStyle.colors[0] || "#fafafa";
-	}
+	ctx.fillStyle = "#fafafa";
 	ctx.fillText(displayName, HEADER_TEXT_X, 72);
 	ctx.restore();
 
-	// Owner tag pill right next to the name (respects exact casing + custom color/font)
-	if (appearance.ownerBadge) {
-		drawPill(ctx, HEADER_TEXT_X + nameWidth + 12, 50, appearance.ownerBadge, {
-			bg: "rgba(255, 255, 255, 0.08)",
-			textColor: ownerBadgeStyle.colors[0] || "#fafafa",
-			dotColor: profile.cosmetics?.customBadgeColor || "#fbbf24",
-			font: `600 10.5px ${badgeFontFamily}`,
-			height: 23,
-			px: 9,
-		});
-	}
-
-	// Level + Serial Experiments Lain / Custom Title + Pinned Achievements row
+	// Level + Pinned Achievements row
 	let pillX = HEADER_TEXT_X;
 	const pillY = 84;
 	pillX +=
@@ -581,17 +608,6 @@ function drawHeader(
 			font: `600 10.5px ${MONO_STACK}`,
 			height: 24,
 			px: 9,
-		}) + 6;
-	const titleText = appearance.layerCode
-		? `${appearance.layerCode} · ${appearance.title}`
-		: appearance.title;
-	pillX +=
-		drawPill(ctx, pillX, pillY, titleText, {
-			bg: "rgba(255, 255, 255, 0.055)",
-			textColor: titleStyle.colors[0] || "#e4e4e7",
-			font: `600 11px ${titleFontFamily}`,
-			height: 24,
-			px: 10,
 		}) + 8;
 
 	const pinnedSet = new Set(profile.pinnedBadges ?? []);
@@ -601,11 +617,12 @@ function drawHeader(
 	for (const badge of pinnedBadges) {
 		const rarity = normalizeBadgeRarity(badge.rarity);
 		const color = RARITY_META[rarity].color;
+		const badgeLabel = getLocalizedBadgeName(badge, locale);
 		ctx.font = `600 10px ${FONT_STACK}`;
-		const approxW = ctx.measureText(badge.name).width + 32;
+		const approxW = ctx.measureText(badgeLabel).width + 32;
 		if (pillX + approxW > WRAPPED_CARD_WIDTH - PAD - logoReservedW) break;
 		pillX +=
-			drawPill(ctx, pillX, pillY, badge.name, {
+			drawPill(ctx, pillX, pillY, badgeLabel, {
 				bg: "rgba(255, 255, 255, 0.05)",
 				textColor: "#d4d4d8",
 				dotColor: color,
@@ -638,30 +655,48 @@ function drawHeader(
 function drawKpiGrid(
 	ctx: CanvasRenderingContext2D,
 	stats: ProfileStats | undefined,
+	locale: UiLocale,
 ) {
 	const hours = Math.round(((stats?.totalWatchMinutes ?? 0) / 60) * 10) / 10;
 	const kpis = [
 		{
-			label: "HORAS",
-			value: `${formatNumber(hours, hours % 1 === 0 ? 0 : 1)}h`,
-		},
-		{ label: "EPISÓDIOS", value: formatNumber(stats?.episodesWatched ?? 0) },
-		{
-			label: "CONCLUÍDOS",
-			value: formatNumber(stats?.completedAnimeCount ?? 0),
-		},
-		{
-			label: "SEQUÊNCIA",
-			value: `${formatNumber(stats?.currentStreakDays ?? 0)}d`,
+			label: t("profileWrapped.kpiHours", undefined, locale),
+			value: t(
+				"profileOverview.hoursValue",
+				{ hours: formatNumber(hours, hours % 1 === 0 ? 0 : 1, locale) },
+				locale,
+			),
 		},
 		{
-			label: "RECORDE",
-			value: `${formatNumber(stats?.longestStreakDays ?? 0)}d`,
+			label: t("profileWrapped.kpiEpisodes", undefined, locale),
+			value: formatNumber(stats?.episodesWatched ?? 0, 0, locale),
 		},
 		{
-			label: "MÉDIA",
+			label: t("profileWrapped.kpiCompleted", undefined, locale),
+			value: formatNumber(stats?.completedAnimeCount ?? 0, 0, locale),
+		},
+		{
+			label: t("profileWrapped.kpiStreak", undefined, locale),
+			value: t(
+				"profileOverview.daysShort",
+				{ days: formatNumber(stats?.currentStreakDays ?? 0, 0, locale) },
+				locale,
+			),
+		},
+		{
+			label: t("profileWrapped.kpiBest", undefined, locale),
+			value: t(
+				"profileOverview.daysShort",
+				{ days: formatNumber(stats?.longestStreakDays ?? 0, 0, locale) },
+				locale,
+			),
+		},
+		{
+			label: t("profileWrapped.kpiAverage", undefined, locale),
 			value:
-				stats && stats.meanScore > 0 ? formatNumber(stats.meanScore, 1) : "—",
+				stats && stats.meanScore > 0
+					? formatNumber(stats.meanScore, 1, locale)
+					: "—",
 		},
 	];
 
@@ -690,6 +725,7 @@ function drawScoreChart(
 	ctx: CanvasRenderingContext2D,
 	stats: ProfileStats | undefined,
 	accent: Rgb,
+	locale: UiLocale,
 ) {
 	const x = PAD;
 	const y = CHARTS_Y;
@@ -701,14 +737,18 @@ function drawScoreChart(
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = "#8f8f9b";
 	ctx.font = `600 9.5px ${FONT_STACK}`;
-	ctx.fillText("NOTAS", x + 14, y + 24);
+	ctx.fillText(t("profileWrapped.scoresHeading", undefined, locale), x + 14, y + 24);
 
 	if (stats && stats.meanScore > 0) {
 		ctx.textAlign = "right";
 		ctx.fillStyle = "#71717a";
 		ctx.font = `500 9.5px ${FONT_STACK}`;
 		ctx.fillText(
-			`média ${formatNumber(stats.meanScore, 1)}`,
+			t(
+				"profileWrapped.averageValue",
+				{ value: formatNumber(stats.meanScore, 1, locale) },
+				locale,
+			),
 			x + w - 14,
 			y + 24,
 		);
@@ -773,6 +813,7 @@ function drawTimeOfDayChart(
 	ctx: CanvasRenderingContext2D,
 	stats: ProfileStats | undefined,
 	accent: Rgb,
+	locale: UiLocale,
 ) {
 	const x = PAD + SCORE_CHART_W + CHARTS_GAP;
 	const y = CHARTS_Y;
@@ -782,10 +823,26 @@ function drawTimeOfDayChart(
 
 	const tod = stats?.timeOfDayDistribution;
 	const rows = [
-		{ key: "dawn", label: "Madrugada", value: tod?.dawn ?? 0 },
-		{ key: "morning", label: "Manhã", value: tod?.morning ?? 0 },
-		{ key: "afternoon", label: "Tarde", value: tod?.afternoon ?? 0 },
-		{ key: "night", label: "Noite", value: tod?.night ?? 0 },
+		{
+			key: "dawn",
+			label: t("profileOverview.period.dawn", undefined, locale),
+			value: tod?.dawn ?? 0,
+		},
+		{
+			key: "morning",
+			label: t("profileOverview.period.morning", undefined, locale),
+			value: tod?.morning ?? 0,
+		},
+		{
+			key: "afternoon",
+			label: t("profileOverview.period.afternoon", undefined, locale),
+			value: tod?.afternoon ?? 0,
+		},
+		{
+			key: "night",
+			label: t("profileOverview.period.night", undefined, locale),
+			value: tod?.night ?? 0,
+		},
 	] as const;
 	const total = rows.reduce((sum, row) => sum + row.value, 0);
 	const favoritePeriod = tod?.favoritePeriod || "night";
@@ -794,13 +851,19 @@ function drawTimeOfDayChart(
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = "#8f8f9b";
 	ctx.font = `600 9.5px ${FONT_STACK}`;
-	ctx.fillText("HORÁRIO", x + 14, y + 24);
+	ctx.fillText(
+		t("profileWrapped.timeOfDayHeading", undefined, locale),
+		x + 14,
+		y + 24,
+	);
 
 	ctx.textAlign = "right";
 	ctx.fillStyle = "#71717a";
 	ctx.font = `500 9.5px ${FONT_STACK}`;
 	ctx.fillText(
-		total > 0 ? (PERIOD_LABELS[favoritePeriod] ?? "Noite") : "Sem dados",
+		total > 0
+			? getWrappedPeriodLabel(favoritePeriod, locale)
+			: t("profileWrapped.noData", undefined, locale),
 		x + w - 14,
 		y + 24,
 	);
@@ -841,6 +904,7 @@ function drawFavorites(
 	assets: WrappedCardAssets,
 	favorites: WrappedFavoriteItem[],
 	accent: Rgb,
+	locale: UiLocale,
 ) {
 	const items = favorites.slice(0, 5);
 
@@ -848,7 +912,11 @@ function drawFavorites(
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = "#8f8f9b";
 	ctx.font = `600 9.5px ${FONT_STACK}`;
-	ctx.fillText("TOP 5 FAVORITOS", RIGHT_X, MAIN_Y + 14);
+	ctx.fillText(
+		t("profileWrapped.top5Heading", undefined, locale),
+		RIGHT_X,
+		MAIN_Y + 14,
+	);
 
 	if (items.length === 0) {
 		drawGlassSurface(ctx, RIGHT_X, FAV_Y, RIGHT_COL_W, FAV_H, 16, 0.025);
@@ -857,14 +925,14 @@ function drawFavorites(
 		ctx.fillStyle = "#a1a1aa";
 		ctx.font = `600 15px ${FONT_STACK}`;
 		ctx.fillText(
-			"Sem favoritos definidos",
+			t("profileWrapped.noFavoritesTitle", undefined, locale),
 			RIGHT_X + RIGHT_COL_W / 2,
 			FAV_Y + FAV_H / 2 - 4,
 		);
 		ctx.fillStyle = "#71717a";
 		ctx.font = `400 12px ${FONT_STACK}`;
 		ctx.fillText(
-			"Escolha até 5 animes na aba Visão Geral",
+			t("profileWrapped.noFavoritesHint", undefined, locale),
 			RIGHT_X + RIGHT_COL_W / 2,
 			FAV_Y + FAV_H / 2 + 18,
 		);
@@ -952,6 +1020,7 @@ function drawGenres(
 	ctx: CanvasRenderingContext2D,
 	stats: ProfileStats | undefined,
 	accent: Rgb,
+	locale: UiLocale,
 ) {
 	const topGenres = (stats?.topGenres ?? []).slice(0, 5);
 
@@ -959,7 +1028,11 @@ function drawGenres(
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = "#8f8f9b";
 	ctx.font = `600 9.5px ${FONT_STACK}`;
-	ctx.fillText("TOP GÊNEROS", RIGHT_X, GENRE_LABEL_Y);
+	ctx.fillText(
+		t("profileWrapped.topGenresHeading", undefined, locale),
+		RIGHT_X,
+		GENRE_LABEL_Y,
+	);
 
 	if (topGenres.length === 0) return;
 
@@ -967,7 +1040,7 @@ function drawGenres(
 	const pillH = 29;
 	for (const genre of topGenres) {
 		ctx.font = `500 11px ${FONT_STACK}`;
-		const label = fitText(ctx, translateGenre(genre.genre), 155);
+		const label = fitText(ctx, translateGenre(genre.genre, locale), 155);
 		const textW = ctx.measureText(label).width;
 		const pillW = textW + 34;
 		if (gx + pillW > RIGHT_X + RIGHT_COL_W) break;
@@ -991,8 +1064,9 @@ function drawFooter(
 	ctx: CanvasRenderingContext2D,
 	profile: UserProfile,
 	stats: ProfileStats | undefined,
+	locale: UiLocale,
 ) {
-	const appearance = resolveProfileAppearance(profile, stats);
+	const appearance = resolveProfileAppearance(profile, stats, locale);
 	ctx.strokeStyle = "rgba(255,255,255,0.06)";
 	ctx.lineWidth = 1;
 	ctx.beginPath();
@@ -1011,14 +1085,14 @@ function drawFooter(
 	);
 	ctx.textAlign = "right";
 	ctx.fillText(
-		new Date().toLocaleDateString("pt-BR"),
+		new Date().toLocaleDateString(locale),
 		WRAPPED_CARD_WIDTH - PAD,
 		598,
 	);
 }
 
-function buildOverlayLayer() {
-	const { canvas, ctx } = createLayer();
+function buildOverlayLayer(locale: UiLocale) {
+	const { canvas, ctx } = createLayer(locale);
 	const gradient = ctx.createLinearGradient(0, 0, 0, BANNER_HEIGHT);
 	gradient.addColorStop(0, "rgba(9,9,11,0.42)");
 	gradient.addColorStop(0.25, "rgba(9,9,11,0.22)");
@@ -1035,14 +1109,15 @@ export function createWrappedCardRenderer(
 	profile: UserProfile,
 	stats: ProfileStats | undefined,
 	favorites: WrappedFavoriteItem[],
+	locale: UiLocale = getUiLocale(),
 ): WrappedCardRenderer {
 	const accent = resolveColorRgb(profile.accentColor, [212, 212, 216]);
 	const frame = getFrameColors(profile.cosmetics, profile.accentColor);
 	const framePrimary = resolveColorRgb(frame.primary, accent);
 	const frameSecondary = resolveColorRgb(frame.secondary, [113, 113, 122]);
-	const appearance = resolveProfileAppearance(profile, stats);
+	const appearance = resolveProfileAppearance(profile, stats, locale);
 	const bannerFraming = parseProfileMediaFraming(profile.banner).framing;
-	const overlayLayer = buildOverlayLayer();
+	const overlayLayer = buildOverlayLayer(locale);
 
 	// Precompute deterministic subtle particles for the exported card
 	const particleSeeds = Array.from({ length: 26 }, (_, i) => ({
@@ -1052,14 +1127,14 @@ export function createWrappedCardRenderer(
 		phase: (i * 0.7) % (Math.PI * 2),
 	}));
 
-	const content = createLayer();
-	drawHeader(content.ctx, assets, profile, stats, accent);
-	drawKpiGrid(content.ctx, stats);
-	drawScoreChart(content.ctx, stats, accent);
-	drawTimeOfDayChart(content.ctx, stats, accent);
-	drawFavorites(content.ctx, assets, favorites, accent);
-	drawGenres(content.ctx, stats, accent);
-	drawFooter(content.ctx, profile, stats);
+	const content = createLayer(locale);
+	drawHeader(content.ctx, assets, profile, stats, accent, locale);
+	drawKpiGrid(content.ctx, stats, locale);
+	drawScoreChart(content.ctx, stats, accent, locale);
+	drawTimeOfDayChart(content.ctx, stats, accent, locale);
+	drawFavorites(content.ctx, assets, favorites, accent, locale);
+	drawGenres(content.ctx, stats, accent, locale);
+	drawFooter(content.ctx, profile, stats, locale);
 
 	// Crisp subtle outer Waluna frame line
 	content.ctx.strokeStyle = "rgba(255,255,255,0.075)";
@@ -1160,6 +1235,24 @@ export function createWrappedCardRenderer(
 	};
 
 	const drawAvatarFrame = (ctx: CanvasRenderingContext2D, phase: number) => {
+		if (assets.decoration && profile.avatarDecoration) {
+			const scale =
+				Number.isFinite(profile.avatarDecoration.scale) &&
+				profile.avatarDecoration.scale > 0
+					? Math.min(1.5, Math.max(1.0, profile.avatarDecoration.scale))
+					: 1.2;
+			const decSize = HEADER_AVATAR_SIZE * scale;
+			ctx.save();
+			ctx.drawImage(
+				assets.decoration,
+				avatarCx - decSize / 2,
+				avatarCy - decSize / 2,
+				decSize,
+				decSize,
+			);
+			ctx.restore();
+			return;
+		}
 		if (frame.id === "none") {
 			ctx.save();
 			ctx.strokeStyle = "rgba(255,255,255,0.16)";
@@ -1244,7 +1337,7 @@ export async function encodeWrappedCardGif(
 	canvas.width = renderer.width;
 	canvas.height = renderer.height;
 	const ctx = canvas.getContext("2d", { willReadFrequently: true });
-	if (!ctx) throw new Error("Canvas 2D indisponível");
+	if (!ctx) throw new Error(t("profileWrapped.canvasUnavailable"));
 
 	const frameCount = Math.max(
 		2,

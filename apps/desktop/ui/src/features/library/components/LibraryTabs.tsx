@@ -23,35 +23,43 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { ViewModeToggle } from "@/components/ui/view-mode-toggle";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { LibrarySort } from "@/server/library";
 import type { LibraryTab, ViewMode } from "../types/library.types";
 
-const primaryTabs: Array<{ id: LibraryTab; label: string; icon: LucideIcon }> =
-	[
-		{ id: "continue", label: "Continuar", icon: Play },
-		{ id: "planned", label: "Planejados", icon: ListPlus },
-		{ id: "history", label: "Histórico", icon: History },
-	];
+const primaryTabs: Array<{
+	id: LibraryTab;
+	labelKey: TranslationKey;
+	icon: LucideIcon;
+}> = [
+	{ id: "continue", labelKey: "library.tab.continue.badge", icon: Play },
+	{ id: "planned", labelKey: "library.tab.planned.badge", icon: ListPlus },
+	{ id: "history", labelKey: "library.tab.history.badge", icon: History },
+];
 
 const overflowTabs: Array<{
 	id: LibraryTab;
-	label: string;
+	labelKey: TranslationKey;
 	icon: LucideIcon;
 	hideCount?: boolean;
 }> = [
-	{ id: "watching", label: "Assistindo", icon: Tv },
-	{ id: "completed", label: "Completos", icon: CheckCircle2 },
-	{ id: "paused", label: "Pausados", icon: PauseCircle },
-	{ id: "dropped", label: "Dropados", icon: XCircle },
-	{ id: "favorites", label: "Favoritos", icon: Heart },
+	{ id: "watching", labelKey: "library.tab.watching.badge", icon: Tv },
+	{
+		id: "completed",
+		labelKey: "library.tab.completed.badge",
+		icon: CheckCircle2,
+	},
+	{ id: "paused", labelKey: "library.tab.paused.badge", icon: PauseCircle },
+	{ id: "dropped", labelKey: "library.tab.dropped.badge", icon: XCircle },
+	{ id: "favorites", labelKey: "library.tab.favorites.badge", icon: Heart },
 ];
 
-const sortOptions: Array<{ value: LibrarySort; label: string }> = [
-	{ value: "recent", label: "Recentes" },
-	{ value: "score", label: "Nota" },
-	{ value: "title", label: "A–Z" },
-	{ value: "progress", label: "Progresso" },
+const sortOptions: Array<{ value: LibrarySort; labelKey: TranslationKey }> = [
+	{ value: "recent", labelKey: "library.sort.recent" },
+	{ value: "score", labelKey: "library.sort.score" },
+	{ value: "title", labelKey: "library.sort.title" },
+	{ value: "progress", labelKey: "library.sort.progress" },
 ];
 
 interface LibraryTabsProps {
@@ -79,6 +87,7 @@ export function LibraryTabs({
 	onSortChange,
 	onOpenTransfer,
 }: LibraryTabsProps) {
+	const { t } = useI18n();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 
@@ -127,7 +136,7 @@ export function LibraryTabs({
 								active ? "scale-105" : "group-hover/tab:scale-105",
 							)}
 						/>
-						<span>{tab.label}</span>
+						<span>{t(tab.labelKey)}</span>
 						<span
 							className={cn(
 								"rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors duration-150",
@@ -148,7 +157,7 @@ export function LibraryTabs({
 					onClick={() => setMenuOpen((prev) => !prev)}
 					aria-expanded={menuOpen}
 					aria-haspopup="menu"
-					aria-label="Mais seções da biblioteca"
+					aria-label={t("library.tabs.moreAria")}
 					className={cn(
 						"inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none",
 						activeOverflow || menuOpen
@@ -159,7 +168,7 @@ export function LibraryTabs({
 					{activeOverflow && (
 						<>
 							<activeOverflow.icon className="size-4 shrink-0" />
-							<span>{activeOverflow.label}</span>
+							<span>{t(activeOverflow.labelKey)}</span>
 							{!activeOverflow.hideCount && (
 								<span className="rounded-full bg-zinc-300 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-950">
 									{counts[activeOverflow.id]}
@@ -201,7 +210,7 @@ export function LibraryTabs({
 									>
 										<span className="flex items-center gap-2.5">
 											<Icon className="size-3.5 shrink-0" />
-											<span>{tab.label}</span>
+											<span>{t(tab.labelKey)}</span>
 										</span>
 										{!tab.hideCount && (
 											<span
@@ -230,8 +239,8 @@ export function LibraryTabs({
 						type="text"
 						value={search}
 						onChange={(event) => onSearchChange(event.target.value)}
-						placeholder="Buscar..."
-						aria-label="Filtrar biblioteca por título"
+						placeholder={t("library.search.placeholder")}
+						aria-label={t("library.search.aria")}
 						className="h-10 w-full rounded-lg bg-zinc-950 pl-8 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-900/70 focus:bg-zinc-900 focus:outline-none"
 					/>
 					{search && (
@@ -239,7 +248,7 @@ export function LibraryTabs({
 							type="button"
 							onClick={() => onSearchChange("")}
 							className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-100"
-							aria-label="Limpar busca"
+							aria-label={t("library.search.clearAria")}
 						>
 							<X className="size-3.5" />
 						</button>
@@ -252,7 +261,7 @@ export function LibraryTabs({
 						onValueChange={(value) => onSortChange(value as LibrarySort)}
 					>
 						<SelectTrigger
-							aria-label="Ordenar biblioteca"
+							aria-label={t("library.sort.aria")}
 							className="h-10 gap-2 rounded-lg border-0 bg-zinc-950 px-3 text-xs font-semibold text-zinc-400 shadow-none transition-colors hover:bg-zinc-800/50 hover:text-zinc-100 focus-visible:ring-0 data-[state=open]:bg-zinc-800/80 data-[state=open]:text-zinc-100"
 						>
 							<ArrowDownUp className="size-3.5 text-zinc-500" />
@@ -269,7 +278,7 @@ export function LibraryTabs({
 									value={option.value}
 									className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 								>
-									{option.label}
+									{t(option.labelKey)}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -282,7 +291,7 @@ export function LibraryTabs({
 					className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-zinc-400 transition-[background-color,color] duration-150 hover:bg-zinc-800/50 hover:text-zinc-100 focus-visible:outline-none"
 				>
 					<Download className="size-3.5 shrink-0" />
-					<span>Importar / Backup</span>
+					<span>{t("library.tabs.transfer")}</span>
 				</button>
 
 				{showCatalogControls && (

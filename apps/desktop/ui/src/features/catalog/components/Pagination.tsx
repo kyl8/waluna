@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { buildKnownPages } from "../utils/catalog-utils";
 import { PaginationJump } from "./PaginationJump";
 import { PaginationNav } from "./PaginationNav";
@@ -16,6 +17,7 @@ export function Pagination({
 	isFetching,
 	onPageChange,
 }: PaginationProps) {
+	const { t } = useI18n();
 	const [jumpValue, setJumpValue] = useState("");
 	const jumpRef = useRef<HTMLInputElement>(null);
 	const pages = buildKnownPages(currentPage, hasMore);
@@ -31,7 +33,7 @@ export function Pagination({
 
 	return (
 		<nav
-			aria-label="Paginação do catálogo"
+			aria-label={t("catalog.pagination.aria")}
 			className="mt-12 flex flex-col items-center gap-4 pt-4"
 		>
 			<PaginationNav

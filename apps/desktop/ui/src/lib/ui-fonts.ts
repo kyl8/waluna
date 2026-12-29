@@ -1,3 +1,5 @@
+import { getUiLocale, t, type TranslationKey, type UiLocale } from "@/lib/i18n";
+
 export const DEFAULT_UI_FONT_ID = "poppins";
 export const CUSTOM_FONTS_META_STORAGE_KEY = "waluna-custom-fonts-meta-v1";
 export const CUSTOM_FONTS_CHANGED_EVENT = "waluna-custom-fonts-changed";
@@ -18,7 +20,9 @@ export type BuiltinUiFontId =
 export interface BuiltinUiFont {
 	id: BuiltinUiFontId;
 	name: string;
+	nameKey?: TranslationKey;
 	tagline: string;
+	taglineKey: TranslationKey;
 	stack: string;
 	isDefault?: boolean;
 }
@@ -41,6 +45,7 @@ export const BUILTIN_UI_FONTS: readonly BuiltinUiFont[] = [
 		id: "poppins",
 		name: "Poppins",
 		tagline: "Geométrica arredondada",
+		taglineKey: "settingsFonts.tagline.poppins",
 		stack: '"Poppins", "Segoe UI", system-ui, -apple-system, sans-serif',
 		isDefault: true,
 	},
@@ -48,12 +53,14 @@ export const BUILTIN_UI_FONTS: readonly BuiltinUiFont[] = [
 		id: "inter",
 		name: "Inter",
 		tagline: "Limpa e neutra",
+		taglineKey: "settingsFonts.tagline.inter",
 		stack: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
 	},
 	{
 		id: "jakarta",
 		name: "Plus Jakarta Sans",
 		tagline: "Moderna e suave",
+		taglineKey: "settingsFonts.tagline.jakarta",
 		stack:
 			'"Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif',
 	},
@@ -61,18 +68,22 @@ export const BUILTIN_UI_FONTS: readonly BuiltinUiFont[] = [
 		id: "nunito",
 		name: "Nunito",
 		tagline: "Bem arredondada",
+		taglineKey: "settingsFonts.tagline.nunito",
 		stack: '"Nunito", "Segoe UI", system-ui, -apple-system, sans-serif',
 	},
 	{
 		id: "outfit",
 		name: "Outfit",
 		tagline: "Minimalista contemporânea",
+		taglineKey: "settingsFonts.tagline.outfit",
 		stack: '"Outfit", "Segoe UI", system-ui, -apple-system, sans-serif',
 	},
 	{
 		id: "system",
 		name: "Sistema",
+		nameKey: "settingsFonts.systemName",
 		tagline: "Fonte nativa do sistema",
+		taglineKey: "settingsFonts.tagline.system",
 		stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
 	},
 ] as const;
@@ -167,10 +178,15 @@ export function resolveUiFontStack(fontId?: string | null): string {
 	return BUILTIN_FONT_MAP.get(DEFAULT_UI_FONT_ID)!.stack;
 }
 
-export function resolveUiFontLabel(fontId?: string | null): string {
+export function resolveUiFontLabel(
+	fontId?: string | null,
+	locale: UiLocale = getUiLocale(),
+): string {
 	const normalized = normalizeUiFontId(fontId);
 	const builtin = BUILTIN_FONT_MAP.get(normalized);
-	if (builtin) return builtin.name;
+	if (builtin) {
+		return builtin.nameKey ? t(builtin.nameKey, undefined, locale) : builtin.name;
+	}
 	const customRecordId = extractCustomFontRecordId(normalized);
 	if (customRecordId) {
 		const meta = readCustomFontsMetaSync().find(
@@ -188,7 +204,7 @@ export function deriveFontDisplayName(fileName: string): string {
 		.replace(/([a-z])([A-Z])/g, "$1 $2")
 		.replace(/\s+/g, " ")
 		.trim();
-	if (!cleaned) return "Fonte personalizada";
+	if (!cleaned) return t("settingsFonts.customFallbackName");
 	return cleaned
 		.split(" ")
 		.map((part) =>
@@ -233,7 +249,7 @@ function openFontsDb(): Promise<IDBDatabase> {
 		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () =>
-			reject(req.error ?? new Error("Falha ao abrir banco de fontes."));
+			reject(req.error ?? new Error(t("settingsFonts.errorOpenDb")));
 	});
 }
 
@@ -252,7 +268,7 @@ async function readAllStoredRecords(): Promise<StoredCustomFontRecord[]> {
 		};
 		req.onerror = () => {
 			db.close();
-			reject(req.error ?? new Error("Falha ao ler fontes instaladas."));
+			reject(req.error ?? new Error(t("settingsFonts.errorReadFonts")));
 		};
 	});
 }
@@ -273,7 +289,7 @@ async function putStoredRecord(record: StoredCustomFontRecord): Promise<void> {
 		};
 		tx.onerror = () => {
 			db.close();
-			reject(tx.error ?? new Error("Falha ao salvar fonte instalada."));
+			reject(tx.error ?? new Error(t("settingsFonts.errorSaveFont")));
 		};
 	});
 }
@@ -294,7 +310,7 @@ async function deleteStoredRecord(id: string): Promise<void> {
 		};
 		tx.onerror = () => {
 			db.close();
-			reject(tx.error ?? new Error("Falha ao remover fonte instalada."));
+			reject(tx.error ?? new Error(t("settingsFonts.errorRemoveFont")));
 		};
 	});
 }
@@ -366,15 +382,13 @@ export async function installCustomFontFile(
 ): Promise<InstalledCustomFont> {
 	const ext = getFileExtension(file.name);
 	if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
-		throw new Error(
-			"Formato não suportado. Use arquivos .ttf, .otf, .woff ou .woff2.",
-		);
+		throw new Error(t("settingsFonts.errorUnsupportedFormat"));
 	}
 	if (file.size <= 0) {
-		throw new Error("O arquivo de fonte está vazio.");
+		throw new Error(t("settingsFonts.errorEmptyFile"));
 	}
 	if (file.size > MAX_CUSTOM_FONT_BYTES) {
-		throw new Error("O arquivo excede o limite de 12 MB.");
+		throw new Error(t("settingsFonts.errorFileTooLarge"));
 	}
 
 	const buffer = await readFileBuffer(file);
@@ -387,9 +401,7 @@ export async function installCustomFontFile(
 	try {
 		await registerFontFaceFromBuffer(familyName, buffer);
 	} catch {
-		throw new Error(
-			"Não foi possível carregar essa fonte. Verifique se o arquivo é válido.",
-		);
+		throw new Error(t("settingsFonts.errorLoadInvalid"));
 	}
 
 	const record: StoredCustomFontRecord = {

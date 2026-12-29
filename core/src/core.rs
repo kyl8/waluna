@@ -24,7 +24,7 @@ use crate::api::handlers;
 use crate::config::AppConfig;
 use crate::db;
 use crate::infra::sources::SourceBrowserInspector;
-use crate::infra::{self, LibraryManager, ProfileManager, SourceManager};
+use crate::infra::{self, CosmeticsManager, LibraryManager, ProfileManager, RoomManager, SourceManager};
 use crate::network::{bind_first_free, is_private_ip, spawn_lan_discovery_responder};
 use crate::plugins::{
     resolve_bundled_plugins_dir, DiscordRpcService, HookBus, PlayerStateProvider, PluginConfig,
@@ -167,6 +167,8 @@ pub struct CoreState {
     pub paths: CoreRuntimePaths,
     pub db_pool: db::DbPool,
     pub profile_manager: ProfileManager,
+    pub cosmetics_manager: CosmeticsManager,
+    pub room_manager: RoomManager,
     pub source_manager: SourceManager,
     pub library_manager: LibraryManager,
     pub plugin_manager: PluginManager,
@@ -474,9 +476,12 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         || path == "/stream"
         || path.starts_with("/images/")
         || path.starts_with("/api/images/")
+        || path.starts_with("/rooms/media/")
+        || path.starts_with("/api/rooms/media/")
         || path.contains("/stream/")
         || path.contains("/proxy/")
         || path.contains("/assets/")
+        || path.contains("/custom/")
         || path.contains("/avatars/")
         || path.contains("/banners/")
         || path.contains("/media/")
@@ -491,6 +496,7 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
 
     [
         "/health",
+        "/api/v1/cosmetics",
         "/anime/",
         "/anime",
         "/torrent/",
@@ -508,6 +514,7 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
         "/setup",
         "/system/",
         "/nyaa",
+        "/rooms",
     ]
     .iter()
     .any(|prefix| {
@@ -674,6 +681,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     });
 
     crate::infra::library::anilist_sync::spawn_anilist_sync_worker(db_pool.clone());
+    crate::infra::cache_pin::spawn_background_warmup_worker(db_pool.clone());
 
     let maintenance_startup_id = startup_id.clone();
     tokio::spawn(async move {
@@ -719,6 +727,12 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     }
     let discord_rpc = std::sync::Arc::new(DiscordRpcService::new(discord_app_id));
 
+    let cosmetics_manager = CosmeticsManager::new(
+        db_pool.clone(),
+        options.paths.cache_dir.clone(),
+        options.paths.data_dir.clone(),
+    );
+
     let services = PluginRuntimeServices::new()
         .with_events(plugin_event_bus.clone())
         .with_player_state(player_state_provider.clone())
@@ -726,6 +740,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         .with_profiles(profile_manager.clone())
         .with_profile_avatars(profile_avatar_registry.clone())
         .with_profile_banners(profile_banner_registry.clone())
+        .with_cosmetics(cosmetics_manager.clone())
         .with_library(library_manager.clone())
         .with_sources(source_manager.clone())
         .with_settings(plugin_settings)
@@ -750,12 +765,14 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         spawn_plugin_startup(
             plugin_manager.clone(),
             profile_pack_sync.clone(),
+            db_pool.clone(),
             options.desktop,
         );
     } else {
         start_plugin_runtime(
             plugin_manager.clone(),
             profile_pack_sync.clone(),
+            db_pool.clone(),
             options.desktop,
         )
         .await;
@@ -794,11 +811,18 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
     });
     crate::infra::library::anilist_sync::spawn_anilist_sync_worker(db_pool.clone());
 
+    let room_manager = RoomManager::new_with_cosmetics(
+        profile_manager.clone(),
+        cosmetics_manager.clone(),
+    );
+
     Ok(CoreState {
         config: options.config,
         paths: options.paths,
         db_pool,
         profile_manager,
+        cosmetics_manager,
+        room_manager,
         source_manager,
         library_manager,
         plugin_manager,
@@ -907,17 +931,19 @@ fn collect_extension_entries(
 fn spawn_plugin_startup(
     plugin_manager: PluginManager,
     pack_sync: crate::plugins::services::ProfilePackSyncService,
+    db_pool: db::DbPool,
     desktop: bool,
 ) {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        handle.block_on(start_plugin_runtime(plugin_manager, pack_sync, desktop));
+        handle.block_on(start_plugin_runtime(plugin_manager, pack_sync, db_pool, desktop));
     });
 }
 
 async fn start_plugin_runtime(
     plugin_manager: PluginManager,
     pack_sync: crate::plugins::services::ProfilePackSyncService,
+    db_pool: db::DbPool,
     desktop: bool,
 ) {
     let startup = crate::perf::TaskSpan::from_spec(
@@ -946,7 +972,103 @@ async fn start_plugin_runtime(
         .emit_hook("on_app_start", ctx, json!({}))
         .await;
     plugin_manager.start_scheduler();
-    pack_sync.sync_startup_packs(&plugin_manager).await;
+    if handlers::settings::load_cosmetics_settings(&db_pool)
+        .await
+        .enable_profile_cosmetics
+    {
+        pack_sync.sync_startup_packs(&plugin_manager).await;
+    }
+}
+
+fn build_system_routes(state: &CoreState) -> Router {
+    let mut r = Router::new();
+    r = r.route("/", get(handlers::config::health_check));
+    r = r.route("/health", get(handlers::config::health_check));
+    r = r.route(
+        "/server/logs",
+        get(handlers::config::get_server_logs).delete(handlers::config::clear_server_logs),
+    );
+    r = r.route("/ws", get(handlers::ws::websocket_handler));
+    r = r.route("/native/playback-ticket", post(handlers::native::playback_ticket));
+    r = r.route("/api/native/playback-ticket", post(handlers::native::playback_ticket));
+    r = r.route("/images/proxy", get(handlers::images::proxy_image));
+    r = r.route("/api/images/proxy", get(handlers::images::proxy_image));
+    r = r.route("/api", any(api_root_compat_redirect));
+    r = r.route("/api/*path", any(api_compat_redirect));
+    r = r.route("/config", get(handlers::config::get_config));
+    r = r.route("/config/api-keys/status", get(handlers::config::get_api_key_status));
+    r = r.route(
+        "/config/api-keys",
+        axum::routing::put(handlers::config::update_api_keys).with_state(state.clone()),
+    );
+    r = r.route("/config/test_api_key", post(handlers::config::test_api_key));
+    r = r.nest("/app", handlers::settings::settings_router(state.clone()));
+    r = r.route("/cache/clear", post(handlers::anime::clear_cache));
+    r = r.route("/cache/stats", get(handlers::anime::cache_stats));
+    r = r.route("/system/analytics", get(handlers::observability::analytics));
+    r = r.route("/system/diagnostics", get(handlers::observability::export));
+    r = r.route(
+        "/system/disk-space",
+        get(handlers::setup::get_disk_space).with_state(state.clone()),
+    );
+    r = r.route(
+        "/setup/status",
+        get(handlers::setup::get_setup_status).with_state(state.clone()),
+    );
+    r = r.route(
+        "/setup/complete",
+        post(handlers::setup::complete_setup).with_state(state.clone()),
+    );
+    r = r.route("/anilist/callback", get(anilist_oauth_callback_page));
+    r
+}
+
+fn build_anime_routes() -> Router {
+    let mut r = Router::new();
+    r = r.route("/anime/search", get(handlers::anime::search_anime));
+    r = r.route("/anime/trending", get(handlers::anime::get_trending));
+    r = r.route("/anime/upcoming", get(handlers::anime::get_upcoming));
+    r = r.route("/anime/season", get(handlers::anime::get_season));
+    r = r.route("/anime/alltime", get(handlers::anime::get_alltime));
+    r = r.route("/anime/calendar", get(handlers::anime::get_calendar));
+    r = r.route("/anime/genres", get(handlers::anime::get_genres));
+    r = r.route("/anime/character/:id", get(handlers::anime::get_character_detail));
+    r = r.route("/anime/staff/:id", get(handlers::anime::get_staff_detail));
+    r = r.route("/anime/studio/:id", get(handlers::anime::get_studio_detail));
+    r = r.route("/anime/media-preview/:id", get(handlers::anime::get_anime_preview));
+    r = r.route("/anime/:id", get(handlers::anime::get_anime_detail));
+    r = r.route(
+        "/anime/:id/recommendations",
+        get(handlers::recommendations::get_recommendations),
+    );
+    r = r.route("/anime/:id/episodes", get(handlers::anime::get_episodes));
+    r
+}
+
+fn build_torrent_routes() -> Router {
+    let mut r = Router::new();
+    r = r.route("/torrent/start", post(handlers::torrent::start_download));
+    r = r.route("/torrent/status", get(handlers::torrent::status));
+    r = r.route("/torrent/stop", post(handlers::torrent::stop_download));
+    r = r.route("/torrent/list", get(handlers::torrent::list_files));
+    r = r.route("/torrent/files/:id", get(handlers::torrent::get_torrent_files));
+    r = r.route("/torrent/seed", get(handlers::torrent::seed_list));
+    r = r.route("/torrent/peers/:id", get(handlers::torrent::get_peers));
+    r = r.route("/torrents/:id/pause", post(handlers::torrent::torrent_pause));
+    r = r.route("/torrents/:id/start", post(handlers::torrent::torrent_start));
+    r = r.route(
+        "/torrents/:id/update_only_files",
+        post(handlers::torrent::torrent_update_only_files),
+    );
+    r = r.route(
+        "/torrents/:id/stream/:file_id",
+        get(handlers::stream::stream_by_file).head(handlers::stream::stream_head_by_file),
+    );
+    r = r.route(
+        "/stream",
+        get(handlers::stream::stream).head(handlers::stream::stream_head),
+    );
+    r
 }
 
 async fn build_router(state: CoreState) -> Router {
@@ -962,6 +1084,7 @@ async fn build_router(state: CoreState) -> Router {
     let cache_static_dir = infra::cache::CacheManager::global().paths().base.clone();
     let source_manager = state.source_manager.clone();
     let profile_manager = state.profile_manager.clone();
+    let cosmetics_manager = state.cosmetics_manager.clone();
     let library_manager = state.library_manager.clone();
     let plugin_manager = state.plugin_manager.clone();
     let profile_avatar_registry = state.profile_avatar_registry.clone();
@@ -989,143 +1112,53 @@ async fn build_router(state: CoreState) -> Router {
         )
         .with_state(state.clone());
 
-    Router::new()
-        .merge(torrent_provider_routes)
-        .route("/", get(handlers::config::health_check))
-        .route("/health", get(handlers::config::health_check))
-        .route(
-            "/server/logs",
-            get(handlers::config::get_server_logs).delete(handlers::config::clear_server_logs),
-        )
-        .route("/ws", get(handlers::ws::websocket_handler))
-        .route(
-            "/native/playback-ticket",
-            post(handlers::native::playback_ticket),
-        )
-        .route(
-            "/api/native/playback-ticket",
-            post(handlers::native::playback_ticket),
-        )
-        .route("/images/proxy", get(handlers::images::proxy_image))
-        .route("/api/images/proxy", get(handlers::images::proxy_image))
-        .route("/api", any(api_root_compat_redirect))
-        .route("/api/*path", any(api_compat_redirect))
-        .route("/config", get(handlers::config::get_config))
-        .route(
-            "/config/api-keys/status",
-            get(handlers::config::get_api_key_status),
-        )
-        .route(
-            "/config/api-keys",
-            axum::routing::put(handlers::config::update_api_keys).with_state(state.clone()),
-        )
-        .route(
-            "/config/test_api_key",
-            post(handlers::config::test_api_key),
-        )
-        .nest("/app", handlers::settings::settings_router(state.clone()))
-        .route("/cache/clear", post(handlers::anime::clear_cache))
-        .route("/cache/stats", get(handlers::anime::cache_stats))
-        .route("/system/analytics", get(handlers::observability::analytics))
-        .route("/system/diagnostics", get(handlers::observability::export))
-        .route(
-            "/system/disk-space",
-            get(handlers::setup::get_disk_space).with_state(state.clone()),
-        )
-        .route(
-            "/setup/status",
-            get(handlers::setup::get_setup_status).with_state(state.clone()),
-        )
-        .route(
-            "/setup/complete",
-            post(handlers::setup::complete_setup).with_state(state.clone()),
-        )
-        .route("/anime/search", get(handlers::anime::search_anime))
-        .route("/anime/trending", get(handlers::anime::get_trending))
-        .route("/anime/upcoming", get(handlers::anime::get_upcoming))
-        .route("/anime/season", get(handlers::anime::get_season))
-        .route("/anime/alltime", get(handlers::anime::get_alltime))
-        .route("/anime/calendar", get(handlers::anime::get_calendar))
-        .route("/anime/genres", get(handlers::anime::get_genres))
-        .route("/anime/character/:id", get(handlers::anime::get_character_detail))
-        .route("/anime/staff/:id", get(handlers::anime::get_staff_detail))
-        .route("/anime/studio/:id", get(handlers::anime::get_studio_detail))
-        .route(
-            "/anime/media-preview/:id",
-            get(handlers::anime::get_anime_preview),
-        )
-        .route("/anime/:id", get(handlers::anime::get_anime_detail))
-        .route(
-            "/anime/:id/recommendations",
-            get(handlers::recommendations::get_recommendations),
-        )
-        .route("/anime/:id/episodes", get(handlers::anime::get_episodes))
-        .route("/torrent/start", post(handlers::torrent::start_download))
-        .route("/torrent/status", get(handlers::torrent::status))
-        .route("/torrent/stop", post(handlers::torrent::stop_download))
-        .route("/torrent/list", get(handlers::torrent::list_files))
-        .route(
-            "/torrent/files/:id",
-            get(handlers::torrent::get_torrent_files),
-        )
-        .route("/torrent/seed", get(handlers::torrent::seed_list))
-        .route("/torrent/peers/:id", get(handlers::torrent::get_peers))
-        .route(
-            "/torrents/:id/pause",
-            post(handlers::torrent::torrent_pause),
-        )
-        .route(
-            "/torrents/:id/start",
-            post(handlers::torrent::torrent_start),
-        )
-        .route(
-            "/torrents/:id/update_only_files",
-            post(handlers::torrent::torrent_update_only_files),
-        )
-        .route(
-            "/torrents/:id/stream/:file_id",
-            get(handlers::stream::stream_by_file).head(handlers::stream::stream_head_by_file),
-        )
-        .route(
-            "/stream",
-            get(handlers::stream::stream).head(handlers::stream::stream_head),
-        )
-        .nest(
-            "/sources",
-            handlers::sources::sources_router(source_manager.clone()),
-        )
-        .route("/anilist/callback", get(anilist_oauth_callback_page))
-        .nest(
-            "/profiles",
-            handlers::profiles::profiles_router(
-                profile_manager.clone(),
-                profile_avatar_registry.clone(),
-                profile_banner_registry.clone(),
-                profile_pack_sync.clone(),
-                plugin_manager.clone(),
-            ),
-        )
-        .nest(
-            "/library",
-            handlers::library::library_router(library_manager.clone()),
-        )
-        .nest(
-            "/plugins",
-            handlers::plugins::plugins_router(plugin_manager.clone()),
-        )
-        .nest(
-            "/marketplace",
-            handlers::marketplace::marketplace_router(state.marketplace.clone()),
-        )
-        .nest(
-            "/extensions",
-            handlers::extensions::extensions_router(state.marketplace.clone()),
-        )
-        .nest("/playground", handlers::playground::playground_router(state.clone()))
-        .nest("/debug", handlers::debug::debug_router(state.clone()))
-        .nest_service("/cache", ServeDir::new(cache_static_dir))
-        .layer(middleware::from_fn(log_http_requests))
-        .layer(cors)
+    let mut app = Router::new();
+    app = app.merge(torrent_provider_routes);
+    app = app.merge(build_system_routes(&state));
+    app = app.merge(build_anime_routes());
+    app = app.merge(build_torrent_routes());
+    app = app.nest(
+        "/sources",
+        handlers::sources::sources_router(source_manager),
+    );
+    app = app.nest(
+        "/api/v1/cosmetics",
+        handlers::cosmetics::cosmetics_router(cosmetics_manager.clone()),
+    );
+    app = app.nest(
+        "/profiles",
+        handlers::profiles::profiles_router(
+            profile_manager,
+            cosmetics_manager,
+            profile_avatar_registry,
+            profile_banner_registry,
+            profile_pack_sync,
+            plugin_manager.clone(),
+        ),
+    );
+    app = app.nest("/rooms", handlers::rooms::rooms_router(state.room_manager.clone()));
+    app = app.nest(
+        "/library",
+        handlers::library::library_router(library_manager),
+    );
+    app = app.nest(
+        "/plugins",
+        handlers::plugins::plugins_router(plugin_manager),
+    );
+    app = app.nest(
+        "/marketplace",
+        handlers::marketplace::marketplace_router(state.marketplace.clone()),
+    );
+    app = app.nest(
+        "/extensions",
+        handlers::extensions::extensions_router(state.marketplace.clone()),
+    );
+    app = app.nest("/playground", handlers::playground::playground_router(state.clone()));
+    app = app.nest("/debug", handlers::debug::debug_router(state));
+    app = app.nest_service("/cache", ServeDir::new(cache_static_dir));
+    app = app.layer(middleware::from_fn(log_http_requests));
+    app = app.layer(cors);
+    app
 }
 
 async fn api_root_compat_redirect(uri: Uri) -> Redirect {
@@ -1340,6 +1373,10 @@ fn is_high_frequency_data_path(path: &str) -> bool {
         || path == "/stream"
         || path.starts_with("/images/")
         || path.starts_with("/api/images/")
+        || path.starts_with("/api/v1/cosmetics/assets/")
+        || path.starts_with("/api/v1/cosmetics/custom/")
+        || path.starts_with("/rooms/media/")
+        || path.starts_with("/api/rooms/media/")
         || (path.starts_with("/torrents/") && path.contains("/stream/"))
         || path.contains("/proxy/")
 }
@@ -1529,6 +1566,40 @@ mod native_api_tests {
         let body: serde_json::Value = serde_json::from_str(&response.body).unwrap();
         assert_eq!(body["ok"], false);
         assert!(body["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn cosmetics_v1_routes_take_precedence_over_api_compat_redirect() {
+        let n: u64 = rand::random();
+        let temp_dir = std::env::temp_dir().join(format!("waluna_routes_test_{n:016x}"));
+        std::fs::create_dir_all(&temp_dir).expect("create tempdir");
+        let pool = db::init_pool(&temp_dir.join("routes.db"))
+            .await
+            .expect("init pool");
+        let mgr = CosmeticsManager::new(
+            pool,
+            temp_dir.join("cache"),
+            temp_dir.join("data"),
+        );
+        let router = Router::new()
+            .route("/api", any(api_root_compat_redirect))
+            .route("/api/*path", any(api_compat_redirect))
+            .nest("/api/v1/cosmetics", handlers::cosmetics::cosmetics_router(mgr));
+
+        let req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/api/v1/cosmetics/packs")
+            .body(Body::empty())
+            .unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["enabled"], true);
+        assert!(is_native_control_route("/api/v1/cosmetics/packs", &Method::GET));
+        assert!(!is_native_control_route("/api/v1/cosmetics/assets/abc", &Method::GET));
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 
     #[tokio::test]

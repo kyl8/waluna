@@ -1,5 +1,6 @@
 import { ChevronLeft, Expand, List, SkipForward } from "lucide-react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface EmbedPlayerControlsProps {
@@ -29,6 +30,7 @@ export function EmbedPlayerControls({
 	onNextEpisode,
 	onFullscreen,
 }: EmbedPlayerControlsProps) {
+	const { t } = useI18n();
 	return (
 		<div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-between gap-4 bg-gradient-to-b from-black/75 via-black/25 to-transparent p-4 opacity-0 transition-opacity duration-200 group-hover/embed:pointer-events-auto group-hover/embed:opacity-100">
 			<div className="flex min-w-0 items-center gap-3">
@@ -37,14 +39,14 @@ export function EmbedPlayerControls({
 						type="button"
 						onClick={onBack}
 						className="shrink-0 rounded-full p-1.5 text-white/70 transition hover:bg-white/10 hover:text-white active:scale-95"
-						aria-label="Voltar"
+						aria-label={t("player.controls.back")}
 					>
 						<ChevronLeft size={22} />
 					</button>
 				)}
 				<div className="min-w-0">
 					<p className="truncate text-[11px] font-black uppercase tracking-[0.28em] text-white/45">
-						{sourceLabel} embed
+						{t("watch.embed.badge", { source: sourceLabel })}
 					</p>
 					{logo ? (
 						<OptimizedImage
@@ -85,7 +87,7 @@ export function EmbedPlayerControls({
 								? "bg-white/15 text-white"
 								: "text-white/70 hover:bg-white/10 hover:text-white",
 						)}
-						aria-label="Lista de episódios"
+						aria-label={t("player.episodes.listAria")}
 					>
 						<List size={20} />
 					</button>
@@ -95,7 +97,7 @@ export function EmbedPlayerControls({
 						type="button"
 						onClick={onNextEpisode}
 						className="rounded-lg p-2 text-white/70 transition hover:bg-white/10 hover:text-white active:scale-95"
-						aria-label="Próximo episódio"
+						aria-label={t("player.controls.nextEpisode")}
 					>
 						<SkipForward size={20} />
 					</button>
@@ -104,7 +106,7 @@ export function EmbedPlayerControls({
 					type="button"
 					onClick={onFullscreen}
 					className="rounded-lg p-2 text-white/70 transition hover:bg-white/10 hover:text-white active:scale-95"
-					aria-label="Tela cheia"
+					aria-label={t("player.controls.fullscreen")}
 				>
 					<Expand size={20} />
 				</button>

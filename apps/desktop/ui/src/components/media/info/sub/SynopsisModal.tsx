@@ -6,6 +6,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import type { InfoAnime } from "../types/info.types";
 
 interface SynopsisModalProps {
@@ -24,6 +25,7 @@ export function SynopsisModal({
 	open,
 	onOpenChange,
 }: SynopsisModalProps) {
+	const { t } = useI18n();
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
@@ -36,7 +38,7 @@ export function SynopsisModal({
 				</DialogHeader>
 				<button
 					type="button"
-					aria-label="Fechar sinopse"
+					aria-label={t("infoPage.synopsis.closeAria")}
 					onClick={() => onOpenChange(false)}
 					className="absolute right-3 top-3 z-20 inline-flex size-7 items-center justify-center rounded-full bg-black/45 text-white/75 backdrop-blur-sm transition-colors duration-150 hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
 				>

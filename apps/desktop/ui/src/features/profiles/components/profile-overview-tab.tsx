@@ -29,7 +29,7 @@ import {
 	OptimizedImage,
 	toWalunaImageUrl,
 } from "@/components/ui/optimized-image";
-import { translateGenre } from "@/lib/i18n";
+import { t as translate, type UiLocale, useI18n } from "@/lib/i18n";
 import {
 	useProfileStats,
 	useProfileTimeline,
@@ -43,7 +43,6 @@ import type {
 } from "@/server/profiles";
 import { searchAnimeFn } from "@/server/search";
 import {
-	FAVORITE_DETAILS_LOCALE,
 	favoriteDetailsQueryKey,
 	favoriteFromAnime,
 	favoriteFromLibraryItem,
@@ -56,27 +55,47 @@ import {
 	useProfileHighlightPreview,
 } from "./profile-highlight-preview";
 
-const PERIOD_LABELS: Record<string, string> = {
-	dawn: "Madrugada",
-	morning: "Manhã",
-	afternoon: "Tarde",
-	night: "Noite",
-};
+function getPeriodLabel(period: string, locale: UiLocale): string {
+	switch (period) {
+		case "dawn":
+			return translate("profileOverview.period.dawn", undefined, locale);
+		case "morning":
+			return translate("profileOverview.period.morning", undefined, locale);
+		case "afternoon":
+			return translate("profileOverview.period.afternoon", undefined, locale);
+		default:
+			return translate("profileOverview.period.night", undefined, locale);
+	}
+}
 
-const MONTH_PT = [
-	"jan",
-	"fev",
-	"mar",
-	"abr",
-	"mai",
-	"jun",
-	"jul",
-	"ago",
-	"set",
-	"out",
-	"nov",
-	"dez",
-];
+function getShortMonthLabel(monthIdx: number, locale: UiLocale): string {
+	const safeIdx = Math.max(0, Math.min(11, monthIdx));
+	try {
+		return new Intl.DateTimeFormat(locale, {
+			month: "short",
+			timeZone: "UTC",
+		})
+			.format(new Date(Date.UTC(2024, safeIdx, 1)))
+			.replace(/\.$/, "");
+	} catch {
+		return String(safeIdx + 1).padStart(2, "0");
+	}
+}
+
+function formatDateKeyLocalized(dateKey: string, locale: UiLocale): string {
+	const parsed = parseDateKey(dateKey);
+	if (!parsed) return dateKey;
+	try {
+		return new Intl.DateTimeFormat(locale, {
+			day: "2-digit",
+			month: "2-digit",
+			year: "numeric",
+			timeZone: "UTC",
+		}).format(parsed);
+	} catch {
+		return dateKey;
+	}
+}
 
 const EMPTY_FAVORITES: string[] = [];
 
@@ -151,11 +170,22 @@ function findFavoriteTargetIndex(
 	return best;
 }
 
-function formatHeatmapTooltip(day: ProfileHeatmapDay): string {
+function formatHeatmapTooltip(
+	day: ProfileHeatmapDay,
+	locale: UiLocale,
+): string {
 	const parts = day.date.split("-");
 	const monthIdx = Math.max(0, Math.min(11, Number(parts[1] || 1) - 1));
 	const dd = parts[2] || "01";
-	return `${dd} ${MONTH_PT[monthIdx]} · ${day.count} ep`;
+	return translate(
+		"profileOverview.heatmapTooltip",
+		{
+			day: dd,
+			month: getShortMonthLabel(monthIdx, locale),
+			count: day.count,
+		},
+		locale,
+	);
 }
 
 function sameIds(a: string[], b: string[]) {
@@ -304,6 +334,7 @@ function FlameStreakIcon({
 }
 
 export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
+	const { t, locale, translateGenre } = useI18n();
 	const statsQuery = useProfileStats(profile.id);
 	const [selectedDate, setSelectedDate] = useState<string | undefined>();
 	const timelineQuery = useProfileTimeline(profile.id, selectedDate, 30);
@@ -408,13 +439,13 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 	}, [pickerOpen, pickerSearch]);
 
 	const remoteSearchQuery = useQuery({
-		queryKey: ["profile", "favorite-search", debouncedPickerSearch],
+		queryKey: ["profile", "favorite-search", locale, debouncedPickerSearch],
 		queryFn: () =>
 			searchAnimeFn({
 				data: {
 					name: debouncedPickerSearch,
 					source: "anilist",
-					locale: FAVORITE_DETAILS_LOCALE,
+					locale,
 				},
 			}),
 		enabled: pickerOpen && debouncedPickerSearch.length >= 2,
@@ -672,7 +703,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 		const items: FavoritePickerItem[] = [];
 		for (const anime of remoteSearchQuery.data?.data ?? []) {
 			if (anime.isAdult) continue;
-			const favorite = favoriteFromAnime(anime);
+			const favorite = favoriteFromAnime(anime, undefined, locale);
 			if (
 				!favorite.id ||
 				existing.has(favorite.id) ||
@@ -690,13 +721,14 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 		debouncedPickerSearch,
 		favoriteIds,
 		libraryCandidates,
+		locale,
 		remoteSearchQuery.data,
 	]);
 
 	const handlePickFavorite = (item: FavoritePickerItem) => {
 		if (favoriteIds.length >= 5 || favoriteIds.includes(item.id)) return;
 		if (item.anime) {
-			const queryKey = favoriteDetailsQueryKey(item.id);
+			const queryKey = favoriteDetailsQueryKey(item.id, locale);
 			const existing =
 				queryClient.getQueryData<AnimeDetailsResponse | null>(queryKey);
 			if (!existing?.data) {
@@ -798,31 +830,52 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 		libraryCandidates.length > 0 || remoteCandidates.length > 0;
 	const pickerHint = !pickerQuery
 		? libraryCandidates.length === 0
-			? "Sua biblioteca está vazia. Busque um anime pelo nome para adicionar."
+			? t("profileOverview.pickerEmptyLibrary")
 			: null
 		: pickerQuery.length < 2 && libraryCandidates.length === 0
-			? "Digite pelo menos 2 caracteres para buscar no catálogo AniList."
+			? t("profileOverview.pickerMinChars")
 			: null;
+
+	const numberFormatter = useMemo(
+		() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
+		[locale],
+	);
+	const intFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+	const formattedSelectedDate = selectedDate
+		? formatDateKeyLocalized(selectedDate, locale)
+		: undefined;
 
 	return (
 		<div className="space-y-5">
 			{/* KPI Strip */}
 			<section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 				{[
-					{ label: "Horas", value: `${hoursWatched}h`, icon: Clock },
 					{
-						label: "Episódios",
-						value: String(stats?.episodesWatched ?? 0),
+						id: "hours",
+						label: t("profileOverview.kpiHours"),
+						value: t("profileOverview.hoursValue", {
+							hours: numberFormatter.format(hoursWatched),
+						}),
+						icon: Clock,
+					},
+					{
+						id: "episodes",
+						label: t("profileOverview.kpiEpisodes"),
+						value: intFormatter.format(stats?.episodesWatched ?? 0),
 						icon: Play,
 					},
 					{
-						label: "Concluídos",
-						value: String(stats?.completedAnimeCount ?? 0),
+						id: "completed",
+						label: t("profileOverview.kpiCompleted"),
+						value: intFormatter.format(stats?.completedAnimeCount ?? 0),
 						icon: Tv,
 					},
 					{
-						label: "Sequência",
-						value: `${stats?.currentStreakDays ?? 0}d`,
+						id: "streak",
+						label: t("profileOverview.kpiStreak"),
+						value: t("profileOverview.daysShort", {
+							days: stats?.currentStreakDays ?? 0,
+						}),
 						icon: Flame,
 						streak: true,
 					},
@@ -830,7 +883,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 					const Icon = kpi.icon;
 					return (
 						<div
-							key={kpi.label}
+							key={kpi.id}
 							style={{ "--profile-stagger": `${idx * 35}ms` } as CSSProperties}
 							className="waluna-profile-card flex min-h-[104px] min-w-0 transform-gpu flex-col items-center justify-center gap-2 rounded-2xl bg-white/[0.025] p-4 text-center transition-transform duration-150 hover:-translate-y-0.5"
 						>
@@ -850,7 +903,9 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									</div>
 									{(stats?.longestStreakDays ?? 0) > 0 && (
 										<span className="truncate text-[10px] tabular-nums text-zinc-500">
-											Recorde {stats?.longestStreakDays}d
+											{t("profileOverview.kpiBestStreak", {
+												days: stats?.longestStreakDays ?? 0,
+											})}
 										</span>
 									)}
 								</>
@@ -880,11 +935,11 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 				<div className="mb-4 flex items-start justify-between gap-3">
 					<div>
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-							Top 5 Favoritos
+							{t("profileOverview.top5Title")}
 						</h3>
 						{topFavorites.length > 1 && (
 							<p className="mt-1 text-[11px] text-zinc-500">
-								Arraste os cards para reordenar
+								{t("profileOverview.dragToReorder")}
 							</p>
 						)}
 					</div>
@@ -895,7 +950,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 							className="inline-flex h-8 shrink-0 transform-gpu items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.1] active:scale-[0.97]"
 						>
 							<Plus className="size-3.5" />
-							<span>Adicionar</span>
+							<span>{t("profileOverview.addFavorite")}</span>
 						</button>
 					)}
 				</div>
@@ -908,7 +963,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 							className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.97]"
 						>
 							<Search className="size-3.5" />
-							<span>Buscar anime</span>
+							<span>{t("profileOverview.searchAnime")}</span>
 						</button>
 					</div>
 				) : (
@@ -978,13 +1033,15 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									<div className="absolute right-1.5 top-1.5 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
 										<span
 											className="flex size-6 cursor-grab items-center justify-center rounded-md bg-black/75 text-zinc-300"
-											title="Arraste para reordenar"
+											title={t("profileOverview.dragHandleTitle")}
 										>
 											<GripVertical className="size-3.5" />
 										</span>
 										<button
 											type="button"
-											aria-label={`Remover ${item.title}`}
+											aria-label={t("profileOverview.removeFavoriteAria", {
+												title: item.title,
+											})}
 											onClick={() =>
 												saveFavorites(
 													favoriteIds.filter((fid) => fid !== item.id),
@@ -1011,13 +1068,13 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 					<div className="flex items-center gap-2">
 						<Calendar className="size-3.5 text-zinc-500" />
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-							Atividade
+							{t("profileOverview.activityTitle")}
 						</h3>
 					</div>
 					<div className="flex min-h-5 items-center justify-center text-[11px] text-zinc-400">
 						{hoveredDay ? (
 							<span className="font-medium text-zinc-200 tabular-nums">
-								{formatHeatmapTooltip(hoveredDay)}
+								{formatHeatmapTooltip(hoveredDay, locale)}
 							</span>
 						) : selectedDate ? (
 							<button
@@ -1025,13 +1082,22 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								onClick={() => setSelectedDate(undefined)}
 								className="inline-flex items-center gap-1 rounded-md bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.12]"
 							>
-								<span>{selectedDate}</span>
+								<span>{formattedSelectedDate}</span>
 								<X className="size-3" />
 							</button>
 						) : (
 							<span className="tabular-nums text-zinc-500">
-								{sixMonthActivity.episodes} episódios ·{" "}
-								{sixMonthActivity.activeDays} dias ativos
+								{sixMonthActivity.episodes === 1
+									? t("profileOverview.activityEpisodesOne")
+									: t("profileOverview.activityEpisodesMany", {
+											count: sixMonthActivity.episodes,
+										})}{" "}
+								·{" "}
+								{sixMonthActivity.activeDays === 1
+									? t("profileOverview.activityDaysOne")
+									: t("profileOverview.activityDaysMany", {
+											count: sixMonthActivity.activeDays,
+										})}
 							</span>
 						)}
 					</div>
@@ -1051,7 +1117,10 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								const labelDay =
 									monthStart ?? (wIdx === 0 ? firstDay : undefined);
 								const monthLabel = labelDay
-									? MONTH_PT[Number(labelDay.date.slice(5, 7)) - 1]
+									? getShortMonthLabel(
+											Number(labelDay.date.slice(5, 7)) - 1,
+											locale,
+										)
 									: null;
 								return (
 									<div key={wIdx} className="flex flex-col gap-[3px]">
@@ -1069,6 +1138,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 											}
 											const level = heatmapLevel(day.count, maxDayCount);
 											const isSelected = selectedDate === day.date;
+											const tooltip = formatHeatmapTooltip(day, locale);
 											return (
 												<button
 													key={day.date}
@@ -1082,8 +1152,8 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 															prev === day.date ? undefined : day.date,
 														)
 													}
-													aria-label={formatHeatmapTooltip(day)}
-													title={formatHeatmapTooltip(day)}
+													aria-label={tooltip}
+													title={tooltip}
 													className={cn(
 														"size-4 rounded-[3px] transition-transform duration-100 hover:scale-110",
 														isSelected &&
@@ -1103,7 +1173,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 				</div>
 
 				<div className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
-					<span>Menos</span>
+					<span>{t("profileOverview.heatmapLess")}</span>
 					{[0, 1, 2, 3, 4].map((level) => (
 						<span
 							key={level}
@@ -1113,7 +1183,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 							}}
 						/>
 					))}
-					<span>Mais</span>
+					<span>{t("profileOverview.heatmapMore")}</span>
 				</div>
 			</section>
 
@@ -1124,7 +1194,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 			>
 				<div className="flex h-full flex-col rounded-2xl bg-white/[0.025] p-5">
 					<h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-						Gêneros
+						{t("profileOverview.genresTitle")}
 					</h3>
 					{!filteredTopGenres.length ? (
 						<p className="flex flex-1 items-center justify-center text-xs text-zinc-600">
@@ -1137,7 +1207,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								const selection: ProfileHighlightSelection = {
 									key: genre.genre,
 									label: translatedGenre,
-									emptyLabel: "Nenhum anime nesse gênero.",
+									emptyLabel: t("profileOverview.emptyGenre"),
 									items: genre.highlights ?? [],
 								};
 								return (
@@ -1192,7 +1262,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 
 				<div className="flex h-full min-h-0 flex-col rounded-2xl bg-white/[0.025] p-5">
 					<h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-						Notas
+						{t("profileOverview.scoresTitle")}
 					</h3>
 					<div className="flex min-h-36 flex-1 items-stretch gap-1.5 pt-1">
 						{(stats?.scoreDistribution ?? []).map((bucket) => {
@@ -1205,8 +1275,8 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 										);
 							const selection: ProfileHighlightSelection = {
 								key: String(bucket.score),
-								label: `Nota ${bucket.score}`,
-								emptyLabel: "Nenhum anime com essa nota.",
+								label: t("profileOverview.scoreLabel", { score: bucket.score }),
+								emptyLabel: t("profileOverview.emptyScore"),
 								items: bucket.highlights ?? [],
 							};
 							return (
@@ -1233,7 +1303,10 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 										)
 									}
 									className="group flex min-h-0 flex-1 flex-col items-center justify-end gap-1.5 rounded-lg px-0.5 outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-1 focus-visible:ring-white/20"
-									title={`Nota ${bucket.score}: ${bucket.count}`}
+									title={t("profileOverview.scoreTooltip", {
+										score: bucket.score,
+										count: bucket.count,
+									})}
 								>
 									<span className="text-[10px] tabular-nums text-zinc-500">
 										{bucket.count > 0 ? bucket.count : ""}
@@ -1261,29 +1334,41 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 				<div className="flex h-full min-h-0 flex-col rounded-2xl bg-white/[0.025] p-5">
 					<div className="mb-2 flex items-center justify-between gap-2">
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-							Horário
+							{t("profileOverview.timeOfDayTitle")}
 						</h3>
 						<span className="text-[11px] font-medium text-zinc-300">
-							{PERIOD_LABELS[tod?.favoritePeriod || "night"] ?? "Noite"}
+							{getPeriodLabel(tod?.favoritePeriod || "night", locale)}
 						</span>
 					</div>
 					<div className="flex flex-1 flex-col justify-center gap-0.5">
 						{(
 							[
-								{ key: "dawn", label: "Madrugada", value: tod?.dawn ?? 0 },
-								{ key: "morning", label: "Manhã", value: tod?.morning ?? 0 },
+								{
+									key: "dawn",
+									label: t("profileOverview.period.dawn"),
+									value: tod?.dawn ?? 0,
+								},
+								{
+									key: "morning",
+									label: t("profileOverview.period.morning"),
+									value: tod?.morning ?? 0,
+								},
 								{
 									key: "afternoon",
-									label: "Tarde",
+									label: t("profileOverview.period.afternoon"),
 									value: tod?.afternoon ?? 0,
 								},
-								{ key: "night", label: "Noite", value: tod?.night ?? 0 },
+								{
+									key: "night",
+									label: t("profileOverview.period.night"),
+									value: tod?.night ?? 0,
+								},
 							] as const
 						).map((row) => {
 							const selection: ProfileHighlightSelection = {
 								key: row.key,
 								label: row.label,
-								emptyLabel: "Nenhum anime nesse horário.",
+								emptyLabel: t("profileOverview.emptyTimeOfDay"),
 								items: tod?.highlights?.[row.key] ?? [],
 							};
 							return (
@@ -1342,7 +1427,11 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 				>
 					<div className="mb-3 flex items-center justify-between">
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-							{selectedDate ? `Atividade · ${selectedDate}` : "Recentes"}
+							{selectedDate
+								? t("profileOverview.activityForDate", {
+										date: formattedSelectedDate ?? selectedDate,
+									})
+								: t("profileOverview.recentTitle")}
 						</h3>
 						{selectedDate && (
 							<button
@@ -1350,7 +1439,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								onClick={() => setSelectedDate(undefined)}
 								className="text-xs text-zinc-400 hover:text-zinc-100"
 							>
-								Limpar
+								{t("common.clear")}
 							</button>
 						)}
 					</div>
@@ -1380,9 +1469,16 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 											{ev.title}
 										</p>
 										<p className="mt-0.5 truncate text-[11px] text-zinc-500">
-											{ev.kind === "episode" && `Ep. ${ev.episode ?? ""}`}
-											{ev.kind === "completed" && "Concluído"}
-											{ev.kind === "review" && `Nota ${ev.score}/10`}
+											{ev.kind === "episode" &&
+												t("profileOverview.eventEpisode", {
+													episode: ev.episode ?? "",
+												})}
+											{ev.kind === "completed" &&
+												t("profileOverview.eventCompleted")}
+											{ev.kind === "review" &&
+												t("profileOverview.eventReview", {
+													score: ev.score ?? "",
+												})}
 										</p>
 									</div>
 									<div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-zinc-500">
@@ -1392,7 +1488,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 												{ev.score}
 											</span>
 										) : null}
-										<span>{ev.date}</span>
+										<span>{formatDateKeyLocalized(ev.date, locale)}</span>
 									</div>
 								</Link>
 							);
@@ -1468,13 +1564,13 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 						>
 							<div className="waluna-favorite-picker-reveal relative mb-3 flex items-center justify-center">
 								<h4 className="text-center text-sm font-semibold text-zinc-100">
-									Top 5 Favoritos
+									{t("profileOverview.top5Title")}
 								</h4>
 								<button
 									type="button"
 									onClick={closePicker}
 									className="absolute right-0 top-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100"
-									aria-label="Fechar"
+									aria-label={t("common.close")}
 								>
 									<X className="size-4" />
 								</button>
@@ -1485,7 +1581,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									type="text"
 									value={pickerSearch}
 									onChange={(e) => setPickerSearch(e.target.value)}
-									placeholder="Buscar na biblioteca ou no catálogo AniList..."
+									placeholder={t("profileOverview.pickerPlaceholder")}
 									autoFocus
 									className="h-9 w-full rounded-lg bg-zinc-900/80 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-white/15"
 								/>
@@ -1494,7 +1590,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								{libraryCandidates.length > 0 && (
 									<div className="space-y-1.5">
 										<p className="px-1 text-center text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-											Na biblioteca
+											{t("profileOverview.inLibrary")}
 										</p>
 										{libraryCandidates.map((item) => {
 											const src = coverSrc(item.coverUrl);
@@ -1527,7 +1623,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								{remoteCandidates.length > 0 && (
 									<div className="space-y-1.5">
 										<p className="px-1 text-center text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-											Catálogo AniList
+											{t("profileOverview.anilistCatalog")}
 										</p>
 										{remoteCandidates.map((item) => {
 											const src = coverSrc(item.coverUrl);
@@ -1560,7 +1656,7 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								{isRemoteLoading && pickerQuery.length >= 2 && (
 									<div className="flex items-center justify-center gap-2 py-4 text-[11px] text-zinc-500">
 										<Loader2 className="size-3.5 animate-spin" />
-										Buscando no catálogo...
+										{t("profileOverview.searchingCatalog")}
 									</div>
 								)}
 
@@ -1569,8 +1665,8 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									(pickerHint || (
 										<p className="py-8 text-center text-xs text-zinc-500">
 											{pickerQuery
-												? "Nenhum anime encontrado."
-												: "Busque um anime pelo nome para adicionar."}
+												? t("profileOverview.noAnimeFound")
+												: t("profileOverview.searchByNameHint")}
 										</p>
 									))}
 

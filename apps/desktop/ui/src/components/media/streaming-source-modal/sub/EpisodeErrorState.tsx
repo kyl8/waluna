@@ -1,4 +1,5 @@
 import { AlertCircle, Tv } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export function EpisodeErrorState({
 	type,
@@ -7,6 +8,7 @@ export function EpisodeErrorState({
 	type: "error" | "empty";
 	message?: string;
 }) {
+	const { t } = useI18n();
 	const Icon = type === "error" ? AlertCircle : Tv;
 	return (
 		<div className="flex min-h-[300px] flex-col items-center justify-center gap-3 px-6 text-center">
@@ -14,12 +16,11 @@ export function EpisodeErrorState({
 			<div>
 				<p className="text-sm font-semibold text-zinc-300">
 					{type === "error"
-						? "Source indisponível"
-						: "Nenhum episódio encontrado"}
+						? t("streamingModal.error.sourceUnavailable")
+						: t("streamingModal.error.noEpisodes")}
 				</p>
 				<p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-600">
-					{message ||
-						"Tente outra source ou outro modo de áudio. Algumas sources podem mudar a estrutura sem aviso."}
+					{message || t("streamingModal.error.defaultHint")}
 				</p>
 			</div>
 		</div>

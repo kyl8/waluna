@@ -6,10 +6,11 @@ import {
 	markProfileAvatarLoaded,
 	resolveProfileMediaUrl,
 } from "@/features/profiles/components/profile-avatar-view";
+import { favoriteDetailsQueryKey } from "@/features/profiles/hooks/use-profile-favorites";
+import { getUiLocale } from "@/lib/i18n";
 import {
-	FAVORITE_DETAILS_LOCALE,
-	favoriteDetailsQueryKey,
-} from "@/features/profiles/hooks/use-profile-favorites";
+	prefetchCosmeticPacks,
+} from "@/hooks/usePreloadSettings";
 import {
 	profileKeys,
 	profilesQueryOptions,
@@ -17,6 +18,7 @@ import {
 } from "@/hooks/useProfiles";
 import { resolveClearLogo } from "@/lib/artwork";
 import { getAnimeDetailsFn } from "@/server/anime";
+import { resolveCosmeticAssetUrl } from "@/server/cosmetics";
 import {
 	getProfileAnilistSyncFn,
 	getProfilePacksStatusFn,
@@ -108,17 +110,31 @@ export function preloadRawImage(
  * pinned memory so opening `/profiles` paints on frame 0 with zero pop-in.
  */
 export function preloadProfilePrimaryMedia(
-	profile?: Pick<UserProfile, "avatar" | "banner"> | null,
+	profile?: Pick<
+		UserProfile,
+		"avatar" | "banner" | "avatarDecoration" | "nameplate"
+	> | null,
 ): Promise<void[]> {
 	if (!profile) return Promise.resolve([]);
 	const tasks: Promise<void>[] = [];
 	const bannerUrl = resolveProfileMediaUrl(profile.banner);
 	const avatarUrl = resolveProfileMediaUrl(profile.avatar);
+	const decUrl = resolveCosmeticAssetUrl(profile.avatarDecoration?.url);
+	const npUrl =
+		profile.nameplate && !profile.nameplate.isVideo
+			? resolveCosmeticAssetUrl(profile.nameplate.url)
+			: resolveCosmeticAssetUrl(profile.nameplate?.staticUrl);
 	if (bannerUrl) {
 		tasks.push(preloadRawImage(bannerUrl, markProfileBannerLoaded, "high"));
 	}
 	if (avatarUrl) {
 		tasks.push(preloadRawImage(avatarUrl, markProfileAvatarLoaded, "high"));
+	}
+	if (decUrl) {
+		tasks.push(preloadRawImage(decUrl, undefined, "auto"));
+	}
+	if (npUrl) {
+		tasks.push(preloadRawImage(npUrl, undefined, "auto"));
 	}
 	return Promise.all(tasks);
 }
@@ -157,6 +173,7 @@ export async function prefetchActiveProfileAssets(
 	}
 
 	// 2. Warm dashboard queries (5 min staleTime so revisiting /profiles is instant).
+	prefetchCosmeticPacks(queryClient);
 	const [stats, timeline] = await Promise.all([
 		queryClient
 			.ensureQueryData({
@@ -193,17 +210,18 @@ export async function prefetchActiveProfileAssets(
 	if (isCancelled()) return;
 
 	// 3. Warm Top 5 favorites details, covers & clear logos.
+	const favoriteLocale = getUiLocale();
 	const favoriteIds = (activeProfile.topFavorites ?? []).slice(0, 5);
 	const favoriteWarm = favoriteIds.map(async (id) => {
 		const details = await queryClient
 			.ensureQueryData({
-				queryKey: favoriteDetailsQueryKey(id),
+				queryKey: favoriteDetailsQueryKey(id, favoriteLocale),
 				queryFn: () =>
 					getAnimeDetailsFn({
 						data: {
 							id,
 							source: "anilist",
-							locale: FAVORITE_DETAILS_LOCALE,
+							locale: favoriteLocale,
 						},
 					}),
 				staleTime: 1000 * 60 * 15,

@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useI18n } from "@/lib/i18n";
 
 const CHILD_ROUTE_PARENTS: ReadonlyArray<{ prefix: string; parent: string }> = [
 	{ prefix: "/info/", parent: "/" },
@@ -41,6 +42,7 @@ export function updateNavigationTrail(
 }
 
 export function PageBackButton() {
+	const { t } = useI18n();
 	const router = useRouter();
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
@@ -72,8 +74,8 @@ export function PageBackButton() {
 		<button
 			type="button"
 			onClick={handleBack}
-			aria-label="Voltar"
-			title="Voltar"
+			aria-label={t("common.back")}
+			title={t("common.back")}
 			className="fixed left-4 top-[calc(var(--waluna-titlebar-height,0px)+0.75rem)] z-30 inline-flex size-9 items-center justify-center rounded-full text-white/75 transition-[color,background-color,transform] duration-150 hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30"
 		>
 			<ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />

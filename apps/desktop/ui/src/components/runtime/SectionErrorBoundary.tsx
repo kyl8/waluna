@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "@/lib/i18n";
 
 interface SectionErrorBoundaryProps {
 	children: ReactNode;
@@ -33,14 +34,14 @@ export class SectionErrorBoundary extends Component<
 				className="flex min-h-24 items-center justify-between gap-4 border-y border-zinc-900 py-5 text-sm text-zinc-500"
 			>
 				<span>
-					{this.props.label || "Não foi possível carregar esta seção."}
+					{this.props.label || t("layout.sectionError.fallback")}
 				</span>
 				<button
 					type="button"
 					onClick={() => this.setState({ failed: false })}
 					className="shrink-0 rounded-md bg-zinc-900 px-3 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
 				>
-					Tentar novamente
+					{t("layout.error.retry")}
 				</button>
 			</div>
 		);

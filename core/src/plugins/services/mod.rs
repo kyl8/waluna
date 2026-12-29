@@ -36,7 +36,7 @@ pub use ui::{
     PluginUiView,
 };
 
-use crate::infra::{profiles::ProfileManager, LibraryManager, SourceManager};
+use crate::infra::{profiles::ProfileManager, CosmeticsManager, LibraryManager, SourceManager};
 
 /// Conjunto de servicos injetados no runtime Lua para resolver as APIs
 /// `waluna.ui.*`, `waluna.player.*` e `waluna.discord.*`.
@@ -48,6 +48,7 @@ pub struct PluginRuntimeServices {
     pub profiles: Option<ProfileManager>,
     pub profile_avatars: Option<ProfileAvatarRegistry>,
     pub profile_banners: Option<ProfileBannerRegistry>,
+    pub cosmetics: Option<CosmeticsManager>,
     pub library: Option<LibraryManager>,
     pub sources: Option<SourceManager>,
     pub settings: Option<PluginSettingsService>,
@@ -88,6 +89,11 @@ impl PluginRuntimeServices {
 
     pub fn with_profile_banners(mut self, profile_banners: ProfileBannerRegistry) -> Self {
         self.profile_banners = Some(profile_banners);
+        self
+    }
+
+    pub fn with_cosmetics(mut self, cosmetics: CosmeticsManager) -> Self {
+        self.cosmetics = Some(cosmetics);
         self
     }
 

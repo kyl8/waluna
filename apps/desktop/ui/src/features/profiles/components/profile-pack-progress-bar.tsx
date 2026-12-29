@@ -1,4 +1,5 @@
 import { AlertCircle, Check, RefreshCw } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PackSyncProgress } from "@/server/profiles";
 
@@ -13,6 +14,7 @@ export function ProfilePackProgressBar({
 	onRetry?: () => void;
 	className?: string;
 }) {
+	const { t } = useI18n();
 	if (!progress) return null;
 
 	const isRunning = progress.status === "running" || Boolean(isTriggering);
@@ -50,10 +52,10 @@ export function ProfilePackProgressBar({
 						)}
 						<span className="truncate font-medium text-zinc-100">
 							{isRunning
-								? `Baixando ${progress.label}`
+								? t("profilePicker.packDownloading", { label: progress.label })
 								: isError
-									? `Erro em ${progress.label}`
-									: `${progress.label} sincronizado`}
+									? t("profilePicker.packError", { label: progress.label })
+									: t("profilePicker.packSynced", { label: progress.label })}
 						</span>
 						{isRunning && (progress.currentGroup || progress.currentFile) && (
 							<span className="hidden truncate text-zinc-500 sm:inline">
@@ -68,7 +70,7 @@ export function ProfilePackProgressBar({
 						)}
 						{!isRunning && hasMissing && (
 							<span className="truncate text-zinc-500">
-								{progress.failed} indisponíveis
+								{t("profilePicker.packFailedCount", { count: progress.failed })}
 							</span>
 						)}
 					</div>
@@ -101,8 +103,10 @@ export function ProfilePackProgressBar({
 				<button
 					type="button"
 					onClick={onRetry}
-					aria-label={`Tentar baixar itens faltantes de ${progress.label}`}
-					title="Tentar novamente"
+					aria-label={t("profilePicker.packRetryAria", {
+						label: progress.label,
+					})}
+					title={t("profilePicker.packRetryTitle")}
 					className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800/80 text-zinc-300 transition hover:bg-zinc-700 hover:text-zinc-100"
 				>
 					<RefreshCw className="size-3.5" />

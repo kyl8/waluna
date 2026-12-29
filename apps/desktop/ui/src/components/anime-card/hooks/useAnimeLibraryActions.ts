@@ -5,6 +5,7 @@ import {
 	usePatchLibraryAnime,
 	useUpsertLibraryAnime,
 } from "@/hooks/useLibrary";
+import { t } from "@/lib/i18n";
 import type { NormalizedAnimeCardData } from "../types/anime-card.types";
 import { parseEpisodeCount } from "../utils/anime-card-utils";
 
@@ -63,10 +64,10 @@ export function useAnimeLibraryActions(
 					onSuccess: () =>
 						toast.success(
 							nextPlanned
-								? "Adicionado aos planejados"
-								: "Removido dos planejados",
+								? t("animeCard.addedPlanned")
+								: t("animeCard.removedPlanned"),
 						),
-					onError: () => toast.error("Não foi possível atualizar a lista"),
+					onError: () => toast.error(t("animeCard.updateListError")),
 				},
 			);
 			return;
@@ -74,8 +75,8 @@ export function useAnimeLibraryActions(
 		upsertLibraryAnime.mutate(
 			{ ...libraryPayload, status: "planned" },
 			{
-				onSuccess: () => toast.success("Adicionado aos planejados"),
-				onError: () => toast.error("Não foi possível adicionar à lista"),
+				onSuccess: () => toast.success(t("animeCard.addedPlanned")),
+				onError: () => toast.error(t("animeCard.addListError")),
 			},
 		);
 	}, [
@@ -109,10 +110,10 @@ export function useAnimeLibraryActions(
 					onSuccess: () =>
 						toast.success(
 							nextFavorite
-								? "Adicionado aos favoritos"
-								: "Removido dos favoritos",
+								? t("animeCard.addedFavorites")
+								: t("animeCard.removedFavorites"),
 						),
-					onError: () => toast.error("Não foi possível atualizar favoritos"),
+					onError: () => toast.error(t("animeCard.updateFavoritesError")),
 				},
 			);
 			return;
@@ -120,8 +121,8 @@ export function useAnimeLibraryActions(
 		upsertLibraryAnime.mutate(
 			{ ...libraryPayload, favorite: true, status: "favorite" },
 			{
-				onSuccess: () => toast.success("Adicionado aos favoritos"),
-				onError: () => toast.error("Não foi possível adicionar aos favoritos"),
+				onSuccess: () => toast.success(t("animeCard.addedFavorites")),
+				onError: () => toast.error(t("animeCard.addedFavoritesError")),
 			},
 		);
 	}, [

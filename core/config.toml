@@ -12,6 +12,7 @@ tmdb_ttl_seconds = 604800
 merged_anime_ttl_seconds = 3600
 negative_ttl_seconds = 43200
 stale_ttl_seconds = 2592000
+image_cache_max_mb = 500
 
 # Discord Rich Presence
 #

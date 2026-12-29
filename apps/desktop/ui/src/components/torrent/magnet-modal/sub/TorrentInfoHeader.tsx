@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 interface TorrentInfoHeaderProps {
 	name: string | null;
 	downloadId: string;
@@ -13,6 +15,7 @@ export function TorrentInfoHeader({
 	fileCount,
 	hasSelection,
 }: TorrentInfoHeaderProps) {
+	const { t } = useI18n();
 	const title = name || downloadId;
 
 	return (
@@ -26,10 +29,12 @@ export function TorrentInfoHeader({
 				</p>
 				<span className="shrink-0 rounded-full bg-white/[0.07] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
 					{isMultiFile
-						? `${fileCount} arquivos`
+						? fileCount === 1
+							? t("torrentUi.files.countOne", { count: fileCount })
+							: t("torrentUi.files.countMany", { count: fileCount })
 						: hasSelection
-							? "Arquivo único"
-							: "Lendo"}
+							? t("torrentUi.magnet.singleFile")
+							: t("torrentUi.magnet.reading")}
 				</span>
 			</div>
 			<p

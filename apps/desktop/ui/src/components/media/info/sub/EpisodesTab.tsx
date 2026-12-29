@@ -35,7 +35,7 @@ const LOADING_EPISODES = ["one", "two", "three", "four"];
 const BLOCK_SIZE = 100;
 
 export function EpisodesTab(props: EpisodesTabProps) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const loading = props.loading === true;
 	const loadedProps = "episodes" in props ? props : undefined;
 	const episodes = loadedProps?.episodes || [];
@@ -203,7 +203,11 @@ export function EpisodesTab(props: EpisodesTabProps) {
 	}
 
 	if (episodes.length === 0) {
-		const upcoming = resolveUpcomingRelease(loadedProps?.anime);
+		const upcoming = resolveUpcomingRelease(
+			loadedProps?.anime,
+			undefined,
+			locale,
+		);
 		return (
 			<div className="mx-auto w-full max-w-5xl">
 				<EmptyState type="Episodes" upcoming={upcoming} />
@@ -254,7 +258,7 @@ export function EpisodesTab(props: EpisodesTabProps) {
 										value={block.label}
 										className="rounded-lg py-2 text-xs font-medium tabular-nums text-zinc-300 focus:bg-white/10 focus:text-white data-[state=checked]:font-semibold data-[state=checked]:text-white"
 									>
-										Episódios {block.label}
+										{t("infoPage.episodesRange", { range: block.label })}
 									</SelectItem>
 								))}
 							</SelectContent>

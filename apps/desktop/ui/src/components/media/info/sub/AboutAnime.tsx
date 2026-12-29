@@ -13,11 +13,11 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
-import { formatAnimeSeason } from "@/lib/anime-season";
 import { formatInformativeGenres } from "@/lib/genre-icons";
-import { translateAnimeFormat, translateAnimeStatus } from "@/lib/i18n";
+import { type TranslationKey, type UiLocale, useI18n } from "@/lib/i18n";
 import type { UnifiedStudio } from "@/server/anime-adapter";
 import type { InfoAnime } from "../types/info.types";
+import { formatLocalizedAnimeSeason } from "../utils/info-utils";
 import {
 	AniListEntityHoverPortal,
 	type HoveredAniListEntity,
@@ -176,17 +176,17 @@ const COUNTRY_FLAGS: Record<string, { viewBox: string; paths: ReactNode }> = {
 	},
 };
 
-const COUNTRY_NAMES: Record<string, string> = {
-	BR: "Brasil",
-	CA: "Canadá",
-	CN: "China",
-	FR: "França",
-	GB: "Reino Unido",
-	JP: "Japão",
-	KR: "Coreia do Sul",
-	TH: "Tailândia",
-	TW: "Taiwan",
-	US: "Estados Unidos",
+const COUNTRY_NAME_KEYS: Record<string, TranslationKey> = {
+	BR: "infoPage.country.BR",
+	CA: "infoPage.country.CA",
+	CN: "infoPage.country.CN",
+	FR: "infoPage.country.FR",
+	GB: "infoPage.country.GB",
+	JP: "infoPage.country.JP",
+	KR: "infoPage.country.KR",
+	TH: "infoPage.country.TH",
+	TW: "infoPage.country.TW",
+	US: "infoPage.country.US",
 };
 
 export function AboutAnime({
@@ -196,6 +196,7 @@ export function AboutAnime({
 	anime: InfoAnime;
 	onSelectStudio?: (studio: SelectedStudioSeed) => void;
 }) {
+	const { t, locale, translateAnimeFormat, translateAnimeStatus } = useI18n();
 	const headingId = useId();
 	const [hoveredStudio, setHoveredStudio] =
 		useState<HoveredAniListEntity | null>(null);
@@ -205,31 +206,46 @@ export function AboutAnime({
 		window.addEventListener("scroll", clearHover, true);
 		return () => window.removeEventListener("scroll", clearHover, true);
 	}, []);
-	const seasonLabel = formatAnimeSeason(
-		anime.seasonLabel || anime.season,
+	const seasonLabel = formatLocalizedAnimeSeason(
+		anime.season || anime.seasonLabel,
 		anime.year,
+		locale,
 	);
 	const countryCode = resolveCountryCode(anime.countryOfOrigin);
-	const countryName = countryCode
-		? COUNTRY_NAMES[countryCode] || anime.countryOfOrigin || countryCode
-		: anime.countryOfOrigin;
+	const countryName = resolveCountryName(
+		countryCode,
+		anime.countryOfOrigin,
+		t,
+		locale,
+	);
 	const studios = resolveStudios(anime);
 	const externalLinks = resolveExternalLinks(anime);
-	const duration = formatDuration(anime.duration);
-	const sourceLabel = formatSourceMaterial(anime.source);
-	const displayGenres = formatInformativeGenres(anime.genres);
+	const duration = formatDuration(anime.duration, t);
+	const sourceLabel = formatSourceMaterial(anime.source, t);
+	const displayGenres = formatInformativeGenres(anime.genres, locale);
+	const rawStatus = knownValue(anime.status);
+	const statusDisplay = rawStatus
+		? translateAnimeStatus(rawStatus)
+		: knownValue(anime.statusLabel);
+	const rawFormat = knownValue(anime.format);
+	const formatDisplay = rawFormat
+		? translateAnimeFormat(rawFormat)
+		: knownValue(anime.formatLabel);
 	const titleVariants = [
 		{
-			label: "Japonês",
+			id: "native",
+			label: t("infoPage.about.titleNative"),
 			value: knownValue(anime.titles?.native || anime.nativeTitle),
 			lang: "ja",
 		},
 		{
-			label: "Romaji",
+			id: "romaji",
+			label: t("infoPage.about.titleRomaji"),
 			value: knownValue(anime.titles?.romaji || anime.romajiTitle),
 		},
 		{
-			label: "Inglês",
+			id: "english",
+			label: t("infoPage.about.titleEnglish"),
 			value: knownValue(anime.titles?.english),
 			lang: "en",
 		},
@@ -245,19 +261,24 @@ export function AboutAnime({
 					id={headingId}
 					className="text-center text-2xl font-semibold text-foreground"
 				>
-					Sobre
+					{t("infoPage.about.heading")}
 				</h4>
 
 				<dl className="border-y border-white/10">
-					<AboutWideRow icon={Languages} label="Títulos">
+					<AboutWideRow icon={Languages} label={t("infoPage.about.titles")}>
 						<div className="grid gap-x-8 gap-y-5 sm:grid-cols-3">
 							{titleVariants.map((title) => (
-								<TitleIdentity key={title.label} {...title} />
+								<TitleIdentity
+									key={title.id}
+									label={title.label}
+									value={title.value}
+									lang={title.lang}
+								/>
 							))}
 						</div>
 					</AboutWideRow>
 
-					<AboutWideRow icon={Building2} label="Estúdios">
+					<AboutWideRow icon={Building2} label={t("infoPage.about.studios")}>
 						{studios.length > 0 ? (
 							<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
 								{studios.map((studio, index) => (
@@ -300,29 +321,29 @@ export function AboutAnime({
 					<div className="grid sm:grid-cols-2">
 						<AboutFact
 							icon={Activity}
-							label="Status"
-							value={knownValue(
-								anime.statusLabel || translateAnimeStatus(anime.status),
-							)}
+							label={t("infoPage.about.status")}
+							value={statusDisplay}
 							className="sm:border-r"
 						/>
 						<AboutFact
 							icon={Film}
-							label="Formato"
-							value={knownValue(
-								anime.formatLabel || translateAnimeFormat(anime.format),
-							)}
+							label={t("infoPage.about.format")}
+							value={formatDisplay}
 						/>
 						<AboutFact
 							icon={CalendarDays}
-							label="Lançamento"
+							label={t("infoPage.about.release")}
 							value={seasonLabel || undefined}
 							className="sm:border-r"
 						/>
-						<AboutFact icon={Clock3} label="Duração" value={duration} />
+						<AboutFact
+							icon={Clock3}
+							label={t("infoPage.about.duration")}
+							value={duration}
+						/>
 						<AboutFact
 							icon={BookOpen}
-							label="Origem"
+							label={t("infoPage.about.source")}
 							className="sm:border-r"
 						>
 							{sourceLabel ? (
@@ -333,8 +354,10 @@ export function AboutAnime({
 										rel="noreferrer"
 										title={
 											anime.sourceTitle
-												? `${anime.sourceTitle} no AniList`
-												: "Abrir obra original no AniList"
+												? t("infoPage.about.sourceOnAnilist", {
+														title: anime.sourceTitle,
+													})
+												: t("infoPage.about.openSourceOnAnilist")
 										}
 										className="group inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
 									>
@@ -351,7 +374,7 @@ export function AboutAnime({
 								<UnknownValue />
 							)}
 						</AboutFact>
-						<AboutFact icon={Globe2} label="País">
+						<AboutFact icon={Globe2} label={t("infoPage.about.country")}>
 							{countryName ? (
 								<span className="inline-flex items-center gap-2.5">
 									<CountryFlag code={countryCode} label={countryName} />
@@ -363,7 +386,7 @@ export function AboutAnime({
 						</AboutFact>
 					</div>
 
-					<AboutWideRow icon={Shapes} label="Gêneros">
+					<AboutWideRow icon={Shapes} label={t("infoPage.about.genres")}>
 						{displayGenres.length > 0 ? (
 							<span className="text-sm leading-6 text-foreground">
 								{displayGenres.join(" · ")}
@@ -374,7 +397,11 @@ export function AboutAnime({
 					</AboutWideRow>
 
 					{externalLinks.length > 0 && (
-						<AboutWideRow icon={ExternalLink} label="Links" last>
+						<AboutWideRow
+							icon={ExternalLink}
+							label={t("infoPage.about.links")}
+							last
+						>
 							<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
 								{externalLinks.map((link) => (
 									<a
@@ -565,7 +592,12 @@ function BrandIcon({ path }: { path: string }) {
 }
 
 function UnknownValue() {
-	return <span className="text-muted-foreground">Não informado</span>;
+	const { t } = useI18n();
+	return (
+		<span className="text-muted-foreground">
+			{t("infoPage.about.notInformed")}
+		</span>
+	);
 }
 
 function resolveStudios(anime: InfoAnime): UnifiedStudio[] {
@@ -610,6 +642,25 @@ function resolveCountryCode(country?: string) {
 	return aliases[normalized];
 }
 
+function resolveCountryName(
+	code: string | undefined,
+	raw: string | undefined,
+	translate: (key: TranslationKey) => string,
+	locale: UiLocale,
+) {
+	if (!code) return raw;
+	const key = COUNTRY_NAME_KEYS[code];
+	if (key) return translate(key);
+	try {
+		const displayNames = new Intl.DisplayNames([locale], { type: "region" });
+		const localized = displayNames.of(code);
+		if (localized) return localized;
+	} catch {
+		// Ignore unsupported Intl.DisplayNames environments.
+	}
+	return raw || code;
+}
+
 function knownValue(value?: string) {
 	const normalized = value?.trim();
 	if (!normalized || normalized === "?" || /^unknown$/iu.test(normalized)) {
@@ -618,35 +669,47 @@ function knownValue(value?: string) {
 	return normalized;
 }
 
-function formatDuration(value?: string) {
+function formatDuration(
+	value: string | undefined,
+	translate: (
+		key: TranslationKey,
+		vars?: Record<string, string | number>,
+	) => string,
+) {
 	const duration = knownValue(value);
 	if (!duration) return undefined;
-	return /^\d+$/u.test(duration) ? `${duration} min` : duration;
+	return /^\d+$/u.test(duration)
+		? translate("infoPage.durationMinutes", { minutes: duration })
+		: duration;
 }
 
-const SOURCE_LABELS_PT: Record<string, string> = {
-	MANGA: "Mangá",
-	LIGHT_NOVEL: "Light Novel",
-	VISUAL_NOVEL: "Visual Novel",
-	WEB_NOVEL: "Web Novel",
-	NOVEL: "Novel",
-	VIDEO_GAME: "Jogo",
-	GAME: "Jogo",
-	ORIGINAL: "Original",
-	DOUJINSHI: "Doujinshi",
-	ANIME: "Anime",
-	LIVE_ACTION: "Live-action",
-	COMIC: "HQ / Comic",
-	MULTIMEDIA_PROJECT: "Projeto multimídia",
-	PICTURE_BOOK: "Livro ilustrado",
-	OTHER: "Outro",
+const SOURCE_LABEL_KEYS: Record<string, TranslationKey> = {
+	MANGA: "infoPage.sourceMaterial.manga",
+	LIGHT_NOVEL: "infoPage.sourceMaterial.lightNovel",
+	VISUAL_NOVEL: "infoPage.sourceMaterial.visualNovel",
+	WEB_NOVEL: "infoPage.sourceMaterial.webNovel",
+	NOVEL: "infoPage.sourceMaterial.novel",
+	VIDEO_GAME: "infoPage.sourceMaterial.videoGame",
+	GAME: "infoPage.sourceMaterial.videoGame",
+	ORIGINAL: "infoPage.sourceMaterial.original",
+	DOUJINSHI: "infoPage.sourceMaterial.doujinshi",
+	ANIME: "infoPage.sourceMaterial.anime",
+	LIVE_ACTION: "infoPage.sourceMaterial.liveAction",
+	COMIC: "infoPage.sourceMaterial.comic",
+	MULTIMEDIA_PROJECT: "infoPage.sourceMaterial.multimediaProject",
+	PICTURE_BOOK: "infoPage.sourceMaterial.pictureBook",
+	OTHER: "infoPage.sourceMaterial.other",
 };
 
-function formatSourceMaterial(value?: string) {
+function formatSourceMaterial(
+	value: string | undefined,
+	translate: (key: TranslationKey) => string,
+) {
 	const cleaned = knownValue(value);
 	if (!cleaned) return undefined;
 	const key = cleaned.toUpperCase().replace(/[\s-]+/g, "_");
-	return SOURCE_LABELS_PT[key] ?? cleaned;
+	const translationKey = SOURCE_LABEL_KEYS[key];
+	return translationKey ? translate(translationKey) : cleaned;
 }
 
 function resolveExternalLinks(anime: InfoAnime) {

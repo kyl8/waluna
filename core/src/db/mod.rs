@@ -82,6 +82,24 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
     ))
     .execute(pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../../migrations/010_resilient_cache.sql"
+    ))
+    .execute(pool)
+    .await?;
+    sqlx::raw_sql(include_str!(
+        "../../migrations/011_profile_cosmetics.sql"
+    ))
+    .execute(pool)
+    .await?;
+    for alter_cosmetic in [
+        "ALTER TABLE profile_cosmetics ADD COLUMN nameplate_pack_id TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN nameplate_item_id TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN custom_nameplate_path TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN name_style_json TEXT",
+    ] {
+        let _ = sqlx::query(alter_cosmetic).execute(pool).await;
+    }
     migrate_global_trackers_to_default_profile(pool).await?;
     migrate_legacy_library_to_v2(pool).await?;
     Ok(())

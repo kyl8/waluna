@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -185,26 +183,43 @@ pub async fn resolve_ids(
         return Err("missing id".to_string());
     };
 
+    let cb_permit = crate::infra::external::circuit_breaker::circuit_breakers()
+        .id_mapping
+        .try_acquire()
+        .map_err(|retry_in| format!("id_mapping circuit breaker open (retry in {retry_in}s)"))?;
+
     let url = format!("{base_url}?{param}");
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(crate::infra::external::circuit_breaker::PROVIDER_REQUEST_TIMEOUT)
         .build()
         .map_err(|e| format!("failed to build http client: {e}"))?;
 
-    let resp = client
+    let resp = match client
         .get(&url)
         .header("Accept", "application/json")
         .send()
         .await
-        .map_err(|e| format!("id resolver request failed: {e}"))?;
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            cb_permit.record_failure(e.to_string(), None);
+            return Err(format!("id resolver request failed: {e}"));
+        }
+    };
 
     if !resp.status().is_success() {
-        return Err(format!("id resolver returned HTTP {}", resp.status().as_u16()));
+        let status = resp.status();
+        cb_permit.record_status(status, resp.headers());
+        return Err(format!("id resolver returned HTTP {}", status.as_u16()));
     }
-    let body: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("invalid id resolver json: {e}"))?;
+    let body: Value = match resp.json().await {
+        Ok(body) => body,
+        Err(e) => {
+            cb_permit.record_failure(e.to_string(), None);
+            return Err(format!("invalid id resolver json: {e}"));
+        }
+    };
+    cb_permit.record_success();
 
     let mappings = body.get("mappings").unwrap_or(&body);
     let resolved = ResolvedIds {

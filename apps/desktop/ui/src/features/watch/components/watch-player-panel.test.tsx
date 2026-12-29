@@ -140,3 +140,25 @@ it("keeps showing the loading stage instead of a blank black screen when playerS
 	expect(screen.getByText("Carregando vídeo…")).toBeTruthy();
 	expect(screen.queryByTestId("mpv-start")).toBeNull();
 });
+
+it("renders the modern fullscreen Waluna error stage with back and retry actions on desktop", () => {
+	vi.stubGlobal("__WALUNA_DESKTOP", true);
+	const onBack = vi.fn();
+	const onRetry = vi.fn();
+	render(
+		<WatchPlayerPanel
+			{...panelProps}
+			resolvingStream={false}
+			externalStreamFailed
+			externalStreamError="Nenhum stream válido foi encontrado"
+			onBack={onBack}
+			onRetryExternalStream={onRetry}
+		/>,
+	);
+	const stage = screen.getByRole("region", { name: "Erro de reprodução" });
+	expect(stage.parentElement).toBe(document.body);
+	fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+	expect(onRetry).toHaveBeenCalledTimes(1);
+	fireEvent.click(screen.getAllByRole("button", { name: "Voltar" })[0]);
+	expect(onBack).toHaveBeenCalledTimes(1);
+});

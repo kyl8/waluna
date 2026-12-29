@@ -8,6 +8,7 @@ use crate::{
     infra::{external::metadata_cache::MetadataCacheTtls, SharedHttpClient},
 };
 
+use super::circuit_breaker::{circuit_breakers, PROVIDER_REQUEST_TIMEOUT};
 use super::user_keys::read_user_keys;
 
 const FANARTTV_API_BASE: &str = "https://webservice.fanart.tv/v3";
@@ -207,8 +208,21 @@ impl FanartTvClient {
         }
 
         let api_key = self.api_key.as_deref()?;
+        let Ok(cb_permit) = circuit_breakers().fanart.try_acquire() else {
+            debug!(
+                "fanart.tv circuit breaker open for {} {}; returning stale or instant fallback",
+                kind.cache_label(),
+                id
+            );
+            return stale_payload(&cache_key).await;
+        };
+
         let endpoint = format!("{}/{}/{}", FANARTTV_API_BASE, kind.path(), id);
-        let mut request = self.http.get(endpoint).query(&[("api_key", api_key)]);
+        let mut request = self
+            .http
+            .get(endpoint)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
+            .query(&[("api_key", api_key)]);
         if let Some(client_key) = self.client_key.as_deref() {
             request = request.query(&[("client_key", client_key)]);
         }
@@ -216,6 +230,7 @@ impl FanartTvClient {
         let response = match request.send().await {
             Ok(response) => response,
             Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
                 debug!(
                     "fanart.tv request failed for {} {}: {}",
                     kind.cache_label(),
@@ -226,10 +241,12 @@ impl FanartTvClient {
             }
         };
 
-        if !response.status().is_success() {
+        let status = response.status();
+        if !status.is_success() {
+            cb_permit.record_status(status, response.headers());
             debug!(
                 "fanart.tv returned {} for {} {}",
-                response.status(),
+                status,
                 kind.cache_label(),
                 id
             );
@@ -239,6 +256,7 @@ impl FanartTvClient {
         let payload = match response.json::<Value>().await {
             Ok(payload) => payload,
             Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
                 debug!(
                     "fanart.tv decode failed for {} {}: {}",
                     kind.cache_label(),
@@ -248,6 +266,7 @@ impl FanartTvClient {
                 return stale_payload(&cache_key).await;
             }
         };
+        cb_permit.record_success();
 
         let _ = db::cache_set_json(
             "fanarttv",

@@ -1,4 +1,4 @@
-import { t, type TranslationKey } from "@/lib/i18n";
+import { t, type TranslationKey, type UiLocale } from "@/lib/i18n";
 import type {
 	VideoCodecFilter,
 	VideoTypeFilter,
@@ -56,12 +56,20 @@ export const VIDEO_CODEC_OPTIONS: Array<{
 	})),
 ];
 
-export function videoTypeLabel(id: number, fallback?: string) {
+export function videoTypeLabel(
+	id: number,
+	fallback?: string,
+	locale?: UiLocale,
+) {
 	const key = VIDEO_TYPE_LABEL_KEYS[id];
-	return key ? t(key) : fallback || String(id);
+	return key ? t(key, undefined, locale) : fallback || String(id);
 }
 
-export function videoCodecLabel(id: number, fallback?: string) {
+export function videoCodecLabel(
+	id: number,
+	fallback?: string,
+	locale?: UiLocale,
+) {
 	const key = VIDEO_CODEC_LABEL_KEYS[id];
-	return key ? t(key) : fallback || String(id);
+	return key ? t(key, undefined, locale) : fallback || String(id);
 }

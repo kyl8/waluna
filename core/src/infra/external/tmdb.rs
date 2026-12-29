@@ -20,6 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::{db, infra::SharedHttpClient};
 
 use super::anizip::AnizipClient;
+use super::circuit_breaker::{circuit_breakers, PROVIDER_REQUEST_TIMEOUT};
 use super::metadata_cache::{self, CachePolicy};
 use super::provider_guard::request_lock;
 use super::user_keys::read_user_keys;
@@ -104,11 +105,19 @@ pub struct TmdbResolvedIds {
 pub struct TmdbLocalizedMetadata {
     pub title: Option<String>,
     pub validation_title: Option<String>,
+    #[serde(default)]
+    pub validation_titles: Vec<String>,
     pub overview: Option<String>,
     pub genres: Vec<String>,
     pub year: Option<i32>,
     #[serde(default)]
     pub studios: Vec<TmdbStudioMetadata>,
+    #[serde(default)]
+    pub has_portuguese_title: bool,
+    #[serde(default)]
+    pub has_portuguese_overview: bool,
+    #[serde(default)]
+    pub number_of_seasons: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -122,6 +131,9 @@ pub struct TmdbStudioMetadata {
 pub struct TmdbEpisodeMetadata {
     pub title: Option<String>,
     pub overview: Option<String>,
+    pub air_date: Option<String>,
+    pub title_is_portuguese: bool,
+    pub overview_is_portuguese: bool,
 }
 
 impl TmdbClient {
@@ -318,26 +330,49 @@ impl TmdbClient {
         api_key: Option<&str>,
         bearer: Option<&str>,
     ) -> AppResult<TmdbListingResponse> {
-        let mut request = self.http.get(endpoint).query(params);
+        let cb_permit = circuit_breakers().tmdb.try_acquire().map_err(|retry_in| {
+            AppError::ExternalApi(format!(
+                "TMDB circuit breaker open (retry in {retry_in}s)"
+            ))
+        })?;
+        let mut request = self
+            .http
+            .get(endpoint)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
+            .query(params);
         if let Some(api_key) = api_key {
             request = request.query(&[("api_key", api_key)]);
         }
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
         }
-        let response = request.send().await?;
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
+                return Err(err.into());
+            }
+        };
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             mark_tmdb_backoff(parse_retry_after(response.headers().get(RETRY_AFTER))).await;
         }
         if !status.is_success() {
+            cb_permit.record_status(status, response.headers());
             return Err(AppError::ExternalApi(format!(
                 "TMDB listing returned HTTP {status}"
             )));
         }
-        read_tmdb_json_limited(response)
-            .await
-            .map_err(|error| AppError::ExternalApi(format!("Invalid TMDB listing: {error}")))
+        match read_tmdb_json_limited(response).await {
+            Ok(parsed) => {
+                cb_permit.record_success();
+                Ok(parsed)
+            }
+            Err(error) => {
+                cb_permit.record_failure(error.clone(), None);
+                Err(AppError::ExternalApi(format!("Invalid TMDB listing: {error}")))
+            }
+        }
     }
 
     pub async fn resolve_ids_by_title(
@@ -817,12 +852,12 @@ impl TmdbClient {
             // The existing artwork path may already have loaded this exact localized
             // details response. Reuse it instead of issuing a duplicate PT-BR request.
             let raw_cache_key =
-                format!("details_v2_{}_{}_{}", media_type.as_str(), tmdb_id, locale);
+                format!("details_v3_{}_{}_{}", media_type.as_str(), tmdb_id, locale);
             let raw_cached =
                 read_tmdb_sqlite_cache::<TmdbDetailsResponse>(&raw_cache_key, Some(ttls.tmdb))
                     .await;
             if let Some(payload) = raw_cached {
-                let metadata = localized_metadata_from(payload);
+                let metadata = localized_metadata_from_locale(payload, &locale);
                 let cached = if !metadata.has_useful_content() {
                     CachedLocalizedMetadata::MissingTranslation
                 } else {
@@ -848,7 +883,7 @@ impl TmdbClient {
             .await
         {
             ExactDetailsResult::Found(payload) => {
-                let metadata = localized_metadata_from(*payload);
+                let metadata = localized_metadata_from_locale(*payload, &locale);
                 let cached = if !metadata.has_useful_content() {
                     CachedLocalizedMetadata::MissingTranslation
                 } else {
@@ -912,7 +947,17 @@ impl TmdbClient {
         api_key: Option<&str>,
         bearer: Option<&str>,
     ) -> ExactDetailsResult {
-        let mut request = self.http.get(endpoint).query(&[("language", locale)]);
+        let Ok(cb_permit) = circuit_breakers().tmdb.try_acquire() else {
+            return ExactDetailsResult::Transient;
+        };
+        let mut request = self
+            .http
+            .get(endpoint)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
+            .query(&[
+                ("language", locale),
+                ("append_to_response", "translations"),
+            ]);
         if let Some(api_key) = api_key {
             request = request.query(&[("api_key", api_key)]);
         }
@@ -923,25 +968,33 @@ impl TmdbClient {
         let response = match request.send().await {
             Ok(response) => response,
             Err(error) => {
+                cb_permit.record_failure(error.to_string(), None);
                 debug!(%error, "TMDB localized request failed");
                 return ExactDetailsResult::Transient;
             }
         };
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
+            cb_permit.record_success();
             return ExactDetailsResult::NotFound;
         }
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            cb_permit.record_status(status, response.headers());
             mark_tmdb_backoff(parse_retry_after(response.headers().get(RETRY_AFTER))).await;
             return ExactDetailsResult::Transient;
         }
         if !status.is_success() {
+            cb_permit.record_status(status, response.headers());
             return ExactDetailsResult::Transient;
         }
 
         match read_tmdb_json_limited::<TmdbDetailsResponse>(response).await {
-            Ok(payload) => ExactDetailsResult::Found(Box::new(payload)),
+            Ok(payload) => {
+                cb_permit.record_success();
+                ExactDetailsResult::Found(Box::new(payload))
+            }
             Err(error) => {
+                cb_permit.record_failure(error.clone(), None);
                 debug!(%error, "TMDB localized response decode failed");
                 ExactDetailsResult::Transient
             }
@@ -970,6 +1023,18 @@ impl TmdbClient {
         let localized = self
             .send_season_request(&endpoint, &tmdb_id, season_number, &locale)
             .await;
+        let is_pt = crate::domain::enrichment::localization::is_portuguese_locale(&locale);
+        let localized_has_overview = localized
+            .as_ref()
+            .and_then(|s| s.overview.as_deref())
+            .is_some_and(|s| !s.trim().is_empty());
+        // If pt-BR season overview is empty on TMDB, fall back to pt-PT before giving up
+        let pt_pt = if is_pt && !localized_has_overview && !locale.eq_ignore_ascii_case("pt-PT") {
+            self.send_season_request(&endpoint, &tmdb_id, season_number, "pt-PT")
+                .await
+        } else {
+            None
+        };
         let english = if locale.eq_ignore_ascii_case("en-US") || locale.eq_ignore_ascii_case("en") {
             None
         } else {
@@ -977,24 +1042,31 @@ impl TmdbClient {
                 .await
         };
 
-        let overview = localized
-            .as_ref()
-            .and_then(|s| s.overview.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string);
+        let name = first_non_empty([
+            localized.as_ref().and_then(|s| s.name.clone()),
+            pt_pt.as_ref().and_then(|s| s.name.clone()),
+        ]);
+        let overview = first_non_empty([
+            localized.as_ref().and_then(|s| s.overview.clone()),
+            pt_pt.as_ref().and_then(|s| s.overview.clone()),
+        ]);
         let poster = localized
             .as_ref()
             .and_then(|s| s.poster_path.as_deref())
+            .or_else(|| pt_pt.as_ref().and_then(|s| s.poster_path.as_deref()))
             .or_else(|| english.as_ref().and_then(|s| s.poster_path.as_deref()))
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .map(|path| format!("https://image.tmdb.org/t/p/w780{path}"));
 
-        if overview.is_none() && poster.is_none() {
+        if name.is_none() && overview.is_none() && poster.is_none() {
             None
         } else {
-            Some(TmdbSeasonMetadata { overview, poster })
+            Some(TmdbSeasonMetadata {
+                name,
+                overview,
+                poster,
+            })
         }
     }
 
@@ -1031,8 +1103,14 @@ impl TmdbClient {
         if seasons.is_empty() {
             seasons.push(1);
         }
+        // Always include season 1 when mapping Season 2+ so absolute-number fallback
+        // (common when TMDB stores all cours in Season 1 while TVDB splits seasons) works.
+        if seasons.iter().any(|&s| s > 1) {
+            seasons.push(1);
+        }
         seasons.sort_unstable();
         seasons.dedup();
+        seasons.truncate(8);
 
         for season_number in seasons {
             if let Some(season_episodes) = self
@@ -1409,11 +1487,32 @@ impl TmdbClient {
         let portuguese = self
             .send_season_request(&endpoint, tmdb_id, season_number, "pt-BR")
             .await;
+
+        let needs_pt_pt = portuguese.as_ref().is_none_or(|p| {
+            p.episodes.as_deref().unwrap_or_default().iter().any(|ep| {
+                let num = ep.episode_number.unwrap_or(0);
+                let title_missing = ep
+                    .name
+                    .as_deref()
+                    .is_none_or(|t| is_generic_episode_title(t, num));
+                let overview_missing = ep
+                    .overview
+                    .as_deref()
+                    .is_none_or(|o| o.trim().is_empty());
+                title_missing || overview_missing
+            })
+        });
+        let pt_pt = if needs_pt_pt {
+            self.send_season_request(&endpoint, tmdb_id, season_number, "pt-PT")
+                .await
+        } else {
+            None
+        };
         let english = self
             .send_season_request(&endpoint, tmdb_id, season_number, "en-US")
             .await;
 
-        merge_season_episodes(portuguese, english)
+        merge_season_episodes(portuguese, pt_pt, english)
     }
 
     async fn send_images_request(
@@ -1583,21 +1682,28 @@ impl TmdbClient {
             return Some(cached);
         }
 
+        let cb_permit = match circuit_breakers().tmdb.try_acquire() {
+            Ok(permit) => permit,
+            Err(_) => {
+                request_tracker.finish(200, None, Some("stale"), 0, Some("circuit open".into()));
+                return read_stale_tmdb_cache(cache_key).await;
+            }
+        };
+
         if tmdb_backoff_active().await {
+            drop(cb_permit);
             if let Some(stale) = read_stale_tmdb_cache(cache_key).await {
                 debug!("TMDB backoff active, using stale cache for {}", label);
                 request_tracker.finish(200, None, Some("stale"), 0, None);
                 return Some(stale);
             }
-            debug!(
-                "TMDB backoff active but no stale cache exists for {}; attempting network request",
-                label
-            );
+            return None;
         }
 
-        let response = match request.send().await {
+        let response = match request.timeout(PROVIDER_REQUEST_TIMEOUT).send().await {
             Ok(response) => response,
             Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
                 debug!("TMDB request failed for {}: {}", label, err);
                 request_tracker.finish(0, None, Some("stale"), 0, Some(err.to_string()));
                 return read_stale_tmdb_cache(cache_key).await;
@@ -1607,6 +1713,7 @@ impl TmdbClient {
         let status = response.status();
 
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            cb_permit.record_status(status, response.headers());
             let retry_after = parse_retry_after(response.headers().get(RETRY_AFTER));
             mark_tmdb_backoff(retry_after).await;
             warn!(
@@ -1624,6 +1731,7 @@ impl TmdbClient {
         }
 
         if !status.is_success() {
+            cb_permit.record_status(status, response.headers());
             debug!("TMDB non-success status for {}: {}", label, status);
             request_tracker.finish(
                 status.as_u16(),
@@ -1634,6 +1742,7 @@ impl TmdbClient {
             );
             return read_stale_tmdb_cache(cache_key).await;
         }
+        cb_permit.record_success();
 
         let bytes = match response.bytes().await {
             Ok(b) => b,
@@ -2151,16 +2260,28 @@ fn tmdb_season_label(season: AnimeSeason) -> &'static str {
 
 fn tmdb_genre_label(id: i32) -> Option<&'static str> {
     match id {
-        12 | 10759 => Some("Aventura"),
-        14 | 10765 => Some("Fantasia"),
+        12 => Some("Aventura"),
+        14 => Some("Fantasia"),
         16 => Some("Animação"),
         18 => Some("Drama"),
+        27 => Some("Terror"),
         28 => Some("Ação"),
         35 => Some("Comédia"),
-        878 => Some("Sci-Fi"),
+        36 => Some("História"),
+        37 => Some("Faroeste"),
+        53 => Some("Suspense"),
+        80 => Some("Crime"),
+        99 => Some("Documentário"),
+        878 => Some("Ficção Científica"),
         9648 => Some("Mistério"),
+        10402 => Some("Música"),
         10749 => Some("Romance"),
+        10751 => Some("Família"),
+        10752 => Some("Guerra"),
+        10759 => Some("Ação e Aventura"),
         10762 => Some("Infantil"),
+        10765 => Some("Ficção Científica e Fantasia"),
+        10768 => Some("Guerra e Política"),
         _ => None,
     }
 }
@@ -2193,6 +2314,9 @@ fn tmdb_backoff_lock() -> &'static tokio::sync::Mutex<Option<Instant>> {
 }
 
 async fn tmdb_backoff_active() -> bool {
+    if circuit_breakers().tmdb.is_open() {
+        return true;
+    }
     let guard = tmdb_backoff_lock().lock().await;
     guard
         .as_ref()
@@ -2546,14 +2670,126 @@ fn normalize_title_for_match(value: &str) -> String {
         .join(" ")
 }
 
+#[cfg(test)]
 fn localized_metadata_from(payload: TmdbDetailsResponse) -> TmdbLocalizedMetadata {
+    localized_metadata_from_locale(payload, "pt-BR")
+}
+
+fn localized_metadata_from_locale(
+    payload: TmdbDetailsResponse,
+    locale: &str,
+) -> TmdbLocalizedMetadata {
+    let is_pt = crate::domain::enrichment::localization::is_portuguese_locale(locale);
+    let translations = payload
+        .translations
+        .as_ref()
+        .map(|wrap| wrap.translations.as_slice())
+        .unwrap_or(&[]);
+
+    let find_translation = |lang: &str, country: Option<&str>| {
+        translations.iter().find(|entry| {
+            let lang_ok = entry
+                .iso_639_1
+                .as_deref()
+                .is_some_and(|v| v.eq_ignore_ascii_case(lang));
+            let country_ok = match country {
+                Some(cc) => entry
+                    .iso_3166_1
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case(cc)),
+                None => true,
+            };
+            lang_ok && country_ok
+        })
+    };
+
+    let pt_br_entry = find_translation("pt", Some("BR"));
+    let pt_any_entry = pt_br_entry
+        .or_else(|| find_translation("pt", Some("PT")))
+        .or_else(|| find_translation("pt", None));
+    let en_entry = find_translation("en", Some("US")).or_else(|| find_translation("en", None));
+
+    let payload_title = first_non_empty([payload.title()]);
+    let payload_overview = first_non_empty([payload.overview.clone()]);
+    let orig_title = first_non_empty([payload.original_title()]);
+    let en_title = en_entry.and_then(|e| e.data.as_ref()?.title());
+
+    let pt_br_title = pt_br_entry.and_then(|e| e.data.as_ref()?.title());
+    let pt_any_title = pt_any_entry.and_then(|e| e.data.as_ref()?.title());
+    let pt_br_overview = pt_br_entry.and_then(|e| e.data.as_ref()?.clean_overview());
+    let pt_any_overview = pt_any_entry.and_then(|e| e.data.as_ref()?.clean_overview());
+
+    let (title, has_portuguese_title) = if is_pt {
+        // Prefer explicit pt-BR translation > direct payload title > pt-PT translation
+        if let Some(t) = pt_br_title {
+            (Some(t), true)
+        } else if let Some(t) = payload_title {
+            let differs_from_orig = orig_title
+                .as_deref()
+                .is_none_or(|orig| !orig.eq_ignore_ascii_case(&t));
+            if let Some(pt_fallback) = pt_any_title.filter(|_| !differs_from_orig) {
+                (Some(pt_fallback), true)
+            } else {
+                (Some(t), differs_from_orig)
+            }
+        } else if let Some(t) = pt_any_title {
+            (Some(t), true)
+        } else {
+            (None, false)
+        }
+    } else {
+        (payload_title, false)
+    };
+
+    let (overview, has_portuguese_overview) = if is_pt {
+        if let Some(ov) = payload_overview {
+            (Some(ov), true)
+        } else if let Some(ov) = pt_br_overview.or(pt_any_overview) {
+            (Some(ov), true)
+        } else {
+            (None, false)
+        }
+    } else {
+        (payload_overview, false)
+    };
+
+    let mut validation_titles = Vec::new();
+    for cand in [orig_title.clone(), en_title, title.clone()]
+        .into_iter()
+        .flatten()
+    {
+        if !validation_titles
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(&cand))
+        {
+            validation_titles.push(cand);
+        }
+    }
+
+    let genres = payload
+        .genres()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| {
+            if is_pt {
+                crate::domain::enrichment::localization::localize_genre(&g)
+            } else {
+                g
+            }
+        })
+        .collect();
+
     TmdbLocalizedMetadata {
-        title: first_non_empty([payload.title()]),
-        validation_title: first_non_empty([payload.original_title(), payload.title()]),
-        overview: first_non_empty([payload.overview.clone()]),
-        genres: payload.genres().unwrap_or_default(),
+        title: title.clone(),
+        validation_title: first_non_empty([orig_title, title]),
+        validation_titles,
+        overview,
+        genres,
         year: payload.year(),
         studios: payload.studios(),
+        has_portuguese_title,
+        has_portuguese_overview,
+        number_of_seasons: payload.number_of_seasons,
     }
 }
 
@@ -2584,7 +2820,8 @@ fn tmdb_details_endpoint(media_type: TmdbMediaType, tmdb_id: &str) -> String {
 }
 
 fn merge_season_episodes(
-    portuguese: Option<TmdbSeasonResponse>,
+    portuguese_br: Option<TmdbSeasonResponse>,
+    portuguese_pt: Option<TmdbSeasonResponse>,
     english: Option<TmdbSeasonResponse>,
 ) -> Option<HashMap<i32, TmdbEpisodeMetadata>> {
     let mut episodes: HashMap<
@@ -2592,10 +2829,11 @@ fn merge_season_episodes(
         (
             Option<TmdbSeasonEpisodeResponse>,
             Option<TmdbSeasonEpisodeResponse>,
+            Option<TmdbSeasonEpisodeResponse>,
         ),
     > = HashMap::new();
 
-    if let Some(payload) = portuguese {
+    if let Some(payload) = portuguese_br {
         for episode in payload.episodes.unwrap_or_default() {
             if let Some(episode_number) = episode.episode_number {
                 episodes.entry(episode_number).or_default().0 = Some(episode);
@@ -2603,7 +2841,7 @@ fn merge_season_episodes(
         }
     }
 
-    if let Some(payload) = english {
+    if let Some(payload) = portuguese_pt {
         for episode in payload.episodes.unwrap_or_default() {
             if let Some(episode_number) = episode.episode_number {
                 episodes.entry(episode_number).or_default().1 = Some(episode);
@@ -2611,17 +2849,87 @@ fn merge_season_episodes(
         }
     }
 
+    if let Some(payload) = english {
+        for episode in payload.episodes.unwrap_or_default() {
+            if let Some(episode_number) = episode.episode_number {
+                episodes.entry(episode_number).or_default().2 = Some(episode);
+            }
+        }
+    }
+
     let merged: HashMap<i32, TmdbEpisodeMetadata> = episodes
         .into_iter()
-        .filter_map(|(episode_number, (pt, en))| {
-            let pt_title = pt.as_ref().and_then(|episode| episode.name.clone());
-            let en_title = en.as_ref().and_then(|episode| episode.name.clone());
-            let title = first_meaningful_episode_title(episode_number, [pt_title, en_title]);
-            let overview = first_non_empty([
-                pt.as_ref().and_then(|episode| episode.overview.clone()),
-                en.as_ref().and_then(|episode| episode.overview.clone()),
+        .filter_map(|(episode_number, (pt_br, pt_pt, en))| {
+            let pt_br_title = pt_br
+                .as_ref()
+                .and_then(|ep| ep.name.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty() && !is_generic_episode_title(v, episode_number));
+            let pt_pt_title = pt_pt
+                .as_ref()
+                .and_then(|ep| ep.name.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty() && !is_generic_episode_title(v, episode_number));
+            let en_title = en
+                .as_ref()
+                .and_then(|ep| ep.name.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty() && !is_generic_episode_title(v, episode_number));
+
+            // Treat a TMDB pt-BR/pt-PT title as genuinely Portuguese when it exists AND
+            // either differs from the English title or already looks Portuguese (TMDB
+            // silently returns the English title under language=pt-BR when untranslated).
+            let pt_candidate = pt_br_title.or(pt_pt_title);
+            let title_is_portuguese = pt_candidate.as_deref().is_some_and(|pt_t| {
+                en_title
+                    .as_deref()
+                    .is_none_or(|en_t| !pt_t.eq_ignore_ascii_case(en_t))
+                    || crate::infra::external::translator::looks_already_portuguese(pt_t)
+            });
+            let title = if title_is_portuguese {
+                pt_candidate
+            } else {
+                pt_candidate.or(en_title)
+            };
+
+            let pt_br_ov = pt_br
+                .as_ref()
+                .and_then(|ep| ep.overview.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+            let pt_pt_ov = pt_pt
+                .as_ref()
+                .and_then(|ep| ep.overview.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+            let en_ov = en
+                .as_ref()
+                .and_then(|ep| ep.overview.clone())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+
+            let pt_ov_candidate = pt_br_ov.or(pt_pt_ov);
+            let overview_is_portuguese = pt_ov_candidate.as_deref().is_some_and(|pt_o| {
+                en_ov
+                    .as_deref()
+                    .is_none_or(|en_o| !pt_o.eq_ignore_ascii_case(en_o))
+                    || crate::infra::external::translator::looks_already_portuguese(pt_o)
+            });
+            let overview = pt_ov_candidate.or(en_ov);
+
+            let air_date = first_non_empty([
+                pt_br.as_ref().and_then(|ep| ep.air_date.clone()),
+                pt_pt.as_ref().and_then(|ep| ep.air_date.clone()),
+                en.as_ref().and_then(|ep| ep.air_date.clone()),
             ]);
-            let metadata = TmdbEpisodeMetadata { title, overview };
+
+            let metadata = TmdbEpisodeMetadata {
+                title,
+                overview,
+                air_date,
+                title_is_portuguese,
+                overview_is_portuguese,
+            };
 
             metadata
                 .has_useful_content()
@@ -2684,23 +2992,6 @@ pub(crate) fn is_generic_episode_title(value: &str, episode_number: i32) -> bool
         }
     }
     false
-}
-
-fn first_meaningful_episode_title<const N: usize>(
-    episode_number: i32,
-    values: [Option<String>; N],
-) -> Option<String> {
-    let cleaned: Vec<String> = values
-        .into_iter()
-        .flatten()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .collect();
-    cleaned
-        .iter()
-        .find(|value| !is_generic_episode_title(value, episode_number))
-        .cloned()
-        .or_else(|| cleaned.into_iter().next())
 }
 
 fn parse_tmdb_mapping_id(
@@ -2994,6 +3285,40 @@ struct TmdbDetailsResponse {
     release_date: Option<String>,
     first_air_date: Option<String>,
     production_companies: Option<Vec<TmdbProductionCompany>>,
+    #[serde(default)]
+    number_of_seasons: Option<i32>,
+    #[serde(default)]
+    translations: Option<TmdbTranslationsWrapper>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TmdbTranslationsWrapper {
+    #[serde(default)]
+    translations: Vec<TmdbTranslationEntry>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TmdbTranslationEntry {
+    iso_639_1: Option<String>,
+    iso_3166_1: Option<String>,
+    data: Option<TmdbTranslationData>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TmdbTranslationData {
+    name: Option<String>,
+    title: Option<String>,
+    overview: Option<String>,
+}
+
+impl TmdbTranslationData {
+    fn title(&self) -> Option<String> {
+        first_non_empty([self.name.clone(), self.title.clone()])
+    }
+
+    fn clean_overview(&self) -> Option<String> {
+        first_non_empty([self.overview.clone()])
+    }
 }
 
 impl TmdbDetailsResponse {
@@ -3068,6 +3393,7 @@ struct TmdbProductionCompany {
 
 #[derive(Debug, Clone, Default)]
 pub struct TmdbSeasonMetadata {
+    pub name: Option<String>,
     pub overview: Option<String>,
     pub poster: Option<String>,
 }
@@ -3086,6 +3412,8 @@ struct TmdbFindTvResult {
 #[derive(Debug, Deserialize, Serialize)]
 struct TmdbSeasonResponse {
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
     overview: Option<String>,
     #[serde(default)]
     poster_path: Option<String>,
@@ -3097,6 +3425,8 @@ struct TmdbSeasonEpisodeResponse {
     episode_number: Option<i32>,
     name: Option<String>,
     overview: Option<String>,
+    #[serde(default)]
+    air_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -3133,6 +3463,8 @@ mod tests {
                 logo_path: Some("/toei.png".to_string()),
                 origin_country: Some("JP".to_string()),
             }]),
+            number_of_seasons: None,
+            translations: None,
         }
     }
 
@@ -3449,5 +3781,69 @@ mod tests {
             ..SearchFilters::default()
         };
         assert!(supports_tmdb_filters(&tv_action, TmdbMediaType::Tv));
+    }
+
+    #[test]
+    fn translations_fallback_picks_pt_pt_and_en_validation_title() {
+        let payload = TmdbDetailsResponse {
+            name: Some("葬送のフリーレン".into()),
+            title: None,
+            original_name: Some("葬送のフリーレン".into()),
+            original_title: None,
+            overview: Some("".into()),
+            genres: Some(vec![
+                TmdbGenre { name: "Animation".into() },
+                TmdbGenre { name: "Sci-Fi & Fantasy".into() },
+            ]),
+            release_date: None,
+            first_air_date: Some("2023-09-29".into()),
+            production_companies: None,
+            number_of_seasons: Some(2),
+            translations: Some(TmdbTranslationsWrapper {
+                translations: vec![
+                    TmdbTranslationEntry {
+                        iso_639_1: Some("en".into()),
+                        iso_3166_1: Some("US".into()),
+                        data: Some(TmdbTranslationData {
+                            name: Some("Frieren: Beyond Journey's End".into()),
+                            title: None,
+                            overview: Some("English overview".into()),
+                        }),
+                    },
+                    TmdbTranslationEntry {
+                        iso_639_1: Some("pt".into()),
+                        iso_3166_1: Some("PT".into()),
+                        data: Some(TmdbTranslationData {
+                            name: Some("Frieren: Para Além do Fim da Jornada".into()),
+                            title: None,
+                            overview: Some("Sinopse em português de Portugal.".into()),
+                        }),
+                    },
+                ],
+            }),
+        };
+
+        let meta = localized_metadata_from_locale(payload, "pt-BR");
+        assert_eq!(
+            meta.title.as_deref(),
+            Some("Frieren: Para Além do Fim da Jornada")
+        );
+        assert_eq!(
+            meta.overview.as_deref(),
+            Some("Sinopse em português de Portugal.")
+        );
+        assert!(meta.has_portuguese_title);
+        assert!(meta.has_portuguese_overview);
+        assert!(meta
+            .validation_titles
+            .iter()
+            .any(|t| t == "Frieren: Beyond Journey's End"));
+        assert_eq!(
+            meta.genres,
+            vec![
+                "Animação".to_string(),
+                "Ficção Científica e Fantasia".to_string()
+            ]
+        );
     }
 }

@@ -2,6 +2,7 @@ import { type Query, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useLibraryAllEntries } from "@/hooks/useLibrary";
 import { resolveClearLogo } from "@/lib/artwork";
+import { getUiLocale, normalizeUiLocale, type UiLocale, useI18n } from "@/lib/i18n";
 import {
 	type Anime,
 	type AnimeDetailsResponse,
@@ -18,10 +19,10 @@ export interface ProfileFavoriteItem {
 	logo?: string;
 }
 
-export const FAVORITE_DETAILS_LOCALE = "pt-BR";
-
-export const favoriteDetailsQueryKey = (id: string) =>
-	["anime", "details", id, "anilist", FAVORITE_DETAILS_LOCALE] as const;
+export const favoriteDetailsQueryKey = (
+	id: string,
+	locale: UiLocale = getUiLocale(),
+) => ["anime", "details", id, "anilist", locale] as const;
 
 function animeCoverUrl(anime: Anime): string | undefined {
 	return (
@@ -41,12 +42,18 @@ function animeLogo(anime: Anime): string | undefined {
 	return resolveClearLogo(anime.artwork?.logo, anime.logo) || undefined;
 }
 
-function animeTitle(anime: Anime, fallbackId: string): string {
+function animeTitle(
+	anime: Anime,
+	fallbackId: string,
+	locale: UiLocale = getUiLocale(),
+): string {
+	const isPt = normalizeUiLocale(locale) === "pt-BR";
 	return (
 		anime.titles?.display ||
-		anime.titles?.portuguese ||
-		anime.titles?.english ||
+		(isPt ? anime.titles?.portuguese : anime.titles?.english) ||
+		(isPt ? anime.titles?.english : anime.titles?.romaji) ||
 		anime.titles?.romaji ||
+		anime.titles?.portuguese ||
 		anime.title ||
 		`Anime #${fallbackId}`
 	);
@@ -55,11 +62,12 @@ function animeTitle(anime: Anime, fallbackId: string): string {
 export function favoriteFromAnime(
 	anime: Anime,
 	fallbackId?: string,
+	locale: UiLocale = getUiLocale(),
 ): ProfileFavoriteItem {
 	const id = String(anime.ids?.anilist || anime.id || fallbackId || "");
 	return {
 		id,
-		title: animeTitle(anime, id),
+		title: animeTitle(anime, id, locale),
 		coverUrl: animeCoverUrl(anime),
 		logo: animeLogo(anime),
 	};
@@ -79,6 +87,7 @@ export function useResolvedProfileFavorites(
 	favoriteIds: string[],
 	enabled = true,
 ) {
+	const { locale } = useI18n();
 	const queryClient = useQueryClient();
 	const refreshedSeedIds = useRef(new Set<string>());
 	const libraryQuery = useLibraryAllEntries(enabled);
@@ -100,13 +109,13 @@ export function useResolvedProfileFavorites(
 
 	const detailQueries = useQueries({
 		queries: detailIds.map((id) => ({
-			queryKey: favoriteDetailsQueryKey(id),
+			queryKey: favoriteDetailsQueryKey(id, locale),
 			queryFn: () =>
 				getAnimeDetailsFn({
 					data: {
 						id,
 						source: "anilist",
-						locale: FAVORITE_DETAILS_LOCALE,
+						locale,
 					},
 				}),
 			// Search-seeded entries only carry cover/title. Treat them as stale so
@@ -126,20 +135,21 @@ export function useResolvedProfileFavorites(
 			const result = detailQueries[index];
 			if (result?.data?.source?.strategy !== "search") return;
 			if (result.isFetching) return;
-			if (refreshedSeedIds.current.has(id)) return;
-			refreshedSeedIds.current.add(id);
+			const seedKey = `${locale}:${id}`;
+			if (refreshedSeedIds.current.has(seedKey)) return;
+			refreshedSeedIds.current.add(seedKey);
 			void queryClient.invalidateQueries({
-				queryKey: favoriteDetailsQueryKey(id),
+				queryKey: favoriteDetailsQueryKey(id, locale),
 				exact: true,
 			});
 		});
-	}, [detailIds, detailQueries, queryClient]);
+	}, [detailIds, detailQueries, locale, queryClient]);
 
 	const detailsById = new Map<string, ProfileFavoriteItem>();
 	detailIds.forEach((id, index) => {
 		const response = detailQueries[index]?.data;
 		if (response?.data) {
-			detailsById.set(id, favoriteFromAnime(response.data, id));
+			detailsById.set(id, favoriteFromAnime(response.data, id, locale));
 		}
 	});
 

@@ -49,7 +49,9 @@ pub async fn get_recommendations(
     .await
     {
         if !pool_needs_expansion(&pool, offset, limit) {
-            return Ok(Json(slice_recommendations_response(&pool, true, offset, limit)));
+            let mut resp = slice_recommendations_response(&pool, true, offset, limit);
+            hydrate_recommendations_pt_br(&mut resp).await;
+            return Ok(Json(resp));
         }
     }
 
@@ -64,7 +66,9 @@ pub async fn get_recommendations(
     .await
     {
         if !pool_needs_expansion(&pool, offset, limit) {
-            return Ok(Json(slice_recommendations_response(&pool, true, offset, limit)));
+            let mut resp = slice_recommendations_response(&pool, true, offset, limit);
+            hydrate_recommendations_pt_br(&mut resp).await;
+            return Ok(Json(resp));
         }
         if expand_pool_next_page(id, &mut pool).await {
             let _ = db::cache_set_json(
@@ -75,7 +79,9 @@ pub async fn get_recommendations(
             )
             .await;
         }
-        return Ok(Json(slice_recommendations_response(&pool, true, offset, limit)));
+        let mut resp = slice_recommendations_response(&pool, true, offset, limit);
+        hydrate_recommendations_pt_br(&mut resp).await;
+        return Ok(Json(resp));
     }
 
     let stale_cache = db::cache_get_json_stale_within(
@@ -94,9 +100,9 @@ pub async fn get_recommendations(
                     error = %err,
                     "Falha ao atualizar recomendações; usando cache SQLite/arquivo vencido"
                 );
-                return Ok(Json(slice_recommendations_response(
-                    &cached, true, offset, limit,
-                )));
+                let mut resp = slice_recommendations_response(&cached, true, offset, limit);
+                hydrate_recommendations_pt_br(&mut resp).await;
+                return Ok(Json(resp));
             }
             return Err(err);
         }
@@ -129,7 +135,54 @@ pub async fn get_recommendations(
             "Não foi possível persistir recomendações no SQLite"
         );
     }
-    Ok(Json(slice_recommendations_response(&pool, false, offset, limit)))
+    let mut resp = slice_recommendations_response(&pool, false, offset, limit);
+    hydrate_recommendations_pt_br(&mut resp).await;
+    Ok(Json(resp))
+}
+
+async fn hydrate_recommendations_pt_br(response: &mut Value) {
+    let Some(items) = response.get_mut("data").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let ttls = crate::infra::external::metadata_cache::MetadataCacheTtls::load();
+    for item in items.iter_mut() {
+        if let Some(genres) = item.get_mut("genres").and_then(Value::as_array_mut) {
+            for g in genres.iter_mut() {
+                if let Some(raw) = g.as_str() {
+                    *g = json!(localization::localize_genre(raw));
+                }
+            }
+        }
+        let aid = item
+            .pointer("/ids/anilist")
+            .and_then(Value::as_i64)
+            .or_else(|| {
+                item.get("id")
+                    .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
+            });
+        let Some(aid) = aid.filter(|&id| id > 0) else {
+            continue;
+        };
+        let key = crate::infra::external::metadata_cache::merged_anime_cache_key(aid as i32, "pt-BR");
+        if let Some(cached) =
+            crate::infra::external::metadata_cache::get::<AnimeDetailResponse>(&key, ttls.merged)
+                .await
+        {
+            if let Some(pt_title) = cached
+                .data
+                .titles
+                .portuguese
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(titles) = item.get_mut("titles").and_then(Value::as_object_mut) {
+                    titles.insert("portuguese".to_string(), json!(pt_title));
+                    titles.insert("display".to_string(), json!(pt_title));
+                }
+            }
+        }
+    }
 }
 
 async fn fetch_source_snapshot(id: i32) -> AppResult<Value> {
@@ -419,6 +472,11 @@ fn scored_media_to_value(item: ScoredMedia) -> Value {
     summary.format_label = localization::localize_format(summary.format);
     summary.status_label = localization::localize_status(summary.status);
     summary.season_label = summary.season.map(localization::localize_season);
+    summary.genres = summary
+        .genres
+        .iter()
+        .map(|genre| localization::localize_genre(genre))
+        .collect();
 
     let mut val = serde_json::to_value(&summary).unwrap_or(json!({}));
     if let Some(obj) = val.as_object_mut() {

@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{
     window::Color,
     webview::PageLoadEvent,
-    AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use waluna_back::config::AppConfig;
@@ -1168,13 +1168,57 @@ fn waluna_window_set_pip<R: Runtime>(
 
 static MAIN_WINDOW_REVEALED: AtomicBool = AtomicBool::new(false);
 static MAIN_PAGE_LOADED: AtomicBool = AtomicBool::new(false);
+static PENDING_ROOM_INVITE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Strictly validates a `waluna://room/<base64url-ticket>` deep link.
+/// Rejects arbitrary schemes, whitespace, control characters, quotes, or oversized payloads.
+fn parse_safe_room_invite_uri(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("waluna://room/")
+        .or_else(|| trimmed.strip_prefix("WALUNA://room/"))?;
+    let ticket = rest.trim_end_matches('/');
+    let valid = (8..=4096).contains(&ticket.len())
+        && ticket
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if valid {
+        Some(format!("waluna://room/{ticket}"))
+    } else {
+        None
+    }
+}
+
+fn extract_safe_room_invite_from_args() -> Option<String> {
+    std::env::args()
+        .skip(1)
+        .find_map(|arg| parse_safe_room_invite_uri(&arg))
+}
+
+fn emit_pending_room_invite<R: Runtime>(app: &AppHandle<R>) {
+    let invite = PENDING_ROOM_INVITE
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take());
+    if let Some(uri) = invite {
+        let _ = app.emit("waluna://room-invite", uri);
+    }
+}
 
 fn main() {
+    if let Some(invite) = extract_safe_room_invite_from_args() {
+        if let Ok(mut slot) = PENDING_ROOM_INVITE.lock() {
+            *slot = Some(invite);
+        }
+    }
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         native_cursors::restore_system_cursors();
         prev_hook(info);
     }));
+
+    #[cfg(windows)]
+    disable_windows_efficiency_mode();
 
     if let Err(error) = bind_children_to_process_lifetime() {
         eprintln!("Warning: could not attach child-lifetime job: {error}");
@@ -1195,6 +1239,7 @@ fn main() {
                         }
                         if let Some(webview) = window.app_handle().get_webview_window("main") {
                             if *focused {
+                                set_webview_low_memory(&webview, false);
                                 let via_click = mpv::last_activation_was_click();
                                 #[cfg(windows)]
                                 if PIP_ACTIVE.load(Ordering::Acquire)
@@ -1679,7 +1724,6 @@ fn suspend_and_hide_main_window<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    set_webview_low_memory(&window, true);
     let _ = window.eval(
         r#"document.documentElement.setAttribute("data-waluna-window-hidden", "true");
 window.dispatchEvent(new CustomEvent("waluna:desktop-hidden"));
@@ -1822,6 +1866,7 @@ fn open_external_url(raw: &str) -> Result<(), String> {
 #[tauri::command]
 fn waluna_reveal_main_window<R: Runtime>(app: AppHandle<R>) {
     reveal_main_and_close_splash(&app);
+    emit_pending_room_invite(&app);
 }
 
 fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
@@ -1829,6 +1874,347 @@ fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
 }
 
 // ─── Process-tree lifetime cleanup ─────────────────────────────────────────────
+
+/// Attaches a WebView2 `ProcessFailed` handler to the main window so if the
+/// GPU or renderer process ever exits or hangs (e.g., AMD D3D11 driver reset
+/// or low system commit), Waluna logs the event and recovers cleanly.
+#[cfg(windows)]
+fn install_webview_process_failed_handler<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    use std::sync::atomic::AtomicU64;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+    };
+    use webview2_com::ProcessFailedEventHandler;
+
+    static LAST_RELOAD_MS: AtomicU64 = AtomicU64::new(0);
+
+    let _ = window.with_webview(|webview| {
+        // SAFETY: Runs on WebView2's UI thread with a live controller.
+        unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else {
+                return;
+            };
+            let mut token = 0i64;
+            let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
+                if let Some(args) = args {
+                    let _ = args.ProcessFailedKind(&mut kind);
+                }
+                tracing::warn!(
+                    kind = kind.0,
+                    "WebView2 process failure detected on main window"
+                );
+                let should_reload = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED
+                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+                if should_reload {
+                    let now = now_epoch_ms();
+                    let prev = LAST_RELOAD_MS.load(Ordering::Acquire);
+                    if now.saturating_sub(prev) >= 5_000 {
+                        LAST_RELOAD_MS.store(now, Ordering::Release);
+                        if let Some(core) = sender {
+                            let _ = core.Reload();
+                        }
+                    }
+                }
+                Ok(())
+            }));
+            let _ = core.add_ProcessFailed(&handler, &mut token);
+        }
+    });
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum_length: u16,
+    _pad: u32,
+    buffer: *const u16,
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[repr(C)]
+struct SystemProcessInformation {
+    next_entry_offset: u32,
+    number_of_threads: u32,
+    _reserved1: [i64; 3],
+    create_time: i64,
+    user_time: i64,
+    kernel_time: i64,
+    image_name: UnicodeString,
+    base_priority: i32,
+    _pad1: u32,
+    unique_process_id: usize,
+    inherited_from_unique_process_id: usize,
+    handle_count: u32,
+    session_id: u32,
+    unique_process_key: usize,
+    _counters: [usize; 18],
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[repr(C)]
+struct SystemThreadInformation {
+    kernel_time: i64,
+    user_time: i64,
+    create_time: i64,
+    wait_time: u32,
+    _pad0: u32,
+    start_address: usize,
+    client_process: usize,
+    client_thread: usize,
+    priority: i32,
+    base_priority: i32,
+    context_switches: u32,
+    thread_state: u32,
+    wait_reason: u32,
+    _pad1: u32,
+}
+
+/// Returns `(pid, create_time, thread_count)` for any descendant `msedgewebview2.exe`
+/// of `root_pid` whose threads are 100% in `WaitReason::Suspended` (5).
+/// A healthy running/idle WebView2 process never has all threads suspended; this
+/// specifically identifies Crashpad-deadlocked GPU/renderer zombies.
+#[cfg(all(windows, target_pointer_width = "64"))]
+fn find_fully_suspended_webview_children(root_pid: u32) -> Vec<(u32, i64, u32)> {
+    use std::collections::{HashMap, HashSet};
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+
+    type NtQuerySystemInformationFn = unsafe extern "system" fn(
+        system_information_class: u32,
+        system_information: *mut std::ffi::c_void,
+        system_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
+
+    const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+    const THREAD_STATE_WAIT: u32 = 5;
+    const WAIT_REASON_SUSPENDED: u32 = 5;
+
+    let nt_query: NtQuerySystemInformationFn = unsafe {
+        let ntdll = GetModuleHandleA(b"ntdll.dll\0".as_ptr());
+        if ntdll.is_null() {
+            return Vec::new();
+        }
+        let Some(sym) = GetProcAddress(ntdll, b"NtQuerySystemInformation\0".as_ptr()) else {
+            return Vec::new();
+        };
+        std::mem::transmute(sym)
+    };
+
+    let mut buf_size: usize = 512 * 1024;
+    let mut buffer: Vec<u8> = vec![0u8; buf_size];
+    let mut ret_len: u32 = 0;
+
+    for _ in 0..4 {
+        let status = unsafe {
+            nt_query(
+                SYSTEM_PROCESS_INFORMATION_CLASS,
+                buffer.as_mut_ptr().cast(),
+                buffer.len() as u32,
+                &mut ret_len,
+            )
+        };
+        if status == 0 {
+            break;
+        }
+        if status == STATUS_INFO_LENGTH_MISMATCH {
+            buf_size = (ret_len as usize).saturating_add(128 * 1024).max(buf_size * 2);
+            if buf_size > 32 * 1024 * 1024 {
+                return Vec::new();
+            }
+            buffer.resize(buf_size, 0);
+            continue;
+        }
+        return Vec::new();
+    }
+
+    let mut parent_map: HashMap<u32, u32> = HashMap::new();
+    let mut candidates: Vec<(u32, i64, u32)> = Vec::new();
+    let mut offset: usize = 0;
+    let proc_hdr_size = std::mem::size_of::<SystemProcessInformation>();
+    let thread_size = std::mem::size_of::<SystemThreadInformation>();
+
+    while offset + proc_hdr_size <= buffer.len() {
+        // SAFETY: `offset + proc_hdr_size <= buffer.len()` and we use `read_unaligned`.
+        let info = unsafe {
+            std::ptr::read_unaligned(
+                buffer.as_ptr().add(offset).cast::<SystemProcessInformation>(),
+            )
+        };
+        let pid = info.unique_process_id as u32;
+        let ppid = info.inherited_from_unique_process_id as u32;
+        parent_map.insert(pid, ppid);
+
+        if info.number_of_threads > 0
+            && info.image_name.length > 0
+            && !info.image_name.buffer.is_null()
+        {
+            let name_ptr = info.image_name.buffer as usize;
+            let buf_start = buffer.as_ptr() as usize;
+            let buf_end = buf_start + buffer.len();
+            let byte_len = info.image_name.length as usize;
+            if name_ptr >= buf_start && name_ptr + byte_len <= buf_end {
+                let slice = unsafe {
+                    std::slice::from_raw_parts(info.image_name.buffer, byte_len / 2)
+                };
+                let name = String::from_utf16_lossy(slice);
+                if name.eq_ignore_ascii_case("msedgewebview2.exe") {
+                    let threads_start = offset + proc_hdr_size;
+                    let threads_bytes = (info.number_of_threads as usize).saturating_mul(thread_size);
+                    if threads_start + threads_bytes <= buffer.len() {
+                        let mut all_suspended = true;
+                        for idx in 0..(info.number_of_threads as usize) {
+                            let t = unsafe {
+                                std::ptr::read_unaligned(
+                                    buffer
+                                        .as_ptr()
+                                        .add(threads_start + idx * thread_size)
+                                        .cast::<SystemThreadInformation>(),
+                                )
+                            };
+                            if t.thread_state != THREAD_STATE_WAIT
+                                || t.wait_reason != WAIT_REASON_SUSPENDED
+                            {
+                                all_suspended = false;
+                                break;
+                            }
+                        }
+                        if all_suspended {
+                            candidates.push((pid, info.create_time, info.number_of_threads));
+                        }
+                    }
+                }
+            }
+        }
+
+        if info.next_entry_offset == 0 {
+            break;
+        }
+        offset = offset.saturating_add(info.next_entry_offset as usize);
+    }
+
+    let is_descendant = |start_pid: u32| -> bool {
+        let mut current = start_pid;
+        let mut visited = HashSet::new();
+        for _ in 0..8 {
+            if !visited.insert(current) {
+                return false;
+            }
+            let Some(&parent) = parent_map.get(&current) else {
+                return false;
+            };
+            if parent == root_pid {
+                return true;
+            }
+            if parent == 0 || parent == current {
+                return false;
+            }
+            current = parent;
+        }
+        false
+    };
+
+    candidates
+        .into_iter()
+        .filter(|(pid, _, _)| is_descendant(*pid))
+        .collect()
+}
+
+#[cfg(windows)]
+fn spawn_webview_zombie_watchdog<R: Runtime>(app: AppHandle<R>) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    std::thread::spawn(move || {
+        use std::collections::HashMap;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+        };
+
+        let self_pid = std::process::id();
+        let mut strikes: HashMap<(u32, i64), u8> = HashMap::new();
+
+        loop {
+            std::thread::sleep(Duration::from_secs(4));
+
+            let visible = app
+                .get_webview_window("main")
+                .and_then(|win| win.is_visible().ok())
+                .unwrap_or(false);
+            if !visible {
+                strikes.clear();
+                continue;
+            }
+
+            let suspended = find_fully_suspended_webview_children(self_pid);
+            let mut next_strikes: HashMap<(u32, i64), u8> = HashMap::new();
+
+            for (pid, create_time, threads) in suspended {
+                let count = strikes.get(&(pid, create_time)).copied().unwrap_or(0) + 1;
+                if count >= 2 {
+                    tracing::warn!(
+                        pid,
+                        threads,
+                        "Terminating zombie suspended WebView2 child process so Chromium respawns it cleanly"
+                    );
+                    // SAFETY: Opening only a verified descendant msedgewebview2.exe PID to
+                    // unblock a Crashpad-deadlocked GPU/renderer zombie.
+                    unsafe {
+                        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                        if !handle.is_null() {
+                            let _ = TerminateProcess(handle, 1);
+                            let _ = CloseHandle(handle);
+                        }
+                    }
+                } else {
+                    next_strikes.insert((pid, create_time), count);
+                }
+            }
+            strikes = next_strikes;
+        }
+    });
+}
+
+/// Explicitly opts Waluna out of Windows 11 Efficiency Mode (EcoQoS) and
+/// timer-resolution throttling so the OS never suspends/throttles the desktop
+/// host, embedded backend, or WebView2 IPC with the Task Manager green leaf.
+#[cfg(windows)]
+fn disable_windows_efficiency_mode() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    };
+
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    // SAFETY: `state` is a valid repr(C) Win32 struct and `GetCurrentProcess()` returns the
+    // pseudo-handle for this process.
+    unsafe {
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            (&state as *const PROCESS_POWER_THROTTLING_STATE).cast(),
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
+}
 
 /// Binds Waluna and every descendant (WebView2 and helper processes) to one
 /// Windows Job Object with `KILL_ON_JOB_CLOSE`, so closing the desktop app
@@ -1928,8 +2314,30 @@ fn build_windows_webview_media_browser_args(
     extra_features: &str,
     gpu_mode: WalunaGpuMode,
 ) -> String {
-    const DEFAULT_DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI"];
-    const MEDIA_FEATURES: &[&str] = &["PlatformHEVCDecoderSupport"];
+    // Disable Windows Efficiency Mode (EcoQoS) and native occlusion throttling
+    // on WebView2 child processes — transparent Tauri windows + embedded libmpv
+    // surfaces otherwise cause Edge WebView2 to mark the renderer as occluded
+    // and suspend/throttle it (green leaf in Task Manager), freezing the UI.
+    const DEFAULT_DISABLED_FEATURES: &[&str] = &[
+        "msWebOOUI",
+        "msPdfOOUI",
+        "CalculateNativeWinOcclusion",
+        "UseEcoQoSForBackgroundProcess",
+        "IntensiveWakeUpThrottling",
+        "DirectCompositionUseNV12DecodeSwapChain",
+    ];
+    const ANTI_THROTTLE_FLAGS: &[&str] = &[
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-gpu-process-crash-limit",
+        "--disable-crash-reporter",
+        "--disable-breakpad",
+    ];
+    const MEDIA_FEATURES: &[&str] = &[
+        "PlatformHEVCDecoderSupport",
+        "DisableVideoOverlayIfMoving",
+    ];
     const EXPERIMENTAL_FLAGS: &[&str] = &["--enable-gpu-rasterization", "--enable-zero-copy"];
 
     let mut args: Vec<String> = existing
@@ -1937,6 +2345,12 @@ fn build_windows_webview_media_browser_args(
         .filter(|a| !a.trim().is_empty())
         .map(ToOwned::to_owned)
         .collect();
+
+    for flag in ANTI_THROTTLE_FLAGS {
+        if !args.iter().any(|a| a == flag) {
+            args.push((*flag).to_string());
+        }
+    }
 
     for feature in DEFAULT_DISABLED_FEATURES {
         append_comma_flag_value(&mut args, "--disable-features=", feature);
@@ -2234,6 +2648,11 @@ fn create_main_window<R: Runtime, M: Manager<R>>(
         native_cursors::set_main_hwnd(hwnd.0 as isize);
         mpv::attach_main_window(&window);
         apply_windows_window_corners(&window);
+    }
+    #[cfg(windows)]
+    {
+        install_webview_process_failed_handler(&window);
+        spawn_webview_zombie_watchdog(app.app_handle().clone());
     }
 
     let handle = app.app_handle().clone();
@@ -2982,6 +3401,15 @@ mod tests {
 
         assert!(args.contains("--remote-debugging-port=9222"));
         assert!(args.contains("PlatformHEVCDecoderSupport"));
+        assert!(args.contains("--disable-background-timer-throttling"));
+        assert!(args.contains("--disable-renderer-backgrounding"));
+        assert!(args.contains("--disable-backgrounding-occluded-windows"));
+        assert!(args.contains("--disable-gpu-process-crash-limit"));
+        assert!(args.contains("--disable-crash-reporter"));
+        assert!(args.contains("CalculateNativeWinOcclusion"));
+        assert!(args.contains("UseEcoQoSForBackgroundProcess"));
+        assert!(args.contains("DirectCompositionUseNV12DecodeSwapChain"));
+        assert!(args.contains("DisableVideoOverlayIfMoving"));
         assert!(!args.contains("--disable-gpu-rasterization"));
         assert!(!args.contains("--disable-gpu-memory-buffer-video-frames"));
         assert!(!args.contains("--enable-gpu-rasterization"));
@@ -3011,6 +3439,27 @@ mod tests {
     }
 
     #[test]
+    fn room_deep_link_parser_accepts_only_valid_base64url_tickets() {
+        assert_eq!(
+            parse_safe_room_invite_uri("waluna://room/AbCdEfGh_0123-4567"),
+            Some("waluna://room/AbCdEfGh_0123-4567".to_string())
+        );
+        assert_eq!(parse_safe_room_invite_uri("waluna://room/short"), None);
+        assert_eq!(
+            parse_safe_room_invite_uri("waluna://room/valid12345;calc.exe"),
+            None
+        );
+        assert_eq!(
+            parse_safe_room_invite_uri("waluna://room/../../etc/passwd"),
+            None
+        );
+        assert_eq!(
+            parse_safe_room_invite_uri("javascript:alert(1)"),
+            None
+        );
+    }
+
+    #[test]
     fn generic_key_update_preserves_torrent_secrets() {
         let mut root = serde_json::json!({
             "nekobt": { "apiKey": "secret" },
@@ -3035,5 +3484,13 @@ mod tests {
 
         assert!(total > 0);
         assert!(free <= total);
+    }
+
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    #[test]
+    fn windows_system_process_info_abi_layout_matches_x64() {
+        assert_eq!(std::mem::size_of::<SystemProcessInformation>(), 0x100);
+        assert_eq!(std::mem::size_of::<SystemThreadInformation>(), 0x50);
+        let _ = find_fully_suspended_webview_children(std::process::id());
     }
 }

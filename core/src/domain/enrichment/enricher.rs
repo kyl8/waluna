@@ -8,6 +8,7 @@ use crate::infra::external::anizip::{AnizipClient, EpisodeQuery};
 use crate::infra::external::fanarttv::FanartTvClient;
 use crate::infra::external::metadata_cache::CachePolicy;
 use crate::infra::external::tmdb::{TmdbClient, TmdbMediaType};
+use crate::infra::external::translator;
 
 /// Shapes catalog results for cards without starting an AniZip/TMDB/Fanart
 /// request tree for every item. Full cross-provider enrichment belongs to the
@@ -24,6 +25,28 @@ pub fn prepare_catalog_summaries_locale(
         localize_summary(anime, locale);
     }
     animes
+}
+
+/// Hydrate cached PT-BR titles, synopses, and genres from `metadata_cache` onto a list
+/// of AniList/offline summaries (handles both `AnimeDetailResponse` and legacy `AnimeDetail` entries).
+pub async fn hydrate_cached_pt_br_summaries(results: &mut [AnimeSummary], locale: &str) {
+    if results.is_empty() || !localization::is_portuguese_locale(locale) {
+        return;
+    }
+
+    let normalized_locale = crate::infra::external::metadata_cache::normalize_locale(Some(locale));
+    let ttls = crate::infra::external::metadata_cache::MetadataCacheTtls::load();
+
+    for summary in results.iter_mut() {
+        let key = crate::infra::external::metadata_cache::merged_anime_cache_key(
+            summary.ids.anilist,
+            &normalized_locale,
+        );
+        let cached_detail = load_cached_merged_detail(&key, ttls.merged).await;
+        if let Some(cached) = cached_detail {
+            apply_cached_localization_to_summary(summary, &cached, &normalized_locale);
+        }
+    }
 }
 
 pub async fn localize_search_summaries(
@@ -43,19 +66,8 @@ pub async fn localize_search_summaries(
             summary.ids.anilist,
             &normalized_locale,
         );
-        if let Some(cached) =
-            crate::infra::external::metadata_cache::get::<AnimeDetail>(&key, ttls.merged).await
-        {
-            if let Some(pt_title) = cached
-                .titles
-                .portuguese
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                summary.titles.portuguese = Some(pt_title.to_string());
-                summary.titles.display = pt_title.to_string();
-                summary.meta.language = normalized_locale.clone();
+        if let Some(cached) = load_cached_merged_detail(&key, ttls.merged).await {
+            if apply_cached_localization_to_summary(summary, &cached, &normalized_locale) {
                 continue;
             }
         }
@@ -66,6 +78,58 @@ pub async fn localize_search_summaries(
             summary.meta.language = normalized_locale.clone();
         }
     }
+}
+
+async fn load_cached_merged_detail(key: &str, ttl: std::time::Duration) -> Option<AnimeDetail> {
+    if let Some(resp) =
+        crate::infra::external::metadata_cache::get::<AnimeDetailResponse>(key, ttl).await
+    {
+        return Some(resp.data);
+    }
+    crate::infra::external::metadata_cache::get::<AnimeDetail>(key, ttl).await
+}
+
+fn apply_cached_localization_to_summary(
+    summary: &mut AnimeSummary,
+    cached: &AnimeDetail,
+    normalized_locale: &str,
+) -> bool {
+    let mut title_updated = false;
+    if let Some(pt_title) = cached
+        .titles
+        .portuguese
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        summary.titles.portuguese = Some(pt_title.to_string());
+        summary.titles.display = pt_title.to_string();
+        summary.meta.language = normalized_locale.to_string();
+        title_updated = true;
+    }
+    if cached
+        .meta
+        .localized_fields
+        .iter()
+        .any(|f| f == "synopsis")
+    {
+        if let Some(pt_synopsis) = cached
+            .synopsis
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            summary.synopsis = Some(pt_synopsis.to_string());
+        }
+    }
+    if !cached.genres.is_empty() && localization::is_portuguese_locale(normalized_locale) {
+        summary.genres = cached
+            .genres
+            .iter()
+            .map(|g| localization::localize_genre(g))
+            .collect();
+    }
+    title_updated
 }
 
 /// Enrich a single AnimeDetail with AniZip and TMDB metadata.
@@ -110,7 +174,7 @@ pub async fn enrich_detail_locale(
         _ => "TV",
     };
     let title_candidates = title_candidates_for(&detail.titles);
-    let media_type = tmdb_media_type(mapping_type.as_deref(), detail.format);
+    let mut media_type = tmdb_media_type(mapping_type.as_deref(), detail.format);
     if detail.ids.tmdb.is_none() && media_type == TmdbMediaType::Tv {
         if let Some(tvdb_id) = detail.ids.tvdb {
             if let Some(found_tmdb) = tmdb.find_tv_id_by_tvdb(tvdb_id).await {
@@ -118,8 +182,30 @@ pub async fn enrich_detail_locale(
             }
         }
     }
+    // Fallback: when Ani.zip lacks a TMDB mapping (common on recent anime, movies, and ONAs),
+    // resolve TMDB ID by title so PT-BR metadata, synopsis, genres, and logos still apply.
+    if detail.ids.tmdb.is_none() {
+        if let Some(resolved) = tmdb
+            .resolve_ids_by_title(&title_candidates, detail.year, format_hint)
+            .await
+        {
+            if let Some(ref resolved_tmdb) = resolved.tmdb_id {
+                if resolved_tmdb.starts_with("movie/") {
+                    media_type = TmdbMediaType::Movie;
+                } else if resolved_tmdb.starts_with("tv/") {
+                    media_type = TmdbMediaType::Tv;
+                }
+                detail.ids.tmdb = Some(resolved_tmdb.clone());
+            }
+            if detail.ids.tvdb.is_none() {
+                detail.ids.tvdb = resolved.tvdb_id;
+            }
+        }
+    }
     let tmdb_id = detail.ids.tmdb.clone();
-    let is_subsequent_season_hint = primary_season.is_some_and(|season| season > 1);
+    let effective_season = primary_season
+        .or_else(|| extract_sequel_season_number_from_titles(&detail.titles));
+    let is_subsequent_season_hint = effective_season.is_some_and(|season| season > 1);
 
     // These resources are independent once Ani.zip / TVDB->TMDB has supplied the IDs.
     // Subsequent seasons keep their own title, trailer, and season overview/poster while
@@ -142,7 +228,7 @@ pub async fn enrich_detail_locale(
             format_hint,
             &title_candidates,
             detail.year,
-            primary_season,
+            effective_season,
             locale,
         ),
         async {
@@ -155,7 +241,7 @@ pub async fn enrich_detail_locale(
             }
         },
         async {
-            match primary_season.filter(|&season| season > 1) {
+            match effective_season.filter(|&season| season > 1) {
                 Some(season) => {
                     tmdb.fetch_localized_season_metadata(
                         tmdb_id.as_deref(),
@@ -184,7 +270,7 @@ pub async fn enrich_detail_locale(
                     .await
             }
         },
-        tmdb.fetch_best_fanarts_for_season(tmdb_id.as_deref(), media_type.as_str(), primary_season),
+        tmdb.fetch_best_fanarts_for_season(tmdb_id.as_deref(), media_type.as_str(), effective_season),
         tmdb.fetch_best_logo_for_locale(tmdb_id.as_deref(), media_type.as_str(), locale),
         async {
             if is_subsequent_season_hint {
@@ -204,22 +290,39 @@ pub async fn enrich_detail_locale(
         detail.titles.portuguese.as_deref().unwrap_or(""),
         detail.synonyms.first().map(String::as_str).unwrap_or(""),
     ];
-    let validation = validator::validate_tmdb_enrichment(
+    let tmdb_validation_candidates: Vec<&str> = localized_metadata
+        .as_ref()
+        .map(|metadata| {
+            let mut list: Vec<&str> = metadata
+                .validation_titles
+                .iter()
+                .map(String::as_str)
+                .collect();
+            if list.is_empty() {
+                if let Some(vt) = metadata.validation_title.as_deref() {
+                    list.push(vt);
+                }
+                if let Some(t) = metadata.title.as_deref() {
+                    list.push(t);
+                }
+            }
+            list
+        })
+        .unwrap_or_default();
+    let validation = validator::validate_tmdb_enrichment_with_candidates(
         &validation_titles,
         detail.year,
         format_hint,
-        localized_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.validation_title.as_deref())
-            .or_else(|| localized_metadata.as_ref()?.title.as_deref()),
+        &tmdb_validation_candidates,
         localized_metadata
             .as_ref()
             .and_then(|metadata| metadata.year),
         media_type == TmdbMediaType::Movie,
+        is_subsequent_season_hint,
     );
 
     let matches_root_series = should_use_series_root_assets(
-        primary_season,
+        effective_season,
         &detail.titles,
         detail.year,
         localized_metadata.as_ref(),
@@ -268,6 +371,32 @@ pub async fn enrich_detail_locale(
         if validation.safe_to_apply {
             // Fill HD 1080p/4K backdrops without letting Season 1 posters overwrite Season 2+.
             adapters::tmdb::fill_artwork(&mut detail.artwork, None, None, fanart_urls);
+
+            // Localize Season 2+ title to PT-BR (e.g. "Frieren e a Jornada para o Além - 2ª Temporada")
+            if localization::is_portuguese_locale(locale) && detail.format != AnimeFormat::Movie {
+                if let (Some(season_num), Some(root_title)) = (
+                    effective_season.filter(|&s| s >= 2),
+                    localized_metadata
+                        .as_ref()
+                        .and_then(|m| m.title.as_deref())
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty()),
+                ) {
+                    let season_title = build_localized_season_title(
+                        root_title,
+                        season_num,
+                        season_metadata.as_ref().and_then(|m| m.name.as_deref()),
+                    );
+                    detail.titles.portuguese = Some(season_title.clone());
+                    detail.titles.display = season_title;
+                    detail.meta.language = locale.to_string();
+                    detail.meta.translation_validated = true;
+                    if !detail.meta.localized_fields.iter().any(|f| f == "title") {
+                        detail.meta.localized_fields.push("title".to_string());
+                    }
+                    push_enriched_from(&mut detail.meta, "tmdb");
+                }
+            }
         }
         if let Some(season_meta) = season_metadata {
             if let Some(overview) = season_meta.overview {
@@ -301,27 +430,93 @@ pub async fn enrich_detail_locale(
         }
     }
 
-    localize_detail(&mut detail);
+    // Fallback EN -> PT-BR synopsis translation when TMDB lacked a Portuguese overview
+    // (cached 30d in SQLite, 2.5s timeout, strictly fail-open).
+    if localization::is_portuguese_locale(locale)
+        && !detail
+            .meta
+            .localized_fields
+            .iter()
+            .any(|field| field == "synopsis")
+    {
+        if let Some(raw_synopsis) = detail
+            .synopsis
+            .as_deref()
+            .or(detail.description.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+        {
+            if let Some(translated) = translator::translate_to_pt_br(&raw_synopsis).await {
+                detail.synopsis = Some(translated.clone());
+                detail.description = Some(translated);
+                detail.meta.language = locale.to_string();
+                detail.meta.translation_validated = true;
+                detail.meta.localized_fields.push("synopsis".to_string());
+                push_enriched_from(&mut detail.meta, "translator");
+            }
+        }
+    }
+
+    localize_detail(&mut detail, locale);
+    localize_detail_relations(&mut detail, locale).await;
 
     detail
 }
 
-/// Enrich normalized episodes with TMDB PT-BR translations.
+/// Enrich normalized episodes with TMDB PT-BR translations (plus fail-open PT-BR fallback).
 pub async fn enrich_episodes(
     episodes: &mut [Episode],
     anilist_id: i32,
     tmdb_id: Option<&str>,
     anime_type_hint: &str,
 ) {
+    enrich_episodes_with_tvdb(episodes, anilist_id, tmdb_id, None, anime_type_hint).await;
+}
+
+/// Enrich normalized episodes resolving missing TMDB IDs via TVDB or cached detail metadata,
+/// applying TMDB PT-BR/PT-PT + air_date matching, and translating remaining English episodes.
+pub async fn enrich_episodes_with_tvdb(
+    episodes: &mut [Episode],
+    anilist_id: i32,
+    tmdb_id: Option<&str>,
+    tvdb_id: Option<i32>,
+    anime_type_hint: &str,
+) {
     let tmdb = TmdbClient::new().await;
 
-    let season_numbers: Vec<i32> = episodes
+    let mut resolved_tmdb = tmdb_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    if resolved_tmdb.is_none() {
+        if let Some(tvdb) = tvdb_id.filter(|&id| id > 0) {
+            resolved_tmdb = tmdb.find_tv_id_by_tvdb(tvdb).await;
+        }
+    }
+    if resolved_tmdb.is_none() {
+        let key = crate::infra::external::metadata_cache::merged_anime_cache_key(
+            anilist_id, "pt-BR",
+        );
+        let ttls = crate::infra::external::metadata_cache::MetadataCacheTtls::load();
+        if let Some(cached) = load_cached_merged_detail(&key, ttls.merged).await {
+            resolved_tmdb = cached.ids.tmdb;
+        }
+    }
+
+    let mut season_numbers: Vec<i32> = episodes
         .iter()
         .map(|ep| ep.season_number.unwrap_or(1))
         .collect();
+    // If AniZip mapped continuous episodes (> 24) under a single season, also probe Season 2
+    // so TMDB split-season anime still translate later cours accurately.
+    if episodes.len() > 24 && !season_numbers.contains(&2) {
+        season_numbers.push(2);
+    }
 
     let localized_episodes = tmdb
-        .fetch_localized_episodes(tmdb_id, anime_type_hint, &season_numbers)
+        .fetch_localized_episodes(resolved_tmdb.as_deref(), anime_type_hint, &season_numbers)
         .await;
 
     if !localized_episodes.is_empty() {
@@ -332,20 +527,107 @@ pub async fn enrich_episodes(
             anilist_id
         );
     }
+
+    // Batch-translate remaining untranslated episode titles & synopses to PT-BR
+    // (capped to first 48 missing items per call; cached 30d in SQLite; fail-open).
+    translate_remaining_episodes_to_pt_br(episodes).await;
+}
+
+async fn translate_remaining_episodes_to_pt_br(episodes: &mut [Episode]) {
+    let mut title_targets: Vec<(usize, String)> = Vec::new();
+    let mut synopsis_targets: Vec<(usize, String)> = Vec::new();
+
+    for (idx, ep) in episodes.iter_mut().enumerate() {
+        if crate::infra::external::tmdb::is_generic_episode_title(&ep.titles.display, ep.number)
+            && ep.number > 0
+        {
+            ep.titles.display = format!("Episódio {}", ep.number);
+        }
+
+        if ep.titles.portuguese.is_none()
+            && !crate::infra::external::tmdb::is_generic_episode_title(&ep.titles.display, ep.number)
+            && !translator::looks_already_portuguese(&ep.titles.display)
+            && title_targets.len() < 48
+        {
+            title_targets.push((idx, ep.titles.display.clone()));
+        }
+
+        if !ep.source.translated && synopsis_targets.len() < 24 {
+            if let Some(syn) = ep
+                .synopsis
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !translator::looks_already_portuguese(s))
+            {
+                synopsis_targets.push((idx, syn.to_string()));
+            }
+        }
+    }
+
+    let title_inputs: Vec<String> = title_targets.iter().map(|(_, t)| t.clone()).collect();
+    let synopsis_inputs: Vec<String> = synopsis_targets.iter().map(|(_, s)| s.clone()).collect();
+
+    let (translated_titles, translated_synopses) = tokio::join!(
+        translator::translate_batch_to_pt_br(&title_inputs),
+        translator::translate_batch_to_pt_br(&synopsis_inputs),
+    );
+
+    for ((idx, _), maybe_pt) in title_targets.into_iter().zip(translated_titles.into_iter()) {
+        if let Some(pt) = maybe_pt {
+            episodes[idx].titles.portuguese = Some(pt.clone());
+            episodes[idx].titles.display = pt;
+            episodes[idx].source.translated = true;
+        }
+    }
+
+    for ((idx, _), maybe_pt) in synopsis_targets
+        .into_iter()
+        .zip(translated_synopses.into_iter())
+    {
+        if let Some(pt) = maybe_pt {
+            episodes[idx].synopsis = Some(pt);
+            episodes[idx].source.translated = true;
+        }
+    }
+}
+
+fn build_localized_season_title(
+    root_title: &str,
+    season_num: i32,
+    tmdb_season_name: Option<&str>,
+) -> String {
+    if let Some(raw_name) = tmdb_season_name.map(str::trim).filter(|s| !s.is_empty()) {
+        let lower = raw_name.to_ascii_lowercase();
+        let is_generic = lower == format!("temporada {season_num}")
+            || lower == format!("season {season_num}")
+            || lower == format!("{season_num}ª temporada")
+            || lower == format!("series {season_num}")
+            || lower == format!("série {season_num}");
+        if !is_generic {
+            let norm_root = normalize_unicode_title_tokens(root_title);
+            let norm_name = normalize_unicode_title_tokens(raw_name);
+            if !norm_root.is_empty() && norm_name.starts_with(&norm_root) {
+                return raw_name.to_string();
+            }
+            if !translator::looks_already_portuguese(raw_name) && lower.starts_with("season ") {
+                return format!("{root_title} - {season_num}ª Temporada");
+            }
+            return format!("{root_title}: {raw_name}");
+        }
+    }
+    format!("{root_title} - {season_num}ª Temporada")
 }
 
 // ─── Localization helpers ───────────────────────────────────────────────────────
 
 fn localize_summary(summary: &mut AnimeSummary, locale: &str) {
-    summary.format_label = localization::localize_format(summary.format);
-    summary.status_label = localization::localize_status(summary.status);
-    summary.season_label = summary.season.map(localization::localize_season);
+    summary.format_label = localization::localize_format_for_locale(summary.format, locale);
+    summary.status_label = localization::localize_status_for_locale(summary.status, locale);
+    summary.season_label = summary
+        .season
+        .map(|s| localization::localize_season_for_locale(s, locale));
     if localization::is_portuguese_locale(locale) {
-        summary.genres = summary
-            .genres
-            .iter()
-            .map(|genre| localization::localize_genre(genre))
-            .collect();
+        summary.genres = localize_genres_dedup(&summary.genres);
         if let Some(pt) = summary
             .titles
             .portuguese
@@ -358,10 +640,53 @@ fn localize_summary(summary: &mut AnimeSummary, locale: &str) {
     }
 }
 
-fn localize_detail(detail: &mut AnimeDetail) {
-    detail.format_label = localization::localize_format(detail.format);
-    detail.status_label = localization::localize_status(detail.status);
-    detail.season_label = detail.season.map(localization::localize_season);
+fn localize_detail(detail: &mut AnimeDetail, locale: &str) {
+    detail.format_label = localization::localize_format_for_locale(detail.format, locale);
+    detail.status_label = localization::localize_status_for_locale(detail.status, locale);
+    detail.season_label = detail
+        .season
+        .map(|s| localization::localize_season_for_locale(s, locale));
+    if localization::is_portuguese_locale(locale) {
+        let localized = localize_genres_dedup(&detail.genres);
+        if !localized.is_empty() {
+            detail.genres = localized;
+        }
+    }
+}
+
+async fn localize_detail_relations(detail: &mut AnimeDetail, locale: &str) {
+    if detail.relations.is_empty() {
+        return;
+    }
+    let normalized_locale = crate::infra::external::metadata_cache::normalize_locale(Some(locale));
+    let ttls = crate::infra::external::metadata_cache::MetadataCacheTtls::load();
+    let is_pt = localization::is_portuguese_locale(&normalized_locale);
+
+    for edge in &mut detail.relations {
+        localize_summary(&mut edge.node, &normalized_locale);
+        if is_pt {
+            let key = crate::infra::external::metadata_cache::merged_anime_cache_key(
+                edge.node.ids.anilist,
+                &normalized_locale,
+            );
+            if let Some(cached) = load_cached_merged_detail(&key, ttls.merged).await {
+                apply_cached_localization_to_summary(&mut edge.node, &cached, &normalized_locale);
+            }
+        }
+    }
+}
+
+fn localize_genres_dedup(genres: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(genres.len());
+    for genre in genres {
+        let localized = localization::localize_genre(genre);
+        let key = localized.to_lowercase();
+        if !key.is_empty() && seen.insert(key) {
+            out.push(localized);
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -423,13 +748,13 @@ fn pick_preferred_logo(
             return Some((url, "fanarttv"));
         }
     }
-    if let Some(candidate) = tmdb_candidate.filter(|c| c.matches_preferred_language) {
-        return Some((candidate.url.clone(), "tmdb"));
-    }
     if fanart.logo_matches_locale {
         if let Some(url) = fanart_logo {
             return Some((url, "fanarttv"));
         }
+    }
+    if let Some(candidate) = tmdb_candidate.filter(|c| c.matches_preferred_language) {
+        return Some((candidate.url.clone(), "tmdb"));
     }
     if fanart.logo_is_season_specific {
         if let Some(url) = fanart_logo {
@@ -458,7 +783,11 @@ fn normalize_unicode_title_tokens(value: &str) -> String {
 }
 
 fn extract_sequel_season_number(summary: &AnimeSummary) -> Option<i32> {
-    if let Some(native) = summary.titles.native.as_deref() {
+    extract_sequel_season_number_from_titles(&summary.titles)
+}
+
+fn extract_sequel_season_number_from_titles(titles: &Titles) -> Option<i32> {
+    if let Some(native) = titles.native.as_deref() {
         for raw in native.split_whitespace() {
             if let Some(rest) = raw.strip_prefix('第').and_then(|s| s.strip_suffix('期')) {
                 if let Ok(num) = rest.parse::<i32>() {
@@ -471,9 +800,9 @@ fn extract_sequel_season_number(summary: &AnimeSummary) -> Option<i32> {
     }
 
     for candidate in [
-        Some(summary.titles.display.as_str()),
-        summary.titles.english.as_deref(),
-        summary.titles.romaji.as_deref(),
+        Some(titles.display.as_str()),
+        titles.english.as_deref(),
+        titles.romaji.as_deref(),
     ]
     .into_iter()
     .flatten()
@@ -768,6 +1097,22 @@ mod tests {
             picked_fallback_s2,
             Some(("https://assets.fanart.tv/en-s2-logo.png".to_string(), "fanarttv"))
         );
+
+        let en_fanart_matched = crate::infra::external::fanarttv::FanartTvArtwork {
+            logo: Some("https://assets.fanart.tv/en-curated-logo.png".into()),
+            logo_matches_locale: true,
+            logo_is_season_specific: false,
+            ..Default::default()
+        };
+        let tmdb_en_matched = crate::infra::external::tmdb::TmdbLogoCandidate {
+            url: "https://image.tmdb.org/t/p/original/en-white-logo.png".into(),
+            matches_preferred_language: true,
+        };
+        let picked_en = pick_preferred_logo(&en_fanart_matched, Some(&tmdb_en_matched), true, None);
+        assert_eq!(
+            picked_en,
+            Some(("https://assets.fanart.tv/en-curated-logo.png".to_string(), "fanarttv"))
+        );
     }
 
     #[test]
@@ -827,5 +1172,49 @@ mod tests {
         assert_eq!(localized[1].titles.display, "Frieren e a Jornada para o Além - 2ª Temporada");
         assert_eq!(localized[2].titles.display, "Sousou no Frieren: ●● no Mahou");
         assert_eq!(localized[0].genres, vec!["Aventura".to_string(), "Drama".to_string()]);
+    }
+
+    #[test]
+    fn localize_detail_translates_genres_even_without_tmdb() {
+        let raw = serde_json::json!({
+            "id": 154587,
+            "title": { "romaji": "Sousou no Frieren" },
+            "format": "TV",
+            "status": "FINISHED",
+            "season": "FALL",
+            "genres": ["Action", "Adventure", "Fantasy", "Slice of Life", "Sci-Fi"]
+        });
+        let mut detail = crate::domain::adapters::anilist::to_anime_detail(&raw).unwrap();
+        localize_detail(&mut detail, "pt-BR");
+
+        assert_eq!(detail.format_label, "Série");
+        assert_eq!(detail.status_label, "Completo");
+        assert_eq!(detail.season_label.as_deref(), Some("Outono"));
+        assert_eq!(
+            detail.genres,
+            vec![
+                "Ação".to_string(),
+                "Aventura".to_string(),
+                "Fantasia".to_string(),
+                "Cotidiano".to_string(),
+                "Ficção Científica".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn season_two_pt_br_title_builder_formats_generic_and_arc_names() {
+        assert_eq!(
+            build_localized_season_title("Diários de uma Apotecária", 2, Some("Temporada 2")),
+            "Diários de uma Apotecária - 2ª Temporada"
+        );
+        assert_eq!(
+            build_localized_season_title("Jujutsu Kaisen", 2, Some("Incidente de Shibuya")),
+            "Jujutsu Kaisen: Incidente de Shibuya"
+        );
+        assert_eq!(
+            build_localized_season_title("Frieren e a Jornada para o Além", 2, None),
+            "Frieren e a Jornada para o Além - 2ª Temporada"
+        );
     }
 }

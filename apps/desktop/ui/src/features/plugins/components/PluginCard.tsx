@@ -21,6 +21,7 @@ import {
 	useRunPluginSchedule,
 } from "@/hooks/usePlugins";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PluginInfo, PluginScheduleStatus } from "@/server/plugins";
 import { PluginHookList } from "./PluginHookList";
@@ -38,6 +39,7 @@ interface PluginCardProps {
 }
 
 export function PluginCard({ plugin, onEdit }: PluginCardProps) {
+	const { t, locale } = useI18n();
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [logsOpen, setLogsOpen] = useState(false);
 	const [storageOpen, setStorageOpen] = useState(false);
@@ -71,13 +73,17 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 	const handleToggle = (next: boolean) => {
 		if (next) {
 			enablePlugin.mutate(plugin.id, {
-				onSuccess: () => toast.success(`Plugin "${plugin.name}" ativado`),
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onSuccess: () =>
+					toast.success(t("plugins.toast.enabled", { name: plugin.name })),
+				onError: (err) =>
+					toast.error(t("plugins.errorPrefix", { error: String(err) })),
 			});
 		} else {
 			disablePlugin.mutate(plugin.id, {
-				onSuccess: () => toast.success(`Plugin "${plugin.name}" desativado`),
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onSuccess: () =>
+					toast.success(t("plugins.toast.disabled", { name: plugin.name })),
+				onError: (err) =>
+					toast.error(t("plugins.errorPrefix", { error: String(err) })),
 			});
 		}
 	};
@@ -88,12 +94,17 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 			{
 				onSuccess: (res) => {
 					if (res.ok) {
-						toast.success(`Tarefa "${scheduleId}" executada`);
+						toast.success(t("plugins.toast.scheduleRun", { id: scheduleId }));
 					} else {
-						toast.error(`Erro: ${res.error || "falha ao executar tarefa"}`);
+						toast.error(
+							t("plugins.errorPrefix", {
+								error: res.error || t("plugins.toast.scheduleFailed"),
+							}),
+						);
 					}
 				},
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onError: (err) =>
+					toast.error(t("plugins.errorPrefix", { error: String(err) })),
 			},
 		);
 	};
@@ -131,11 +142,11 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 							<button
 								type="button"
 								onClick={() => onEdit(plugin)}
-								aria-label={`Editar ${plugin.name}`}
+								aria-label={t("plugins.card.editAria", { name: plugin.name })}
 								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
 							>
 								<Code2 className="size-3.5" />
-								<span>Editar</span>
+								<span>{t("plugins.card.edit")}</span>
 							</button>
 						)}
 						{toggling && (
@@ -145,7 +156,11 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 							checked={plugin.enabled}
 							onCheckedChange={handleToggle}
 							disabled={toggling}
-							aria-label={plugin.enabled ? "Desativar plugin" : "Ativar plugin"}
+							aria-label={
+								plugin.enabled
+									? t("plugins.card.disableAria")
+									: t("plugins.card.enableAria")
+							}
 						/>
 					</div>
 				</header>
@@ -167,8 +182,11 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 								runSchedule.isPending &&
 								runSchedule.variables?.id === plugin.id &&
 								runSchedule.variables?.scheduleId === schedule.id;
-							const nextRun = formatScheduleTime(schedule.nextRunAt);
-							const lastSuccess = formatScheduleTime(schedule.lastSuccessAt);
+							const nextRun = formatScheduleTime(schedule.nextRunAt, locale);
+							const lastSuccess = formatScheduleTime(
+								schedule.lastSuccessAt,
+								locale,
+							);
 							return (
 								<div
 									key={schedule.id}
@@ -188,23 +206,37 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 													status.className,
 												)}
 											>
-												{status.label}
+												{t(status.labelKey)}
 											</span>
 										</div>
 										<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
 											<span>
-												A cada{" "}
-												{formatScheduleInterval(schedule.intervalSeconds)}
+												{t("plugins.schedule.every", {
+													interval: formatScheduleInterval(
+														schedule.intervalSeconds,
+														t,
+													),
+												})}
 											</span>
-											{nextRun && <span>· Próx. {nextRun}</span>}
+											{nextRun && (
+												<span>
+													· {t("plugins.schedule.next", { time: nextRun })}
+												</span>
+											)}
 											<span>
-												· {lastSuccess ? `OK ${lastSuccess}` : "Sem execuções"}
+												·{" "}
+												{lastSuccess
+													? t("plugins.schedule.lastOk", { time: lastSuccess })
+													: t("plugins.schedule.neverRun")}
 											</span>
 											<span>
 												·{" "}
 												{schedule.runCount > 0
-													? `${schedule.successCount}/${schedule.runCount} ok`
-													: "0 execuções"}
+													? t("plugins.schedule.runStats", {
+															success: schedule.successCount,
+															total: schedule.runCount,
+														})
+													: t("plugins.schedule.zeroRuns")}
 											</span>
 										</div>
 										{failed && schedule.lastError && (
@@ -227,7 +259,7 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 										) : (
 											<RefreshCw className="h-3 w-3" />
 										)}
-										Executar agora
+										{t("plugins.schedule.runNow")}
 									</Button>
 								</div>
 							);
@@ -243,7 +275,9 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 						className="inline-flex items-center gap-1.5 text-left text-xs text-zinc-400 transition hover:text-zinc-200"
 					>
 						<span>
-							{detailsExpanded ? "Ocultar detalhes" : "Ver detalhes"}
+							{detailsExpanded
+								? t("plugins.card.hideDetails")
+								: t("plugins.card.showDetails")}
 						</span>
 						<ChevronDown
 							className={cn(
@@ -264,14 +298,17 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 									approvePlugin.mutate(plugin.id, {
 										onSuccess: () =>
 											toast.success(
-												`Permissões aprovadas para "${plugin.name}"`,
+												t("plugins.toast.approved", { name: plugin.name }),
 											),
-										onError: (err) => toast.error(`Erro: ${String(err)}`),
+										onError: (err) =>
+											toast.error(
+												t("plugins.errorPrefix", { error: String(err) }),
+											),
 									})
 								}
 							>
 								<ShieldCheck className="h-3.5 w-3.5" />
-								Aprovar permissões
+								{t("plugins.card.approvePermissions")}
 							</Button>
 						)}
 						{settingsSchema && (
@@ -282,7 +319,7 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 								onClick={() => setSettingsOpen(true)}
 							>
 								<SlidersHorizontal className="h-3.5 w-3.5" />
-								Configurar
+								{t("plugins.card.configure")}
 							</Button>
 						)}
 						{(plugin.hasLogs || plugin.lastError) && (
@@ -293,7 +330,7 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 								onClick={() => setLogsOpen(true)}
 							>
 								<FileText className="h-3.5 w-3.5" />
-								Erros/Logs
+								{t("plugins.card.errorsLogs")}
 							</Button>
 						)}
 						<Button
@@ -303,7 +340,7 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 							onClick={() => setStorageOpen(true)}
 						>
 							<Database className="h-3.5 w-3.5" />
-							Armazenamento
+							{t("plugins.card.storage")}
 						</Button>
 						<Button
 							size="sm"
@@ -313,7 +350,7 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 							disabled={!plugin.enabled || plugin.hooks.length === 0}
 						>
 							<Play className="h-3.5 w-3.5" />
-							Testar hook
+							{t("plugins.card.testHook")}
 						</Button>
 					</div>
 				</div>
@@ -327,13 +364,15 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 						<div className="grid gap-4 lg:grid-cols-2">
 							<section>
 								<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
-									Permissões ({plugin.permissions.length})
+									{t("plugins.card.permissionsCount", {
+										count: plugin.permissions.length,
+									})}
 								</div>
 								<PluginPermissionList permissions={plugin.permissions} />
 							</section>
 							<section>
 								<div className="mb-1.5 text-[11px] font-medium text-zinc-500">
-									Hooks ({plugin.hooks.length})
+									{t("plugins.card.hooksCount", { count: plugin.hooks.length })}
 								</div>
 								<PluginHookList hooks={plugin.hooks} />
 							</section>
@@ -376,50 +415,76 @@ export function PluginCard({ plugin, onEdit }: PluginCardProps) {
 	);
 }
 
-function formatScheduleTime(ts?: number | null) {
+function formatScheduleTime(ts: number | null | undefined, locale: string) {
 	if (!ts) return null;
-	return new Intl.DateTimeFormat("pt-BR", {
+	return new Intl.DateTimeFormat(locale, {
 		dateStyle: "short",
 		timeStyle: "short",
 	}).format(new Date(ts * 1000));
 }
 
-function formatScheduleInterval(seconds: number) {
-	if (seconds % 2_592_000 === 0)
-		return plural(seconds / 2_592_000, "mês", "meses");
-	if (seconds % 604_800 === 0)
-		return plural(seconds / 604_800, "semana", "semanas");
-	if (seconds % 86_400 === 0) return plural(seconds / 86_400, "dia", "dias");
-	if (seconds % 3_600 === 0) return plural(seconds / 3_600, "hora", "horas");
-	if (seconds % 60 === 0) return `${seconds / 60} min`;
-	return `${seconds}s`;
+function formatScheduleInterval(
+	seconds: number,
+	t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+) {
+	if (seconds % 2_592_000 === 0) {
+		const count = seconds / 2_592_000;
+		return t(
+			count === 1 ? "plugins.interval.monthOne" : "plugins.interval.monthMany",
+			{ count },
+		);
+	}
+	if (seconds % 604_800 === 0) {
+		const count = seconds / 604_800;
+		return t(
+			count === 1 ? "plugins.interval.weekOne" : "plugins.interval.weekMany",
+			{ count },
+		);
+	}
+	if (seconds % 86_400 === 0) {
+		const count = seconds / 86_400;
+		return t(
+			count === 1 ? "plugins.interval.dayOne" : "plugins.interval.dayMany",
+			{ count },
+		);
+	}
+	if (seconds % 3_600 === 0) {
+		const count = seconds / 3_600;
+		return t(
+			count === 1 ? "plugins.interval.hourOne" : "plugins.interval.hourMany",
+			{ count },
+		);
+	}
+	if (seconds % 60 === 0) {
+		return t("plugins.interval.minutes", { count: seconds / 60 });
+	}
+	return t("plugins.interval.seconds", { count: seconds });
 }
 
-function plural(value: number, one: string, many: string) {
-	return `${value} ${value === 1 ? one : many}`;
-}
-
-function getScheduleStatus(schedule: PluginScheduleStatus, failed: boolean) {
+function getScheduleStatus(
+	schedule: PluginScheduleStatus,
+	failed: boolean,
+): { labelKey: TranslationKey; className: string } {
 	if (schedule.running) {
 		return {
-			label: "rodando",
+			labelKey: "plugins.schedule.statusRunning",
 			className: "text-blue-400",
 		};
 	}
 	if (failed) {
 		return {
-			label: "falhou",
+			labelKey: "plugins.schedule.statusFailed",
 			className: "text-red-400",
 		};
 	}
 	if (schedule.lastSuccessAt) {
 		return {
-			label: "ok",
+			labelKey: "plugins.schedule.statusOk",
 			className: "text-zinc-400",
 		};
 	}
 	return {
-		label: "aguardando",
+		labelKey: "plugins.schedule.statusWaiting",
 		className: "text-zinc-500",
 	};
 }

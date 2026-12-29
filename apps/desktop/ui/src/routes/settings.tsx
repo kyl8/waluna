@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
 	Calendar,
@@ -13,6 +13,7 @@ import {
 	Play,
 	RotateCcw,
 	Shield,
+	Sparkles,
 	Thermometer,
 	Trash2,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiKeysSettings } from "@/components/settings/ApiKeysSettings";
 import { FontSettings } from "@/components/settings/FontSettings";
+import { LanguageSettings } from "@/components/settings/LanguageSettings";
 import { MarketplaceSecuritySettings } from "@/components/settings/MarketplaceSecuritySettings";
 import { TorrentProviderSettings } from "@/components/settings/TorrentProviderSettings";
 import { UpdatesSettings } from "@/components/settings/UpdatesSettings";
@@ -42,6 +44,12 @@ import {
 	SettingsTabs,
 } from "@/features/settings/components/SettingsTabs";
 import {
+	cacheInfoQueryOptions,
+	prefetchSettingsData,
+	settingsQueryKeys,
+} from "@/hooks/usePreloadSettings";
+import { t as translate, useI18n } from "@/lib/i18n";
+import {
 	type AppearancePreferences,
 	type AppearancePreferencesPatch,
 	getAppearancePreferences,
@@ -58,49 +66,49 @@ import {
 } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import {
-	type CacheInfo,
 	clearCacheFn,
 	clearLocalDataFn,
 	getCacheInfoFn,
 	openStoragePathFn,
 	resetWalunaSettingsFn,
+	warmLibraryCacheFn,
 } from "@/server/settings";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
 
 export function Settings() {
+	const { t } = useI18n();
 	const [settings, setSettingsState] = useState<WalunaSettings>(() =>
 		getSettings(),
 	);
 	const [appearance, setAppearance] = useState<AppearancePreferences>(() =>
 		getAppearancePreferences(),
 	);
-	const [cacheInfo, setCacheInfo] = useState<CacheInfo | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 	const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
 	const { setTheme } = useTheme();
 	const queryClient = useQueryClient();
 
+	const cacheInfoQuery = useQuery(cacheInfoQueryOptions());
+	const cacheInfo = cacheInfoQuery.data ?? null;
+
 	useEffect(() => {
 		let mounted = true;
-		void Promise.allSettled([loadSettings(), getCacheInfoFn()]).then(
-			([settingsResult, cacheResult]) => {
-				if (!mounted) return;
-				if (settingsResult.status === "fulfilled") {
-					setSettingsState(settingsResult.value);
-				} else {
-					toast.error("Não foi possível carregar as configurações do backend.");
+		prefetchSettingsData(queryClient);
+		void loadSettings()
+			.then((next) => {
+				if (mounted) setSettingsState(next);
+			})
+			.catch(() => {
+				if (mounted) {
+					toast.error(t("settings.loadError"));
 				}
-				if (cacheResult.status === "fulfilled" && cacheResult.value.ok) {
-					setCacheInfo(cacheResult.value.data);
-				}
-			},
-		);
+			});
 		return () => {
 			mounted = false;
 		};
-	}, []);
+	}, [queryClient]);
 
 	useEffect(() => {
 		const onAppearanceChanged = (event: Event) => {
@@ -138,12 +146,18 @@ export function Settings() {
 
 	function resetTopBarLayout() {
 		patchAppearance({ topBar: resetTopBarPreferences() });
-		toast.success("Layout da barra superior restaurado");
+		toast.success(t("settings.topBar.resetToast"));
 	}
 
 	async function refreshCacheInfo() {
 		const payload = await getCacheInfoFn();
-		if (payload?.ok) setCacheInfo(payload.data);
+		if (payload?.ok) {
+			queryClient.setQueryData(settingsQueryKeys.cacheInfo, payload.data);
+		} else {
+			await queryClient.invalidateQueries({
+				queryKey: settingsQueryKeys.cacheInfo,
+			});
+		}
 	}
 
 	async function runAction(
@@ -166,7 +180,7 @@ export function Settings() {
 		<div className="min-h-screen overflow-x-hidden text-zinc-100">
 			<div className="waluna-page-gutter mx-auto flex w-full max-w-[1060px] flex-col gap-5 pb-24 pt-9">
 				<header className="sources-reveal flex flex-col items-center">
-					<h1 className="sr-only">Configurações</h1>
+					<h1 className="sr-only">{t("settings.title")}</h1>
 					<img
 						src="/brand/logo.svg"
 						alt="Waluna"
@@ -187,11 +201,11 @@ export function Settings() {
 								<UpdatesSettings />
 								<SettingsSection
 									icon={Palette}
-									title="Aparência"
-									description="Preferências visuais locais."
+									title={t("settings.appearance.title")}
+									description={t("settings.appearance.description")}
 								>
 									<SelectRow
-										label="Tema"
+										label={t("settings.appearance.theme")}
 										value={appearance.theme}
 										onChange={(value) => {
 											const theme = toThemePreference(value);
@@ -199,35 +213,27 @@ export function Settings() {
 											setAppearance((current) => ({ ...current, theme }));
 										}}
 										options={[
-											["system", "Sistema"],
-											["dark", "Escuro"],
-											["light", "Claro"],
+											["system", t("settings.appearance.theme.system")],
+											["dark", t("settings.appearance.theme.dark")],
+											["light", t("settings.appearance.theme.light")],
 										]}
 									/>
 									<SwitchRow
-										label="Animações"
-										description="Transições e movimentos da interface."
+										label={t("settings.appearance.animations")}
+										description={t("settings.appearance.animationsDesc")}
 										checked={appearance.animations}
 										onChange={(animations) => patchAppearance({ animations })}
 									/>
 									<SwitchRow
-										label="Personalizações de perfil (experimental)"
-										description="Molduras, cores, fontes, partículas e títulos customizados."
-										checked={appearance.profileCustomizations}
-										onChange={(profileCustomizations) =>
-											patchAppearance({ profileCustomizations })
-										}
-									/>
-									<SwitchRow
-										label="Mostrar barra de rolagem"
-										description="Exibe a scrollbar da janela."
+										label={t("settings.appearance.scrollbars")}
+										description={t("settings.appearance.scrollbarsDesc")}
 										checked={appearance.showScrollbars}
 										onChange={(showScrollbars) =>
 											patchAppearance({ showScrollbars })
 										}
 									/>
 									<SelectRow
-										label="Tamanho do texto"
+										label={t("settings.appearance.fontSize")}
 										value={String(appearance.fontScale)}
 										onChange={(fontScale) =>
 											patchAppearance({ fontScale: Number(fontScale) })
@@ -242,6 +248,49 @@ export function Settings() {
 								</SettingsSection>
 							</div>
 
+							<LanguageSettings />
+
+							<SettingsSection
+								icon={Sparkles}
+								title={t("settings.cosmetics.title")}
+								description={t("settings.cosmetics.description")}
+							>
+								<SwitchRow
+									label={t("settings.cosmetics.masterLabel")}
+									description={t("settings.cosmetics.masterDesc")}
+									checked={settings.cosmetics.enableProfileCosmetics}
+									disabled={busy === "setting"}
+									onChange={(enableProfileCosmetics) => {
+										patchAppearance({
+											profileCustomizations: enableProfileCosmetics,
+										});
+										void patch({
+											cosmetics: { enableProfileCosmetics },
+										}).then(() => {
+											void queryClient.invalidateQueries({
+												queryKey: ["profiles"],
+											});
+											void queryClient.invalidateQueries({
+												queryKey: ["cosmetic-packs"],
+											});
+										});
+									}}
+								/>
+								{settings.cosmetics.enableProfileCosmetics && (
+									<SwitchRow
+										label={t("settings.cosmetics.hoverOnlyLabel")}
+										description={t("settings.cosmetics.hoverOnlyDesc")}
+										checked={settings.cosmetics.animateCosmeticsOnHoverOnly}
+										disabled={busy === "setting"}
+										onChange={(animateCosmeticsOnHoverOnly) =>
+											void patch({
+												cosmetics: { animateCosmeticsOnHoverOnly },
+											})
+										}
+									/>
+								)}
+							</SettingsSection>
+
 							<FontSettings
 								value={appearance.fontFamily}
 								onChange={(fontFamily) => patchAppearance({ fontFamily })}
@@ -249,30 +298,30 @@ export function Settings() {
 
 							<SettingsSection
 								icon={PanelTop}
-								title="Barra superior"
-								description="Ative ou desative os itens exibidos na faixa superior da janela."
+								title={t("settings.topBar.title")}
+								description={t("settings.topBar.description")}
 								headerAction={
 									<Button
 										type="button"
 										variant="ghost"
 										size="sm"
 										onClick={resetTopBarLayout}
-										title="Restaurar posições, ordem e itens padrão da barra superior"
+										title={t("settings.topBar.resetTitle")}
 										className="shrink-0 rounded-md bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
 									>
 										<RotateCcw className="size-3.5" />
-										Resetar barra
+										{t("settings.topBar.reset")}
 									</Button>
 								}
 							>
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
-											label="Notificações"
-											description="Exibe o sino animado na barra superior com centro de notificações e redirecionamento."
+											label={t("settings.topBar.notifications")}
+											description={t("settings.topBar.notificationsDesc")}
 										/>
 										<Switch
-											aria-label="Exibir notificações na barra superior"
+											aria-label={t("settings.topBar.notificationsAria")}
 											checked={appearance.topBar.notificationsEnabled}
 											onCheckedChange={(notificationsEnabled) =>
 												patchTopBar({ notificationsEnabled })
@@ -284,11 +333,27 @@ export function Settings() {
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
-											label="IP na rede"
-											description="Mostra o IP deste computador sem habilitar acesso ao servidor pela rede."
+											label={t("settings.topBar.watchTogether")}
+											description={t("settings.topBar.watchTogetherDesc")}
 										/>
 										<Switch
-											aria-label="Exibir endereço do servidor"
+											aria-label={t("settings.topBar.watchTogetherAria")}
+											checked={appearance.topBar.watchTogetherEnabled}
+											onCheckedChange={(watchTogetherEnabled) =>
+												patchTopBar({ watchTogetherEnabled })
+											}
+										/>
+									</div>
+								</div>
+
+								<div className="space-y-4 py-4">
+									<div className="flex items-center justify-between gap-5">
+										<SettingText
+											label={t("settings.topBar.server")}
+											description={t("settings.topBar.serverDesc")}
+										/>
+										<Switch
+											aria-label={t("settings.topBar.serverAria")}
 											checked={appearance.topBar.serverEnabled}
 											onCheckedChange={(serverEnabled) =>
 												patchTopBar({ serverEnabled })
@@ -299,11 +364,11 @@ export function Settings() {
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
-											label="Data e hora"
-											description="Exibe o dia da semana, a data e o relógio na faixa superior."
+											label={t("settings.topBar.clock")}
+											description={t("settings.topBar.clockDesc")}
 										/>
 										<Switch
-											aria-label="Exibir data e hora"
+											aria-label={t("settings.topBar.clockAria")}
 											checked={appearance.topBar.clockEnabled}
 											onCheckedChange={(clockEnabled) =>
 												patchTopBar({ clockEnabled })
@@ -314,16 +379,16 @@ export function Settings() {
 									<div className="grid gap-2.5 sm:grid-cols-2">
 										<CompactToggleCard
 											icon={Calendar}
-											label="Dia e data"
-											hint="Ex.: sáb 26 de jun"
+											label={t("settings.topBar.showDate")}
+											hint={t("settings.topBar.showDateHint")}
 											checked={appearance.topBar.showDate}
 											disabled={!appearance.topBar.clockEnabled}
 											onChange={(showDate) => patchTopBar({ showDate })}
 										/>
 										<CompactToggleCard
 											icon={Clock}
-											label="Horário"
-											hint="Ex.: 08:53"
+											label={t("settings.topBar.showTime")}
+											hint={t("settings.topBar.showTimeHint")}
 											checked={appearance.topBar.showTime}
 											disabled={!appearance.topBar.clockEnabled}
 											onChange={(showTime) => patchTopBar({ showTime })}
@@ -334,11 +399,11 @@ export function Settings() {
 								<div className="space-y-4 py-4">
 									<div className="flex items-center justify-between gap-5">
 										<SettingText
-											label="Monitoramento do sistema"
-											description="Exibe uso de RAM, CPU, frequência e temperatura com ícones."
+											label={t("settings.topBar.metrics")}
+											description={t("settings.topBar.metricsDesc")}
 										/>
 										<Switch
-											aria-label="Exibir monitoramento do sistema"
+											aria-label={t("settings.topBar.metricsAria")}
 											checked={appearance.topBar.metricsEnabled}
 											onCheckedChange={(metricsEnabled) =>
 												patchTopBar({ metricsEnabled })
@@ -349,32 +414,32 @@ export function Settings() {
 									<div className="grid gap-2.5 sm:grid-cols-2">
 										<CompactToggleCard
 											icon={MemoryStick}
-											label="Uso de RAM"
-											hint="Percentual de memória"
+											label={t("settings.topBar.ram")}
+											hint={t("settings.topBar.ramHint")}
 											checked={appearance.topBar.showRam}
 											disabled={!appearance.topBar.metricsEnabled}
 											onChange={(showRam) => patchTopBar({ showRam })}
 										/>
 										<CompactToggleCard
 											icon={Cpu}
-											label="Uso de CPU"
-											hint="Carga total da CPU"
+											label={t("settings.topBar.cpu")}
+											hint={t("settings.topBar.cpuHint")}
 											checked={appearance.topBar.showCpu}
 											disabled={!appearance.topBar.metricsEnabled}
 											onChange={(showCpu) => patchTopBar({ showCpu })}
 										/>
 										<CompactToggleCard
 											icon={Cpu}
-											label="Frequência (GHz)"
-											hint="Clock médio atual"
+											label={t("settings.topBar.cpuGhz")}
+											hint={t("settings.topBar.cpuGhzHint")}
 											checked={appearance.topBar.showCpuGhz}
 											disabled={!appearance.topBar.metricsEnabled}
 											onChange={(showCpuGhz) => patchTopBar({ showCpuGhz })}
 										/>
 										<CompactToggleCard
 											icon={Thermometer}
-											label="Temperatura (°C)"
-											hint="Sensor térmico do sistema"
+											label={t("settings.topBar.temp")}
+											hint={t("settings.topBar.tempHint")}
 											checked={appearance.topBar.showTemperature}
 											disabled={!appearance.topBar.metricsEnabled}
 											onChange={(showTemperature) =>
@@ -390,12 +455,12 @@ export function Settings() {
 					{activeTab === "content" && (
 						<SettingsSection
 							icon={Shield}
-							title="Conteúdo"
-							description="Preferências consumidas pela busca e pelas fontes de episódios."
+							title={t("settings.content.title")}
+							description={t("settings.content.description")}
 						>
 							<SwitchRow
-								label="Ocultar conteúdo adulto na busca"
-								description="Remove resultados adultos quando o AniList fornece essa classificação."
+								label={t("settings.content.hideAdult")}
+								description={t("settings.content.hideAdultDesc")}
 								checked={settings.content.hideAdultContent}
 								disabled={busy === "setting"}
 								onChange={(hideAdultContent) =>
@@ -403,8 +468,8 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Fontes de streaming externas"
-								description="Quando desligado, episódios usam somente o fluxo de torrents."
+								label={t("settings.content.enableStreaming")}
+								description={t("settings.content.enableStreamingDesc")}
 								checked={settings.content.enableStreaming}
 								disabled={busy === "setting"}
 								onChange={(enableStreaming) =>
@@ -412,8 +477,8 @@ export function Settings() {
 								}
 							/>
 							<SelectRow
-								label="Áudio preferido"
-								description="Prioridade usada para escolher episódios e streams disponíveis."
+								label={t("settings.content.preferredAudio")}
+								description={t("settings.content.preferredAudioDesc")}
 								value={settings.content.preferredAudio}
 								disabled={busy === "setting"}
 								onChange={(preferredAudio) =>
@@ -424,9 +489,9 @@ export function Settings() {
 									})
 								}
 								options={[
-									["sub", "Legendado"],
-									["dub", "Dublado"],
-									["auto", "Automático"],
+									["sub", t("settings.content.audio.sub")],
+									["dub", t("settings.content.audio.dub")],
+									["auto", t("settings.content.audio.auto")],
 								]}
 							/>
 						</SettingsSection>
@@ -435,17 +500,17 @@ export function Settings() {
 					{activeTab === "playback" && (
 						<SettingsSection
 							icon={Play}
-							title="Reprodução"
-							description="Comportamento e atalhos do player."
+							title={t("settings.playback.title")}
+							description={t("settings.playback.description")}
 						>
 							<SwitchRow
-								label="Autoplay"
+								label={t("settings.playback.autoplay")}
 								checked={settings.playback.autoplay}
 								disabled={busy === "setting"}
 								onChange={(autoplay) => void patch({ playback: { autoplay } })}
 							/>
 							<SwitchRow
-								label="Prévia de trailers"
+								label={t("settings.playback.trailerPreviews")}
 								checked={settings.playback.trailerPreviews}
 								disabled={busy === "setting"}
 								onChange={(trailerPreviews) =>
@@ -453,8 +518,8 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Volume exponencial"
-								description="Controle mais fino em volumes baixos."
+								label={t("settings.playback.exponentialVolume")}
+								description={t("settings.playback.exponentialVolumeDesc")}
 								checked={settings.playback.exponentialVolume}
 								disabled={busy === "setting"}
 								onChange={(exponentialVolume) =>
@@ -462,7 +527,7 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Próximo episódio automático"
+								label={t("settings.playback.autoplayNext")}
 								checked={settings.playback.autoplayNext}
 								disabled={busy === "setting"}
 								onChange={(autoplayNext) =>
@@ -471,7 +536,7 @@ export function Settings() {
 							/>
 							{settings.playback.autoplayNext && (
 								<SelectRow
-									label="Contagem do próximo episódio"
+									label={t("settings.playback.autoplayCountdown")}
 									value={String(settings.playback.autoplayCountdownSec)}
 									disabled={busy === "setting"}
 									onChange={(value) =>
@@ -482,15 +547,15 @@ export function Settings() {
 										})
 									}
 									options={[
-										["0", "Imediato"],
-										["3", "3 segundos"],
-										["5", "5 segundos"],
-										["10", "10 segundos"],
+										["0", t("settings.playback.countdown.0")],
+										["3", t("settings.playback.countdown.3")],
+										["5", t("settings.playback.countdown.5")],
+										["10", t("settings.playback.countdown.10")],
 									]}
 								/>
 							)}
 							<SwitchRow
-								label="Pular fillers"
+								label={t("settings.playback.skipFillers")}
 								checked={settings.playback.skipFillers}
 								disabled={busy === "setting"}
 								onChange={(skipFillers) =>
@@ -498,8 +563,8 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Miniplayer flutuante"
-								description="Atalho I"
+								label={t("settings.playback.miniplayer")}
+								description={t("settings.playback.miniplayerDesc")}
 								checked={settings.playback.miniplayerEnabled}
 								disabled={busy === "setting"}
 								onChange={(miniplayerEnabled) =>
@@ -508,7 +573,7 @@ export function Settings() {
 							/>
 							{settings.playback.miniplayerEnabled && (
 								<SwitchRow
-									label="Voltar ativa o miniplayer"
+									label={t("settings.playback.backToMiniplayer")}
 									checked={settings.playback.backToMiniplayer}
 									disabled={busy === "setting"}
 									onChange={(backToMiniplayer) =>
@@ -517,7 +582,7 @@ export function Settings() {
 								/>
 							)}
 							<SelectRow
-								label="Ao sair da janela (Alt+Tab)"
+								label={t("settings.playback.onWindowBlur")}
 								value={settings.playback.onWindowBlurAction}
 								disabled={busy === "setting"}
 								onChange={(value) =>
@@ -528,14 +593,14 @@ export function Settings() {
 									})
 								}
 								options={[
-									["pip", "Picture-in-Picture"],
-									["pause", "Pausar"],
-									["none", "Desligado"],
+									["pip", t("settings.playback.blur.pip")],
+									["pause", t("settings.playback.blur.pause")],
+									["none", t("settings.playback.blur.none")],
 								]}
 							/>
 							{settings.playback.onWindowBlurAction === "pause" && (
 								<SwitchRow
-									label="Retomar ao voltar"
+									label={t("settings.playback.autoResume")}
 									checked={settings.playback.autoResumeOnFocus}
 									disabled={busy === "setting"}
 									onChange={(autoResumeOnFocus) =>
@@ -544,8 +609,8 @@ export function Settings() {
 								/>
 							)}
 							<SwitchRow
-								label="Atalho +85s"
-								description="Tecla S"
+								label={t("settings.playback.quickSkip85")}
+								description={t("settings.playback.quickSkip85Desc")}
 								checked={settings.playback.quickSkip85sEnabled}
 								disabled={busy === "setting"}
 								onChange={(quickSkip85sEnabled) =>
@@ -553,7 +618,7 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Scroll para volume"
+								label={t("settings.playback.wheelVolume")}
 								checked={settings.playback.wheelVolumeEnabled}
 								disabled={busy === "setting"}
 								onChange={(wheelVolumeEnabled) =>
@@ -561,7 +626,7 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Duplo clique para tela cheia"
+								label={t("settings.playback.doubleClickFullscreen")}
 								checked={settings.playback.doubleClickFullscreenEnabled}
 								disabled={busy === "setting"}
 								onChange={(doubleClickFullscreenEnabled) =>
@@ -569,8 +634,8 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Lembrar idiomas"
-								description="Mantém áudio e legenda escolhidos."
+								label={t("settings.playback.rememberTrackLanguages")}
+								description={t("settings.playback.rememberTrackLanguagesDesc")}
 								checked={settings.playback.rememberTrackLanguages}
 								disabled={busy === "setting"}
 								onChange={(rememberTrackLanguages) =>
@@ -578,8 +643,8 @@ export function Settings() {
 								}
 							/>
 							<SwitchRow
-								label="Atraso de legenda"
-								description="Atalhos [ e ] · reset \"
+								label={t("settings.playback.subtitleDelay")}
+								description={t("settings.playback.subtitleDelayDesc")}
 								checked={settings.playback.subtitleDelayEnabled}
 								disabled={busy === "setting"}
 								onChange={(subtitleDelayEnabled) =>
@@ -592,46 +657,194 @@ export function Settings() {
 					{activeTab === "storage" && (
 						<SettingsSection
 							icon={HardDrive}
-							title="Armazenamento"
-							description="Pastas reais gerenciadas pelo backend nativo."
+							title={t("settings.storage.title")}
+							description={t("settings.storage.description")}
 						>
 							<PathRow
-								label="Cache"
-								value={cacheInfo?.baseDir || "Carregando…"}
+								label={t("settings.storage.cachePath")}
+								value={cacheInfo?.baseDir || t("common.loading")}
+								openLabel={t("common.open")}
 								onOpen={() =>
 									void runAction(
 										"open-cache",
 										() => openStoragePathFn({ data: { kind: "cache" } }),
-										"Pasta de cache aberta",
+										t("settings.storage.cacheOpened"),
 									)
 								}
 							/>
 							<PathRow
-								label="Dados do aplicativo"
-								value={cacheInfo?.dataDir || "Carregando…"}
+								label={t("settings.storage.dataPath")}
+								value={cacheInfo?.dataDir || t("common.loading")}
+								openLabel={t("common.open")}
 								onOpen={() =>
 									void runAction(
 										"open-data",
 										() => openStoragePathFn({ data: { kind: "data" } }),
-										"Pasta de dados aberta",
+										t("settings.storage.dataOpened"),
 									)
 								}
 							/>
+
+							{cacheInfo?.providers && (
+								<div className="rounded-xl bg-white/[0.025] px-4 py-3.5 space-y-2.5">
+									<div className="flex items-center justify-between">
+										<span className="text-xs font-medium text-zinc-200">
+											{t("settings.storage.providersTitle")}
+										</span>
+										<span className="text-[11px] text-zinc-500">
+											{t("settings.storage.providersSubtitle")}
+										</span>
+									</div>
+									<div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+										{(
+											[
+												["anilist", "AniList"],
+												["tmdb", "TMDB"],
+												["fanart", "Fanart.tv"],
+											] as const
+										).map(([key, label]) => {
+											const snap = cacheInfo.providers?.[key];
+											const state = snap?.state ?? "ok";
+											const dotClass =
+												state === "open"
+													? "bg-red-400"
+													: state === "degraded"
+														? "bg-amber-400"
+														: "bg-emerald-400";
+											const labelText =
+												state === "open"
+													? t("settings.storage.providerPaused", {
+															sec: snap?.retryInSec ?? 0,
+														})
+													: state === "degraded"
+														? t("settings.storage.providerDegraded")
+														: t("settings.storage.providerOnline");
+											return (
+												<div
+													key={key}
+													className="flex items-center justify-between rounded-lg bg-black/30 px-3 py-2 text-xs"
+												>
+													<span className="flex items-center gap-2 font-medium text-zinc-200">
+														<span
+															className={cn(
+																"size-1.5 rounded-full",
+																dotClass,
+															)}
+														/>
+														{label}
+													</span>
+													<span className="tabular-nums text-[11px] text-zinc-400">
+														{labelText}
+													</span>
+												</div>
+											);
+										})}
+									</div>
+								</div>
+							)}
+
+							<div className="rounded-xl bg-white/[0.025] px-4 py-3.5 space-y-2">
+								<div className="flex items-center justify-between text-xs">
+									<span className="font-medium text-zinc-200">
+										{t("settings.storage.usageTitle")}
+									</span>
+									<span className="tabular-nums text-[11px] text-zinc-500">
+										{t("settings.storage.tempLimit", {
+											mb: cacheInfo?.maxImageCacheMb ?? 500,
+										})}
+									</span>
+								</div>
+								<div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+									<div className="rounded-lg bg-black/30 px-3 py-2.5">
+										<p className="text-[11px] text-zinc-500">
+											{t("settings.storage.pinnedTitle")}
+										</p>
+										<p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-100">
+											{formatBytes(cacheInfo?.pinned?.totalBytes || 0)}
+										</p>
+										<p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
+											{t("settings.storage.counts", {
+												meta: cacheInfo?.pinned?.metadataCount ?? 0,
+												images: cacheInfo?.pinned?.imageCount ?? 0,
+											})}
+										</p>
+									</div>
+									<div className="rounded-lg bg-black/30 px-3 py-2.5">
+										<p className="text-[11px] text-zinc-500">
+											{t("settings.storage.tempTitle")}
+										</p>
+										<p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-100">
+											{formatBytes(
+												cacheInfo?.temporary?.totalBytes ??
+													cacheInfo?.totalSizeBytes ??
+													0,
+											)}
+										</p>
+										<p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
+											{t("settings.storage.counts", {
+												meta: cacheInfo?.temporary?.metadataCount ?? 0,
+												images: cacheInfo?.temporary?.imageCount ?? 0,
+											})}
+										</p>
+									</div>
+								</div>
+							</div>
+
 							<ActionRow
-								label="Cache temporário"
-								description={`${formatBytes(cacheInfo?.totalSizeBytes || 0)} em metadados, imagens e streams temporários.`}
-								actionLabel="Limpar cache"
+								label={t("settings.storage.warmLabel")}
+								description={
+									cacheInfo?.warmup?.running
+										? t("settings.storage.warmRunning", {
+												completed: cacheInfo.warmup.completed,
+												total: cacheInfo.warmup.total,
+												title: cacheInfo.warmup.currentTitle
+													? ` (${cacheInfo.warmup.currentTitle})`
+													: "",
+											})
+										: cacheInfo?.warmup?.pausedByCircuitBreaker
+											? t("settings.storage.warmPaused")
+											: t("settings.storage.warmDesc")
+								}
+								actionLabel={
+									cacheInfo?.warmup?.running
+										? t("settings.storage.warmActionRunning")
+										: t("settings.storage.warmLabel")
+								}
+								disabled={
+									busy === "warm-cache" || Boolean(cacheInfo?.warmup?.running)
+								}
+								onClick={() =>
+									void runAction(
+										"warm-cache",
+										async () => {
+											await warmLibraryCacheFn();
+											await refreshCacheInfo();
+										},
+										t("settings.storage.warmStarted"),
+									)
+								}
+							/>
+
+							<ActionRow
+								label={t("settings.storage.clearTempLabel")}
+								description={t("settings.storage.clearTempDesc", {
+									size: formatBytes(
+										cacheInfo?.temporary?.totalBytes ??
+											cacheInfo?.totalSizeBytes ??
+											0,
+									),
+								})}
+								actionLabel={t("settings.storage.clearTempLabel")}
 								disabled={busy === "clear-cache"}
 								onClick={() =>
 									setConfirm({
-										title: "Limpar cache temporário",
-										description:
-											"Metadados e imagens serão baixados novamente quando necessários. Downloads concluídos não serão removidos.",
+										title: t("settings.storage.clearTempLabel"),
+										description: t("settings.storage.clearTempConfirm"),
 										action: async () => {
 											await runAction(
 												"clear-cache",
 												() => clearCacheFn(),
-												"Cache temporário limpo",
+												t("settings.storage.clearTempDone"),
 											);
 											await refreshCacheInfo();
 										},
@@ -639,9 +852,9 @@ export function Settings() {
 								}
 							/>
 							<ActionRow
-								label="Local de armazenamento"
-								description="Reabre a escolha de pasta e reinicia o Waluna."
-								actionLabel="Trocar pasta"
+								label={t("settings.storage.locationLabel")}
+								description={t("settings.storage.locationDesc")}
+								actionLabel={t("settings.storage.locationAction")}
 								onClick={() =>
 									void runAction(
 										"storage-setup",
@@ -649,7 +862,7 @@ export function Settings() {
 											await invokeTauri("waluna_clear_storage_preference");
 											await invokeTauri("waluna_relaunch");
 										},
-										"Reiniciando para escolher outra pasta",
+										t("settings.storage.locationToast"),
 									)
 								}
 							/>
@@ -667,25 +880,25 @@ export function Settings() {
 					{activeTab === "data" && (
 						<SettingsSection
 							icon={Database}
-							title="Dados locais"
-							description="Ações de manutenção com efeito verificável no SQLite."
+							title={t("settings.data.title")}
+							description={t("settings.data.description")}
 						>
 							{(
 								[
 									[
 										"history",
-										"Histórico de reprodução",
-										"Remove o progresso salvo dos episódios.",
+										t("settings.data.history"),
+										t("settings.data.historyDesc"),
 									],
 									[
 										"favorites",
-										"Favoritos",
-										"Remove a marcação de favorito sem apagar a biblioteca.",
+										t("settings.data.favorites"),
+										t("settings.data.favoritesDesc"),
 									],
 									[
 										"library",
-										"Biblioteca",
-										"Remove itens da biblioteca e o progresso relacionado.",
+										t("settings.data.library"),
+										t("settings.data.libraryDesc"),
 									],
 								] as const
 							).map(([kind, label, description]) => (
@@ -693,11 +906,13 @@ export function Settings() {
 									key={kind}
 									label={label}
 									description={description}
-									actionLabel="Limpar"
+									actionLabel={t("common.clear")}
 									danger
 									onClick={() =>
 										setConfirm({
-											title: `Limpar ${label.toLowerCase()}`,
+											title: t("settings.data.clearTitle", {
+												label: label.toLowerCase(),
+											}),
 											description,
 											phrase: kind === "library" ? "LIMPAR" : undefined,
 											action: () =>
@@ -715,22 +930,21 @@ export function Settings() {
 														});
 														return result;
 													},
-													`${label} limpo`,
+													t("settings.data.cleared", { label }),
 												),
 										})
 									}
 								/>
 							))}
 							<ActionRow
-								label="Restaurar preferências"
-								description="Restaura aparência, conteúdo e reprodução sem apagar biblioteca ou integrações."
-								actionLabel="Restaurar"
+								label={t("settings.data.resetLabel")}
+								description={t("settings.data.resetDesc")}
+								actionLabel={t("common.reset")}
 								danger
 								onClick={() =>
 									setConfirm({
-										title: "Restaurar preferências",
-										description:
-											"Aparência, conteúdo e reprodução voltarão aos valores padrão.",
+										title: t("settings.data.resetLabel"),
+										description: t("settings.data.resetConfirm"),
 										phrase: "RESET",
 										action: () =>
 											runAction(
@@ -742,7 +956,7 @@ export function Settings() {
 													setAppearance(defaults);
 													setTheme(defaults.theme);
 												},
-												"Preferências restauradas",
+												t("settings.data.resetDone"),
 											),
 									})
 								}
@@ -932,10 +1146,12 @@ function SettingText({
 function PathRow({
 	label,
 	value,
+	openLabel = "Abrir",
 	onOpen,
 }: {
 	label: string;
 	value: string;
+	openLabel?: string;
 	onOpen: () => void;
 }) {
 	return (
@@ -953,7 +1169,7 @@ function PathRow({
 				onClick={onOpen}
 			>
 				<FolderOpen className="size-3.5" />
-				Abrir
+				{openLabel}
 			</Button>
 		</div>
 	);
@@ -1009,6 +1225,7 @@ function ConfirmDialog({
 	confirm: ConfirmState | null;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const { t } = useI18n();
 	const [input, setInput] = useState("");
 	const confirmKey = confirm
 		? `${confirm.title}:${confirm.phrase ?? ""}`
@@ -1029,7 +1246,7 @@ function ConfirmDialog({
 				{confirm.phrase && (
 					<div className="space-y-2">
 						<Label className="text-xs text-zinc-500">
-							Digite {confirm.phrase} para confirmar
+							{t("settings.confirmPhrase", { phrase: confirm.phrase })}
 						</Label>
 						<input
 							value={input}
@@ -1040,7 +1257,7 @@ function ConfirmDialog({
 				)}
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						Cancelar
+						{t("common.cancel")}
 					</Button>
 					<Button
 						disabled={!canConfirm}
@@ -1050,7 +1267,7 @@ function ConfirmDialog({
 							onOpenChange(false);
 						}}
 					>
-						Confirmar
+						{t("common.confirm")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -1060,7 +1277,7 @@ function ConfirmDialog({
 
 async function invokeTauri(command: string) {
 	if (typeof window === "undefined" || !window.__WALUNA_DESKTOP) {
-		throw new Error("Esta ação está disponível apenas no aplicativo desktop.");
+		throw new Error(translate("settings.desktopOnlyAction"));
 	}
 	const { invoke } = await import("@tauri-apps/api/core");
 	await invoke(command);

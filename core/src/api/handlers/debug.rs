@@ -24,6 +24,7 @@ pub fn debug_router(state: CoreState) -> Router {
         .route("/profiler", get(get_profiler))
         .route("/metrics", get(get_metrics))
         .route("/cache/clear", post(clear_temp_caches))
+        .route("/circuit-breakers/reset", post(reset_circuit_breakers))
         .route("/report", get(export_report))
         .with_state(state)
 }
@@ -88,6 +89,10 @@ async fn collect_metrics_value(state: &CoreState) -> Value {
     };
 
     let (active_torrents, peers, down_bps, up_bps) = summarize_torrents().await;
+    let providers = crate::infra::external::circuit_breaker::circuit_breakers().snapshot();
+    let image_stats = crate::infra::image_cache::get_stats_in_pool(&state.db_pool).await;
+    let metadata_stats = metadata_cache::get_stats_in_pool(&state.db_pool).await;
+    let warmup = crate::infra::cache_pin::warmup_status_snapshot();
 
     json!({
         "version": env!("CARGO_PKG_VERSION"),
@@ -99,6 +104,14 @@ async fn collect_metrics_value(state: &CoreState) -> Value {
         "sqliteBytes": sqlite_bytes,
         "cacheBytes": cache_bytes,
         "cfClearanceDomains": cf_clearance_domains,
+        "providers": providers,
+        "cacheStats": {
+            "pinnedBytes": image_stats.pinned_bytes + metadata_stats.pinned_bytes,
+            "temporaryBytes": image_stats.temporary_bytes + metadata_stats.temporary_bytes,
+            "imageCache": image_stats,
+            "metadataCache": metadata_stats,
+            "warmup": warmup,
+        },
         "browser": {
             "enabled": browser_cfg.enabled,
             "available": is_browser_available(),
@@ -120,25 +133,38 @@ async fn get_metrics(State(state): State<CoreState>) -> impl IntoResponse {
     Json(json!({ "ok": true, "data": data }))
 }
 
-async fn clear_temp_caches() -> impl IntoResponse {
-    let cleared = metadata_cache::clear_response_cache().await.unwrap_or(0);
-    metadata_cache::clear_all().await;
+async fn clear_temp_caches(State(state): State<CoreState>) -> impl IntoResponse {
+    let cleared = metadata_cache::clear_temporary_metadata_in_pool(&state.db_pool)
+        .await
+        .unwrap_or(0);
+    let (removed_images, mut freed_bytes) =
+        crate::infra::image_cache::clear_temporary_images_in_pool(&state.db_pool)
+            .await
+            .unwrap_or((0, 0));
 
     let cache_dir = crate::infra::cache::CacheManager::global().paths().base.clone();
-    let mut freed_bytes: u64 = 0;
-    for sub in ["images", "tmp"] {
-        let target = cache_dir.join(sub);
-        if target.exists() {
-            freed_bytes += dir_size_bytes(&target);
-            let _ = tokio::fs::remove_dir_all(&target).await;
-            let _ = tokio::fs::create_dir_all(&target).await;
-        }
+    let tmp_dir = cache_dir.join("tmp");
+    if tmp_dir.exists() {
+        freed_bytes += dir_size_bytes(&tmp_dir);
+        let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+        let _ = tokio::fs::create_dir_all(&tmp_dir).await;
     }
 
     Json(json!({
         "ok": true,
         "clearedEntries": cleared,
+        "removedImages": removed_images,
         "freedBytes": freed_bytes,
+        "pinnedPreserved": true,
+    }))
+}
+
+async fn reset_circuit_breakers() -> impl IntoResponse {
+    let breakers = crate::infra::external::circuit_breaker::circuit_breakers();
+    breakers.reset_all();
+    Json(json!({
+        "ok": true,
+        "providers": breakers.snapshot(),
     }))
 }
 

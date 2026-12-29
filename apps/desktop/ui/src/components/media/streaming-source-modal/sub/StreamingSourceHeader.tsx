@@ -1,6 +1,7 @@
 import { RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function StreamingSourceHeader({
@@ -20,6 +21,7 @@ export function StreamingSourceHeader({
 	loading?: boolean;
 	refreshing?: boolean;
 }) {
+	const { t } = useI18n();
 	const [refreshState, setRefreshState] = useState<
 		"idle" | "loading" | "success" | "error"
 	>("idle");
@@ -50,11 +52,11 @@ export function StreamingSourceHeader({
 
 	const refreshMessage =
 		refreshState === "loading"
-			? "Recarregando..."
+			? t("streamingModal.header.reloading")
 			: refreshState === "success"
-				? "Atualizado"
+				? t("streamingModal.header.updated")
 				: refreshState === "error"
-					? "Erro ao atualizar"
+					? t("streamingModal.header.updateError")
 					: "";
 
 	return (
@@ -81,7 +83,7 @@ export function StreamingSourceHeader({
 					</h2>
 				)}
 				<p className="mt-1 text-[11px] font-medium text-zinc-500">
-					Episódio {episodeNumber}
+					{t("streamingModal.episodeNumber", { number: episodeNumber })}
 				</p>
 			</div>
 			<div className="absolute right-0 top-0 flex shrink-0 items-center gap-1">
@@ -101,11 +103,11 @@ export function StreamingSourceHeader({
 						type="button"
 						aria-label={
 							refreshState === "loading"
-								? "Recarregando sources"
-								: "Recarregar sources"
+								? t("streamingModal.header.reloadingSources")
+								: t("streamingModal.header.reloadSources")
 						}
 						aria-busy={refreshState === "loading" || refreshing}
-						title="Recarregar sources"
+						title={t("streamingModal.header.reloadSources")}
 						onClick={() => {
 							void handleRefresh();
 						}}
@@ -128,7 +130,7 @@ export function StreamingSourceHeader({
 					type="button"
 					onClick={onClose}
 					className="inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-[color,background-color,transform] duration-150 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25"
-					aria-label="Fechar"
+					aria-label={t("common.close")}
 				>
 					<X className="size-4" />
 				</button>

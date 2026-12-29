@@ -19,6 +19,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { clamp, formatTime } from "../luna/luna-player-utils";
 import {
@@ -46,6 +47,7 @@ export function CompactSeekBar({
 	onSeek?: (timeSeconds: number) => void;
 	className?: string;
 }) {
+	const { t } = useI18n();
 	const trackRef = useRef<HTMLDivElement>(null);
 	const [scrubTime, setScrubTime] = useState<number | null>(null);
 	const [hoverState, setHoverState] = useState<{
@@ -152,7 +154,7 @@ export function CompactSeekBar({
 			tabIndex={0}
 			data-no-mini-drag
 			data-waluna-no-window-drag
-			aria-label="Buscar no vídeo"
+			aria-label={t("player.controls.seek")}
 			aria-valuemin={0}
 			aria-valuemax={Math.round(safeDuration)}
 			aria-valuenow={Math.round(displayTime)}
@@ -225,6 +227,7 @@ export function CompactVolumeControl({
 	onVolumeChange: (volume: number) => void;
 	className?: string;
 }) {
+	const { t } = useI18n();
 	const trackRef = useRef<HTMLDivElement>(null);
 	const draggingPointerRef = useRef<number | null>(null);
 	const effectiveVolume = muted ? 0 : clamp(volume, 0, 1);
@@ -254,8 +257,16 @@ export function CompactVolumeControl({
 				type="button"
 				data-no-mini-drag
 				data-waluna-no-window-drag
-				aria-label={effectiveVolume === 0 ? "Ativar som" : "Silenciar"}
-				title={effectiveVolume === 0 ? "Ativar som" : "Silenciar"}
+				aria-label={
+					effectiveVolume === 0
+						? t("player.controls.unmute")
+						: t("player.controls.mute")
+				}
+				title={
+					effectiveVolume === 0
+						? t("player.controls.unmute")
+						: t("player.controls.mute")
+				}
 				onClick={(event) => {
 					event.stopPropagation();
 					onMutedChange(!muted);
@@ -277,7 +288,7 @@ export function CompactVolumeControl({
 					tabIndex={0}
 					data-no-mini-drag
 					data-waluna-no-window-drag
-					aria-label="Volume"
+					aria-label={t("player.controls.volume")}
 					aria-valuemin={0}
 					aria-valuemax={100}
 					aria-valuenow={Math.round(effectiveVolume * 100)}
@@ -418,6 +429,7 @@ export function MpvMiniplayerShell({
 	onExpand,
 	onClose,
 }: MpvMiniplayerShellProps) {
+	const { t } = useI18n();
 	const videoBoxRef = useRef<HTMLDivElement>(null);
 	const [width, setWidth] = useState<number>(() => {
 		const stored = loadStoredMiniplayerGeometry();
@@ -774,7 +786,7 @@ export function MpvMiniplayerShell({
 			data-desktop-mpv-player
 			data-waluna-miniplayer
 			data-waluna-no-window-drag
-			aria-label="Miniplayer"
+			aria-label={t("player.controls.miniplayer")}
 			onPointerDown={(event) => beginPointerOp(event, "move")}
 			onPointerMove={movePointerOp}
 			onPointerUp={endPointerOp}
@@ -836,8 +848,12 @@ export function MpvMiniplayerShell({
 					<button
 						type="button"
 						data-no-mini-drag
-						aria-label={paused ? "Reproduzir" : "Pausar"}
-						title={paused ? "Reproduzir" : "Pausar"}
+						aria-label={
+							paused ? t("player.controls.play") : t("player.controls.pause")
+						}
+						title={
+							paused ? t("player.controls.play") : t("player.controls.pause")
+						}
 						onClick={(event) => {
 							event.stopPropagation();
 							onTogglePlay();
@@ -862,8 +878,8 @@ export function MpvMiniplayerShell({
 						<button
 							type="button"
 							data-no-mini-drag
-							aria-label="Próximo episódio"
-							title="Próximo episódio"
+							aria-label={t("player.controls.nextEpisode")}
+							title={t("player.controls.nextEpisode")}
 							onClick={(event) => {
 								event.stopPropagation();
 								onNextEpisode();
@@ -876,8 +892,8 @@ export function MpvMiniplayerShell({
 					<button
 						type="button"
 						data-no-mini-drag
-						aria-label="Expandir player"
-						title="Expandir"
+						aria-label={t("player.mini.expandAria")}
+						title={t("player.mini.expandTitle")}
 						onClick={(event) => {
 							event.stopPropagation();
 							onExpand();
@@ -889,8 +905,8 @@ export function MpvMiniplayerShell({
 					<button
 						type="button"
 						data-no-mini-drag
-						aria-label="Fechar miniplayer"
-						title="Fechar"
+						aria-label={t("player.mini.closeAria")}
+						title={t("common.close")}
 						onClick={(event) => {
 							event.stopPropagation();
 							onClose();
@@ -904,8 +920,8 @@ export function MpvMiniplayerShell({
 			<button
 				type="button"
 				data-no-mini-drag
-				aria-label="Redimensionar miniplayer"
-				title="Redimensionar"
+				aria-label={t("player.mini.resizeAria")}
+				title={t("player.mini.resizeTitle")}
 				onPointerDown={(event) => {
 					event.stopPropagation();
 					beginPointerOp(event, "resize");

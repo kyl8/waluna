@@ -51,11 +51,36 @@ export function AdvancedPanel({
 	onClose,
 	triggerRef,
 }: AdvancedPanelProps) {
-	const { translateGenre, translateTagCategory } = useI18n();
+	const { t, translateGenre, translateTagCategory } = useI18n();
 	const ref = useRef<HTMLDivElement>(null);
 	const [tab, setTab] = useState<PanelTab>("general");
 	const [tagQuery, setTagQuery] = useState("");
 	const [activeTagCategory, setActiveTagCategory] = useState<string>("all");
+
+	const localizedSeasonOptions = useMemo(
+		() => seasonOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
+	const localizedFormatOptions = useMemo(
+		() => formatOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
+	const localizedStatusOptions = useMemo(
+		() => statusOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
+	const localizedCountryOptions = useMemo(
+		() => countryOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
+	const localizedSourceOptions = useMemo(
+		() => sourceOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
+	const localizedSortOptions = useMemo(
+		() => sortOptions.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+		[t],
+	);
 
 	useEffect(() => {
 		const onClick = (e: MouseEvent) => {
@@ -100,7 +125,7 @@ export function AdvancedPanel({
 		<div
 			ref={ref}
 			role="dialog"
-			aria-label="Filtros avançados"
+			aria-label={t("catalog.advanced.dialogAria")}
 			className="waluna-catalog-panel absolute left-1/2 top-full z-40 mt-3 w-[min(calc(100vw-2rem),620px)] -translate-x-1/2 overflow-hidden rounded-2xl bg-[#09090b] text-left text-zinc-100 shadow-[0_32px_90px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.05]"
 		>
 			{/* Header */}
@@ -108,7 +133,7 @@ export function AdvancedPanel({
 				<div className="flex items-center gap-2.5">
 					<SlidersHorizontal className="size-4 text-zinc-400" />
 					<span className="text-xs font-semibold text-zinc-100">
-						Pesquisa avançada
+						{t("catalog.advancedSearch")}
 					</span>
 					{activeFilterCount > 0 && (
 						<span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-300">
@@ -125,13 +150,13 @@ export function AdvancedPanel({
 							className="inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 						>
 							<RotateCcw className="size-3" />
-							Limpar
+							{t("common.clear")}
 						</button>
 					)}
 					<button
 						type="button"
 						onClick={onClose}
-						aria-label="Fechar filtros avançados"
+						aria-label={t("catalog.advanced.closeAria")}
 						className="inline-flex size-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 					>
 						<X className="size-3.5" />
@@ -144,18 +169,22 @@ export function AdvancedPanel({
 				<div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.03] p-1">
 					{(
 						[
-							["general", "Geral"],
+							["general", t("catalog.advanced.tabGeneral")],
 							[
 								"genres",
 								filters.genres.length > 0
-									? `Gêneros (${filters.genres.length})`
-									: "Gêneros",
+									? t("catalog.advanced.tabGenresCount", {
+											count: filters.genres.length,
+										})
+									: t("catalog.advanced.tabGenres"),
 							],
 							[
 								"tags",
 								filters.tags.length > 0
-									? `Tags (${filters.tags.length})`
-									: "Tags",
+									? t("catalog.advanced.tabTagsCount", {
+											count: filters.tags.length,
+										})
+									: t("catalog.advanced.tabTags"),
 							],
 						] as const
 					).map(([id, label]) => (
@@ -181,69 +210,69 @@ export function AdvancedPanel({
 				{tab === "general" ? (
 					<div key="general" className="waluna-settings-panel space-y-4">
 						<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-							<Field label="Ano">
+							<Field label={t("catalog.advanced.year")}>
 								<FilterSelect
 									value={filters.year ? String(filters.year) : undefined}
-									placeholder="Qualquer"
+									placeholder={t("catalog.advanced.any")}
 									options={yearSelectOptions}
 									onChange={(v) =>
 										onPatch({ year: v ? Number(v) : undefined })
 									}
 								/>
 							</Field>
-							<Field label="Temporada">
+							<Field label={t("catalog.advanced.season")}>
 								<FilterSelect
 									value={filters.season}
-									placeholder="Qualquer"
-									options={seasonOptions}
+									placeholder={t("catalog.advanced.any")}
+									options={localizedSeasonOptions}
 									onChange={(v) => onPatch({ season: v })}
 								/>
 							</Field>
-							<Field label="Formato">
+							<Field label={t("catalog.advanced.format")}>
 								<FilterSelect
 									value={filters.format}
-									placeholder="Qualquer"
-									options={formatOptions}
+									placeholder={t("catalog.advanced.any")}
+									options={localizedFormatOptions}
 									onChange={(v) => onPatch({ format: v })}
 								/>
 							</Field>
-							<Field label="Status">
+							<Field label={t("catalog.advanced.status")}>
 								<FilterSelect
 									value={filters.status}
-									placeholder="Qualquer"
-									options={statusOptions}
+									placeholder={t("catalog.advanced.any")}
+									options={localizedStatusOptions}
 									onChange={(v) => onPatch({ status: v })}
 								/>
 							</Field>
 						</div>
 
 						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-							<Field label="País">
+							<Field label={t("catalog.advanced.country")}>
 								<FilterSelect
 									value={filters.country}
-									placeholder="Qualquer"
-									options={countryOptions}
+									placeholder={t("catalog.advanced.any")}
+									options={localizedCountryOptions}
 									onChange={(v) => onPatch({ country: v })}
 								/>
 							</Field>
-							<Field label="Origem">
+							<Field label={t("catalog.advanced.source")}>
 								<FilterSelect
 									value={filters.source}
-									placeholder="Qualquer"
-									options={sourceOptions}
+									placeholder={t("catalog.advanced.any")}
+									options={localizedSourceOptions}
 									onChange={(v) => onPatch({ source: v })}
 								/>
 							</Field>
-							<Field label="Ordenar por">
+							<Field label={t("catalog.advanced.sortBy")}>
 								<FilterSelect
 									value={
 										filters.sort === "POPULARITY_DESC"
 											? undefined
 											: filters.sort
 									}
-									placeholder="Popularidade"
-									anyLabel="Popularidade"
-									options={sortOptions}
+									placeholder={t("catalog.sort.popularity")}
+									anyLabel={t("catalog.sort.popularity")}
+									options={localizedSortOptions}
 									onChange={(v) => onPatch({ sort: v })}
 								/>
 							</Field>
@@ -253,7 +282,7 @@ export function AdvancedPanel({
 
 						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 							<RangeField
-								label="Episódios"
+								label={t("catalog.advanced.episodes")}
 								min={EPISODES_RANGE.min}
 								max={EPISODES_RANGE.max}
 								valueMin={filters.epMin}
@@ -263,8 +292,8 @@ export function AdvancedPanel({
 								}
 							/>
 							<RangeField
-								label="Duração"
-								unit="min"
+								label={t("catalog.advanced.duration")}
+								unit={t("catalog.advanced.durationUnit")}
 								min={DURATION_RANGE.min}
 								max={DURATION_RANGE.max}
 								valueMin={filters.durMin}
@@ -297,7 +326,7 @@ export function AdvancedPanel({
 									type="text"
 									value={tagQuery}
 									onChange={(e) => setTagQuery(e.target.value)}
-									placeholder="Filtrar tags..."
+									placeholder={t("catalog.advanced.filterTagsPlaceholder")}
 									className="h-9 w-full rounded-xl bg-white/[0.045] pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:bg-white/[0.08]"
 								/>
 							</div>
@@ -306,8 +335,8 @@ export function AdvancedPanel({
 									value={
 										activeTagCategory === "all" ? undefined : activeTagCategory
 									}
-									placeholder="Todas categorias"
-									anyLabel="Todas categorias"
+									placeholder={t("catalog.advanced.allCategories")}
+									anyLabel={t("catalog.advanced.allCategories")}
 									options={tagCategories.map((c) => ({
 										value: c,
 										label: translateTagCategory(c),
@@ -319,7 +348,7 @@ export function AdvancedPanel({
 
 						{visibleTagGroups.length === 0 ? (
 							<p className="py-8 text-center text-xs text-zinc-500">
-								Nenhuma tag encontrada.
+								{t("catalog.advanced.noTagsFound")}
 							</p>
 						) : (
 							<div className="space-y-3.5">
@@ -353,7 +382,7 @@ export function AdvancedPanel({
 function groupTagsByCategory(tags: CatalogTag[]): [string, CatalogTag[]][] {
 	const map = new Map<string, CatalogTag[]>();
 	for (const tag of tags) {
-		const cat = tag.category || "Outros";
+		const cat = tag.category || "Other";
 		const bucket = map.get(cat);
 		if (bucket) bucket.push(tag);
 		else map.set(cat, [tag]);

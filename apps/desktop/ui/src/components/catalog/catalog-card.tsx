@@ -4,6 +4,7 @@ import { memo } from "react";
 import { normalizeScore } from "@/components/anime-card/utils/anime-card-utils";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import type { UnifiedAnimeItem } from "@/server/anime-adapter";
 
 interface CatalogCardProps {
@@ -31,6 +32,7 @@ const POSTER_SIZES =
 
 export const CatalogCard = memo(
 	({ anime, priority = false, index = 0, onHighlight }: CatalogCardProps) => {
+		const { t } = useI18n();
 		if (!anime) {
 			return (
 				<article
@@ -56,7 +58,7 @@ export const CatalogCard = memo(
 				params={{ id: String(anime.id) }}
 				search={{ source: "anilist" as const }}
 				preload={false}
-				aria-label={`Abrir ${anime.title}`}
+				aria-label={t("catalog.card.openAria", { title: anime.title })}
 				onMouseEnter={onHighlight ? () => onHighlight(anime) : undefined}
 				onFocus={onHighlight ? () => onHighlight(anime) : undefined}
 				className="waluna-catalog-card group relative block aspect-[2/3] transform-gpu overflow-hidden rounded-xl bg-zinc-900/90 shadow-[0_12px_28px_rgba(0,0,0,0.45)] outline-none transition-transform duration-200 ease-out hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-zinc-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"

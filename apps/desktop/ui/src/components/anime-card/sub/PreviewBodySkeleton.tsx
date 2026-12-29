@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 
 export function PreviewBodyFrame({ children }: { children: ReactNode }) {
 	return (
@@ -10,12 +11,13 @@ export function PreviewBodyFrame({ children }: { children: ReactNode }) {
 }
 
 export function PreviewBodySkeleton() {
+	const { t } = useI18n();
 	return (
 		<PreviewBodyFrame>
 			<output
 				aria-live="polite"
 				aria-busy="true"
-				aria-label="Carregando metadados localizados"
+				aria-label={t("animeCard.loadingMetadataAria")}
 				className="flex h-full flex-col justify-between"
 			>
 				<div className="flex h-5 items-center justify-center">
@@ -35,15 +37,16 @@ export function PreviewBodySkeleton() {
 }
 
 export function PreviewBodyUnavailable() {
+	const { t } = useI18n();
 	return (
 		<PreviewBodyFrame>
 			<div className="flex h-full items-center justify-center text-center">
 				<div className="max-w-[220px]">
 					<p className="text-xs font-bold leading-4 text-zinc-200">
-						Não foi possível carregar os detalhes
+						{t("animeCard.unavailableDetails")}
 					</p>
 					<p className="mt-1 text-[11px] leading-4 text-zinc-500">
-						Tente novamente em alguns instantes.
+						{t("animeCard.tryAgainSoon")}
 					</p>
 				</div>
 			</div>

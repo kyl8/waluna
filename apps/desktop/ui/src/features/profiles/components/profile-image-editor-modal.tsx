@@ -18,6 +18,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	DEFAULT_MEDIA_FRAMING,
@@ -54,6 +55,7 @@ export function ProfileImageEditorModal({
 	onCancel,
 	onApply,
 }: ProfileImageEditorModalProps) {
+	const { t } = useI18n();
 	const isAvatar = kind === "avatar";
 	const initial = useMemo(
 		() => parseProfileMediaFraming(rawValue).framing,
@@ -256,7 +258,11 @@ export function ProfileImageEditorModal({
 			ref={backdropRef}
 			role="dialog"
 			aria-modal="true"
-			aria-label={isAvatar ? "Ajustar foto" : "Ajustar banner"}
+			aria-label={
+				isAvatar
+					? t("profileEditor.adjustPhoto")
+					: t("profileEditor.adjustBanner")
+			}
 			onPointerDown={(e) => e.stopPropagation()}
 			onClick={(e) => {
 				e.stopPropagation();
@@ -274,12 +280,14 @@ export function ProfileImageEditorModal({
 				{/* Clean Header */}
 				<div className="flex items-center justify-between px-5 py-3.5">
 					<h3 className="text-sm font-semibold text-zinc-100">
-						{isAvatar ? "Ajustar foto" : "Ajustar banner"}
+						{isAvatar
+							? t("profileEditor.adjustPhoto")
+							: t("profileEditor.adjustBanner")}
 					</h3>
 					<button
 						type="button"
 						onClick={onCancel}
-						aria-label="Fechar"
+						aria-label={t("common.close")}
 						className="flex size-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-100"
 					>
 						<X className="size-4" />
@@ -348,7 +356,7 @@ export function ProfileImageEditorModal({
 							{!isAvatar && (
 								<span className="absolute left-2.5 top-2 inline-flex items-center gap-1 rounded-md bg-black/55 px-2 py-0.5 text-[10px] font-medium text-zinc-200/90 backdrop-blur-xs">
 									<Move className="size-2.5 text-zinc-400" />
-									Área do banner
+									{t("profileEditor.bannerArea")}
 								</span>
 							)}
 						</div>
@@ -371,7 +379,7 @@ export function ProfileImageEditorModal({
 							max={MAX_ZOOM}
 							step={0.01}
 							value={framing.zoom}
-							aria-label="Zoom"
+							aria-label={t("profileEditor.zoomAria")}
 							onChange={(e) =>
 								setFraming((prev) => ({
 									...prev,
@@ -389,8 +397,8 @@ export function ProfileImageEditorModal({
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
-							title="Inverter horizontal"
-							aria-label="Inverter horizontal"
+							title={t("profileEditor.flipHorizontal")}
+							aria-label={t("profileEditor.flipHorizontal")}
 							onClick={() =>
 								setFraming((prev) => ({ ...prev, flipX: !prev.flipX }))
 							}
@@ -405,8 +413,8 @@ export function ProfileImageEditorModal({
 						</button>
 						<button
 							type="button"
-							title="Inverter vertical"
-							aria-label="Inverter vertical"
+							title={t("profileEditor.flipVertical")}
+							aria-label={t("profileEditor.flipVertical")}
 							onClick={() =>
 								setFraming((prev) => ({ ...prev, flipY: !prev.flipY }))
 							}
@@ -422,8 +430,8 @@ export function ProfileImageEditorModal({
 						<button
 							type="button"
 							disabled={isDefault}
-							title="Centralizar / resetar"
-							aria-label="Resetar ajustes"
+							title={t("profileEditor.resetFramingTitle")}
+							aria-label={t("profileEditor.resetFramingAria")}
 							onClick={handleReset}
 							className="flex size-8 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-35"
 						>
@@ -439,7 +447,7 @@ export function ProfileImageEditorModal({
 						onClick={onCancel}
 						className="h-9 rounded-lg px-3.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 					>
-						Cancelar
+						{t("common.cancel")}
 					</button>
 					<button
 						type="button"
@@ -448,7 +456,7 @@ export function ProfileImageEditorModal({
 						className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.97] disabled:opacity-40"
 					>
 						<Check className="size-3.5" />
-						<span>Aplicar</span>
+						<span>{t("profileEditor.apply")}</span>
 					</button>
 				</div>
 			</section>

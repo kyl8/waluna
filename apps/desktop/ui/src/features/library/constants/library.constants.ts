@@ -1,74 +1,88 @@
-import type { LibraryTab, LibraryTabCopy } from "../types/library.types";
+import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
+import type {
+	LibraryTab,
+	LibraryTabCopy,
+	LibraryTabCopyKeys,
+} from "../types/library.types";
 
-export const tabCopy: Record<LibraryTab, LibraryTabCopy> = {
+export const tabCopyKeys: Record<LibraryTab, LibraryTabCopyKeys> = {
 	continue: {
-		badge: "Continuar",
-		title: "Retome exatamente de onde parou.",
-		copy: "Episódios em andamento e próximos da fila derivados automaticamente do seu progresso.",
-		emptyTitle: "Nada em andamento",
-		emptyCopy:
-			"Comece a assistir um episódio para acompanhar aqui sua fila de retomada.",
-		heroAction: "Continuar",
+		badgeKey: "library.tab.continue.badge",
+		titleKey: "library.tab.continue.title",
+		copyKey: "library.tab.continue.copy",
+		emptyTitleKey: "library.tab.continue.emptyTitle",
+		emptyCopyKey: "library.tab.continue.emptyCopy",
+		heroActionKey: "library.tab.continue.heroAction",
 	},
 	watching: {
-		badge: "Assistindo",
-		title: "Obras em acompanhamento.",
-		copy: "Tudo o que está ativo na sua rotação atual, com progresso e nota em um só lugar.",
-		emptyTitle: "Nenhum anime em Assistindo",
-		emptyCopy:
-			"Animes que você começar a assistir aparecem automaticamente aqui.",
-		heroAction: "Continuar",
+		badgeKey: "library.tab.watching.badge",
+		titleKey: "library.tab.watching.title",
+		copyKey: "library.tab.watching.copy",
+		emptyTitleKey: "library.tab.watching.emptyTitle",
+		emptyCopyKey: "library.tab.watching.emptyCopy",
+		heroActionKey: "library.tab.watching.heroAction",
 	},
 	planned: {
-		badge: "Planejados",
-		title: "Fila de espera organizada.",
-		copy: "Tudo o que você quer ver depois, sem ruído extra ou hierarquia falsa.",
-		emptyTitle: "Lista planejada vazia",
-		emptyCopy: "Adicione animes que você quer assistir depois.",
-		heroAction: "Abrir",
+		badgeKey: "library.tab.planned.badge",
+		titleKey: "library.tab.planned.title",
+		copyKey: "library.tab.planned.copy",
+		emptyTitleKey: "library.tab.planned.emptyTitle",
+		emptyCopyKey: "library.tab.planned.emptyCopy",
+		heroActionKey: "library.tab.planned.heroAction",
 	},
 	completed: {
-		badge: "Completos",
-		title: "Jornadas concluídas.",
-		copy: "Animes finalizados, notas registradas e rewatches preservados no histórico.",
-		emptyTitle: "Nenhum anime completo ainda",
-		emptyCopy:
-			"Ao concluir o último episódio, a obra é movida automaticamente para cá.",
-		heroAction: "Abrir",
+		badgeKey: "library.tab.completed.badge",
+		titleKey: "library.tab.completed.title",
+		copyKey: "library.tab.completed.copy",
+		emptyTitleKey: "library.tab.completed.emptyTitle",
+		emptyCopyKey: "library.tab.completed.emptyCopy",
+		heroActionKey: "library.tab.completed.heroAction",
 	},
 	paused: {
-		badge: "Pausados",
-		title: "Em pausa para voltar depois.",
-		copy: "Obras que você pausou temporariamente sem perder o episódio atual.",
-		emptyTitle: "Nenhum anime pausado",
-		emptyCopy:
-			"Use o editor rápido em qualquer card para mover um título para Pausados.",
-		heroAction: "Abrir",
+		badgeKey: "library.tab.paused.badge",
+		titleKey: "library.tab.paused.title",
+		copyKey: "library.tab.paused.copy",
+		emptyTitleKey: "library.tab.paused.emptyTitle",
+		emptyCopyKey: "library.tab.paused.emptyCopy",
+		heroActionKey: "library.tab.paused.heroAction",
 	},
 	dropped: {
-		badge: "Dropados",
-		title: "Títulos encerrados antes do fim.",
-		copy: "Mantidos no registro caso você decida dar uma segunda chance no futuro.",
-		emptyTitle: "Nenhum anime dropado",
-		emptyCopy: "Animes marcados como abandonados aparecerão aqui.",
-		heroAction: "Abrir",
+		badgeKey: "library.tab.dropped.badge",
+		titleKey: "library.tab.dropped.title",
+		copyKey: "library.tab.dropped.copy",
+		emptyTitleKey: "library.tab.dropped.emptyTitle",
+		emptyCopyKey: "library.tab.dropped.emptyCopy",
+		heroActionKey: "library.tab.dropped.heroAction",
 	},
 	favorites: {
-		badge: "Favoritos",
-		title: "Títulos que valem voltar.",
-		copy: "Favoritos independentes do status, sempre à mão na sua coleção.",
-		emptyTitle: "Nenhum favorito ainda",
-		emptyCopy:
-			"Use o coração em qualquer obra para destacar seus títulos preferidos.",
-		heroAction: "Abrir",
+		badgeKey: "library.tab.favorites.badge",
+		titleKey: "library.tab.favorites.title",
+		copyKey: "library.tab.favorites.copy",
+		emptyTitleKey: "library.tab.favorites.emptyTitle",
+		emptyCopyKey: "library.tab.favorites.emptyCopy",
+		heroActionKey: "library.tab.favorites.heroAction",
 	},
 	history: {
-		badge: "Histórico",
-		title: "Linha do tempo de episódios.",
-		copy: "Registro cronológico de cada episódio concluído ou assistido recentemente.",
-		emptyTitle: "Histórico vazio",
-		emptyCopy:
-			"Episódios assistidos e scrobbled são registrados aqui automaticamente.",
-		heroAction: "Reassistir",
+		badgeKey: "library.tab.history.badge",
+		titleKey: "library.tab.history.title",
+		copyKey: "library.tab.history.copy",
+		emptyTitleKey: "library.tab.history.emptyTitle",
+		emptyCopyKey: "library.tab.history.emptyCopy",
+		heroActionKey: "library.tab.history.heroAction",
 	},
 };
+
+export function getLibraryTabCopy(
+	tab: LibraryTab,
+	locale: UiLocale = getUiLocale(),
+): LibraryTabCopy {
+	const keys = tabCopyKeys[tab];
+	return {
+		badge: t(keys.badgeKey, undefined, locale),
+		title: t(keys.titleKey, undefined, locale),
+		copy: t(keys.copyKey, undefined, locale),
+		emptyTitle: t(keys.emptyTitleKey, undefined, locale),
+		emptyCopy: t(keys.emptyCopyKey, undefined, locale),
+		heroAction: t(keys.heroActionKey, undefined, locale),
+	};
+}

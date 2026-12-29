@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import enUSJson from "@/locales/en-US.json";
+import ptBRJson from "@/locales/pt-BR.json";
 import {
+	getAvailableLocales,
+	getUiLocale,
 	normalizeUiLocale,
+	setUiLocale,
 	t,
 	translateAnimeFormat,
 	translateAnimeStatus,
@@ -11,11 +16,54 @@ import {
 	translateTagCategory,
 } from "./i18n";
 
+afterEach(() => {
+	if (typeof window !== "undefined") {
+		window.localStorage.clear();
+	}
+	setUiLocale("pt-BR");
+});
+
 describe("i18n", () => {
 	it("defaults to pt-BR and normalizes locale codes", () => {
 		expect(normalizeUiLocale(undefined)).toBe("pt-BR");
 		expect(normalizeUiLocale("pt_BR")).toBe("pt-BR");
 		expect(normalizeUiLocale("en-US")).toBe("en-US");
+		expect(normalizeUiLocale("en")).toBe("en-US");
+	});
+
+	it("auto-discovers locale JSON packs with flags, translator credits, and 100% parity", () => {
+		const locales = getAvailableLocales();
+		const br = locales.find((l) => l.code === "pt-BR");
+		const us = locales.find((l) => l.code === "en-US");
+
+		expect(br).toBeDefined();
+		expect(br?.flagCode).toBe("BR");
+		expect(br?.completionPercent).toBe(100);
+		expect(br?.translators.length).toBeGreaterThan(0);
+
+		expect(us).toBeDefined();
+		expect(us?.flagCode).toBe("US");
+		expect(us?.completionPercent).toBe(100);
+		expect(us?.translators.length).toBeGreaterThan(0);
+
+		expect(Object.keys(enUSJson.strings).sort()).toEqual(
+			Object.keys(ptBRJson.strings).sort(),
+		);
+	});
+
+	it("switches active UI locale reactively and updates documentElement.lang", () => {
+		setUiLocale("en-US");
+		expect(getUiLocale()).toBe("en-US");
+		expect(document.documentElement.lang).toBe("en-US");
+		expect(t("settings.cosmetics.title")).toBe("Profile Cosmetics");
+		expect(t("cosmetics.cat.jogos")).toBe("Games");
+		expect(t("wt.createRoom")).toBe("Create room");
+
+		setUiLocale("pt-BR");
+		expect(getUiLocale()).toBe("pt-BR");
+		expect(t("settings.cosmetics.title")).toBe("Cosméticos de Perfil");
+		expect(t("cosmetics.cat.jogos")).toBe("Jogos");
+		expect(t("wt.createRoom")).toBe("Criar sala");
 	});
 
 	it("translates info tabs, hero play CTA, and person roles into pt-BR", () => {

@@ -8,12 +8,14 @@ import {
 	useEnableSource,
 	useSources,
 } from "@/hooks/useSources";
+import { useI18n } from "@/lib/i18n";
 import type { SourceInfo } from "@/server/sources";
 import { SourceCard } from "./source-card";
 
 const rowSkeletonSlots = ["source-a", "source-b", "source-c", "source-d"];
 
 export function SourceManager() {
+	const { t } = useI18n();
 	const { data, isLoading, error } = useSources();
 	const { mutate: enableSource } = useEnableSource();
 	const { mutate: disableSource } = useDisableSource();
@@ -24,21 +26,24 @@ export function SourceManager() {
 	const handleToggle = (id: string, shouldEnable: boolean) => {
 		if (shouldEnable) {
 			enableSource(id, {
-				onSuccess: () => toast.success(`Source "${id}" habilitada`),
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onSuccess: () => toast.success(t("sources.toast.enabled", { id })),
+				onError: (err) =>
+					toast.error(t("sources.errorPrefix", { error: String(err) })),
 			});
 		} else {
 			disableSource(id, {
-				onSuccess: () => toast.success(`Source "${id}" desabilitada`),
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onSuccess: () => toast.success(t("sources.toast.disabled", { id })),
+				onError: (err) =>
+					toast.error(t("sources.errorPrefix", { error: String(err) })),
 			});
 		}
 	};
 
 	const handleDelete = (id: string) => {
 		deleteSource(id, {
-			onSuccess: () => toast.success(`Source "${id}" removida`),
-			onError: (err) => toast.error(`Erro: ${String(err)}`),
+			onSuccess: () => toast.success(t("sources.toast.removed", { id })),
+			onError: (err) =>
+				toast.error(t("sources.errorPrefix", { error: String(err) })),
 		});
 	};
 
@@ -56,7 +61,7 @@ export function SourceManager() {
 			<div className="flex flex-col items-center justify-center rounded-lg border border-zinc-900 bg-zinc-950 px-6 py-16 text-zinc-500">
 				<Globe className="mb-3 h-8 w-8 text-red-300" />
 				<p className="text-sm font-semibold text-zinc-100">
-					Falha ao carregar sources
+					{t("sources.loadError")}
 				</p>
 			</div>
 		);
@@ -76,15 +81,21 @@ export function SourceManager() {
 							onClearCache={(id) =>
 								clearCache.mutate(id, {
 									onSuccess: () =>
-										toast.success(`Cache da source "${id}" limpo`),
-									onError: (err) => toast.error(`Erro: ${String(err)}`),
+										toast.success(t("sources.toast.cacheCleared", { id })),
+									onError: (err) =>
+										toast.error(
+											t("sources.errorPrefix", { error: String(err) }),
+										),
 								})
 							}
 							onClearMatches={(id) =>
 								clearMatches.mutate(id, {
 									onSuccess: () =>
-										toast.success(`Matches da source "${id}" removidos`),
-									onError: (err) => toast.error(`Erro: ${String(err)}`),
+										toast.success(t("sources.toast.matchesCleared", { id })),
+									onError: (err) =>
+										toast.error(
+											t("sources.errorPrefix", { error: String(err) }),
+										),
 								})
 							}
 						/>
@@ -95,7 +106,7 @@ export function SourceManager() {
 			{sources.length === 0 && (
 				<div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-900 bg-zinc-950 py-16 text-zinc-500">
 					<Globe className="mb-3 h-10 w-10 opacity-20" />
-					<p className="text-sm font-medium">Nenhuma source configurada</p>
+					<p className="text-sm font-medium">{t("sources.empty")}</p>
 				</div>
 			)}
 		</div>

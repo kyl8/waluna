@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useYouTubeTrailer } from "@/components/anime-card/hooks/useYouTubeTrailer";
 import { TrailerVolumeControl } from "@/components/anime-card/sub/TrailerVolumeControl";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const TRAILER_REVEAL_DELAY_MS = 2500;
@@ -17,6 +18,7 @@ export function InfoHeroTrailer({
 	title,
 	trailerId,
 }: InfoHeroTrailerProps) {
+	const { t } = useI18n();
 	const [mounted, setMounted] = useState(false);
 	const [showVideo, setShowVideo] = useState(false);
 	const trailer = useYouTubeTrailer(enabled ? trailerId : undefined, {
@@ -104,7 +106,7 @@ export function InfoHeroTrailer({
 					<iframe
 						ref={trailer.iframeRef}
 						src={trailer.trailerSrc}
-						title={`${title} trailer ambient preview`}
+						title={t("infoPage.trailer.ambientPreviewTitle", { title })}
 						allow="autoplay; encrypted-media"
 						onLoad={trailer.handleIframeLoad}
 						className="pointer-events-none absolute left-1/2 top-1/2 h-[calc(100%+220px)] w-[calc(100%+360px)] max-w-none -translate-x-1/2 -translate-y-1/2 border-0"

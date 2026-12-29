@@ -34,6 +34,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { JsonValue } from "@/server/json";
 import {
@@ -325,6 +326,7 @@ export function PlaygroundTab({
 	onInstalledExtensionApplied,
 	onCustomHeightChange,
 }: PlaygroundTabProps = {}) {
+	const { t } = useI18n();
 	const initial = useMemo(() => readSavedState(), []);
 	const initialLayout = useMemo(() => readSavedLayout(), []);
 	const [tabs, setTabs] = useState<PlaygroundCodeTab[]>(
@@ -338,8 +340,8 @@ export function PlaygroundTab({
 	>(() => initial?.activeByMode ?? { source: "", plugin: "" });
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [renameDraft, setRenameDraft] = useState("");
-	const [savedAt, setSavedAt] = useState<"Salvo" | "Salvando..." | "Sem espaço">(
-		"Salvo",
+	const [savedAt, setSavedAt] = useState<"saved" | "saving" | "no_space">(
+		"saved",
 	);
 	const [draftSyncState, setDraftSyncState] = useState<
 		"synced" | "saving" | "error"
@@ -492,7 +494,9 @@ export function PlaygroundTab({
 				const res = await getPluginCodeFn({ data: { id, file } });
 				if (isCancelled?.()) return;
 				if (!res.ok) {
-					throw new Error(res.error || "Falha ao abrir código do plugin");
+					throw new Error(
+						res.error || t("playground.toast.openPluginCodeError"),
+					);
 				}
 				const fileRel =
 					res.file || file || res.entry?.replace(/^\.\//, "") || "plugin.lua";
@@ -568,7 +572,7 @@ export function PlaygroundTab({
 			const res = await getSourceCodeFn({ data: { id, file } });
 			if (isCancelled?.()) return;
 			if (!res.ok) {
-				throw new Error(res.error || "Falha ao abrir código da source");
+				throw new Error(res.error || t("playground.toast.openSourceCodeError"));
 			}
 			const fileRel =
 				res.file || file || res.entry?.replace(/^\.\//, "") || `${id}.js`;
@@ -637,7 +641,7 @@ export function PlaygroundTab({
 			setActiveByMode((prev) => ({ ...prev, source: tabId }));
 			setDraftSyncState("synced");
 		},
-		[],
+		[t],
 	);
 
 	// Open an installed plugin or source inside Playground (StrictMode-safe!)
@@ -675,7 +679,9 @@ export function PlaygroundTab({
 		void run
 			.catch((err) => {
 				if (!cancelled) {
-					toast.error(`Erro ao abrir código: ${String(err)}`);
+					toast.error(
+						t("playground.toast.openCodeError", { error: String(err) }),
+					);
 				}
 			})
 			.finally(() => {
@@ -686,7 +692,7 @@ export function PlaygroundTab({
 			cancelled = true;
 			setLoadingExtId((prev) => (prev === extId ? null : prev));
 		};
-	}, [openExtensionRequest, openInstalledFile]);
+	}, [openExtensionRequest, openInstalledFile, t]);
 
 	useEffect(() => {
 		const hasSource = tabs.some((t) => t.mode === "source");
@@ -726,15 +732,17 @@ export function PlaygroundTab({
 						prev.plugin || toAdd.find((t) => t.mode === "plugin")?.id || "",
 				}));
 			})
-			.catch((err) => toast.error(`Falha ao carregar preset: ${String(err)}`));
+			.catch((err) =>
+				toast.error(t("playground.toast.presetError", { error: String(err) })),
+			);
 		return () => {
 			cancelled = true;
 		};
-	}, [tabs]);
+	}, [t, tabs]);
 
 	useEffect(() => {
 		if (tabs.length === 0) return;
-		setSavedAt("Salvando...");
+		setSavedAt("saving");
 		const timer = window.setTimeout(() => {
 			try {
 				const payload: PersistedPlaygroundState = {
@@ -743,9 +751,9 @@ export function PlaygroundTab({
 					activeByMode,
 				};
 				window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-				setSavedAt("Salvo");
+				setSavedAt("saved");
 			} catch {
-				setSavedAt("Sem espaço");
+				setSavedAt("no_space");
 			}
 		}, 200);
 		return () => window.clearTimeout(timer);
@@ -915,12 +923,16 @@ export function PlaygroundTab({
 				undefined,
 				filePath,
 			)
-				.catch((err) => toast.error(`Erro ao abrir arquivo: ${String(err)}`))
+				.catch((err) =>
+					toast.error(
+						t("playground.toast.openFileError", { error: String(err) }),
+					),
+				)
 				.finally(() =>
 					setLoadingFilePath((prev) => (prev === filePath ? null : prev)),
 				);
 		},
-		[activeTab?.installedExtension, openInstalledFile, tabs],
+		[activeTab?.installedExtension, openInstalledFile, t, tabs],
 	);
 
 	const result = resultByMode[activeMode];
@@ -952,13 +964,15 @@ export function PlaygroundTab({
 
 	const addTab = () => {
 		const index = modeTabs.length + 1;
+		const sourceLog = JSON.stringify(t("playground.template.sourceLog"));
+		const pluginLog = JSON.stringify(t("playground.template.pluginLog"));
 		const next: PlaygroundCodeTab =
 			activeMode === "source"
 				? {
 						id: makeId(),
 						name: `source-${index}.js`,
 						mode: "source",
-						code: `globalThis.source = {\n  id: "custom-${index}",\n  search(query) {\n    console.log("buscando", query);\n    return [{ id: "1", title: String(query || "") }];\n  },\n};\n`,
+						code: `globalThis.source = {\n  id: "custom-${index}",\n  search(query) {\n    console.log(${sourceLog}, query);\n    return [{ id: "1", title: String(query || "") }];\n  },\n};\n`,
 						target: "search",
 						jsonInput: '["Lain"]',
 					}
@@ -966,7 +980,7 @@ export function PlaygroundTab({
 						id: makeId(),
 						name: `plugin-${index}.lua`,
 						mode: "plugin",
-						code: `function on_playground_test(ctx, payload)\n  waluna.log.info("Executando " .. waluna.plugin.id)\n  return { ok = true, payload = payload }\nend\n`,
+						code: `function on_playground_test(ctx, payload)\n  waluna.log.info(${pluginLog} .. waluna.plugin.id)\n  return { ok = true, payload = payload }\nend\n`,
 						target: "on_playground_test",
 						jsonInput: '{"ok": true}',
 					};
@@ -1017,7 +1031,7 @@ export function PlaygroundTab({
 				activeTab.jsonInput || (activeMode === "source" ? "[]" : "{}"),
 			) as JsonValue;
 		} catch (err) {
-			toast.error(`JSON inválido: ${String(err)}`);
+			toast.error(t("playground.toast.invalidJson", { error: String(err) }));
 			return;
 		}
 		setRunning(true);
@@ -1045,11 +1059,11 @@ export function PlaygroundTab({
 				!res.ok && res.logs && res.logs.length > 0 ? "logs" : "output",
 			);
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setRunning(false);
 		}
-	}, [activeMode, activeTab, running]);
+	}, [activeMode, activeTab, running, t]);
 
 	const handleDiscardDraft = useCallback(async () => {
 		if (!activeTab?.installedExtension) return;
@@ -1083,11 +1097,13 @@ export function PlaygroundTab({
 				};
 			});
 			setDraftSyncState("synced");
-			toast.success("Rascunho descartado");
+			toast.success(t("playground.toast.draftDiscarded"));
 		} catch (err) {
-			toast.error(`Erro ao descartar rascunho: ${String(err)}`);
+			toast.error(
+				t("playground.toast.draftDiscardError", { error: String(err) }),
+			);
 		}
-	}, [activeTab]);
+	}, [activeTab, t]);
 
 	const handleConfirmApplyInstalled = useCallback(async () => {
 		const target = tabs.find((t) => t.id === confirmApplyTabId);
@@ -1105,15 +1121,17 @@ export function PlaygroundTab({
 					},
 				});
 				if (!res.ok) {
-					toast.error(res.error || "Falha ao substituir plugin instalado");
+					toast.error(res.error || t("playground.toast.applyPluginError"));
 					return;
 				}
 				if (res.reloadErrors && res.reloadErrors.length > 0) {
 					toast.warning(
-						`Plugin "${meta.name}" salvo, mas houve avisos ao recarregar`,
+						t("playground.toast.applyPluginWarn", { name: meta.name }),
 					);
 				} else {
-					toast.success(`"${meta.file}" salvo e plugin recarregado`);
+					toast.success(
+						t("playground.toast.applyPluginSuccess", { file: meta.file }),
+					);
 				}
 			} else {
 				const res = await applySourceCodeFn({
@@ -1125,15 +1143,17 @@ export function PlaygroundTab({
 					},
 				});
 				if (!res.ok) {
-					toast.error(res.error || "Falha ao substituir source instalada");
+					toast.error(res.error || t("playground.toast.applySourceError"));
 					return;
 				}
 				if (res.reloadError) {
 					toast.warning(
-						`Source "${meta.name}" salva, mas houve aviso ao recarregar`,
+						t("playground.toast.applySourceWarn", { name: meta.name }),
 					);
 				} else {
-					toast.success(`"${meta.file}" salvo e source recarregada`);
+					toast.success(
+						t("playground.toast.applySourceSuccess", { file: meta.file }),
+					);
 				}
 			}
 
@@ -1165,11 +1185,17 @@ export function PlaygroundTab({
 			setConfirmApplyTabId(null);
 			onInstalledExtensionApplied?.(meta.kind, meta.id);
 		} catch (err) {
-			toast.error(`Erro ao aplicar alterações: ${String(err)}`);
+			toast.error(t("playground.toast.applyError", { error: String(err) }));
 		} finally {
 			setApplyingInstalled(false);
 		}
-	}, [applyingInstalled, confirmApplyTabId, onInstalledExtensionApplied, tabs]);
+	}, [
+		applyingInstalled,
+		confirmApplyTabId,
+		onInstalledExtensionApplied,
+		t,
+		tabs,
+	]);
 
 	const handleSaveFile = useCallback(async () => {
 		if (!activeTab) return;
@@ -1184,7 +1210,9 @@ export function PlaygroundTab({
 				const writable = await handle.createWritable();
 				await writable.write(activeTab.code);
 				await writable.close();
-				toast.success(`Salvo: ${activeTab.name}`);
+				toast.success(
+					t("playground.toast.savedFile", { name: activeTab.name }),
+				);
 				return;
 			} catch (err) {
 				if (err instanceof DOMException && err.name === "AbortError") return;
@@ -1199,8 +1227,10 @@ export function PlaygroundTab({
 		a.download = activeTab.name;
 		a.click();
 		URL.revokeObjectURL(url);
-		toast.success(`Baixado: ${activeTab.name}`);
-	}, [activeTab]);
+		toast.success(
+			t("playground.toast.downloadedFile", { name: activeTab.name }),
+		);
+	}, [activeTab, t]);
 
 	const handleOpenFile = async (event: ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0];
@@ -1236,7 +1266,7 @@ export function PlaygroundTab({
 			setCopied(true);
 			window.setTimeout(() => setCopied(false), 1500);
 		} catch {
-			toast.error("Não foi possível copiar");
+			toast.error(t("playground.toast.copyError"));
 		}
 	};
 
@@ -1244,12 +1274,18 @@ export function PlaygroundTab({
 		return (
 			<div className="flex h-full items-center gap-2 text-xs text-zinc-500">
 				<Loader2 className="size-3.5 animate-spin" />
-				Carregando editor...
+				{t("playground.loadingEditor")}
 			</div>
 		);
 	}
 
 	const logCount = result?.logs?.length ?? 0;
+	const savedStatusLabel =
+		savedAt === "saved"
+			? t("playground.status.saved")
+			: savedAt === "saving"
+				? t("playground.status.saving")
+				: t("playground.status.noSpace");
 
 	return (
 		<div
@@ -1274,7 +1310,7 @@ export function PlaygroundTab({
 							)}
 						>
 							<Globe className="size-3.5" />
-							Sources
+							{t("playground.mode.sources")}
 						</button>
 						<button
 							type="button"
@@ -1288,14 +1324,14 @@ export function PlaygroundTab({
 							)}
 						>
 							<Puzzle className="size-3.5" />
-							Plugins
+							{t("playground.mode.plugins")}
 						</button>
 					</div>
 
 					{loadingExtId ? (
 						<span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
 							<Loader2 className="size-3 animate-spin" />
-							Abrindo rascunho...
+							{t("playground.draft.opening")}
 						</span>
 					) : activeTab.installedExtension ? (
 						<span className="inline-flex items-center gap-2 text-[11px] text-zinc-400">
@@ -1313,10 +1349,10 @@ export function PlaygroundTab({
 							/>
 							<span>
 								{draftSyncState === "saving"
-									? "Gravando .tmp..."
+									? t("playground.draft.saving")
 									: activeIsInstalledDirty
-										? "Rascunho .tmp alterado"
-										: "Rascunho .tmp sincronizado"}
+										? t("playground.draft.dirty")
+										: t("playground.draft.synced")}
 							</span>
 						</span>
 					) : (
@@ -1324,14 +1360,14 @@ export function PlaygroundTab({
 							<span
 								className={cn(
 									"size-1.5 rounded-full",
-									savedAt === "Salvo"
+									savedAt === "saved"
 										? "bg-emerald-400/80"
-										: savedAt === "Salvando..."
+										: savedAt === "saving"
 											? "bg-amber-400"
 											: "bg-red-400",
 								)}
 							/>
-							{savedAt}
+							{savedStatusLabel}
 						</span>
 					)}
 				</div>
@@ -1344,7 +1380,7 @@ export function PlaygroundTab({
 							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900/70 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
 						>
 							<RotateCcw className="size-3.5" />
-							Descartar
+							{t("playground.actions.discard")}
 						</button>
 					)}
 					<button
@@ -1352,13 +1388,13 @@ export function PlaygroundTab({
 						onClick={() => setOutputOpen((v) => !v)}
 						title={
 							outputOpen
-								? "Ocultar painel de saída e logs"
-								: "Mostrar painel de saída e logs"
+								? t("playground.actions.hideOutput")
+								: t("playground.actions.showOutput")
 						}
 						aria-label={
 							outputOpen
-								? "Ocultar painel de saída e logs"
-								: "Mostrar painel de saída e logs"
+								? t("playground.actions.hideOutput")
+								: t("playground.actions.showOutput")
 						}
 						aria-pressed={outputOpen}
 						className={cn(
@@ -1376,7 +1412,7 @@ export function PlaygroundTab({
 						className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900/70 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
 					>
 						<FolderOpen className="size-3.5" />
-						Abrir
+						{t("common.open")}
 					</button>
 					<button
 						type="button"
@@ -1389,7 +1425,7 @@ export function PlaygroundTab({
 						)}
 					>
 						<Save className="size-3.5" />
-						Salvar
+						{t("common.save")}
 					</button>
 					<button
 						type="button"
@@ -1402,7 +1438,7 @@ export function PlaygroundTab({
 						) : (
 							<Play className="size-3.5 fill-current" />
 						)}
-						Executar
+						{t("playground.actions.run")}
 					</button>
 					<input
 						ref={fileInputRef}
@@ -1440,10 +1476,14 @@ export function PlaygroundTab({
 								type="button"
 								onClick={() => setExplorerOpen((v) => !v)}
 								title={
-									explorerOpen ? "Ocultar arquivos" : "Mostrar arquivos"
+									explorerOpen
+										? t("playground.actions.hideFiles")
+										: t("playground.actions.showFiles")
 								}
 								aria-label={
-									explorerOpen ? "Ocultar arquivos" : "Mostrar arquivos"
+									explorerOpen
+										? t("playground.actions.hideFiles")
+										: t("playground.actions.showFiles")
 								}
 								className={cn(
 									"inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors",
@@ -1505,7 +1545,9 @@ export function PlaygroundTab({
 												{tab.installedExtension &&
 													tab.code !== tab.installedExtension.installedCode && (
 														<span
-															aria-label="Alterações não aplicadas"
+															aria-label={t(
+																"playground.draft.unappliedChangesAria",
+															)}
 															className="size-1.5 rounded-full bg-amber-300"
 														/>
 													)}
@@ -1515,7 +1557,9 @@ export function PlaygroundTab({
 											<button
 												type="button"
 												onClick={() => closeTab(tab.id)}
-												aria-label={`Fechar ${tab.name}`}
+												aria-label={t("playground.tabs.closeAria", {
+													name: tab.name,
+												})}
 												className="inline-flex size-4 items-center justify-center rounded text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100"
 											>
 												<X className="size-3" />
@@ -1528,7 +1572,7 @@ export function PlaygroundTab({
 						<button
 							type="button"
 							onClick={addTab}
-							aria-label="Nova aba"
+							aria-label={t("playground.tabs.newAria")}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-100"
 						>
 							<Plus className="size-3.5" />
@@ -1539,7 +1583,9 @@ export function PlaygroundTab({
 					<div className="grid shrink-0 gap-2 bg-white/[0.015] px-2.5 py-2 sm:grid-cols-[210px_1fr]">
 						<label className="flex h-8 items-center gap-2 rounded-lg bg-zinc-950 px-2.5 focus-within:bg-zinc-900">
 							<span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-								{activeMode === "source" ? "Método" : "Hook"}
+								{activeMode === "source"
+									? t("playground.invocation.method")
+									: t("playground.invocation.hook")}
 							</span>
 							<input
 								type="text"
@@ -1553,7 +1599,9 @@ export function PlaygroundTab({
 						</label>
 						<label className="flex h-8 items-center gap-2 rounded-lg bg-zinc-950 px-2.5 focus-within:bg-zinc-900">
 							<span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-								{activeMode === "source" ? "Args" : "Payload"}
+								{activeMode === "source"
+									? t("playground.invocation.args")
+									: t("playground.invocation.payload")}
 							</span>
 							<input
 								type="text"
@@ -1588,8 +1636,8 @@ export function PlaygroundTab({
 									<div
 										role="separator"
 										aria-orientation="vertical"
-										aria-label="Redimensionar explorador de arquivos"
-										title="Arraste para redimensionar · Duplo clique para restaurar"
+										aria-label={t("playground.resize.explorerAria")}
+										title={t("playground.resize.explorerTitle")}
 										onPointerDown={(e) => startResize("explorer", e)}
 										onDoubleClick={() =>
 											setExplorerWidth(DEFAULT_EXPLORER_WIDTH)
@@ -1625,24 +1673,28 @@ export function PlaygroundTab({
 								{lang === "json"
 									? "JSON"
 									: lang === "text"
-										? "Texto"
+										? t("playground.lang.text")
 										: activeMode === "source"
 											? "QuickJS"
 											: "Lua 5.4"}
 							</span>
-							<span className="tabular-nums">{lineCount} linhas</span>
+							<span className="tabular-nums">
+								{lineCount === 1
+									? t("playground.status.lineSingular", { count: lineCount })
+									: t("playground.status.linePlural", { count: lineCount })}
+							</span>
 							{activeTab.installedExtension && (
 								<span className="truncate text-zinc-400">
 									{activeTab.installedExtension.kind === "source"
-										? "source"
-										: "plugin"}{" "}
+										? t("playground.kind.source")
+										: t("playground.kind.plugin")}{" "}
 									· {activeTab.installedExtension.name}/
 									{activeTab.installedExtension.file}
 								</span>
 							)}
 						</div>
 						<span className="hidden truncate sm:inline">
-							Ctrl+Enter executar · Ctrl+S salvar · Ctrl+F buscar
+							{t("playground.shortcutsHint")}
 						</span>
 					</div>
 				</section>
@@ -1652,8 +1704,8 @@ export function PlaygroundTab({
 					<div
 						role="separator"
 						aria-orientation="vertical"
-						aria-label="Redimensionar painel de saída e logs"
-						title="Arraste para ajustar largura · Duplo clique para restaurar"
+						aria-label={t("playground.resize.outputAria")}
+						title={t("playground.resize.outputTitle")}
 						onPointerDown={(e) => startResize("output", e)}
 						onDoubleClick={() => setOutputWidth(DEFAULT_OUTPUT_WIDTH)}
 						className="group hidden w-3 shrink-0 cursor-col-resize touch-none items-center justify-center lg:flex"
@@ -1684,7 +1736,7 @@ export function PlaygroundTab({
 										: "text-zinc-500 hover:text-zinc-200",
 								)}
 							>
-								Saída
+								{t("playground.output.tabOutput")}
 							</button>
 							<button
 								type="button"
@@ -1696,7 +1748,7 @@ export function PlaygroundTab({
 										: "text-zinc-500 hover:text-zinc-200",
 								)}
 							>
-								Logs
+								{t("playground.output.tabLogs")}
 								<span className="rounded-full bg-zinc-900 px-1.5 text-[10px] tabular-nums text-zinc-300">
 									{logCount}
 								</span>
@@ -1715,7 +1767,9 @@ export function PlaygroundTab({
 									<span
 										className={result.ok ? "text-emerald-300" : "text-red-400"}
 									>
-										{result.ok ? "OK" : "Erro"}
+										{result.ok
+											? t("playground.output.ok")
+											: t("playground.output.error")}
 									</span>
 									{typeof result.elapsedMs === "number" && (
 										<span className="text-zinc-500">{result.elapsedMs}ms</span>
@@ -1727,7 +1781,7 @@ export function PlaygroundTab({
 									<button
 										type="button"
 										onClick={() => void handleCopyOutput()}
-										aria-label="Copiar saída"
+										aria-label={t("playground.output.copyAria")}
 										className="inline-flex size-7 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-100"
 									>
 										{copied ? (
@@ -1744,7 +1798,7 @@ export function PlaygroundTab({
 												[activeMode]: null,
 											}))
 										}
-										aria-label="Limpar saída"
+										aria-label={t("playground.output.clearAria")}
 										className="inline-flex size-7 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-900 hover:text-red-400"
 									>
 										<Trash2 className="size-3.5" />
@@ -1758,7 +1812,7 @@ export function PlaygroundTab({
 						{!result ? (
 							<div className="flex h-full flex-col items-center justify-center gap-2 text-center text-zinc-600">
 								<Terminal className="size-5 opacity-60" />
-								<p className="text-xs">Execute para ver saída e logs</p>
+								<p className="text-xs">{t("playground.output.empty")}</p>
 							</div>
 						) : (
 							<pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-[#f8f8f2]">
@@ -1769,13 +1823,15 @@ export function PlaygroundTab({
 										/>
 									) : (
 										<span className="text-[#f92672]">
-											{result.error ?? "Erro desconhecido"}
+											{result.error ?? t("playground.output.unknownError")}
 										</span>
 									)
 								) : logCount > 0 ? (
 									<MonokaiJson value={JSON.stringify(result.logs, null, 2)} />
 								) : (
-									<span className="italic text-zinc-600">Sem logs.</span>
+									<span className="italic text-zinc-600">
+										{t("marketplace.logs.empty")}
+									</span>
 								)}
 							</pre>
 						)}
@@ -1788,11 +1844,11 @@ export function PlaygroundTab({
 				<div
 					role="separator"
 					aria-orientation="horizontal"
-					aria-label="Redimensionar altura do editor"
+					aria-label={t("playground.resize.heightAria")}
 					title={
 						workbenchHeight !== null
-							? "Arraste para ajustar altura · Duplo clique para ajustar à tela"
-							: "Arraste para ajustar altura do editor"
+							? t("playground.resize.heightResetTitle")
+							: t("playground.resize.heightTitle")
 					}
 					onPointerDown={(e) => startResize("height", e)}
 					onDoubleClick={() => setWorkbenchHeight(null)}
@@ -1819,6 +1875,14 @@ export function PlaygroundTab({
 						? summarizeLineDelta(meta.installedCode, confirmTab.code)
 						: null;
 				const isSource = meta?.kind === "source";
+				const descParts = meta
+					? t(
+							isSource
+								? "playground.applyModal.sourceDesc"
+								: "playground.applyModal.pluginDesc",
+							{ name: "\0" },
+						).split("\0")
+					: [];
 				return (
 					<Dialog
 						open={Boolean(confirmTab && meta)}
@@ -1836,8 +1900,8 @@ export function PlaygroundTab({
 							<DialogHeader className="sr-only">
 								<DialogTitle>
 									{isSource
-										? "Substituir código da source instalada"
-										: "Substituir código do plugin instalado"}
+										? t("playground.applyModal.sourceSrTitle")
+										: t("playground.applyModal.pluginSrTitle")}
 								</DialogTitle>
 							</DialogHeader>
 
@@ -1850,18 +1914,15 @@ export function PlaygroundTab({
 										<div className="min-w-0">
 											<h2 className="text-[15px] font-semibold tracking-tight text-white">
 												{isSource
-													? "Substituir source instalada?"
-													: "Substituir plugin instalado?"}
+													? t("playground.applyModal.sourceTitle")
+													: t("playground.applyModal.pluginTitle")}
 											</h2>
 											<p className="mt-1 text-xs leading-relaxed text-zinc-400">
-												Tem certeza que deseja substituir o código de{" "}
+												{descParts[0]}
 												<span className="font-medium text-zinc-200">
 													{meta.name}
-												</span>{" "}
-												pelo rascunho atual?{" "}
-												{isSource
-													? "A source será recarregada logo em seguida."
-													: "O plugin será recarregado logo em seguida."}
+												</span>
+												{descParts[1]}
 											</p>
 										</div>
 									</div>
@@ -1879,14 +1940,23 @@ export function PlaygroundTab({
 										<div className="flex items-center justify-between text-[11px] text-zinc-500">
 											<span>
 												{summary.changed === 0
-													? "Nenhuma alteração detectada"
-													: `${summary.changed} ${summary.changed === 1 ? "linha alterada" : "linhas alteradas"}`}
+													? t("playground.applyModal.noChanges")
+													: summary.changed === 1
+														? t("playground.applyModal.changedOne", {
+																count: summary.changed,
+															})
+														: t("playground.applyModal.changedMany", {
+																count: summary.changed,
+															})}
 											</span>
 											<span className="font-mono tabular-nums">
-												{summary.delta > 0
-													? `+${summary.delta}`
-													: summary.delta}{" "}
-												linhas ({summary.afterCount})
+												{t("playground.applyModal.linesDelta", {
+													delta:
+														summary.delta > 0
+															? `+${summary.delta}`
+															: String(summary.delta),
+													total: summary.afterCount,
+												})}
 											</span>
 										</div>
 									</div>
@@ -1898,7 +1968,7 @@ export function PlaygroundTab({
 											onClick={() => setConfirmApplyTabId(null)}
 											className="h-8.5 rounded-lg bg-white/[0.05] px-3.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
 										>
-											Cancelar
+											{t("common.cancel")}
 										</button>
 										<button
 											type="button"
@@ -1909,7 +1979,7 @@ export function PlaygroundTab({
 											{applyingInstalled && (
 												<Loader2 className="size-3.5 animate-spin" />
 											)}
-											Substituir código
+											{t("playground.applyModal.confirm")}
 										</button>
 									</div>
 								</div>

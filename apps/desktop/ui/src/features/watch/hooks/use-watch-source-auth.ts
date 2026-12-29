@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useSourceAuthStatuses, useTestSourceAuth } from "@/hooks/useSources";
+import { useI18n } from "@/lib/i18n";
 import {
 	focusDesktopSourceAuthWindow,
 	isDiscordSourceAuth,
@@ -44,6 +45,7 @@ export function useWatchSourceAuth({
 	error,
 	onAuthenticated,
 }: UseWatchSourceAuthArgs): WatchSourceAuthState {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const isDesktop = isDesktopRuntime();
 	const normalizedSourceId = sourceId?.trim() || "";
@@ -71,7 +73,10 @@ export function useWatchSourceAuth({
 		return items?.find((item) => item.sourceId === normalizedSourceId);
 	}, [authStatusesQuery.data, normalizedSourceId]);
 
-	const sourceName = sourceStatus?.sourceName || normalizedSourceId || "Source";
+	const sourceName =
+		sourceStatus?.sourceName ||
+		normalizedSourceId ||
+		t("watch.auth.defaultSource");
 	const isDiscord = sourceStatus ? isDiscordSourceAuth(sourceStatus) : false;
 	const disconnectedWithError = Boolean(
 		sourceStatus?.hasAuth && sourceStatus.connected === false && error,
@@ -85,10 +90,10 @@ export function useWatchSourceAuth({
 
 	const completeAuthentication = useCallback(() => {
 		setFlowState(null);
-		toast.success(`${sourceName}: sessão conectada`);
+		toast.success(t("watch.auth.connectedToast", { source: sourceName }));
 		void queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
 		void onAuthenticatedRef.current();
-	}, [queryClient, sourceName]);
+	}, [queryClient, sourceName, t]);
 
 	useEffect(() => {
 		if (!required || !normalizedSourceId) return;
@@ -183,7 +188,7 @@ export function useWatchSourceAuth({
 				}
 				const message =
 					(result as { error?: string } | undefined)?.error ||
-					`${sourceName}: sessão ainda não validada.`;
+					t("watch.auth.notVerified", { source: sourceName });
 				setFlowState({
 					sourceId: normalizedSourceId,
 					started: false,
@@ -208,6 +213,7 @@ export function useWatchSourceAuth({
 		completeAuthentication,
 		normalizedSourceId,
 		sourceName,
+		t,
 		testAuth,
 	]);
 

@@ -7,6 +7,8 @@ import dev.kyl8.waluna.mobile.domain.model.AnilistConflictItemDto
 import dev.kyl8.waluna.mobile.domain.model.AnilistSyncStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ConnectAnilistAuthRequest
+import dev.kyl8.waluna.mobile.domain.model.CosmeticPackItemDto
+import dev.kyl8.waluna.mobile.domain.model.CosmeticPackSummaryDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileAvatarGroup
 import dev.kyl8.waluna.mobile.domain.model.ProfileBannerGroupDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileBannerSearchItemDto
@@ -37,6 +39,10 @@ data class ProfileManagementState(
     val anilistConflicts: List<AnilistConflictItemDto> = emptyList(),
     val syncBusy: Boolean = false,
     val syncError: String? = null,
+    val cosmeticPacks: List<CosmeticPackSummaryDto> = emptyList(),
+    val cosmeticItems: List<CosmeticPackItemDto> = emptyList(),
+    val cosmeticsBusy: Boolean = false,
+    val cosmeticsFeedback: String? = null,
     val error: String? = null,
 ) {
     val activeProfile: UserProfile?
@@ -73,6 +79,8 @@ class ProfileManagementViewModel(
                         activeStats = stats.await(),
                         anilistSync = sync.await(),
                         anilistConflicts = conflicts.await(),
+                        cosmeticPacks = mutableState.value.cosmeticPacks,
+                        cosmeticItems = mutableState.value.cosmeticItems,
                     )
                 }
             }.onSuccess { mutableState.value = it }
@@ -246,6 +254,89 @@ class ProfileManagementViewModel(
         val res = api.resolveAnilistConflicts(profileId, ResolveConflictsRequest(ids, resolution))
         val remaining = runCatching { api.anilistConflicts(profileId) }.getOrDefault(emptyList())
         mutableState.value = mutableState.value.copy(anilistSync = res.status, anilistConflicts = remaining)
+    }
+
+    fun loadCosmeticPacks(enabled: Boolean) {
+        if (!enabled) {
+            mutableState.value = mutableState.value.copy(
+                cosmeticPacks = emptyList(),
+                cosmeticItems = emptyList(),
+                cosmeticsFeedback = null,
+            )
+            return
+        }
+        viewModelScope.launch {
+            runCatching { api.cosmeticPacks(includeDisabled = false) }
+                .onSuccess { res ->
+                    mutableState.value = mutableState.value.copy(
+                        cosmeticPacks = if (res.enabled) res.packs else emptyList(),
+                        cosmeticItems = if (res.enabled) res.items else emptyList(),
+                    )
+                }
+        }
+    }
+
+    fun equipPackDecoration(profileId: String, packId: String, itemId: String) = runCosmeticAction(null) {
+        api.equipPackDecoration(profileId, packId, itemId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    fun uploadCustomDecoration(profileId: String, bytes: ByteArray, mimeType: String) =
+        runCosmeticAction("Decoração personalizada aplicada.") {
+            api.uploadCustomDecoration(profileId, bytes, mimeType)
+            reloadCosmeticsAndProfiles()
+        }
+
+    fun unequipDecoration(profileId: String) = runCosmeticAction(null) {
+        api.unequipDecoration(profileId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    fun equipPackNameplate(profileId: String, packId: String, itemId: String) = runCosmeticAction(null) {
+        api.equipPackNameplate(profileId, packId, itemId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    fun uploadCustomNameplate(profileId: String, bytes: ByteArray, mimeType: String) =
+        runCosmeticAction("Nameplate personalizado aplicado.") {
+            api.uploadCustomNameplate(profileId, bytes, mimeType)
+            reloadCosmeticsAndProfiles()
+        }
+
+    fun unequipNameplate(profileId: String) = runCosmeticAction(null) {
+        api.unequipNameplate(profileId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    private suspend fun reloadCosmeticsAndProfiles(): String? {
+        val packsRes = runCatching { api.cosmeticPacks(includeDisabled = false) }.getOrNull()
+        val profilesRes = runCatching { repository.profiles() }.getOrNull()
+        mutableState.value = mutableState.value.copy(
+            response = profilesRes ?: mutableState.value.response,
+            cosmeticPacks = if (packsRes?.enabled == true) packsRes.packs else emptyList(),
+            cosmeticItems = if (packsRes?.enabled == true) packsRes.items else emptyList(),
+        )
+        return null
+    }
+
+    private fun runCosmeticAction(defaultMessage: String?, block: suspend () -> String?) {
+        if (mutableState.value.cosmeticsBusy) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(cosmeticsBusy = true, cosmeticsFeedback = null)
+            runCatching { block() }
+                .onSuccess { overrideMsg ->
+                    mutableState.value = mutableState.value.copy(
+                        cosmeticsBusy = false,
+                        cosmeticsFeedback = overrideMsg ?: defaultMessage,
+                    )
+                }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(
+                        cosmeticsBusy = false,
+                        cosmeticsFeedback = it.message ?: "Falha ao atualizar cosméticos.",
+                    )
+                }
+        }
     }
 
     private fun runSyncAction(block: suspend (profileId: String) -> Unit) {

@@ -8,6 +8,7 @@ import {
 	Server,
 	Square,
 	Thermometer,
+	Users,
 	X,
 } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
@@ -22,6 +23,7 @@ import {
 	pickNetworkAddress,
 	useNetworkAddresses,
 } from "@/hooks/useNetworkAddresses";
+import { type UiLocale, useI18n } from "@/lib/i18n";
 import {
 	type AppearancePreferences,
 	getAppearancePreferences,
@@ -46,6 +48,7 @@ import {
 	type TopBarLayoutItem,
 } from "@/lib/top-bar-drag";
 import { cn } from "@/lib/utils";
+import { useWatchTogether } from "@/features/rooms/context/watch-together-context";
 import { TopBarNotifications } from "./TopBarNotifications";
 
 type WindowAction = "minimize" | "maximize" | "close";
@@ -105,26 +108,48 @@ const MONTHS_PT = [
 const DRAG_ACTIVATION_PX = 4;
 const LAYOUT_EPSILON = 0.25;
 
-function formatTopBarClock(now: Date): { date: string; time: string } {
-	const weekday = WEEKDAYS_PT[now.getDay()];
-	const day = now.getDate();
-	const month = MONTHS_PT[now.getMonth()];
+function formatTopBarClock(
+	now: Date,
+	locale: UiLocale,
+): { date: string; time: string } {
 	const hours = String(now.getHours()).padStart(2, "0");
 	const minutes = String(now.getMinutes()).padStart(2, "0");
+	if (locale === "pt-BR") {
+		const weekday = WEEKDAYS_PT[now.getDay()];
+		const day = now.getDate();
+		const month = MONTHS_PT[now.getMonth()];
+		return {
+			date: `${weekday} ${day} de ${month}`,
+			time: `${hours}:${minutes}`,
+		};
+	}
+	const formattedDate = new Intl.DateTimeFormat(locale, {
+		weekday: "short",
+		month: "short",
+		day: "numeric",
+	}).format(now);
 	return {
-		date: `${weekday} ${day} de ${month}`,
+		date: formattedDate,
 		time: `${hours}:${minutes}`,
 	};
 }
 
-export function WindowControls() {
+export function WindowControls({
+	inFullPlayer = false,
+}: {
+	inFullPlayer?: boolean;
+} = {}) {
+	const { t, locale } = useI18n();
 	const [desktop, setDesktop] = useState(false);
+	const watchTogether = useWatchTogether();
 	const [appWindow, setAppWindow] = useState<TauriWindow | null>(null);
 	const [isMaximized, setIsMaximized] = useState(false);
 	const [topBar, setTopBar] = useState<TopBarPreferences>(
 		() => getAppearancePreferences().topBar,
 	);
-	const [clock, setClock] = useState(() => formatTopBarClock(new Date()));
+	const [clock, setClock] = useState(() =>
+		formatTopBarClock(new Date(), locale),
+	);
 	const [metrics, setMetrics] = useState<SystemMetricsSnapshot | null>(null);
 	const [dragState, setDragState] = useState<TopBarDragState | null>(null);
 	const [layoutState, setLayoutState] = useState<TopBarLayoutState | null>(
@@ -209,11 +234,11 @@ export function WindowControls() {
 
 	useEffect(() => {
 		if (!desktop || !clockActive) return;
-		const tick = () => setClock(formatTopBarClock(new Date()));
+		const tick = () => setClock(formatTopBarClock(new Date(), locale));
 		tick();
 		const interval = window.setInterval(tick, 1000);
 		return () => window.clearInterval(interval);
-	}, [desktop, clockActive]);
+	}, [desktop, clockActive, locale]);
 
 	useEffect(() => {
 		if (!desktop || !metricsActive) return;
@@ -371,7 +396,18 @@ export function WindowControls() {
 			window.removeEventListener("resize", recomputeLayout);
 			observer?.disconnect();
 		};
-	}, [desktop, topBar, clock.date, clock.time, metrics, serverAddress?.ip]);
+	}, [
+		desktop,
+		topBar,
+		clock.date,
+		clock.time,
+		metrics,
+		serverAddress?.ip,
+		inFullPlayer,
+		watchTogether?.room?.peers.length,
+		watchTogether?.unreadCount,
+		watchTogether?.panelOpen,
+	]);
 
 	const beginItemDrag = useCallback(
 		(event: ReactPointerEvent<HTMLElement>, itemId: TopBarItemId) => {
@@ -565,7 +601,7 @@ export function WindowControls() {
 			visibleMetricItems.ram = (
 				<span
 					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-					title="Uso de RAM (arraste para mover)"
+					title={t("topbar.ramDragTitle")}
 				>
 					<MemoryStick
 						aria-hidden="true"
@@ -579,7 +615,7 @@ export function WindowControls() {
 			visibleMetricItems.cpu = (
 				<span
 					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-					title="Uso de CPU (arraste para mover)"
+					title={t("topbar.cpuDragTitle")}
 				>
 					<Cpu aria-hidden="true" className="size-3.5 text-zinc-300/85" />
 					{metrics.cpuPercent}%
@@ -590,7 +626,7 @@ export function WindowControls() {
 			visibleMetricItems.cpuGhz = (
 				<span
 					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-					title="Frequência da CPU (arraste para mover)"
+					title={t("topbar.cpuGhzDragTitle")}
 				>
 					<Cpu aria-hidden="true" className="size-3.5 text-zinc-300/85" />
 					{metrics.cpuGhz.toFixed(1)} GHz
@@ -601,7 +637,7 @@ export function WindowControls() {
 			visibleMetricItems.temperature = (
 				<span
 					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-					title="Temperatura (arraste para mover)"
+					title={t("topbar.tempDragTitle")}
 				>
 					<Thermometer
 						aria-hidden="true"
@@ -623,17 +659,17 @@ export function WindowControls() {
 			content = (
 				<span
 					className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-zinc-200/90 tabular-nums"
-					title={`IP na rede · ${serverAddress.name} (arraste para mover)`}
+					title={t("topbar.serverDragTitle", { name: serverAddress.name })}
 				>
 					<Server aria-hidden="true" className="size-3.5 text-zinc-300/85" />
-					<span className="sr-only">IP na rede: </span>
+					<span className="sr-only">{t("settings.topBar.server")}: </span>
 					{serverAddress.ip}
 				</span>
 			);
 		} else if (itemId === "clock" && clockActive) {
 			content = (
 				<div
-					title="Data e hora (arraste para mover)"
+					title={t("topbar.clockDragTitle")}
 					className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium tracking-tight text-zinc-100/90 tabular-nums"
 				>
 					{topBar.showDate && <span>{clock.date}</span>}
@@ -649,6 +685,66 @@ export function WindowControls() {
 				</span>
 			) : (
 				<TopBarNotifications slot={slot} suppressClickRef={suppressClickRef} />
+			);
+		} else if (
+			itemId === "watchTogether" &&
+			topBar.watchTogetherEnabled &&
+			!inFullPlayer &&
+			watchTogether
+		) {
+			content = ghost ? (
+				<span className="inline-flex size-7 items-center justify-center text-zinc-100">
+					<Users className="size-3.5" />
+				</span>
+			) : (
+				<button
+					type="button"
+					aria-label={
+						watchTogether.room
+							? t("topbar.wtRoomAria", {
+									count: watchTogether.room.peers.length,
+								})
+							: t("settings.topBar.watchTogether")
+					}
+					title={
+						watchTogether.room
+							? t("topbar.wtRoomDragTitle", {
+									count: watchTogether.room.peers.length,
+								})
+							: t("topbar.wtDragTitle")
+					}
+					onClick={() => {
+						if (suppressClickRef.current) return;
+						if (watchTogether.room) {
+							watchTogether.togglePanel();
+						} else {
+							watchTogether.openModal();
+						}
+					}}
+					className={cn(
+						"relative inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
+						watchTogether.room
+							? "bg-white/[0.11] text-white hover:bg-white/[0.17]"
+							: "bg-transparent text-zinc-200/90 hover:bg-white/10 hover:text-white",
+					)}
+				>
+					<Users className="size-3.5" />
+					{watchTogether.room && (
+						<>
+							<span className="size-1.5 rounded-full bg-emerald-400" />
+							<span className="tabular-nums">
+								{watchTogether.room.peers.length}
+							</span>
+						</>
+					)}
+					{watchTogether.unreadCount > 0 && !watchTogether.panelOpen && (
+						<span className="inline-flex min-w-[15px] items-center justify-center rounded-full bg-zinc-100 px-1 text-[9.5px] font-bold text-zinc-950 tabular-nums">
+							{watchTogether.unreadCount > 9
+								? "9+"
+								: watchTogether.unreadCount}
+						</span>
+					)}
+				</button>
 			);
 		} else if (visibleMetricItems[itemId]) {
 			content = visibleMetricItems[itemId];
@@ -756,7 +852,7 @@ export function WindowControls() {
 						style={{ left: dragState.guides.center }}
 						className="absolute top-0.5 -translate-x-1/2 rounded bg-zinc-950/75 px-1 text-[8px] leading-3 font-medium tracking-wide text-white/65 uppercase"
 					>
-						meio
+						{t("topbar.centerGuide")}
 					</span>
 				</div>
 			)}
@@ -771,8 +867,8 @@ export function WindowControls() {
 			>
 				<button
 					type="button"
-					aria-label="Minimizar"
-					title="Minimizar"
+					aria-label={t("topbar.minimize")}
+					title={t("topbar.minimize")}
 					onClick={() =>
 						void runWindowAction(appWindow, "minimize", setIsMaximized)
 					}
@@ -782,8 +878,12 @@ export function WindowControls() {
 				</button>
 				<button
 					type="button"
-					aria-label={isMaximized ? "Restaurar janela" : "Maximizar janela"}
-					title={isMaximized ? "Restaurar janela" : "Maximizar janela"}
+					aria-label={
+						isMaximized ? t("topbar.restoreWindow") : t("topbar.maximizeWindow")
+					}
+					title={
+						isMaximized ? t("topbar.restoreWindow") : t("topbar.maximizeWindow")
+					}
 					onClick={() =>
 						void runWindowAction(appWindow, "maximize", setIsMaximized)
 					}
@@ -797,8 +897,8 @@ export function WindowControls() {
 				</button>
 				<button
 					type="button"
-					aria-label="Fechar para a bandeja"
-					title="Fechar para a bandeja"
+					aria-label={t("topbar.closeToTray")}
+					title={t("topbar.closeToTray")}
 					onClick={() =>
 						void runWindowAction(appWindow, "close", setIsMaximized)
 					}

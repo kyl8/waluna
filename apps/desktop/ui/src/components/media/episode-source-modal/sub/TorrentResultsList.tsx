@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import type { TorrentResult } from "../types/episode-source.types";
 import { ResultRow } from "./ResultRow";
 
@@ -22,6 +22,7 @@ export function TorrentResultsList({
 	onSelect: (result: TorrentResult) => void;
 	onDownload?: (result: TorrentResult) => void;
 }) {
+	const { t } = useI18n();
 	if (isLoading) {
 		return (
 			<div className="divide-y divide-white/[0.04]">

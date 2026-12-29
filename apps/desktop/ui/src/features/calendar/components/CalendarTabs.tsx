@@ -5,6 +5,7 @@ import {
 	LayoutList,
 	Radio,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type {
 	CalendarTab,
@@ -12,14 +13,18 @@ import type {
 } from "../types/calendar.types";
 
 const tabs = [
-	{ id: "episodes", label: "Episódios", icon: CalendarClock },
-	{ id: "releases", label: "Releases", icon: Radio },
+	{
+		id: "episodes",
+		labelKey: "calendar.tabs.episodes",
+		icon: CalendarClock,
+	},
+	{ id: "releases", labelKey: "calendar.tabs.releases", icon: Radio },
 ] as const;
 
 const viewModes = [
-	{ id: "grid", label: "Grade", icon: LayoutGrid },
-	{ id: "list", label: "Lista", icon: LayoutList },
-	{ id: "calendar", label: "Calendário", icon: CalendarDays },
+	{ id: "grid", labelKey: "calendar.view.grid", icon: LayoutGrid },
+	{ id: "list", labelKey: "calendar.view.list", icon: LayoutList },
+	{ id: "calendar", labelKey: "calendar.view.calendar", icon: CalendarDays },
 ] as const;
 
 export function CalendarTabs({
@@ -33,6 +38,7 @@ export function CalendarTabs({
 	onTabChange: (tab: CalendarTab) => void;
 	onViewModeChange: (view: CalendarViewMode) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="flex w-full items-center gap-2 text-zinc-100 sm:w-auto sm:justify-end">
 			<div className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-xl bg-zinc-900/55 p-1 sm:flex-none">
@@ -53,17 +59,20 @@ export function CalendarTabs({
 							aria-pressed={active}
 						>
 							<Icon className="size-3.5" aria-hidden="true" />
-							{tab.label}
+							{t(tab.labelKey)}
 						</button>
 					);
 				})}
 			</div>
 
 			<fieldset className="m-0 inline-flex shrink-0 items-center gap-1 rounded-xl border-0 bg-zinc-900/55 p-1 shadow-none">
-				<legend className="sr-only">Modo de visualização</legend>
+				<legend className="sr-only">{t("calendar.view.legend")}</legend>
 				{viewModes.map((mode) => {
 					const Icon = mode.icon;
 					const active = viewMode === mode.id;
+					const modeLabel = t("calendar.view.modeAria", {
+						mode: t(mode.labelKey),
+					});
 					return (
 						<button
 							key={mode.id}
@@ -73,9 +82,9 @@ export function CalendarTabs({
 								"inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color] duration-150 ease-out hover:bg-zinc-800/50 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100",
 								active && "bg-zinc-800/90 text-zinc-100",
 							)}
-							aria-label={`Modo ${mode.label}`}
+							aria-label={modeLabel}
 							aria-pressed={active}
-							title={`Modo ${mode.label}`}
+							title={modeLabel}
 						>
 							<Icon className="size-3.5" aria-hidden="true" />
 						</button>

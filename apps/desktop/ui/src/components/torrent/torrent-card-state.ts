@@ -29,7 +29,7 @@ export function getTorrentStateConfig(
 			icon: AlertCircle,
 			color: "text-red-300",
 			bg: "bg-red-500/12",
-			label: "Erro",
+			labelKey: "torrentUi.state.error",
 			barColor: "bg-red-400/80",
 			spin: false,
 		};
@@ -38,7 +38,9 @@ export function getTorrentStateConfig(
 			icon: Pause,
 			color: "text-zinc-400",
 			bg: "bg-white/[0.05]",
-			label: torrent.finished ? "Seed pausado" : "Pausado",
+			labelKey: torrent.finished
+				? "torrentUi.state.seedPaused"
+				: "torrentUi.state.paused",
 			barColor: "bg-zinc-600",
 			spin: false,
 		};
@@ -47,7 +49,7 @@ export function getTorrentStateConfig(
 			icon: Loader2,
 			color: "text-zinc-300",
 			bg: "bg-white/[0.06]",
-			label: "Escolher arquivo",
+			labelKey: "torrentUi.state.selectingFiles",
 			barColor: "bg-zinc-500",
 			spin: true,
 		};
@@ -56,7 +58,7 @@ export function getTorrentStateConfig(
 			icon: ArrowUp,
 			color: "text-zinc-100",
 			bg: "bg-white/[0.09]",
-			label: "Seedando",
+			labelKey: "torrentUi.state.seeding",
 			barColor: "bg-zinc-200",
 			spin: false,
 		};
@@ -65,7 +67,7 @@ export function getTorrentStateConfig(
 			icon: CheckCircle2,
 			color: "text-zinc-100",
 			bg: "bg-white/[0.08]",
-			label: "Concluído",
+			labelKey: "torrentUi.state.finished",
 			barColor: "bg-zinc-200",
 			spin: false,
 		};
@@ -73,7 +75,7 @@ export function getTorrentStateConfig(
 		icon: Loader2,
 		color: "text-zinc-100",
 		bg: "bg-white/[0.08]",
-		label: "Baixando",
+		labelKey: "torrentUi.state.downloading",
 		barColor: "bg-zinc-200",
 		spin: true,
 	};

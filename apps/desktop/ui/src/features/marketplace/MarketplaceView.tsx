@@ -36,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { PluginCard } from "@/features/plugins/components/PluginCard";
 import { usePlugins, useReloadPlugins } from "@/hooks/usePlugins";
 import { useSourceAuthStatuses } from "@/hooks/useSources";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { groupAuthSources } from "@/lib/source-auth-client";
 import { clearMarketplacePendingNotifications } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
@@ -107,21 +108,24 @@ interface MarketplaceViewProps {
 	defaultSourcesView?: "list" | "search";
 }
 
-const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+const STATUS_BADGE: Record<
+	string,
+	{ labelKey: TranslationKey; className: string }
+> = {
 	not_installed: {
-		label: "Disponível",
+		labelKey: "marketplace.status.available",
 		className: "bg-zinc-900 text-zinc-400",
 	},
 	installed: {
-		label: "Instalado",
+		labelKey: "marketplace.status.installed",
 		className: "bg-zinc-800/80 text-zinc-200",
 	},
 	update_available: {
-		label: "Update",
+		labelKey: "marketplace.status.update",
 		className: "bg-emerald-500/15 text-emerald-300",
 	},
 	incompatible: {
-		label: "Incompatível",
+		labelKey: "marketplace.status.incompatible",
 		className: "bg-red-500/15 text-red-400",
 	},
 };
@@ -172,6 +176,7 @@ const CatalogRow = memo(function CatalogRow({
 	onUpdate: (kind: string, id: string) => void;
 	onUninstall: (kind: string, id: string) => void;
 }) {
+	const { t } = useI18n();
 	const badge = STATUS_BADGE[item.status] ?? STATUS_BADGE.not_installed;
 	return (
 		<article
@@ -196,11 +201,11 @@ const CatalogRow = memo(function CatalogRow({
 								badge.className,
 							)}
 						>
-							{badge.label}
+							{t(badge.labelKey)}
 						</span>
 						{item.nsfw && (
 							<span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-400">
-								NSFW
+								{t("marketplace.nsfw")}
 							</span>
 						)}
 					</div>
@@ -218,7 +223,7 @@ const CatalogRow = memo(function CatalogRow({
 						onClick={() => onUpdate(item.kind, item.id)}
 						className="h-8 rounded-lg bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
 					>
-						Atualizar
+						{t("marketplace.update.action")}
 					</button>
 				)}
 				{item.status === "installed" && (
@@ -227,7 +232,7 @@ const CatalogRow = memo(function CatalogRow({
 						onClick={() => onUninstall(item.kind, item.id)}
 						className="h-8 rounded-lg bg-zinc-950 px-3 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/70 hover:text-red-400"
 					>
-						Remover
+						{t("common.remove")}
 					</button>
 				)}
 				{item.status === "not_installed" && (
@@ -236,7 +241,7 @@ const CatalogRow = memo(function CatalogRow({
 						onClick={() => onInstall(item)}
 						className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
 					>
-						Instalar
+						{t("marketplace.install.action")}
 					</button>
 				)}
 			</div>
@@ -267,6 +272,7 @@ const SourceRow = memo(function SourceRow({
 	onUninstall: (id: string) => void;
 	onToggle: (source: SourceInfo, enabled: boolean) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<article
 			className="waluna-market-row waluna-list-item waluna-card-hover group flex flex-wrap items-center justify-between gap-4 rounded-xl px-3 py-3 hover:bg-zinc-900/55"
@@ -303,7 +309,10 @@ const SourceRow = memo(function SourceRow({
 								health.ok ? "text-emerald-300" : "text-red-400",
 							)}
 						>
-							{health.ok ? "OK" : "Falhou"} · {health.latencyMs}ms
+							{health.ok
+								? t("marketplace.health.ok")
+								: t("marketplace.health.failed")}{" "}
+							· {health.latencyMs}ms
 							{health.status ? ` · HTTP ${health.status}` : ""}
 							{health.cloudflareDetected ? " · Cloudflare" : ""}
 						</p>
@@ -318,7 +327,7 @@ const SourceRow = memo(function SourceRow({
 					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/60 hover:text-zinc-100 disabled:opacity-50"
 				>
 					<Activity className="size-3.5" />
-					Testar
+					{t("marketplace.source.test")}
 				</button>
 				{Boolean(source.settings?.length) && (
 					<button
@@ -327,7 +336,7 @@ const SourceRow = memo(function SourceRow({
 						className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/60 hover:text-zinc-100"
 					>
 						<SlidersHorizontal className="size-3.5" />
-						Configurar
+						{t("marketplace.source.configure")}
 					</button>
 				)}
 				{(source.log_count ?? 0) > 0 && (
@@ -337,22 +346,22 @@ const SourceRow = memo(function SourceRow({
 						className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
 					>
 						<FileText className="size-3.5" />
-						Erros/Logs
+						{t("marketplace.source.errorsLogs")}
 					</button>
 				)}
 				<button
 					type="button"
 					onClick={() => onEdit(source)}
-					aria-label={`Editar ${source.name}`}
+					aria-label={t("marketplace.source.editAria", { name: source.name })}
 					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
 				>
 					<Code2 className="size-3.5" />
-					<span>Editar</span>
+					<span>{t("marketplace.edit")}</span>
 				</button>
 				<button
 					type="button"
 					onClick={() => onUninstall(source.id)}
-					aria-label={`Remover ${source.name}`}
+					aria-label={t("marketplace.source.removeAria", { name: source.name })}
 					className="inline-flex size-8 items-center justify-center rounded-lg bg-zinc-950 text-zinc-500 transition hover:bg-zinc-800/60 hover:text-red-400"
 				>
 					<Trash2 className="size-3.5" />
@@ -361,7 +370,9 @@ const SourceRow = memo(function SourceRow({
 					<Switch
 						checked={source.enabled}
 						onCheckedChange={(checked) => onToggle(source, checked)}
-						aria-label={`Alternar source ${source.name}`}
+						aria-label={t("marketplace.source.toggleAria", {
+							name: source.name,
+						})}
 					/>
 				</div>
 			</div>
@@ -374,6 +385,7 @@ export function MarketplaceView({
 	defaultInstalledKind = "plugins",
 	defaultSourcesView = "list",
 }: MarketplaceViewProps) {
+	const { t } = useI18n();
 	const [tab, setTab] = useState<MarketplaceTab>(defaultTab);
 	const [installedKind, setInstalledKind] = useState<"plugins" | "sources">(
 		defaultInstalledKind,
@@ -484,14 +496,14 @@ export function MarketplaceView({
 				setRawCatalog(res.data ?? []);
 				setCatalogLoaded(true);
 			} else {
-				toast.error(res.error || "Falha ao carregar catálogo");
+				toast.error(res.error || t("marketplace.toast.catalogLoadError"));
 			}
 		} catch (err) {
-			toast.error(`Erro no catálogo: ${String(err)}`);
+			toast.error(t("marketplace.toast.catalogError", { error: String(err) }));
 		} finally {
 			setCatalogLoading(false);
 		}
-	}, []);
+	}, [t]);
 
 	const loadSources = useCallback(async () => {
 		setSourcesLoading(true);
@@ -502,11 +514,11 @@ export function MarketplaceView({
 				setSourcesLoaded(true);
 			}
 		} catch (err) {
-			toast.error(`Erro ao carregar sources: ${String(err)}`);
+			toast.error(t("marketplace.toast.sourcesError", { error: String(err) }));
 		} finally {
 			setSourcesLoading(false);
 		}
-	}, []);
+	}, [t]);
 
 	const loadRepos = useCallback(async () => {
 		setReposLoading(true);
@@ -516,14 +528,14 @@ export function MarketplaceView({
 				setRepos(res.data ?? []);
 				setReposLoaded(true);
 			} else {
-				toast.error(res.error || "Falha ao carregar repositórios");
+				toast.error(res.error || t("marketplace.toast.reposLoadError"));
 			}
 		} catch (err) {
-			toast.error(`Erro nos repositórios: ${String(err)}`);
+			toast.error(t("marketplace.toast.reposError", { error: String(err) }));
 		} finally {
 			setReposLoading(false);
 		}
-	}, []);
+	}, [t]);
 
 	const loadPendingUpdates = useCallback(async () => {
 		try {
@@ -633,35 +645,38 @@ export function MarketplaceView({
 					sha256: item.sha256,
 				});
 				if (!res.ok) {
-					toast.error(res.error || "Falha ao instalar");
+					toast.error(res.error || t("marketplace.toast.installError"));
 					return;
 				}
-				toast.success(`"${item.name}" instalado`);
+				toast.success(t("marketplace.toast.installed", { name: item.name }));
 				setInstallTarget(null);
 				void loadCatalog();
 				void loadSources();
 				void queryClient.invalidateQueries({ queryKey: ["plugins"] });
 			} catch (err) {
-				toast.error(`Erro: ${String(err)}`);
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 			} finally {
 				setInstalling(false);
 			}
 		},
-		[loadCatalog, loadSources, queryClient],
+		[loadCatalog, loadSources, queryClient, t],
 	);
 
-	const handleOpenUpdate = useCallback(async (kind: string, id: string) => {
-		try {
-			const res = await previewMarketplaceUpdate(kind, id);
-			if (!res.ok || !res.data) {
-				toast.error(res.error || "Falha ao gerar diff");
-				return;
+	const handleOpenUpdate = useCallback(
+		async (kind: string, id: string) => {
+			try {
+				const res = await previewMarketplaceUpdate(kind, id);
+				if (!res.ok || !res.data) {
+					toast.error(res.error || t("marketplace.toast.diffError"));
+					return;
+				}
+				setUpdatePreview(res.data);
+			} catch (err) {
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 			}
-			setUpdatePreview(res.data);
-		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
-		}
-	}, []);
+		},
+		[t],
+	);
 
 	const handleApplyUpdate = useCallback(
 		async (preview: UpdatePreviewResult, acceptPermissions: boolean) => {
@@ -673,22 +688,22 @@ export function MarketplaceView({
 					acceptPermissions,
 				);
 				if (!res.ok) {
-					toast.error(res.error || "Falha ao atualizar");
+					toast.error(res.error || t("marketplace.toast.updateError"));
 					return;
 				}
-				toast.success(`"${preview.id}" atualizado`);
+				toast.success(t("marketplace.toast.updated", { id: preview.id }));
 				setUpdatePreview(null);
 				void loadCatalog();
 				void loadSources();
 				void loadPendingUpdates();
 				void queryClient.invalidateQueries({ queryKey: ["plugins"] });
 			} catch (err) {
-				toast.error(`Erro: ${String(err)}`);
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 			} finally {
 				setApplyingUpdate(false);
 			}
 		},
-		[loadCatalog, loadPendingUpdates, loadSources, queryClient],
+		[loadCatalog, loadPendingUpdates, loadSources, queryClient, t],
 	);
 
 	const handleUninstall = useCallback(
@@ -696,22 +711,22 @@ export function MarketplaceView({
 			try {
 				const res = await uninstallMarketplaceItem(kind, id);
 				if (!res.ok) {
-					toast.error(res.error || "Falha ao remover");
+					toast.error(res.error || t("marketplace.toast.removeError"));
 					return;
 				}
 				if (res.removed) {
-					toast.success(`"${id}" removido`);
+					toast.success(t("marketplace.toast.removed", { id }));
 					void loadCatalog();
 					void loadSources();
 					void queryClient.invalidateQueries({ queryKey: ["plugins"] });
 				} else {
-					toast.warning("Extensão local ou bundled.");
+					toast.warning(t("marketplace.toast.localOrBundled"));
 				}
 			} catch (err) {
-				toast.error(`Erro: ${String(err)}`);
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 			}
 		},
-		[loadCatalog, loadSources, queryClient],
+		[loadCatalog, loadSources, queryClient, t],
 	);
 
 	const handleToggleSource = useCallback(
@@ -721,33 +736,38 @@ export function MarketplaceView({
 				else await disableSourceFn({ data: source.id });
 				await loadSources();
 			} catch (err) {
-				toast.error(`Erro: ${String(err)}`);
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 			}
 		},
-		[loadSources],
+		[loadSources, t],
 	);
 
-	const handleHealthcheck = useCallback(async (sourceId: string) => {
-		setCheckingSourceId(sourceId);
-		try {
-			const res = await runSourceHealthcheck(sourceId);
-			if (res.data) {
-				setHealthBySource((prev) => ({
-					...prev,
-					[sourceId]: res.data ?? null,
-				}));
-				if (res.data.cloudflareDetected) {
-					toast.warning(res.data.suggestion || "Cloudflare detectado");
+	const handleHealthcheck = useCallback(
+		async (sourceId: string) => {
+			setCheckingSourceId(sourceId);
+			try {
+				const res = await runSourceHealthcheck(sourceId);
+				if (res.data) {
+					setHealthBySource((prev) => ({
+						...prev,
+						[sourceId]: res.data ?? null,
+					}));
+					if (res.data.cloudflareDetected) {
+						toast.warning(
+							res.data.suggestion || t("marketplace.toast.cloudflareDetected"),
+						);
+					}
+				} else {
+					toast.error(res.error || t("marketplace.toast.healthcheckFailed"));
 				}
-			} else {
-				toast.error(res.error || "Healthcheck falhou");
+			} catch (err) {
+				toast.error(t("marketplace.errorPrefix", { error: String(err) }));
+			} finally {
+				setCheckingSourceId(null);
 			}
-		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
-		} finally {
-			setCheckingSourceId(null);
-		}
-	}, []);
+		},
+		[t],
+	);
 
 	const handleAddRepo = async () => {
 		if (!repoUrl.trim()) return;
@@ -755,15 +775,15 @@ export function MarketplaceView({
 		try {
 			const res = await addMarketplaceRepo(repoUrl.trim());
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao adicionar repositório");
+				toast.error(res.error || t("marketplace.toast.repoAddError"));
 				return;
 			}
-			toast.success("Repositório adicionado");
+			toast.success(t("marketplace.toast.repoAdded"));
 			setRepoUrl("");
 			await loadRepos();
 			void loadCatalog();
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setAddingRepo(false);
 		}
@@ -773,14 +793,14 @@ export function MarketplaceView({
 		try {
 			const res = await removeMarketplaceRepo(id);
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao remover");
+				toast.error(res.error || t("marketplace.toast.removeError"));
 				return;
 			}
-			toast.success("Repositório removido");
+			toast.success(t("marketplace.toast.repoRemoved"));
 			void loadRepos();
 			void loadCatalog();
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		}
 	};
 
@@ -792,7 +812,7 @@ export function MarketplaceView({
 		try {
 			const res = await setMarketplaceRepoAutoUpdate(repo.id, next);
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao atualizar repositório");
+				toast.error(res.error || t("marketplace.toast.repoUpdateError"));
 				return;
 			}
 			setRepos((prev) =>
@@ -800,11 +820,11 @@ export function MarketplaceView({
 			);
 			toast.success(
 				next
-					? `Auto-update ativado em "${repo.name}"`
-					: `Auto-update desativado em "${repo.name}"`,
+					? t("marketplace.toast.repoAutoUpdateOn", { name: repo.name })
+					: t("marketplace.toast.repoAutoUpdateOff", { name: repo.name }),
 			);
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setSavingRepoAuto(false);
 		}
@@ -830,24 +850,29 @@ export function MarketplaceView({
 				const pending = res.pending?.length ?? 0;
 				if (autoUpdated > 0 && pending > 0) {
 					toast.success(
-						`${autoUpdated} atualizada(s) automaticamente, ${pending} aguardando revisão`,
+						t("marketplace.toast.updatesMixed", {
+							auto: autoUpdated,
+							pending,
+						}),
 					);
 				} else if (autoUpdated > 0) {
-					toast.success(`${autoUpdated} extensão(ões) atualizada(s)`);
+					toast.success(
+						t("marketplace.toast.updatesAuto", { count: autoUpdated }),
+					);
 				} else if (pending > 0) {
-					toast.info(`${pending} atualização(ões) disponível(is)`);
+					toast.info(t("marketplace.toast.updatesPending", { count: pending }));
 				} else {
-					toast.success("Tudo atualizado");
+					toast.success(t("marketplace.toast.upToDate"));
 				}
 				void loadCatalog();
 				void loadSources();
 				void loadPendingUpdates();
 				void queryClient.invalidateQueries({ queryKey: ["plugins"] });
 			} else {
-				toast.error(res.error || "Falha ao verificar");
+				toast.error(res.error || t("marketplace.toast.checkError"));
 			}
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setCheckingUpdates(false);
 		}
@@ -857,7 +882,7 @@ export function MarketplaceView({
 		try {
 			const res = await exportExtensionsBackup();
 			if (!res.ok || !res.data) {
-				toast.error(res.error || "Falha ao exportar");
+				toast.error(res.error || t("marketplace.toast.exportError"));
 				return;
 			}
 			const blob = new Blob([JSON.stringify(res.data, null, 2)], {
@@ -869,9 +894,9 @@ export function MarketplaceView({
 			link.download = `waluna-backup-${new Date().toISOString().slice(0, 10)}.waluna-backup.json`;
 			link.click();
 			URL.revokeObjectURL(url);
-			toast.success("Backup exportado");
+			toast.success(t("marketplace.toast.backupExported"));
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		}
 	};
 
@@ -885,13 +910,13 @@ export function MarketplaceView({
 			const parsed = JSON.parse(await file.text()) as BackupBundle;
 			const preview = await restoreExtensionsBackup(parsed, true);
 			if (!preview.ok) {
-				toast.error(preview.error || "Backup inválido");
+				toast.error(preview.error || t("marketplace.toast.backupInvalid"));
 				return;
 			}
 			setBackupBundle(parsed);
 			setBackupPreview(preview);
 		} catch (err) {
-			toast.error(`Arquivo inválido: ${String(err)}`);
+			toast.error(t("marketplace.toast.invalidFile", { error: String(err) }));
 		}
 	};
 
@@ -901,17 +926,17 @@ export function MarketplaceView({
 		try {
 			const res = await restoreExtensionsBackup(backupBundle, false);
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao restaurar");
+				toast.error(res.error || t("marketplace.toast.restoreError"));
 				return;
 			}
-			toast.success("Backup restaurado");
+			toast.success(t("marketplace.toast.backupRestored"));
 			setBackupBundle(null);
 			setBackupPreview(null);
 			void loadRepos();
 			void loadSources();
 			void queryClient.invalidateQueries({ queryKey: ["plugins"] });
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setRestoringBackup(false);
 		}
@@ -925,30 +950,38 @@ export function MarketplaceView({
 	}> = [
 		{
 			id: "catalog",
-			label: "Catálogo",
+			label: t("marketplace.tabs.catalog"),
 			icon: Package,
 			count: rawCatalog.filter((i) => showNsfw || !i.nsfw).length,
 		},
 		{
 			id: "installed",
-			label: "Instalados",
+			label: t("marketplace.tabs.installed"),
 			icon: Puzzle,
 			count: plugins.length + sources.length,
 		},
 		{
 			id: "auth",
-			label: "Auth",
+			label: t("marketplace.tabs.auth"),
 			icon: KeyRound,
 			count: authGroups.length > 0 ? connectedAuthCount : undefined,
 		},
 		{
 			id: "repos",
-			label: "Repositórios",
+			label: t("marketplace.tabs.repos"),
 			icon: FolderGit2,
 			count: repos.length,
 		},
-		{ id: "playground", label: "Playground", icon: Code2 },
+		{
+			id: "playground",
+			label: t("marketplace.tabs.playground"),
+			icon: Code2,
+		},
 	];
+
+	const emptyCatalogParts = t("marketplace.emptyCatalog", { repo: "\0" }).split(
+		"\0",
+	);
 
 	const isPlayground = tab === "playground";
 	return (
@@ -973,7 +1006,7 @@ export function MarketplaceView({
 			>
 				<header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
 					<h1 className="text-2xl font-semibold tracking-tight text-zinc-100">
-						Marketplace
+						{t("nav.marketplace")}
 					</h1>
 					<div className="flex items-center gap-1.5">
 						<button
@@ -982,7 +1015,7 @@ export function MarketplaceView({
 							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-800/50 hover:text-zinc-100"
 						>
 							<Download className="size-3.5" />
-							Exportar
+							{t("marketplace.export")}
 						</button>
 						<button
 							type="button"
@@ -990,7 +1023,7 @@ export function MarketplaceView({
 							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-800/50 hover:text-zinc-100"
 						>
 							<Upload className="size-3.5" />
-							Importar
+							{t("marketplace.import")}
 						</button>
 						<input
 							ref={fileInputRef}
@@ -1048,15 +1081,15 @@ export function MarketplaceView({
 								type="text"
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
-								placeholder="Buscar..."
-								aria-label="Filtrar extensões"
+								placeholder={t("marketplace.searchPlaceholder")}
+								aria-label={t("marketplace.filterAria")}
 								className="waluna-market-search h-10 w-full rounded-lg bg-zinc-900/70 pl-8 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors duration-200 hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none"
 							/>
 							{search && (
 								<button
 									type="button"
 									onClick={() => setSearch("")}
-									aria-label="Limpar busca"
+									aria-label={t("marketplace.clearSearchAria")}
 									className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-100"
 								>
 									<X className="size-3.5" />
@@ -1088,7 +1121,7 @@ export function MarketplaceView({
 							}}
 							className="h-7 shrink-0 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
-							Atualizar
+							{t("marketplace.update.action")}
 						</button>
 					</div>
 				)}
@@ -1098,9 +1131,9 @@ export function MarketplaceView({
 						<div className="flex flex-wrap items-center gap-1.5">
 							{(
 								[
-									["all", "Todos"],
-									["plugin", "Plugins"],
-									["source", "Sources"],
+									["all", t("marketplace.filter.all")],
+									["plugin", t("marketplace.filter.plugins")],
+									["source", t("marketplace.filter.sources")],
 								] as const
 							).map(([value, label]) => (
 								<button
@@ -1127,18 +1160,18 @@ export function MarketplaceView({
 								<RefreshCw
 									className={cn("size-3.5", catalogLoading && "animate-spin")}
 								/>
-								Atualizar
+								{t("marketplace.refresh")}
 							</button>
 							<label
 								htmlFor={nsfwId}
 								className="flex cursor-pointer items-center gap-2 pl-2 text-xs text-zinc-500"
 							>
-								NSFW
+								{t("marketplace.nsfw")}
 								<Switch
 									id={nsfwId}
 									checked={showNsfw}
 									onCheckedChange={setShowNsfw}
-									aria-label="Mostrar conteúdo NSFW"
+									aria-label={t("marketplace.showNsfwAria")}
 								/>
 							</label>
 						</div>
@@ -1146,15 +1179,15 @@ export function MarketplaceView({
 						{catalogLoading && !catalogLoaded ? (
 							<div className="flex items-center gap-2 py-12 text-xs text-zinc-500">
 								<Loader2 className="size-3.5 animate-spin" />
-								Carregando...
+								{t("common.loading")}
 							</div>
 						) : filteredCatalog.length === 0 ? (
 							<div className="waluna-market-empty rounded-xl bg-white/[0.02] py-14 text-center text-xs text-zinc-500">
-								Nenhum item. Adicione um repo em Repositórios (
+								{emptyCatalogParts[0]}
 								<code className="font-mono text-zinc-400">
 									gh:kyl8/waluna-extensions
 								</code>
-								).
+								{emptyCatalogParts[1]}
 							</div>
 						) : (
 							<div className="space-y-1">
@@ -1188,7 +1221,7 @@ export function MarketplaceView({
 								)}
 							>
 								<Puzzle className="size-3.5" />
-								Plugins
+								{t("marketplace.filter.plugins")}
 								<span
 									key={`plugins-${plugins.length}`}
 									className={cn(
@@ -1213,7 +1246,7 @@ export function MarketplaceView({
 								)}
 							>
 								<Globe className="size-3.5" />
-								Sources
+								{t("marketplace.filter.sources")}
 								<span
 									key={`sources-${sources.length}`}
 									className={cn(
@@ -1240,7 +1273,7 @@ export function MarketplaceView({
 												: "text-zinc-500 hover:text-zinc-200",
 										)}
 									>
-										Lista
+										{t("marketplace.sourcesView.list")}
 									</button>
 									<button
 										type="button"
@@ -1254,7 +1287,7 @@ export function MarketplaceView({
 										)}
 									>
 										<Search className="size-3.5" />
-										Pesquisa global
+										{t("marketplace.sourcesView.search")}
 									</button>
 								</div>
 							)}
@@ -1268,7 +1301,7 @@ export function MarketplaceView({
 										reloadPlugins.mutateAsync(),
 									])
 										.then(() => {
-											toast.success("Recarregado");
+											toast.success(t("marketplace.toast.reloaded"));
 											void loadSources();
 											void loadPendingUpdates();
 											if (catalogLoaded) void loadCatalog();
@@ -1280,7 +1313,11 @@ export function MarketplaceView({
 											});
 										})
 										.catch((err) => {
-											toast.error(`Erro ao recarregar: ${String(err)}`);
+											toast.error(
+												t("marketplace.toast.reloadError", {
+													error: String(err),
+												}),
+											);
 										});
 								}}
 								className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/50 hover:text-zinc-100"
@@ -1291,7 +1328,7 @@ export function MarketplaceView({
 										(reloadPlugins.isPending || sourcesLoading) && "animate-spin",
 									)}
 								/>
-								Recarregar
+								{t("marketplace.reload")}
 							</button>
 						</div>
 
@@ -1306,7 +1343,7 @@ export function MarketplaceView({
 								))}
 								{!pluginsQuery.isLoading && filteredPlugins.length === 0 && (
 									<p className="waluna-market-empty py-10 text-center text-xs text-zinc-500">
-										Nenhum plugin.
+										{t("marketplace.emptyPlugins")}
 									</p>
 								)}
 							</div>
@@ -1315,7 +1352,7 @@ export function MarketplaceView({
 								fallback={
 									<div className="flex items-center gap-2 py-10 text-xs text-zinc-500">
 										<Loader2 className="size-3.5 animate-spin" />
-										Carregando...
+										{t("common.loading")}
 									</div>
 								}
 							>
@@ -1324,7 +1361,7 @@ export function MarketplaceView({
 						) : sourcesLoading && !sourcesLoaded ? (
 							<div className="flex items-center gap-2 py-10 text-xs text-zinc-500">
 								<Loader2 className="size-3.5 animate-spin" />
-								Carregando...
+								{t("common.loading")}
 							</div>
 						) : (
 							<div key="installed-sources-list" className="min-w-0 space-y-1">
@@ -1349,7 +1386,7 @@ export function MarketplaceView({
 								))}
 								{filteredSources.length === 0 && (
 									<p className="waluna-market-empty py-10 text-center text-xs text-zinc-500">
-										Nenhuma source.
+										{t("marketplace.emptySources")}
 									</p>
 								)}
 							</div>
@@ -1363,7 +1400,7 @@ export function MarketplaceView({
 							fallback={
 								<div className="flex items-center gap-2 py-10 text-xs text-zinc-500">
 									<Loader2 className="size-3.5 animate-spin" />
-									Carregando...
+									{t("common.loading")}
 								</div>
 							}
 						>
@@ -1382,7 +1419,7 @@ export function MarketplaceView({
 								onKeyDown={(e) => {
 									if (e.key === "Enter") void handleAddRepo();
 								}}
-								placeholder="gh:, gl:, bb:, cb:owner/repo ou URL"
+								placeholder={t("marketplace.repos.placeholder")}
 								className="h-10 min-w-[240px] flex-1 rounded-lg bg-zinc-900/70 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:bg-zinc-900 focus:outline-none"
 							/>
 							<button
@@ -1392,7 +1429,7 @@ export function MarketplaceView({
 								className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 							>
 								<Plus className="size-3.5" />
-								Adicionar
+								{t("marketplace.repos.add")}
 							</button>
 							<button
 								type="button"
@@ -1403,18 +1440,18 @@ export function MarketplaceView({
 								<RefreshCw
 									className={cn("size-3.5", checkingUpdates && "animate-spin")}
 								/>
-								Verificar updates
+								{t("marketplace.repos.checkUpdates")}
 							</button>
 						</div>
 
 						{reposLoading && !reposLoaded ? (
 							<div className="flex items-center gap-2 py-8 text-xs text-zinc-500">
 								<Loader2 className="size-3.5 animate-spin" />
-								Carregando...
+								{t("common.loading")}
 							</div>
 						) : repos.length === 0 ? (
 							<p className="waluna-market-empty py-10 text-center text-xs text-zinc-500">
-								Nenhum repositório.
+								{t("marketplace.repos.empty")}
 							</p>
 						) : (
 							<div className="min-w-0 space-y-2">

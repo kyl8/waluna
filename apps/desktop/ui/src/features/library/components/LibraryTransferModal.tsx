@@ -21,7 +21,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { translateGenre } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import {
 	directionSymbol,
 	formatRelativeSyncTime,
@@ -95,6 +95,7 @@ export function LibraryTransferModal({
 	hasItems,
 	onClose,
 }: LibraryTransferModalProps) {
+	const { t, translateGenre } = useI18n();
 	const [section, setSection] = useState<ModalSection>("import");
 	const [username, setUsername] = useState("");
 	const [importMode, setImportMode] = useState<ImportMode>("merge");
@@ -178,11 +179,23 @@ export function LibraryTransferModal({
 
 	if (!open || typeof document === "undefined") return null;
 
+	const translatePreviewStatus = (key: string, fallback: string) => {
+		const norm = key.trim().toLowerCase();
+		if (norm === "watching" || norm === "current" || norm === "repeating")
+			return t("library.status.watching");
+		if (norm === "planned" || norm === "planning")
+			return t("library.status.planned");
+		if (norm === "completed") return t("library.status.completed");
+		if (norm === "paused") return t("library.status.paused");
+		if (norm === "dropped") return t("library.status.dropped");
+		return fallback;
+	};
+
 	const handleLookupAnilist = (event: React.FormEvent) => {
 		event.preventDefault();
 		const trimmed = username.trim();
 		if (!trimmed) {
-			toast.error("Informe um usuário do AniList");
+			toast.error(t("library.transfer.enterUsername"));
 			return;
 		}
 		setLastReport(null);
@@ -196,7 +209,9 @@ export function LibraryTransferModal({
 			},
 			onError: (err) =>
 				toast.error(
-					err instanceof Error ? err.message : "Usuário não encontrado no AniList",
+					err instanceof Error
+						? err.message
+						: t("library.transfer.userNotFound"),
 				),
 		});
 	};
@@ -219,7 +234,10 @@ export function LibraryTransferModal({
 				onSuccess: (report) => {
 					setLastReport(report);
 					toast.success(
-						`${report.imported} novos · ${report.updated} atualizados`,
+						t("library.transfer.importSummary", {
+							imported: report.imported,
+							updated: report.updated,
+						}),
 					);
 					if (enableAutoSync && activeProfile?.id) {
 						upsertAnilistSync.mutate(
@@ -235,14 +253,16 @@ export function LibraryTransferModal({
 							},
 							{
 								onSuccess: () =>
-									toast.success("Sincronização automática ativada"),
+									toast.success(t("library.transfer.autoSyncEnabled")),
 							},
 						);
 					}
 				},
 				onError: (err) =>
 					toast.error(
-						err instanceof Error ? err.message : "Erro ao importar do AniList",
+						err instanceof Error
+							? err.message
+							: t("library.transfer.importAnilistError"),
 					),
 			},
 		);
@@ -273,17 +293,22 @@ export function LibraryTransferModal({
 					onSuccess: (report) => {
 						setLastReport(report);
 						toast.success(
-							`${report.imported} novos · ${report.updated} atualizados`,
+							t("library.transfer.importSummary", {
+								imported: report.imported,
+								updated: report.updated,
+							}),
 						);
 					},
 					onError: (err) =>
 						toast.error(
-							err instanceof Error ? err.message : "Erro ao importar arquivo",
+							err instanceof Error
+								? err.message
+								: t("library.transfer.importFileError"),
 						),
 				},
 			);
 		} catch {
-			toast.error("Não foi possível ler o arquivo");
+			toast.error(t("library.transfer.readFileError"));
 		}
 	};
 
@@ -291,10 +316,12 @@ export function LibraryTransferModal({
 		setExportingFormat(format);
 		try {
 			const filename = await downloadLibraryExport(format);
-			toast.success(`Exportado: ${filename}`);
+			toast.success(t("library.transfer.exportedToast", { filename }));
 		} catch (err) {
 			toast.error(
-				err instanceof Error ? err.message : "Erro ao exportar biblioteca",
+				err instanceof Error
+					? err.message
+					: t("library.transfer.exportError"),
 			);
 		} finally {
 			setExportingFormat(null);
@@ -308,13 +335,17 @@ export function LibraryTransferModal({
 				setLastReport(null);
 				toast.success(
 					res.deletedEntries > 0 || res.deletedHistory > 0
-						? `Biblioteca limpa (${res.deletedEntries} obras removidas)`
-						: "A biblioteca já estava vazia",
+						? t("library.transfer.clearedToast", {
+								count: res.deletedEntries,
+							})
+						: t("library.transfer.alreadyEmptyToast"),
 				);
 			},
 			onError: (err) =>
 				toast.error(
-					err instanceof Error ? err.message : "Erro ao limpar biblioteca",
+					err instanceof Error
+						? err.message
+						: t("library.transfer.clearError"),
 				),
 		});
 	};
@@ -335,7 +366,7 @@ export function LibraryTransferModal({
 			onClick={onClose}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Importar e Backup"
+			aria-label={t("library.transfer.dialogAria")}
 		>
 			<div
 				onClick={(e) => e.stopPropagation()}
@@ -350,13 +381,13 @@ export function LibraryTransferModal({
 			>
 				<div className="relative flex items-center justify-center px-6 pt-5 pb-3">
 					<h2 className="text-sm font-semibold text-zinc-100">
-						Importar & Backup
+						{t("library.transfer.title")}
 					</h2>
 					<button
 						type="button"
 						onClick={onClose}
 						className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800/80 hover:text-white"
-						aria-label="Fechar"
+						aria-label={t("common.close")}
 					>
 						<X className="size-4" />
 					</button>
@@ -366,9 +397,21 @@ export function LibraryTransferModal({
 					<div className="inline-flex flex-nowrap items-center justify-center gap-1 rounded-lg bg-zinc-900/70 p-1">
 						{(
 							[
-								{ id: "import", label: "Importar", icon: Upload },
-								{ id: "sync", label: "Sincronização", icon: ArrowLeftRight },
-								{ id: "backup", label: "Exportar & Backup", icon: FolderArchive },
+								{
+									id: "import",
+									labelKey: "library.transfer.tab.import",
+									icon: Upload,
+								},
+								{
+									id: "sync",
+									labelKey: "library.transfer.tab.sync",
+									icon: ArrowLeftRight,
+								},
+								{
+									id: "backup",
+									labelKey: "library.transfer.tab.backup",
+									icon: FolderArchive,
+								},
 							] as const
 						).map((tab) => {
 							const Icon = tab.icon;
@@ -390,7 +433,7 @@ export function LibraryTransferModal({
 									)}
 								>
 									<Icon className="size-3.5 shrink-0" />
-									{tab.label}
+									{t(tab.labelKey)}
 									{hasSyncAlert && (
 										<span
 											aria-hidden="true"
@@ -418,7 +461,7 @@ export function LibraryTransferModal({
 												: "text-zinc-500 hover:text-zinc-200",
 										)}
 									>
-										Mesclar
+										{t("library.transfer.mode.merge")}
 									</button>
 									<button
 										type="button"
@@ -430,7 +473,7 @@ export function LibraryTransferModal({
 												: "text-zinc-500 hover:text-zinc-200",
 										)}
 									>
-										Sobrescrever
+										{t("library.transfer.mode.overwrite")}
 									</button>
 								</div>
 							</div>
@@ -445,7 +488,7 @@ export function LibraryTransferModal({
 												type="text"
 												value={username}
 												onChange={(e) => setUsername(e.target.value)}
-												placeholder="Usuário do AniList"
+												placeholder={t("library.transfer.anilistPlaceholder")}
 												className="h-10 w-full rounded-lg bg-zinc-900/80 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/80 focus:bg-zinc-900 focus:outline-none"
 											/>
 										</div>
@@ -460,7 +503,9 @@ export function LibraryTransferModal({
 												<Search className="size-3.5" />
 											)}
 											<span>
-												{previewAnilist.isPending ? "Buscando..." : "Buscar"}
+												{previewAnilist.isPending
+													? t("library.transfer.searching")
+													: t("library.transfer.search")}
 											</span>
 										</button>
 									</form>
@@ -481,8 +526,8 @@ export function LibraryTransferModal({
 										<Upload className="size-3.5 text-zinc-400" />
 										<span>
 											{importFile.isPending
-												? "Importando..."
-												: "Arquivo (.xml · .xml.gz · .json)"}
+												? t("library.transfer.importing")
+												: t("library.transfer.importFileButton")}
 										</span>
 									</button>
 								</>
@@ -509,8 +554,15 @@ export function LibraryTransferModal({
 													</p>
 												</div>
 												<p className="text-[11px] tabular-nums text-zinc-400">
-													{filteredPreviewCount} de {preview.totalEntries}{" "}
-													{preview.totalEntries === 1 ? "obra" : "obras"}
+													{t(
+														preview.totalEntries === 1
+															? "library.transfer.previewCountOne"
+															: "library.transfer.previewCountMany",
+														{
+															filtered: filteredPreviewCount,
+															total: preview.totalEntries,
+														},
+													)}
 												</p>
 											</div>
 										</div>
@@ -523,7 +575,7 @@ export function LibraryTransferModal({
 											className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
 										>
 											<X className="size-3.5" />
-											Trocar
+											{t("library.transfer.changeUser")}
 										</button>
 									</div>
 
@@ -531,7 +583,7 @@ export function LibraryTransferModal({
 										<div className="space-y-2">
 											<div className="flex items-center justify-between">
 												<span className="text-[11px] font-semibold text-zinc-400">
-													Status
+													{t("library.transfer.statusHeading")}
 												</span>
 												<button
 													type="button"
@@ -550,8 +602,8 @@ export function LibraryTransferModal({
 													className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 												>
 													{selectedStatuses.length === preview.statuses.length
-														? "Desmarcar"
-														: "Todos"}
+														? t("library.transfer.deselectAll")
+														: t("library.transfer.selectAll")}
 												</button>
 											</div>
 											<div className="flex flex-wrap gap-1.5">
@@ -571,7 +623,9 @@ export function LibraryTransferModal({
 																	: "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100",
 															)}
 														>
-															<span>{st.label}</span>
+															<span>
+																{translatePreviewStatus(st.key, st.label)}
+															</span>
 															<span
 																className={cn(
 																	"tabular-nums",
@@ -591,7 +645,7 @@ export function LibraryTransferModal({
 										<div className="space-y-2">
 											<div className="flex items-center justify-between">
 												<span className="text-[11px] font-semibold text-zinc-400">
-													Listas customizadas
+													{t("library.transfer.customLists")}
 												</span>
 												{selectedCustomLists.length > 0 && (
 													<button
@@ -599,7 +653,7 @@ export function LibraryTransferModal({
 														onClick={() => setSelectedCustomLists([])}
 														className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 													>
-														Limpar
+														{t("common.clear")}
 													</button>
 												)}
 											</div>
@@ -643,10 +697,10 @@ export function LibraryTransferModal({
 										<div className="space-y-2">
 											<div className="flex items-center justify-between">
 												<span className="text-[11px] font-semibold text-zinc-400">
-													Gêneros{" "}
+													{t("library.transfer.genres")}{" "}
 													<span className="font-normal text-zinc-500">
 														{selectedGenres.length === 0
-															? "(todos)"
+															? t("library.transfer.allLower")
 															: `(${selectedGenres.length})`}
 													</span>
 												</span>
@@ -656,7 +710,7 @@ export function LibraryTransferModal({
 														onClick={() => setSelectedGenres([])}
 														className="text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 													>
-														Todos
+														{t("library.transfer.selectAll")}
 													</button>
 												)}
 											</div>
@@ -696,7 +750,7 @@ export function LibraryTransferModal({
 														className="inline-flex h-7 items-center rounded-lg bg-zinc-900/50 px-2.5 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-800/80 hover:text-zinc-200"
 													>
 														{showAllGenres
-															? "Mostrar menos"
+															? t("library.transfer.showLess")
 															: `+${hiddenGenresCount}`}
 													</button>
 												)}
@@ -708,10 +762,10 @@ export function LibraryTransferModal({
 										<div className="flex items-center justify-between gap-2">
 											<div>
 												<p className="text-xs font-semibold text-zinc-100">
-													Sincronização automática
+													{t("library.transfer.autoSyncTitle")}
 												</p>
 												<p className="text-[11px] text-zinc-500">
-													Atualiza periodicamente respeitando o limite da API
+													{t("library.transfer.autoSyncDesc")}
 												</p>
 											</div>
 											<button
@@ -742,7 +796,12 @@ export function LibraryTransferModal({
 														{ hours: 6, label: "6h" },
 														{ hours: 12, label: "12h" },
 														{ hours: 24, label: "24h" },
-														{ hours: 72, label: "3 dias" },
+														{
+															hours: 72,
+															label: t("library.transfer.intervalDays", {
+																days: 3,
+															}),
+														},
 													] as const
 												).map((opt) => (
 													<button
@@ -774,12 +833,16 @@ export function LibraryTransferModal({
 										{importAnilist.isPending ? (
 											<>
 												<Loader2 className="size-3.5 animate-spin" />
-												<span>Importando...</span>
+												<span>{t("library.transfer.importing")}</span>
 											</>
 										) : (
 											<span>
-												Importar {filteredPreviewCount}{" "}
-												{filteredPreviewCount === 1 ? "obra" : "obras"}
+												{t(
+													filteredPreviewCount === 1
+														? "library.transfer.importCountOne"
+														: "library.transfer.importCountMany",
+													{ count: filteredPreviewCount },
+												)}
 											</span>
 										)}
 									</button>
@@ -790,8 +853,10 @@ export function LibraryTransferModal({
 								<div className="flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-3 py-2 text-xs text-zinc-300 tabular-nums">
 									<Check className="size-3.5 text-zinc-100" />
 									<span>
-										{lastReport.imported} novos · {lastReport.updated}{" "}
-										atualizados
+										{t("library.transfer.importSummary", {
+											imported: lastReport.imported,
+											updated: lastReport.updated,
+										})}
 									</span>
 								</div>
 							)}
@@ -806,7 +871,7 @@ export function LibraryTransferModal({
 						<div className="space-y-4">
 							<div className="space-y-2">
 								<p className="text-center text-[11px] font-medium text-zinc-500">
-									Exportar biblioteca
+									{t("library.transfer.exportHeading")}
 								</p>
 								<div className="grid grid-cols-3 gap-2">
 									{(
@@ -856,13 +921,13 @@ export function LibraryTransferModal({
 							<div className="space-y-3">
 								{backupConfigQuery.isLoading || !backup ? (
 									<p className="py-6 text-center text-xs text-zinc-500">
-										Carregando...
+										{t("library.loadMore.loading")}
 									</p>
 								) : (
 									<>
 										<div className="flex items-center justify-between rounded-lg bg-zinc-900/70 px-4 py-3">
 											<span className="text-xs font-semibold text-zinc-100">
-												Backup automático
+												{t("library.transfer.autoBackup")}
 											</span>
 											<button
 												type="button"
@@ -899,7 +964,7 @@ export function LibraryTransferModal({
 												}
 											>
 												<SelectTrigger
-													aria-label="Frequência"
+													aria-label={t("library.transfer.frequencyAria")}
 													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
 												>
 													<SelectValue />
@@ -912,13 +977,13 @@ export function LibraryTransferModal({
 														value="daily"
 														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 													>
-														Diário
+														{t("library.transfer.daily")}
 													</SelectItem>
 													<SelectItem
 														value="weekly"
 														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 													>
-														Semanal
+														{t("library.transfer.weekly")}
 													</SelectItem>
 												</SelectContent>
 											</Select>
@@ -932,7 +997,7 @@ export function LibraryTransferModal({
 												}
 											>
 												<SelectTrigger
-													aria-label="Formato"
+													aria-label={t("library.transfer.formatAria")}
 													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
 												>
 													<SelectValue />
@@ -971,7 +1036,7 @@ export function LibraryTransferModal({
 												}
 											>
 												<SelectTrigger
-													aria-label="Retenção"
+													aria-label={t("library.transfer.retentionAria")}
 													className="h-9 w-full rounded-lg border-0 bg-zinc-900/80 px-2.5 text-xs text-zinc-100 shadow-none hover:bg-zinc-800/80 focus-visible:ring-0"
 												>
 													<SelectValue />
@@ -984,19 +1049,19 @@ export function LibraryTransferModal({
 														value="5"
 														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 													>
-														5 backups
+														{t("library.transfer.backupCount", { count: 5 })}
 													</SelectItem>
 													<SelectItem
 														value="6"
 														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 													>
-														6 backups
+														{t("library.transfer.backupCount", { count: 6 })}
 													</SelectItem>
 													<SelectItem
 														value="7"
 														className="rounded-md text-xs text-zinc-300 focus:bg-zinc-800/80 focus:text-white"
 													>
-														7 backups
+														{t("library.transfer.backupCount", { count: 7 })}
 													</SelectItem>
 												</SelectContent>
 											</Select>
@@ -1010,11 +1075,13 @@ export function LibraryTransferModal({
 													onSuccess: (res) =>
 														toast.success(
 															res.files.length > 0
-																? `Backup salvo (${res.files.length})`
-																: "Backup concluído",
+																? t("library.transfer.backupSaved", {
+																		count: res.files.length,
+																	})
+																: t("library.transfer.backupDone"),
 														),
 													onError: () =>
-														toast.error("Não foi possível executar o backup"),
+														toast.error(t("library.transfer.backupError")),
 												})
 											}
 											className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
@@ -1025,7 +1092,7 @@ export function LibraryTransferModal({
 													runBackup.isPending && "animate-spin",
 												)}
 											/>
-											Fazer backup agora
+											{t("library.transfer.backupNow")}
 										</button>
 
 										<p className="truncate text-center font-mono text-[11px] text-zinc-500">
@@ -1061,13 +1128,13 @@ export function LibraryTransferModal({
 															className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
 														>
 															<Trash2 className="size-3.5" />
-															Limpar toda a biblioteca
+															{t("library.transfer.clearAllButton")}
 														</button>
 													</div>
 												) : (
 													<div className="waluna-library-popover flex items-center justify-between gap-2 rounded-xl bg-zinc-900/90 px-3.5 py-2.5">
 														<span className="text-xs font-medium text-zinc-200">
-															Apagar toda a lista e histórico?
+															{t("library.transfer.clearConfirmPrompt")}
 														</span>
 														<div className="flex shrink-0 items-center gap-1.5">
 															<button
@@ -1076,7 +1143,7 @@ export function LibraryTransferModal({
 																onClick={() => setConfirmClear(false)}
 																className="h-7 rounded-md px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
 															>
-																Cancelar
+																{t("common.cancel")}
 															</button>
 															<button
 																type="button"
@@ -1085,8 +1152,8 @@ export function LibraryTransferModal({
 																className="h-7 rounded-md bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 															>
 																{clearLibrary.isPending
-																	? "Limpando..."
-																	: "Confirmar"}
+																	? t("library.transfer.clearing")
+																	: t("common.confirm")}
 															</button>
 														</div>
 													</div>
@@ -1158,8 +1225,16 @@ export function LibraryTransferModal({
 											<AlertTriangle className="size-3 text-amber-400" />
 											<span>
 												{anilistSyncQuery.data.lastStatus === "auth_expired"
-													? "Reconectar"
-													: `${anilistSyncQuery.data.pendingConflictCount} conflitos`}
+													? t("library.transfer.reconnect")
+													: t(
+															anilistSyncQuery.data.pendingConflictCount === 1
+																? "library.transfer.conflictOne"
+																: "library.transfer.conflictsCount",
+															{
+																count:
+																	anilistSyncQuery.data.pendingConflictCount,
+															},
+														)}
 											</span>
 										</button>
 									)}
@@ -1168,7 +1243,7 @@ export function LibraryTransferModal({
 										onClick={() => setSection("sync")}
 										className="h-8 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
 									>
-										Configurar
+										{t("library.transfer.configure")}
 									</button>
 									<button
 										type="button"
@@ -1181,13 +1256,17 @@ export function LibraryTransferModal({
 											runAnilistSync.mutate(activeProfile.id, {
 												onSuccess: (res) => {
 													if (res.rateLimited) {
-														toast.error("Limite do AniList atingido");
+														toast.error(t("library.transfer.rateLimited"));
 													} else if (
 														!res.ran &&
 														res.cooldownRemainingSecs > 0
 													) {
 														toast.message(
-															`Aguarde ${Math.ceil(res.cooldownRemainingSecs / 60)}min`,
+															t("library.transfer.cooldownWait", {
+																minutes: Math.ceil(
+																	res.cooldownRemainingSecs / 60,
+																),
+															}),
 														);
 													} else if (res.summary) {
 														toast.success(
@@ -1199,11 +1278,11 @@ export function LibraryTransferModal({
 													toast.error(
 														err instanceof Error
 															? err.message
-															: "Erro ao sincronizar",
+															: t("library.transfer.syncError"),
 													),
 											})
 										}
-										title="Sincronizar agora"
+										title={t("library.transfer.syncNowTitle")}
 										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 									>
 										<RefreshCw
@@ -1214,18 +1293,19 @@ export function LibraryTransferModal({
 													"animate-spin",
 											)}
 										/>
-										<span>Sincronizar</span>
+										<span>{t("library.transfer.syncButton")}</span>
 									</button>
 									<button
 										type="button"
 										disabled={deleteAnilistSync.isPending}
 										onClick={() =>
 											deleteAnilistSync.mutate(activeProfile.id, {
-												onSuccess: () => toast.success("AniList desvinculado"),
+												onSuccess: () =>
+													toast.success(t("library.transfer.unlinkedToast")),
 											})
 										}
-										title="Desvincular AniList"
-										aria-label="Desvincular AniList"
+										title={t("library.transfer.unlinkAria")}
+										aria-label={t("library.transfer.unlinkAria")}
 										className="inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 disabled:opacity-50"
 									>
 										<X className="size-3.5" />
@@ -1233,8 +1313,11 @@ export function LibraryTransferModal({
 								</div>
 							</div>
 							<p className="text-[11px] text-zinc-500">
-								Última sincronização:{" "}
-								{formatRelativeSyncTime(anilistSyncQuery.data.lastSyncedAt)}
+								{t("library.transfer.lastSync", {
+									time: formatRelativeSyncTime(
+										anilistSyncQuery.data.lastSyncedAt,
+									),
+								})}
 							</p>
 						</div>
 					</div>

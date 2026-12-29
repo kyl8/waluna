@@ -8,6 +8,7 @@ import {
 	Users,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface TorrentCardActionsProps {
@@ -33,6 +34,7 @@ interface TorrentCardActionsProps {
 }
 
 export function TorrentCardActions(props: TorrentCardActionsProps) {
+	const { t } = useI18n();
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	// Seeding/finished torrents open the dedicated seeding-ratio warning modal
 	// instead of inline double-click confirm.
@@ -63,7 +65,7 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 					}}
 					icon={Play}
 				>
-					Assistir
+					{t("common.play")}
 				</ActionButton>
 			)}
 			{props.paused
@@ -76,20 +78,26 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 							}}
 							icon={RotateCcw}
 						>
-							{props.finished ? "Seedar" : "Retomar"}
+							{props.finished
+								? t("torrentUi.actions.seed")
+								: t("torrentUi.actions.resume")}
 						</ActionButton>
 					)
 				: props.onPause && (
 						<ActionButton
 							kind="subtle"
-							title={props.isSeeding ? "Pausar seeding" : "Pausar download"}
+							title={
+								props.isSeeding
+									? t("torrentUi.actions.pauseSeedingTitle")
+									: t("torrentUi.actions.pauseDownloadTitle")
+							}
 							onClick={(event) => {
 								event.stopPropagation();
 								props.onPause?.(props.torrentId);
 							}}
 							icon={Pause}
 						>
-							Pausar
+							{t("torrentUi.actions.pause")}
 						</ActionButton>
 					)}
 
@@ -98,8 +106,8 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 			<div className="flex shrink-0 items-center gap-1">
 				{props.onViewFiles && (
 					<IconActionButton
-						title="Ver arquivos"
-						ariaLabel="Ver arquivos"
+						title={t("torrentUi.actions.viewFiles")}
+						ariaLabel={t("torrentUi.actions.viewFiles")}
 						icon={FileText}
 						onClick={(event) => {
 							event.stopPropagation();
@@ -109,8 +117,8 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 				)}
 				{props.onViewPeers && (
 					<IconActionButton
-						title="Ver peers"
-						ariaLabel="Ver peers"
+						title={t("torrentUi.actions.viewPeers")}
+						ariaLabel={t("torrentUi.actions.viewPeers")}
 						icon={Users}
 						onClick={(event) => {
 							event.stopPropagation();
@@ -136,10 +144,10 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 						}}
 						title={
 							confirmDelete
-								? "Clique novamente para excluir"
-								: "Excluir torrent e arquivos"
+								? t("torrentUi.actions.confirmDeleteTitle")
+								: t("torrentUi.actions.deleteTitle")
 						}
-						aria-label="Excluir torrent"
+						aria-label={t("torrentUi.actions.deleteAria")}
 						className={cn(
 							"inline-flex h-8 transform-gpu items-center justify-center gap-1.5 rounded-lg text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95]",
 							confirmDelete
@@ -148,7 +156,7 @@ export function TorrentCardActions(props: TorrentCardActionsProps) {
 						)}
 					>
 						<Trash2 className="size-3.5" />
-						{confirmDelete && <span>Confirmar</span>}
+						{confirmDelete && <span>{t("common.confirm")}</span>}
 					</button>
 				)}
 			</div>

@@ -7,6 +7,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type {
 	BackupBundle,
@@ -28,6 +29,7 @@ export function InstallPermissionsModal({
 	onClose,
 	onConfirm,
 }: InstallModalProps) {
+	const { t } = useI18n();
 	const [autoUpdate, setAutoUpdate] = useState(false);
 
 	useEffect(() => {
@@ -60,7 +62,9 @@ export function InstallPermissionsModal({
 						{item.permissions.length > 0 && (
 							<div className="space-y-1.5 rounded-xl bg-white/[0.03] p-3">
 								<p className="font-medium text-zinc-300">
-									Permissões ({item.permissions.length})
+									{t("marketplace.install.permissions", {
+										count: item.permissions.length,
+									})}
 								</p>
 								<div className="flex flex-wrap gap-1.5">
 									{item.permissions.map((perm) => (
@@ -80,10 +84,12 @@ export function InstallPermissionsModal({
 								item.allow?.writePaths?.length,
 						) && (
 							<div className="space-y-1 rounded-xl bg-white/[0.03] p-3">
-								<p className="font-medium text-zinc-300">Allowlist</p>
+								<p className="font-medium text-zinc-300">
+									{t("marketplace.install.allowlist")}
+								</p>
 								{Boolean(item.allow?.domains?.length) && (
 									<p className="break-all text-zinc-400">
-										Domínios:{" "}
+										{t("marketplace.install.domains")}{" "}
 										<span className="font-mono text-zinc-200">
 											{item.allow.domains.join(", ")}
 										</span>
@@ -91,7 +97,7 @@ export function InstallPermissionsModal({
 								)}
 								{Boolean(item.allow?.readPaths?.length) && (
 									<p className="break-all text-zinc-400">
-										Leitura:{" "}
+										{t("marketplace.install.readPaths")}{" "}
 										<span className="font-mono text-zinc-200">
 											{item.allow.readPaths.join(", ")}
 										</span>
@@ -99,7 +105,7 @@ export function InstallPermissionsModal({
 								)}
 								{Boolean(item.allow?.writePaths?.length) && (
 									<p className="break-all text-zinc-400">
-										Escrita:{" "}
+										{t("marketplace.install.writePaths")}{" "}
 										<span className="font-mono text-zinc-200">
 											{item.allow.writePaths.join(", ")}
 										</span>
@@ -111,7 +117,9 @@ export function InstallPermissionsModal({
 							<div className="flex items-start gap-2 rounded-xl bg-amber-500/10 p-3 text-amber-200">
 								<ShieldAlert className="mt-0.5 size-4 shrink-0" />
 								<div className="min-w-0">
-									<p className="font-medium">Flags irrestritas</p>
+									<p className="font-medium">
+										{t("marketplace.install.unsafeFlags")}
+									</p>
 									<p className="break-all font-mono text-[11px]">
 										{item.unsafeFlags.join(", ")}
 									</p>
@@ -119,7 +127,9 @@ export function InstallPermissionsModal({
 							</div>
 						)}
 						<div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5">
-							<span className="font-medium text-zinc-200">Auto-update</span>
+							<span className="font-medium text-zinc-200">
+								{t("marketplace.autoUpdate")}
+							</span>
 							<Switch checked={autoUpdate} onCheckedChange={setAutoUpdate} />
 						</div>
 					</div>
@@ -129,7 +139,7 @@ export function InstallPermissionsModal({
 							onClick={onClose}
 							className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 						>
-							Cancelar
+							{t("common.cancel")}
 						</button>
 						<button
 							type="button"
@@ -138,7 +148,9 @@ export function InstallPermissionsModal({
 							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
 							{installing && <Loader2 className="size-3.5 animate-spin" />}
-							{installing ? "Instalando..." : "Instalar"}
+							{installing
+								? t("marketplace.install.installing")
+								: t("marketplace.install.action")}
 						</button>
 					</div>
 				</DialogContent>
@@ -160,6 +172,7 @@ export function UpdateDiffModal({
 	onClose,
 	onApply,
 }: UpdateDiffModalProps) {
+	const { t } = useI18n();
 	const [accepted, setAccepted] = useState(false);
 	const [showDiff, setShowDiff] = useState(false);
 
@@ -212,21 +225,33 @@ export function UpdateDiffModal({
 							<div className="space-y-2 rounded-xl bg-amber-500/10 p-3 text-amber-200">
 								<div className="flex items-center gap-2 font-medium">
 									<ShieldAlert className="size-4 shrink-0" />
-									<span>Permissões alteradas</span>
+									<span>{t("marketplace.update.permissionsChanged")}</span>
 								</div>
 								{preview.permissionsChanged && (
 									<p className="break-all font-mono text-[11px] text-amber-100/90">
-										Permissões: {preview.newPermissions.join(", ") || "nenhuma"}
+										{t("marketplace.update.permissionsLine", {
+											list:
+												preview.newPermissions.join(", ") ||
+												t("marketplace.noneFeminine"),
+										})}
 									</p>
 								)}
 								{preview.allowChanged && (
 									<p className="break-all font-mono text-[11px] text-amber-100/90">
-										Domínios: {preview.newAllow.domains.join(", ") || "nenhum"}
+										{t("marketplace.update.domainsLine", {
+											list:
+												preview.newAllow.domains.join(", ") ||
+												t("marketplace.noneMasculine"),
+										})}
 									</p>
 								)}
 								{preview.unsafeFlagsChanged && (
 									<p className="break-all font-mono text-[11px] text-amber-100/90">
-										Flags: {preview.newUnsafeFlags.join(", ") || "nenhuma"}
+										{t("marketplace.update.flagsLine", {
+											list:
+												preview.newUnsafeFlags.join(", ") ||
+												t("marketplace.noneFeminine"),
+										})}
 									</p>
 								)}
 								<label className="flex cursor-pointer items-center gap-2 pt-1 text-zinc-100">
@@ -236,14 +261,14 @@ export function UpdateDiffModal({
 										onChange={(e) => setAccepted(e.target.checked)}
 										className="accent-zinc-100"
 									/>
-									<span>Aceitar novas permissões</span>
+									<span>{t("marketplace.update.acceptPermissions")}</span>
 								</label>
 							</div>
 						) : (
 							<div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3.5 py-2.5">
 								<div className="flex items-center gap-2 text-zinc-300">
 									<ShieldCheck className="size-4 shrink-0 text-zinc-400" />
-									<span>Permissões inalteradas</span>
+									<span>{t("marketplace.update.permissionsUnchanged")}</span>
 								</div>
 								<div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
 									{diffStats.added > 0 && (
@@ -253,7 +278,9 @@ export function UpdateDiffModal({
 										<span className="text-zinc-500">-{diffStats.removed}</span>
 									)}
 									{diffStats.added === 0 && diffStats.removed === 0 && (
-										<span className="text-zinc-500">Sem mudanças no código</span>
+										<span className="text-zinc-500">
+											{t("marketplace.update.noCodeChanges")}
+										</span>
 									)}
 								</div>
 							</div>
@@ -268,7 +295,9 @@ export function UpdateDiffModal({
 										className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
 									>
 										<span>
-											{showDiff ? "Ocultar alterações" : "Ver alterações"}
+											{showDiff
+												? t("marketplace.update.hideChanges")
+												: t("marketplace.update.showChanges")}
 										</span>
 										<ChevronDown
 											className={cn(
@@ -309,7 +338,7 @@ export function UpdateDiffModal({
 							onClick={onClose}
 							className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 						>
-							Cancelar
+							{t("common.cancel")}
 						</button>
 						<button
 							type="button"
@@ -318,7 +347,9 @@ export function UpdateDiffModal({
 							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
 						>
 							{applying && <Loader2 className="size-3.5 animate-spin" />}
-							{applying ? "Atualizando..." : "Atualizar"}
+							{applying
+								? t("marketplace.update.updating")
+								: t("marketplace.update.action")}
 						</button>
 					</div>
 				</DialogContent>
@@ -342,6 +373,7 @@ export function BackupPreviewModal({
 	onClose,
 	onConfirm,
 }: BackupPreviewModalProps) {
+	const { t } = useI18n();
 	return (
 		<Dialog
 			open={Boolean(bundle && preview)}
@@ -353,19 +385,26 @@ export function BackupPreviewModal({
 				<DialogContent className="border-0 bg-zinc-950 text-zinc-100 shadow-2xl sm:max-w-md">
 					<DialogHeader>
 						<DialogTitle className="text-base font-semibold text-zinc-100">
-							Restaurar backup
+							{t("marketplace.backup.restoreTitle")}
 						</DialogTitle>
 					</DialogHeader>
 					<div className="space-y-1.5 rounded-xl bg-white/[0.03] p-3 text-xs text-zinc-300">
-						<p>Repositórios: {preview.reposCount ?? bundle.repos.length}</p>
 						<p>
-							Extensões:{" "}
-							{preview.installedCount ?? bundle.installed.length}
+							{t("marketplace.backup.reposCount", {
+								count: preview.reposCount ?? bundle.repos.length,
+							})}
 						</p>
 						<p>
-							Configurações:{" "}
-							{preview.settingsSourcesCount ??
-								Object.keys(bundle.sourceSettings ?? {}).length}
+							{t("marketplace.backup.extensionsCount", {
+								count: preview.installedCount ?? bundle.installed.length,
+							})}
+						</p>
+						<p>
+							{t("marketplace.backup.settingsCount", {
+								count:
+									preview.settingsSourcesCount ??
+									Object.keys(bundle.sourceSettings ?? {}).length,
+							})}
 						</p>
 					</div>
 					<div className="flex justify-end gap-2 pt-2">
@@ -374,7 +413,7 @@ export function BackupPreviewModal({
 							onClick={onClose}
 							className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 						>
-							Cancelar
+							{t("common.cancel")}
 						</button>
 						<button
 							type="button"
@@ -382,7 +421,9 @@ export function BackupPreviewModal({
 							onClick={onConfirm}
 							className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 						>
-							{restoring ? "Restaurando..." : "Restaurar"}
+							{restoring
+								? t("marketplace.backup.restoring")
+								: t("marketplace.backup.restoreAction")}
 						</button>
 					</div>
 				</DialogContent>

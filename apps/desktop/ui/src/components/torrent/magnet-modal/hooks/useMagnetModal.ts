@@ -7,6 +7,7 @@ import {
 	useTorrentFiles,
 	useUpdateOnlyTorrentFiles,
 } from "@/hooks/useTorrent";
+import { useI18n } from "@/lib/i18n";
 import { type StartDownloadResponse, stopDownloadFn } from "@/server/torrent";
 
 const MAGNET_PATTERN = /^magnet:\?/i;
@@ -20,6 +21,7 @@ export function useMagnetModal(
 	open: boolean,
 	onOpenChange: (open: boolean) => void,
 ) {
+	const { t } = useI18n();
 	const [magnetLink, setMagnetLink] = useState("");
 	const [downloadId, setDownloadId] = useState<string | null>(null);
 	const [inputError, setInputError] = useState<string | null>(null);
@@ -41,9 +43,7 @@ export function useMagnetModal(
 	const files = useMemo(() => torrentFiles?.files ?? [], [torrentFiles?.files]);
 	const filesError =
 		torrentFiles?.ok === false
-			? String(
-					torrentFiles?.error || "Falha ao inspecionar arquivos do torrent",
-				)
+			? String(torrentFiles?.error || t("torrentUi.magnet.inspectError"))
 			: null;
 	const hasSelection = files.length > 0;
 	const isMultiFile = files.length > 1;
@@ -140,7 +140,9 @@ export function useMagnetModal(
 			});
 		} catch (error) {
 			if (isOpenRef.current) {
-				toast.error(`Falha ao aplicar seleção: ${String(error)}`);
+				toast.error(
+					t("torrentUi.magnet.applySelectionError", { error: String(error) }),
+				);
 				setStartingFileIndex(null);
 			}
 			return;
@@ -160,7 +162,8 @@ export function useMagnetModal(
 			params: { id: targetDownloadId },
 			search: {
 				type: "torrent",
-				name: torrentDetails?.name || fileName || "Torrent",
+				name:
+					torrentDetails?.name || fileName || t("torrentUi.magnet.defaultName"),
 				fileName,
 				streamMode: "direct",
 				fileIndex,
@@ -174,7 +177,7 @@ export function useMagnetModal(
 		if (!normalizedMagnet) return;
 
 		if (!isValidMagnet) {
-			setInputError("Cole um link magnet valido comecando por magnet:?");
+			setInputError(t("torrentUi.magnet.invalidLink"));
 			return;
 		}
 
@@ -185,7 +188,7 @@ export function useMagnetModal(
 			{
 				onSuccess: (payload: StartDownloadResponse) => {
 					if (payload?.ok === false) {
-						const message = payload?.error || "Falha ao iniciar torrent";
+						const message = payload?.error || t("torrentUi.magnet.startError");
 						setInputError(message);
 						toast.error(message);
 						return;
@@ -193,7 +196,7 @@ export function useMagnetModal(
 
 					const nextDownloadId = payload?.download_id || payload?.id;
 					if (!nextDownloadId) {
-						const message = "Download iniciado sem identificador retornado";
+						const message = t("torrentUi.magnet.missingIdError");
 						setInputError(message);
 						toast.error(message);
 						return;
@@ -211,7 +214,9 @@ export function useMagnetModal(
 					setSelectedFiles([]);
 				},
 				onError: (error) => {
-					toast.error(`Falha ao iniciar torrent: ${String(error)}`);
+					toast.error(
+						t("torrentUi.magnet.startErrorDetail", { error: String(error) }),
+					);
 				},
 			},
 		);
@@ -232,7 +237,7 @@ export function useMagnetModal(
 
 	const handleConfirmSelection = async () => {
 		if (!downloadId || selectedFiles.length === 0) {
-			toast.error("Selecione pelo menos um arquivo");
+			toast.error(t("torrentUi.magnet.selectAtLeastOne"));
 			return;
 		}
 
@@ -247,7 +252,9 @@ export function useMagnetModal(
 				isOpenRef.current &&
 				pendingDownloadIdRef.current === targetDownloadId
 			) {
-				toast.error(`Falha ao aplicar seleção: ${String(error)}`);
+				toast.error(
+					t("torrentUi.magnet.applySelectionError", { error: String(error) }),
+				);
 			}
 			return;
 		}
@@ -265,8 +272,8 @@ export function useMagnetModal(
 		committedRef.current = true;
 		toast.success(
 			isMultiFile
-				? "Arquivos selecionados para download"
-				: "Torrent configurado",
+				? t("torrentUi.magnet.filesSelected")
+				: t("torrentUi.magnet.torrentConfigured"),
 		);
 		closeModal();
 	};

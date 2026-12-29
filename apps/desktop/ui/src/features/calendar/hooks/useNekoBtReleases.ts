@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { t } from "@/lib/i18n";
 import {
 	getNekoBtReleasesFn,
 	getTorrentDetailsFn,
@@ -55,7 +56,7 @@ export function useTorrentReleaseDetails(release: TorrentResult | null) {
 	return useQuery({
 		queryKey: ["torrent-provider", "details", release?.provider, release?.id],
 		queryFn: () => {
-			if (!release?.id) throw new Error("Torrent sem identificador.");
+			if (!release?.id) throw new Error(t("calendar.releases.missingId"));
 			return getTorrentDetailsFn({
 				data: { provider: release.provider, id: release.id },
 			});

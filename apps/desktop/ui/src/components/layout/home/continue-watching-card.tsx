@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Play } from "lucide-react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import type { LibraryAnime } from "@/server/library";
 
 interface ContinueWatchingCardProps {
@@ -8,9 +9,13 @@ interface ContinueWatchingCardProps {
 }
 
 export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
+	const { t } = useI18n();
 	const progress = getProgressPercent(item);
 	const episode = getResumeEpisodeNumber(item);
-	const episodeNumberLabel = `EP ${formatEpisode(episode)}`;
+	const epFormatted = formatEpisode(episode);
+	const episodeNumberLabel = t("homeUi.continueCard.epBadge", {
+		ep: epFormatted,
+	});
 	const isNextEpisode =
 		(item.lastPositionMs ?? 0) === 0 &&
 		(item.episodesWatched ?? 0) > 0 &&
@@ -21,8 +26,8 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 	const episodeLabel = episodeTitle
 		? `${episodeNumberLabel} · ${episodeTitle}`
 		: isNextEpisode
-			? `Próximo · Episódio ${formatEpisode(episode)}`
-			: `Episódio ${formatEpisode(episode)}`;
+			? t("homeUi.continueCard.nextEpisode", { ep: epFormatted })
+			: t("homeUi.continueCard.episode", { ep: epFormatted });
 
 	const hasSource = Boolean(item.sourceId?.trim());
 	const cardContent = (

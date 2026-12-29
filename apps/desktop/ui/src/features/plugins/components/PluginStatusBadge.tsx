@@ -1,3 +1,4 @@
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PluginRuntimeStatus } from "@/server/plugins";
 
@@ -7,12 +8,12 @@ interface PluginStatusBadgeProps {
 	className?: string;
 }
 
-const STATUS_LABELS: Record<PluginRuntimeStatus, string> = {
-	manifest_loaded: "Pronto",
-	loaded: "Ativo",
-	disabled: "Desativado",
-	pending_approval: "Aguardando aprovação",
-	error: "Com erro",
+const STATUS_LABEL_KEYS: Record<PluginRuntimeStatus, TranslationKey> = {
+	manifest_loaded: "plugins.status.ready",
+	loaded: "plugins.status.active",
+	disabled: "plugins.status.disabled",
+	pending_approval: "plugins.status.pendingApproval",
+	error: "plugins.status.error",
 };
 
 const STATUS_STYLES: Record<PluginRuntimeStatus, string> = {
@@ -28,6 +29,7 @@ export function PluginStatusBadge({
 	hasError,
 	className,
 }: PluginStatusBadgeProps) {
+	const { t } = useI18n();
 	const effective: PluginRuntimeStatus = hasError ? "error" : status;
 	return (
 		<span
@@ -37,7 +39,7 @@ export function PluginStatusBadge({
 				className,
 			)}
 		>
-			{STATUS_LABELS[effective]}
+			{t(STATUS_LABEL_KEYS[effective])}
 		</span>
 	);
 }

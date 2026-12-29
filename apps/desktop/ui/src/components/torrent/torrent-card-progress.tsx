@@ -1,4 +1,5 @@
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import type { TorrentStateConfig } from "./torrent-card.types";
@@ -15,6 +16,7 @@ export function TorrentCardProgress({
 	progressPercent,
 	state,
 }: TorrentCardProgressProps) {
+	const { t } = useI18n();
 	const ratio = getSeedRatio(torrent);
 	const showSeedGoal = torrent.finished;
 	const barScale = showSeedGoal
@@ -27,7 +29,7 @@ export function TorrentCardProgress({
 				{showSeedGoal ? (
 					<>
 						<span className="text-zinc-200">
-							Seed {ratio.toFixed(2)}x
+							{t("torrentUi.card.seedRatio", { ratio: ratio.toFixed(2) })}
 							<span className="text-zinc-500">
 								{" "}
 								/ {RECOMMENDED_SEED_RATIO}.0x

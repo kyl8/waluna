@@ -1,5 +1,6 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
 	Dialog,
@@ -9,8 +10,12 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import {
-	getMarketplaceSettings,
-	listMarketplaceRepos,
+	marketplaceReposQueryOptions,
+	marketplaceSettingsQueryOptions,
+	settingsQueryKeys,
+} from "@/hooks/usePreloadSettings";
+import { useI18n } from "@/lib/i18n";
+import {
 	type MarketplaceRepoRecord,
 	saveMarketplaceSettings,
 	setMarketplaceRepoAutoUpdate,
@@ -52,6 +57,7 @@ export function AutoUpdateConfirmDialog({
 	onClose: () => void;
 	onConfirm: () => void | Promise<void>;
 }) {
+	const { t } = useI18n();
 	const [step, setStep] = useState<1 | 2>(1);
 	const [acknowledged, setAcknowledged] = useState(false);
 
@@ -75,8 +81,8 @@ export function AutoUpdateConfirmDialog({
 						<ShieldAlert className="size-4 text-amber-400" />
 						<DialogTitle className="text-base font-semibold text-zinc-100">
 							{step === 1
-								? "Ativar auto-update? (1/2)"
-								: "Confirmar auto-update (2/2)"}
+								? t("settingsMarketplace.confirmTitle1")
+								: t("settingsMarketplace.confirmTitle2")}
 						</DialogTitle>
 					</div>
 				</DialogHeader>
@@ -84,21 +90,14 @@ export function AutoUpdateConfirmDialog({
 				{step === 1 ? (
 					<div className="space-y-3 text-xs leading-relaxed text-zinc-400">
 						<p>
-							Updates de{" "}
+							{t("settingsMarketplace.step1Prefix")}{" "}
 							<span className="font-semibold text-zinc-100">{targetLabel}</span>{" "}
-							serão baixados e aplicados automaticamente ao iniciar o Waluna sem
-							pedir revisão do diff.
+							{t("settingsMarketplace.step1Suffix")}
 						</p>
 						<ul className="space-y-1.5 rounded-lg bg-white/[0.03] p-3 text-zinc-300">
-							<li>
-								• Somente HTTPS e mesma origem/prefixo do repositório original
-							</li>
-							<li>
-								• Checksum SHA-256 obrigatório para payload e arquivos extras
-							</li>
-							<li>
-								• Bloqueio automático se permissões, domínios ou flags mudarem
-							</li>
+							<li>{t("settingsMarketplace.ruleHttps")}</li>
+							<li>{t("settingsMarketplace.ruleSha256")}</li>
+							<li>{t("settingsMarketplace.rulePermissions")}</li>
 						</ul>
 						<div className="flex justify-end gap-2 pt-2">
 							<button
@@ -106,23 +105,23 @@ export function AutoUpdateConfirmDialog({
 								onClick={onClose}
 								className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 							>
-								Cancelar
+								{t("common.cancel")}
 							</button>
 							<button
 								type="button"
 								onClick={() => setStep(2)}
 								className="h-8 rounded-lg bg-amber-500/20 px-3.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/30"
 							>
-								Continuar
+								{t("settingsMarketplace.continue")}
 							</button>
 						</div>
 					</div>
 				) : (
 					<div className="space-y-4 text-xs leading-relaxed text-zinc-400">
 						<p className="text-zinc-300">
-							Tem certeza que deseja ativar atualizações automáticas para{" "}
+							{t("settingsMarketplace.step2Prefix")}{" "}
 							<span className="font-semibold text-zinc-100">{targetLabel}</span>
-							? Só ative se você confia no autor deste repositório.
+							{t("settingsMarketplace.step2Suffix")}
 						</p>
 						<label className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white/[0.03] p-3 text-zinc-200">
 							<input
@@ -131,9 +130,7 @@ export function AutoUpdateConfirmDialog({
 								onChange={(e) => setAcknowledged(e.target.checked)}
 								className="mt-0.5 accent-zinc-100"
 							/>
-							<span>
-								Confio na origem configurada e quero ativar o auto-update.
-							</span>
+							<span>{t("settingsMarketplace.trustCheckbox")}</span>
 						</label>
 						<div className="flex justify-end gap-2 pt-1">
 							<button
@@ -141,7 +138,7 @@ export function AutoUpdateConfirmDialog({
 								onClick={() => setStep(1)}
 								className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
 							>
-								Voltar
+								{t("settingsMarketplace.back")}
 							</button>
 							<button
 								type="button"
@@ -149,7 +146,7 @@ export function AutoUpdateConfirmDialog({
 								onClick={() => void onConfirm()}
 								className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-40"
 							>
-								Sim, ativar
+								{t("settingsMarketplace.confirmEnable")}
 							</button>
 						</div>
 					</div>
@@ -164,53 +161,58 @@ type PendingConfirmTarget =
 	| { kind: "repo"; repoId: string; label: string };
 
 export function MarketplaceSecuritySettings() {
-	const [globalAutoUpdate, setGlobalAutoUpdate] = useState(false);
+	const { t } = useI18n();
+	const queryClient = useQueryClient();
+	const settingsQuery = useQuery(marketplaceSettingsQueryOptions());
+	const reposQuery = useQuery(marketplaceReposQueryOptions());
+	const [globalAutoUpdate, setGlobalAutoUpdate] = useState(() =>
+		Boolean(settingsQuery.data?.data?.autoUpdate),
+	);
 	const [startupNotify, setStartupNotify] = useState(() =>
 		isStartupUpdateNotifyEnabled(),
 	);
-	const [repos, setRepos] = useState<MarketplaceRepoRecord[]>([]);
-	const [loading, setLoading] = useState(true);
+	const [repos, setRepos] = useState<MarketplaceRepoRecord[]>(
+		() => reposQuery.data?.data ?? [],
+	);
 	const [saving, setSaving] = useState(false);
 	const [pendingConfirm, setPendingConfirm] =
 		useState<PendingConfirmTarget | null>(null);
 
-	const load = useCallback(async () => {
-		try {
-			const [settingsRes, reposRes] = await Promise.all([
-				getMarketplaceSettings(),
-				listMarketplaceRepos(),
-			]);
-			if (settingsRes.ok && settingsRes.data) {
-				setGlobalAutoUpdate(Boolean(settingsRes.data.autoUpdate));
-			}
-			if (reposRes.ok && reposRes.data) {
-				setRepos(reposRes.data);
-			}
-		} catch {
-			// Ignore if core is temporarily unavailable
-		} finally {
-			setLoading(false);
+	useEffect(() => {
+		if (settingsQuery.data?.ok && settingsQuery.data.data) {
+			setGlobalAutoUpdate(Boolean(settingsQuery.data.data.autoUpdate));
 		}
-	}, []);
+	}, [settingsQuery.data]);
 
 	useEffect(() => {
-		void load();
-	}, [load]);
+		if (reposQuery.data?.ok && reposQuery.data.data) {
+			setRepos(reposQuery.data.data);
+		}
+	}, [reposQuery.data]);
+
+	const loading =
+		(settingsQuery.isLoading && !settingsQuery.data) ||
+		(reposQuery.isLoading && !reposQuery.data);
 
 	const persistGlobal = async (next: boolean) => {
 		setSaving(true);
 		try {
 			const res = await saveMarketplaceSettings(next);
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao salvar");
+				toast.error(res.error || t("settingsMarketplace.saveFailed"));
 				return;
 			}
 			setGlobalAutoUpdate(next);
+			void queryClient.invalidateQueries({
+				queryKey: settingsQueryKeys.marketplaceSettings,
+			});
 			toast.success(
-				next ? "Auto-update global ativado" : "Auto-update global desativado",
+				next
+					? t("settingsMarketplace.globalEnabled")
+					: t("settingsMarketplace.globalDisabled"),
 			);
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("settingsMarketplace.error", { error: String(err) }));
 		} finally {
 			setSaving(false);
 		}
@@ -221,19 +223,22 @@ export function MarketplaceSecuritySettings() {
 		try {
 			const res = await setMarketplaceRepoAutoUpdate(repoId, next);
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao atualizar repositório");
+				toast.error(res.error || t("settingsMarketplace.repoUpdateFailed"));
 				return;
 			}
 			setRepos((prev) =>
 				prev.map((r) => (r.id === repoId ? { ...r, autoUpdate: next } : r)),
 			);
+			void queryClient.invalidateQueries({
+				queryKey: settingsQueryKeys.marketplaceRepos,
+			});
 			toast.success(
 				next
-					? `Auto-update ativado em "${label}"`
-					: `Auto-update desativado em "${label}"`,
+					? t("settingsMarketplace.repoEnabled", { name: label })
+					: t("settingsMarketplace.repoDisabled", { name: label }),
 			);
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("settingsMarketplace.error", { error: String(err) }));
 		} finally {
 			setSaving(false);
 		}
@@ -264,11 +269,10 @@ export function MarketplaceSecuritySettings() {
 						</div>
 						<div className="min-w-0">
 							<h3 className="text-base font-bold text-zinc-100">
-								Auto-update do Marketplace
+								{t("settingsMarketplace.title")}
 							</h3>
 							<p className="mt-1 text-xs text-zinc-500">
-								Atualiza extensões automaticamente ao abrir o Waluna quando
-								permissões, domínios, origem e SHA-256 permanecerem válidos.
+								{t("settingsMarketplace.description")}
 							</p>
 						</div>
 					</div>
@@ -280,21 +284,20 @@ export function MarketplaceSecuritySettings() {
 							else
 								setPendingConfirm({
 									kind: "global",
-									label: "todos os repositórios",
+									label: t("settingsMarketplace.allRepos"),
 								});
 						}}
-						aria-label="Auto-update global do Marketplace"
+						aria-label={t("settingsMarketplace.globalAria")}
 					/>
 				</div>
 
 				<div className="mt-4 flex items-center justify-between gap-4 border-t border-white/[0.05] pt-4">
 					<div className="min-w-0">
 						<p className="text-xs font-semibold text-zinc-200">
-							Notificar atualizações ao iniciar
+							{t("settingsMarketplace.startupNotifyTitle")}
 						</p>
 						<p className="mt-0.5 text-[11px] text-zinc-500">
-							Exibe aviso ao abrir o Waluna. Os updates continuam sempre
-							visíveis na aba Marketplace.
+							{t("settingsMarketplace.startupNotifyDesc")}
 						</p>
 					</div>
 					<Switch
@@ -304,18 +307,18 @@ export function MarketplaceSecuritySettings() {
 							setStartupUpdateNotifyEnabled(checked);
 							toast.success(
 								checked
-									? "Notificação de startup ativada"
-									: "Notificação de startup desativada",
+									? t("settingsMarketplace.startupNotifyEnabled")
+									: t("settingsMarketplace.startupNotifyDisabled"),
 							);
 						}}
-						aria-label="Notificar atualizações ao iniciar"
+						aria-label={t("settingsMarketplace.startupNotifyTitle")}
 					/>
 				</div>
 
 				{repos.length > 0 && (
 					<div className="mt-4 space-y-2 border-t border-white/[0.05] pt-4">
 						<p className="text-[11px] font-medium text-zinc-500">
-							Por repositório
+							{t("settingsMarketplace.perRepo")}
 						</p>
 						<div className="space-y-1.5">
 							{repos.map((repo) => {
@@ -355,7 +358,9 @@ export function MarketplaceSecuritySettings() {
 													});
 												}
 											}}
-											aria-label={`Auto-update para ${repo.name}`}
+											aria-label={t("settingsMarketplace.repoAria", {
+												name: repo.name,
+											})}
 										/>
 									</div>
 								);

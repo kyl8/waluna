@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import walunaLogoUrl from "@/assets/logo.svg";
+import { useI18n } from "@/lib/i18n";
 import {
 	clearPreviewUpdate,
 	dismissUpdatePrompt,
@@ -67,6 +68,7 @@ function HighlightIcon({ kind }: { kind: ReleaseHighlightIcon }) {
 }
 
 export function UpdatePromptOverlay() {
+	const { t } = useI18n();
 	const {
 		availableUpdate,
 		promptOpen,
@@ -103,14 +105,14 @@ export function UpdatePromptOverlay() {
 
 	const progressPercent = downloadProgress.percent ?? 0;
 	const primaryLabel = busy
-		? "Atualizando..."
+		? t("updater.updating")
 		: isPortable
 			? availableUpdate.portableUrl
-				? "Baixar Portable"
-				: "Baixar atualização"
+				? t("updater.downloadPortable")
+				: t("updater.downloadUpdate")
 			: manualOnly
-				? "Baixar atualização"
-				: "Atualizar";
+				? t("updater.downloadUpdate")
+				: t("updater.update");
 
 	return (
 		<div
@@ -129,7 +131,9 @@ export function UpdatePromptOverlay() {
 						disabled={busy}
 						className="h-7 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-50"
 					>
-						{isPortable ? "Modo instalador" : "Modo portable"}
+						{isPortable
+							? t("updater.previewInstallerMode")
+							: t("updater.previewPortableMode")}
 					</button>
 					<button
 						type="button"
@@ -142,7 +146,9 @@ export function UpdatePromptOverlay() {
 						disabled={busy}
 						className="h-7 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-50"
 					>
-						{mandatory ? "Modo opcional" : "Modo obrigatória"}
+						{mandatory
+							? t("updater.previewOptionalMode")
+							: t("updater.previewMandatoryMode")}
 					</button>
 					<button
 						type="button"
@@ -151,7 +157,7 @@ export function UpdatePromptOverlay() {
 						className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.05] px-2.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-50"
 					>
 						<X className="size-3" />
-						Fechar preview
+						{t("updater.closePreview")}
 					</button>
 				</div>
 			)}
@@ -168,7 +174,9 @@ export function UpdatePromptOverlay() {
 					id="waluna-update-title"
 					className="text-[24px] font-semibold tracking-[-0.03em] text-zinc-100 sm:text-[26px]"
 				>
-					{mandatory ? "Atualização Obrigatória" : "Atualização Disponível"}
+					{mandatory
+						? t("updater.mandatoryTitle")
+						: t("updater.availableTitle")}
 				</h1>
 
 				<div aria-hidden="true" className="my-3.5 h-px w-16 bg-white/10" />
@@ -185,7 +193,7 @@ export function UpdatePromptOverlay() {
 					{isPortable && (
 						<span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-zinc-300">
 							<Package className="size-3 text-zinc-400" />
-							Modo Portable
+							{t("updater.portableMode")}
 						</span>
 					)}
 				</div>
@@ -237,7 +245,7 @@ export function UpdatePromptOverlay() {
 
 				{isPortable && (
 					<p className="mt-3 max-w-sm text-[11.5px] leading-relaxed text-zinc-500">
-						Modo Portable: baixe a nova versão e substitua os arquivos da pasta.
+						{t("updater.portableHint")}
 					</p>
 				)}
 
@@ -256,7 +264,9 @@ export function UpdatePromptOverlay() {
 						</div>
 						<div className="flex items-center justify-between text-[11px] tabular-nums text-zinc-500">
 							<span>
-								{status === "installing" ? "Instalando..." : "Baixando..."}
+								{status === "installing"
+									? t("updater.installing")
+									: t("updater.downloading")}
 							</span>
 							<span>
 								{downloadProgress.total
@@ -302,7 +312,7 @@ export function UpdatePromptOverlay() {
 							disabled={busy}
 							className="inline-flex h-10 min-w-[104px] items-center justify-center rounded-xl bg-white/[0.04] px-5 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.09] hover:text-zinc-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 disabled:opacity-40"
 						>
-							Ignorar
+							{t("updater.ignore")}
 						</button>
 					)}
 				</div>
@@ -316,8 +326,8 @@ export function UpdatePromptOverlay() {
 					>
 						<span>
 							{parsedNotes.hasMore
-								? "Ver changelog completo no GitHub"
-								: "Ver página da release no GitHub"}
+								? t("updater.viewFullChangelog")
+								: t("updater.viewReleasePage")}
 						</span>
 						<ExternalLink className="size-3" />
 					</button>
@@ -341,7 +351,7 @@ export function UpdatePromptOverlay() {
 								)}
 							</span>
 						</span>
-						<span>Não mostrar novamente</span>
+						<span>{t("updater.dontShowAgain")}</span>
 					</label>
 				)}
 			</div>

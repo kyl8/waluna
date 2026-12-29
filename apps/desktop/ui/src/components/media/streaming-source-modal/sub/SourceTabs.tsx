@@ -2,6 +2,7 @@ import { Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SourceIcon } from "@/components/sources/source-icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { SourceInfo } from "@/server/sources";
 
@@ -18,6 +19,7 @@ export function SourceTabs({
 	selectedId?: string;
 	onSelect: (id: string) => void;
 }) {
+	const { t } = useI18n();
 	const [query, setQuery] = useState("");
 	const showFilter = !loading && sources.length >= FILTER_THRESHOLD;
 
@@ -34,7 +36,7 @@ export function SourceTabs({
 	if (loading) {
 		return (
 			<aside
-				aria-label="Fontes"
+				aria-label={t("streamingModal.sourcesAria")}
 				className="flex shrink-0 gap-1.5 sm:w-[208px] sm:flex-col"
 			>
 				{["a", "b", "c", "d"].map((slot) => (
@@ -46,7 +48,7 @@ export function SourceTabs({
 
 	return (
 		<aside
-			aria-label="Fontes"
+			aria-label={t("streamingModal.sourcesAria")}
 			className="flex shrink-0 flex-col sm:min-h-0 sm:w-[208px]"
 		>
 			{showFilter && (
@@ -57,14 +59,14 @@ export function SourceTabs({
 							type="text"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
-							placeholder="Buscar..."
-							aria-label="Filtrar fonte"
+							placeholder={t("streamingModal.searchPlaceholder")}
+							aria-label={t("streamingModal.filterSourceAria")}
 							className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
 						/>
 						{query && (
 							<button
 								type="button"
-								aria-label="Limpar filtro"
+								aria-label={t("streamingModal.clearFilter")}
 								onClick={() => setQuery("")}
 								className="text-zinc-500 transition-colors hover:text-zinc-200"
 							>
@@ -83,7 +85,7 @@ export function SourceTabs({
 			>
 				{filteredSources.length === 0 ? (
 					<p className="px-2 py-4 text-center text-xs text-zinc-600">
-						Sem resultados
+						{t("streamingModal.noFilterResults")}
 					</p>
 				) : (
 					filteredSources.map((source) => {

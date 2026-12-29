@@ -6,18 +6,19 @@ import {
 	HeartHandshake,
 	ImageDown,
 	LayoutGrid,
-	Sparkles,
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import { useProfileAnilistSync, useProfileStats } from "@/hooks/useProfiles";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ProfilePageTab } from "@/routes/profiles";
 import type { UserProfile } from "@/server/profiles";
 import {
+	getLocalizedBadgeDescription,
+	getLocalizedBadgeName,
 	normalizeBadgeRarity,
-	resolveProfileAppearance,
 } from "../constants/profile-cosmetics";
 import {
 	favoriteFromLibraryItem,
@@ -36,13 +37,8 @@ import {
 	resolveProfileMediaUrl,
 } from "./profile-avatar-view";
 import { AnimeBadgeEmblem } from "./profile-badge-emblems";
-import { ProfileBannerParticles } from "./profile-banner-particles";
-import { ProfileCustomizeTab } from "./profile-customize-tab";
-import {
-	ProfileDisplayName,
-	ProfileOwnerBadge,
-	ProfileStyledTitle,
-} from "./profile-display-name";
+import { ProfileDisplayName } from "./profile-display-name";
+import { ProfileNameplate } from "./profile-nameplate";
 import { ProfileOverviewTab } from "./profile-overview-tab";
 import {
 	ProfileBadgesTab,
@@ -82,6 +78,7 @@ export function ProfileDashboard({
 	initialTab,
 	onEdit,
 }: ProfileDashboardProps) {
+	const { t, locale } = useI18n();
 	const navigate = useNavigate();
 	const [activeTab, setActiveTab] = useState<ProfilePageTab>(
 		initialTab ?? "overview",
@@ -137,14 +134,6 @@ export function ProfileDashboard({
 	}, [bannerUrl]);
 	const customizationsEnabled = useProfileCustomizationsEnabled();
 	const anilistSync = anilistSyncQuery.data;
-	const effectiveProfile = useMemo(
-		() => (customizationsEnabled ? profile : { ...profile, cosmetics: undefined }),
-		[customizationsEnabled, profile],
-	);
-	const appearance = useMemo(
-		() => resolveProfileAppearance(effectiveProfile, statsQuery.data),
-		[effectiveProfile, statsQuery.data],
-	);
 
 	const pinnedBadgeObjects = useMemo(() => {
 		const pinned = new Set(profile.pinnedBadges ?? []);
@@ -168,34 +157,22 @@ export function ProfileDashboard({
 	const tabs = useMemo(
 		() =>
 			[
-				{ id: "overview" as const, label: "Visão Geral", icon: LayoutGrid },
-				...(customizationsEnabled
-					? [
-							{
-								id: "customize" as const,
-								label: "Personalizar",
-								icon: Sparkles,
-							},
-						]
-					: []),
-				{ id: "badges" as const, label: "Conquistas", icon: Award },
+				{ id: "overview" as const, label: t("profile.tabs.overview"), icon: LayoutGrid },
+				{ id: "badges" as const, label: t("profile.tabs.badges"), icon: Award },
 				...(profiles.length >= 2
 					? [
 							{
 								id: "compare" as const,
-								label: "Assistir juntos",
+								label: t("profile.tabs.compare"),
 								icon: HeartHandshake,
 							},
 						]
 					: []),
 			] as const,
-		[customizationsEnabled, profiles.length],
+		[profiles.length, t],
 	);
 
-	const effectiveActiveTab: ProfilePageTab =
-		!customizationsEnabled && activeTab === "customize"
-			? "overview"
-			: activeTab;
+	const effectiveActiveTab: ProfilePageTab = activeTab;
 
 	return (
 		<div className="waluna-profile-enter relative min-h-dvh bg-zinc-950 pb-28 text-zinc-100 [scrollbar-gutter:stable_both-edges]">
@@ -250,10 +227,6 @@ export function ProfileDashboard({
 						}}
 					/>
 				)}
-				<ProfileBannerParticles
-					effect={appearance.bannerEffect}
-					accentColor={profile.accentColor}
-				/>
 			</div>
 
 			<div className="relative z-10 mx-auto w-full max-w-5xl space-y-7 px-5 pt-28 sm:px-8 sm:pt-36">
@@ -263,128 +236,120 @@ export function ProfileDashboard({
 						name={profile.name}
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
-						cosmetics={profile.cosmetics}
-						frameVariant="full"
+						decoration={profile.avatarDecoration}
 						size="xl"
 						className={cn(
 							"shadow-[0_18px_48px_rgba(0,0,0,0.72)]",
-							appearance.avatarFrame === "none" && "ring-4 ring-zinc-950",
+							!(customizationsEnabled && profile.avatarDecoration) &&
+								"ring-4 ring-zinc-950/90",
 						)}
 					/>
 
-					{/* Row 1: Display Name + Owner Badge + AniList Status */}
-					<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-						<h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">
-							<ProfileDisplayName
-								name={profile.name}
-								cosmetics={profile.cosmetics}
-							/>
-						</h1>
-
-						{appearance.ownerBadge && (
-							<ProfileOwnerBadge
-								label={appearance.ownerBadge}
-								cosmetics={profile.cosmetics}
-							/>
+					{/* Row 1: Display Name + AniList Status (seamless borderless Nameplate strip) */}
+					<ProfileNameplate
+						nameplate={profile.nameplate}
+						alwaysAnimate
+						className={cn(
+							"mt-4",
+							customizationsEnabled && profile.nameplate
+								? "min-w-[240px] max-w-md rounded-2xl px-6 py-2"
+								: "",
 						)}
+					>
+						<div className="flex flex-wrap items-center justify-center gap-2">
+							<h1 className="text-lg font-semibold leading-tight tracking-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)] sm:text-xl">
+								<ProfileDisplayName name={profile.name} />
+							</h1>
 
-						{/* AniList Sync Indicator */}
-						<button
-							type="button"
-							onClick={() =>
-								void navigate({
-									to: "/library",
-									search: { transfer: true },
-								})
-							}
-							title={
-								anilistSync?.linked
-									? anilistSync.lastStatus === "auth_expired"
-										? "Token do AniList expirado — clique para reconectar"
-										: (anilistSync.pendingConflictCount ?? 0) > 0
-											? `${anilistSync.pendingConflictCount} conflitos pendentes no AniList`
-											: `AniList (${anilistSync.anilistUsername})`
-									: "Conectar AniList na Biblioteca"
-							}
-							className="relative inline-flex h-6 shrink-0 transform-gpu items-center justify-center gap-1 rounded-full bg-white/[0.055] px-2 text-[10.5px] font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
-						>
-							<AniListIcon className="size-3 text-zinc-200" />
-							{anilistSync?.linked ? (
-								anilistSync.syncDirection === "both" ? (
-									<span className="font-mono text-[10.5px] font-semibold text-white">
-										⇄
-									</span>
-								) : anilistSync.syncDirection === "push" ? (
-									<span className="font-mono text-[10.5px] font-semibold text-white">
-										↑
-									</span>
-								) : anilistSync.syncDirection === "pull" ? (
-									<span className="font-mono text-[10.5px] font-semibold text-white">
-										↓
-									</span>
-								) : (
-									<Check className="size-2.5 text-zinc-400" strokeWidth={2.5} />
-								)
-							) : (
-								<X className="size-2.5 text-zinc-500" strokeWidth={2.5} />
-							)}
-							{anilistSync?.linked &&
-								((anilistSync.pendingConflictCount ?? 0) > 0 ||
-									anilistSync.lastStatus === "auth_expired") && (
-									<span
-										aria-hidden="true"
-										className="size-1.5 rounded-full bg-amber-400"
-									/>
-								)}
-						</button>
-					</div>
-
-					{/* Row 2: Unified Clean Level · Title line (hidden when experimental customizations are off) */}
-					{customizationsEnabled && (
-						<div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-xs">
-							<span
-								title={
-									statsQuery.data?.level
-										? `${statsQuery.data.level.xp.toLocaleString("pt-BR")} XP · ${statsQuery.data.level.currentLevelXp}/${statsQuery.data.level.nextLevelXp} para o próximo nível`
-										: undefined
+							{/* AniList Sync Indicator */}
+							<button
+								type="button"
+								onClick={() =>
+									void navigate({
+										to: "/library",
+										search: { transfer: true },
+									})
 								}
-								className="font-mono text-[11px] font-medium tabular-nums text-zinc-400"
+								title={
+									anilistSync?.linked
+										? anilistSync.lastStatus === "auth_expired"
+											? t("profilePage.anilistAuthExpired")
+											: (anilistSync.pendingConflictCount ?? 0) > 0
+												? anilistSync.pendingConflictCount === 1
+													? t("profilePage.anilistConflictsOne")
+													: t("profilePage.anilistConflictsMany", {
+															count: anilistSync.pendingConflictCount ?? 0,
+														})
+												: anilistSync.anilistUsername
+													? t("profilePage.anilistLinked", {
+															username: anilistSync.anilistUsername,
+														})
+													: "AniList"
+										: t("profilePage.anilistConnect")
+								}
+								className="relative inline-flex h-6 shrink-0 transform-gpu items-center justify-center gap-1 rounded-full bg-white/[0.06] px-2 text-[10.5px] font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.11] active:scale-[0.96]"
 							>
-								{appearance.levelLabel}
-							</span>
-							<span aria-hidden="true" className="text-zinc-600">
-								·
-							</span>
-							<ProfileStyledTitle
-								title={appearance.title}
-								cosmetics={profile.cosmetics}
-								className="font-medium"
-							/>
+								<AniListIcon className="size-3 text-zinc-200" />
+								{anilistSync?.linked ? (
+									anilistSync.syncDirection === "both" ? (
+										<span className="font-mono text-[10.5px] font-semibold text-white">
+											⇄
+										</span>
+									) : anilistSync.syncDirection === "push" ? (
+										<span className="font-mono text-[10.5px] font-semibold text-white">
+											↑
+										</span>
+									) : anilistSync.syncDirection === "pull" ? (
+										<span className="font-mono text-[10.5px] font-semibold text-white">
+											↓
+										</span>
+									) : (
+										<Check className="size-2.5 text-zinc-400" strokeWidth={2.5} />
+									)
+								) : (
+									<X className="size-2.5 text-zinc-500" strokeWidth={2.5} />
+								)}
+								{anilistSync?.linked &&
+									((anilistSync.pendingConflictCount ?? 0) > 0 ||
+										anilistSync.lastStatus === "auth_expired") && (
+										<span
+											aria-hidden="true"
+											className="size-1.5 rounded-full bg-amber-400"
+										/>
+									)}
+							</button>
 						</div>
-					)}
+					</ProfileNameplate>
 
-					{/* Row 3: Bio */}
+					{/* Row 2: Bio */}
 					{profile.bio && (
-						<p className="mt-2 max-w-md text-xs text-zinc-400">{profile.bio}</p>
+						<p className="mt-2.5 max-w-md text-xs text-zinc-400">{profile.bio}</p>
 					)}
 
 					{/* Row 4: Compact Minimal Pinned Achievements */}
 					{pinnedBadgeObjects.length > 0 && (
 						<div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-							{pinnedBadgeObjects.map((badge) => (
-								<span
-									key={badge.id}
-									title={`${badge.name}${badge.animeRef ? ` · ${badge.animeRef}` : ""} — ${badge.description}`}
-									className="inline-flex h-6 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.06]"
-								>
-									<AnimeBadgeEmblem
-										badgeId={badge.id}
-										rarity={normalizeBadgeRarity(badge.rarity)}
-										size="sm"
-									/>
-									<span>{badge.name}</span>
-								</span>
-							))}
+							{pinnedBadgeObjects.map((badge) => {
+								const badgeName = getLocalizedBadgeName(badge, locale);
+								const badgeDescription = getLocalizedBadgeDescription(
+									badge,
+									locale,
+								);
+								return (
+									<span
+										key={badge.id}
+										title={`${badgeName}${badge.animeRef ? ` · ${badge.animeRef}` : ""} — ${badgeDescription}`}
+										className="inline-flex h-6 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.06]"
+									>
+										<AnimeBadgeEmblem
+											badgeId={badge.id}
+											rarity={normalizeBadgeRarity(badge.rarity)}
+											size="sm"
+										/>
+										<span>{badgeName}</span>
+									</span>
+								);
+							})}
 						</div>
 					)}
 
@@ -396,7 +361,7 @@ export function ProfileDashboard({
 							className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.97]"
 						>
 							<Edit3 className="size-3.5" />
-							<span>Editar perfil</span>
+							<span>{t("profile.edit")}</span>
 						</button>
 						<button
 							type="button"
@@ -404,14 +369,14 @@ export function ProfileDashboard({
 							className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-white/[0.05] px-3.5 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.09] hover:text-white active:scale-[0.97]"
 						>
 							<ImageDown className="size-3.5" />
-							<span>Exportar</span>
+							<span>{t("profile.export")}</span>
 						</button>
 					</div>
 				</div>
 
 				{/* Centered Waluna Tab Bar (matches SettingsTabs) */}
 				<nav
-					aria-label="Seções do perfil"
+					aria-label={t("profilePage.tabsAria")}
 					className="mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-white/[0.03] p-1 [scrollbar-width:none]"
 				>
 					{tabs.map((tab) => {
@@ -440,9 +405,6 @@ export function ProfileDashboard({
 				<div key={effectiveActiveTab} className="waluna-profile-tab-panel">
 					{effectiveActiveTab === "overview" && (
 						<ProfileOverviewTab profile={profile} />
-					)}
-					{effectiveActiveTab === "customize" && customizationsEnabled && (
-						<ProfileCustomizeTab profile={profile} />
 					)}
 					{effectiveActiveTab === "badges" && (
 						<ProfileBadgesTab profile={profile} />

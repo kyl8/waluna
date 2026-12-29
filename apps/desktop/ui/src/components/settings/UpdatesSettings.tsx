@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n";
 import {
 	checkForAppUpdate,
 	clearPreviewUpdate,
@@ -21,6 +22,7 @@ import {
 import { openSetupWizard } from "@/server/setup";
 
 export function UpdatesSettings() {
+	const { t } = useI18n();
 	const {
 		currentVersion,
 		isPortable,
@@ -46,17 +48,17 @@ export function UpdatesSettings() {
 					</div>
 					<div>
 						<h2 className="text-sm font-semibold leading-tight text-zinc-100">
-							Atualizações
+							{t("settingsUpdates.title")}
 						</h2>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							Releases do Waluna e assistente inicial.
+							{t("settingsUpdates.description")}
 						</p>
 					</div>
 				</div>
 				<div className="flex items-center gap-1.5">
 					{isPortable && (
 						<span className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-zinc-400">
-							Portable
+							{t("settingsUpdates.portableBadge")}
 						</span>
 					)}
 					<span className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs font-medium tabular-nums text-zinc-300">
@@ -69,16 +71,26 @@ export function UpdatesSettings() {
 				<div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
 					<div className="min-w-0">
 						<Label className="text-[13px] font-medium text-zinc-100">
-							Versão do aplicativo
+							{t("settingsUpdates.appVersion")}
 						</Label>
 						<p className="mt-0.5 text-xs text-zinc-500">
 							{availableUpdate
-								? `Waluna v${availableUpdate.version} disponível${availableUpdate.isPreview ? " (preview)" : ""}`
+								? availableUpdate.isPreview
+									? t("settingsUpdates.availablePreview", {
+											version: availableUpdate.version,
+										})
+									: t("settingsUpdates.available", {
+											version: availableUpdate.version,
+										})
 								: error
 									? error
 									: status === "up_to_date"
-										? `Waluna v${currentVersion} está atualizado.`
-										: `Instalado: v${currentVersion}`}
+										? t("settingsUpdates.upToDate", {
+												version: currentVersion,
+											})
+										: t("settingsUpdates.installedVersion", {
+												version: currentVersion,
+											})}
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
@@ -91,8 +103,12 @@ export function UpdatesSettings() {
 							>
 								<Download className="size-3.5" />
 								{availableUpdate.isPortable || isPortable
-									? `Baixar v${availableUpdate.version}`
-									: `Atualizar para v${availableUpdate.version}`}
+									? t("settingsUpdates.downloadVersion", {
+											version: availableUpdate.version,
+										})
+									: t("settingsUpdates.updateToVersion", {
+											version: availableUpdate.version,
+										})}
 							</Button>
 						)}
 						<Button
@@ -107,7 +123,7 @@ export function UpdatesSettings() {
 							) : (
 								<RefreshCw className="size-3.5" />
 							)}
-							Verificar
+							{t("settingsUpdates.check")}
 						</Button>
 					</div>
 				</div>
@@ -115,14 +131,14 @@ export function UpdatesSettings() {
 				<div className="flex items-center justify-between gap-5 py-3.5">
 					<div className="min-w-0">
 						<Label className="text-[13px] font-medium text-zinc-100">
-							Não mostrar tela de atualização ao iniciar
+							{t("settingsUpdates.hideStartupLabel")}
 						</Label>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							O sininho continua avisando sempre que houver nova versão.
+							{t("settingsUpdates.hideStartupDesc")}
 						</p>
 					</div>
 					<Switch
-						aria-label="Não mostrar tela de atualização ao iniciar"
+						aria-label={t("settingsUpdates.hideStartupLabel")}
 						checked={hideStartupUpdatePrompt}
 						onCheckedChange={(checked) => setHideStartupUpdatePrompt(checked)}
 					/>
@@ -131,10 +147,10 @@ export function UpdatesSettings() {
 				<div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
 					<div className="min-w-0">
 						<Label className="text-[13px] font-medium text-zinc-100">
-							Assistente inicial
+							{t("settingsUpdates.setupWizard")}
 						</Label>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							Armazenamento, rede e extensões.
+							{t("settingsUpdates.setupWizardDesc")}
 						</p>
 					</div>
 					<Button
@@ -144,17 +160,17 @@ export function UpdatesSettings() {
 						className="shrink-0 rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-200 hover:bg-white/[0.11] hover:text-white"
 					>
 						<SlidersHorizontal className="size-3.5" />
-						Reabrir
+						{t("settingsUpdates.reopen")}
 					</Button>
 				</div>
 
 				<div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
 					<div className="min-w-0">
 						<Label className="text-[13px] font-medium text-zinc-100">
-							Preview da Tela de Update
+							{t("settingsUpdates.previewTitle")}
 						</Label>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							Simula uma atualização para revisão visual.
+							{t("settingsUpdates.previewDesc")}
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
@@ -165,7 +181,7 @@ export function UpdatesSettings() {
 								onClick={() => clearPreviewUpdate()}
 								className="shrink-0 rounded-lg bg-white/[0.05] text-xs font-medium text-zinc-400 hover:bg-white/[0.1] hover:text-zinc-100"
 							>
-								Limpar
+								{t("common.clear")}
 							</Button>
 						)}
 						<Button
@@ -175,7 +191,7 @@ export function UpdatesSettings() {
 							className="shrink-0 rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-200 hover:bg-white/[0.11] hover:text-white"
 						>
 							<Eye className="size-3.5" />
-							Preview
+							{t("settingsUpdates.previewButton")}
 						</Button>
 					</div>
 				</div>

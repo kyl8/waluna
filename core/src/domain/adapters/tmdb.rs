@@ -105,10 +105,62 @@ pub fn is_series_root_title_match(
     {
         let norm_existing = normalize_title_tokens(candidate);
         if norm_existing.starts_with(&norm_tmdb) && norm_existing.len() > norm_tmdb.len() + 1 {
-            return false;
+            // Only reject a longer title when the suffix actually indicates a sequel/subsequent
+            // season (e.g. "x2", "Season 2", "Part 2", "Zoku Shou", "II"), NOT a Season 1 subtitle
+            // like "Demon Slayer: Kimetsu no Yaiba" vs "Demon Slayer" from the same year.
+            let suffix = &norm_existing[norm_tmdb.len()..];
+            if looks_like_sequel_suffix(candidate, suffix) {
+                return false;
+            }
         }
     }
     true
+}
+
+fn looks_like_sequel_suffix(raw_title: &str, compact_suffix: &str) -> bool {
+    let lower = raw_title.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.iter().any(|t| {
+        matches!(
+            *t,
+            "2nd"
+                | "3rd"
+                | "4th"
+                | "5th"
+                | "ii"
+                | "iii"
+                | "iv"
+                | "x2"
+                | "zoku"
+                | "shippuden"
+                | "shippuuden"
+                | "sequel"
+                | "final"
+        )
+    }) {
+        return true;
+    }
+    for window in tokens.windows(2) {
+        if matches!(window[0], "season" | "part" | "cour" | "arc" | "s")
+            && window[1]
+                .parse::<u32>()
+                .is_ok_and(|n| (2..=20).contains(&n))
+        {
+            return true;
+        }
+        if window[0] == "next" && window[1] == "passage" {
+            return true;
+        }
+    }
+    compact_suffix.starts_with("x2")
+        || compact_suffix.starts_with("season2")
+        || compact_suffix.starts_with("2ndseason")
+        || compact_suffix.starts_with("part2")
+        || compact_suffix.starts_with("cour2")
+        || compact_suffix.starts_with("zokushou")
 }
 
 fn normalize_title_tokens(value: &str) -> String {
@@ -303,10 +355,20 @@ fn localized_field_names(localized: Option<&TmdbLocalizedMetadata>) -> Vec<Strin
 }
 
 /// Apply TMDB localized episode metadata to a list of normalized Episodes.
+/// Matches by `(season, number)` -> `(season, absolute)` -> `(1, absolute)` -> `air_date` (±1d).
 pub fn apply_episode_translations(
     episodes: &mut [super::super::models::Episode],
     metadata: &std::collections::HashMap<(i32, i32), TmdbEpisodeMetadata>,
 ) {
+    let by_air_date: Vec<(chrono::NaiveDate, &TmdbEpisodeMetadata)> = metadata
+        .values()
+        .filter_map(|meta| {
+            let raw = meta.air_date.as_deref()?.trim();
+            let parsed = chrono::NaiveDate::parse_from_str(raw.get(..10)?, "%Y-%m-%d").ok()?;
+            Some((parsed, meta))
+        })
+        .collect();
+
     for episode in episodes.iter_mut() {
         let season = episode.season_number.unwrap_or(1).max(1);
         let ep_num = episode.number;
@@ -326,21 +388,65 @@ pub fn apply_episode_translations(
                         .absolute_number
                         .and_then(|abs| metadata.get(&(1, abs)))
                 }
+            })
+            .or_else(|| {
+                let raw_date = episode.air_date.as_deref()?.trim();
+                let ep_date =
+                    chrono::NaiveDate::parse_from_str(raw_date.get(..10)?, "%Y-%m-%d").ok()?;
+                by_air_date
+                    .iter()
+                    .find(|(d, _)| *d == ep_date)
+                    .or_else(|| {
+                        by_air_date
+                            .iter()
+                            .find(|(d, _)| (*d - ep_date).num_days().abs() <= 1)
+                    })
+                    .map(|(_, m)| *m)
             });
 
         if let Some(localized) = localized {
             if let Some(title) = localized.title.as_ref() {
                 if !crate::infra::external::tmdb::is_generic_episode_title(title, ep_num) {
-                    episode.titles.portuguese = Some(title.clone());
-                    episode.titles.display = title.clone();
+                    if localized.title_is_portuguese {
+                        episode.titles.portuguese = Some(title.clone());
+                        episode.titles.display = title.clone();
+                    } else {
+                        if episode.titles.english.as_deref().is_none_or(|e| {
+                            crate::infra::external::tmdb::is_generic_episode_title(e, ep_num)
+                        }) {
+                            episode.titles.english = Some(title.clone());
+                        }
+                        if crate::infra::external::tmdb::is_generic_episode_title(
+                            &episode.titles.display,
+                            ep_num,
+                        ) {
+                            episode.titles.display = title.clone();
+                        }
+                    }
                 }
             }
 
             if let Some(overview) = localized.overview.as_ref() {
-                episode.synopsis = Some(overview.clone());
+                if localized.overview_is_portuguese
+                    || episode
+                        .synopsis
+                        .as_deref()
+                        .is_none_or(|s| s.trim().is_empty())
+                {
+                    episode.synopsis = Some(overview.clone());
+                }
             }
 
-            episode.source.translated = true;
+            if localized.title_is_portuguese || localized.overview_is_portuguese {
+                episode.source.translated = true;
+            }
+        }
+
+        // Never leave generic English "Episode N" in PT-BR display titles
+        if crate::infra::external::tmdb::is_generic_episode_title(&episode.titles.display, ep_num)
+            && ep_num > 0
+        {
+            episode.titles.display = format!("Episódio {ep_num}");
         }
     }
 }
@@ -536,5 +642,101 @@ mod tests {
         assert_eq!(detail.titles.display, "Durarara!! x2");
         assert_eq!(detail.titles.portuguese, None);
         assert_eq!(detail.synopsis.as_deref(), Some("Sinopse em português"));
+    }
+
+    #[test]
+    fn season_one_subtitle_is_not_blocked_by_shorter_tmdb_pt_br_title() {
+        let s1_titles = Titles {
+            display: "Demon Slayer: Kimetsu no Yaiba".to_string(),
+            romaji: Some("Kimetsu no Yaiba".to_string()),
+            english: Some("Demon Slayer: Kimetsu no Yaiba".to_string()),
+            native: Some("鬼滅の刃".to_string()),
+            portuguese: None,
+        };
+        assert!(is_series_root_title_match(
+            &s1_titles,
+            Some(2019),
+            "Demon Slayer",
+            Some(2019),
+        ));
+    }
+
+    #[test]
+    fn episode_translations_match_by_air_date_and_localize_generic_titles() {
+        let mut episodes = vec![
+            Episode {
+                id: "ep-1".into(),
+                anime_id: EpisodeAnimeId {
+                    anilist: 154587,
+                    tvdb: None,
+                },
+                number: 1,
+                absolute_number: Some(25),
+                season_number: Some(2),
+                titles: EpisodeTitles {
+                    display: "Original English Title".into(),
+                    english: Some("Original English Title".into()),
+                    portuguese: None,
+                    native: None,
+                },
+                synopsis: Some("English overview".into()),
+                air_date: Some("2025-01-11".into()),
+                runtime: Some(24),
+                aired: true,
+                artwork: EpisodeArtwork { thumbnail: None },
+                source: EpisodeSource {
+                    provider: "anizip".into(),
+                    translated: false,
+                },
+            },
+            Episode {
+                id: "ep-2".into(),
+                anime_id: EpisodeAnimeId {
+                    anilist: 154587,
+                    tvdb: None,
+                },
+                number: 2,
+                absolute_number: Some(26),
+                season_number: Some(2),
+                titles: EpisodeTitles {
+                    display: "Episode 2".into(),
+                    english: Some("Episode 2".into()),
+                    portuguese: None,
+                    native: None,
+                },
+                synopsis: None,
+                air_date: None,
+                runtime: Some(24),
+                aired: true,
+                artwork: EpisodeArtwork { thumbnail: None },
+                source: EpisodeSource {
+                    provider: "anizip".into(),
+                    translated: false,
+                },
+            },
+        ];
+
+        // TMDB placed this episode in season 3, ep 1 with a 1-day UTC/JP offset air_date
+        let mut tmdb_meta = std::collections::HashMap::new();
+        tmdb_meta.insert(
+            (3, 1),
+            TmdbEpisodeMetadata {
+                title: Some("Título em Português".into()),
+                overview: Some("Sinopse em Português".into()),
+                air_date: Some("2025-01-10".into()),
+                title_is_portuguese: true,
+                overview_is_portuguese: true,
+            },
+        );
+
+        apply_episode_translations(&mut episodes, &tmdb_meta);
+        assert_eq!(episodes[0].titles.display, "Título em Português");
+        assert_eq!(
+            episodes[0].titles.portuguese.as_deref(),
+            Some("Título em Português")
+        );
+        assert_eq!(episodes[0].synopsis.as_deref(), Some("Sinopse em Português"));
+        assert!(episodes[0].source.translated);
+        assert_eq!(episodes[1].titles.display, "Episódio 2");
     }
 }

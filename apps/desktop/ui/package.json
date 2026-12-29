@@ -10,6 +10,7 @@
     "desktop:build": "node scripts/desktop.mjs build",
     "desktop:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../../scripts/build-portable.ps1",
     "test": "vitest run",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check"

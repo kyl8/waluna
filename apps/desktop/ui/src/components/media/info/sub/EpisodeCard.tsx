@@ -201,8 +201,8 @@ export const EpisodeCard = memo(
 					{!loading && watched && (
 						<div
 							className="absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-black/75 text-zinc-100 backdrop-blur-sm"
-							title="Assistido"
-							aria-label="Assistido"
+							title={t("infoPage.episode.watched")}
+							aria-label={t("infoPage.episode.watched")}
 						>
 							<Check className="size-3 stroke-[2.5]" />
 						</div>
@@ -229,7 +229,7 @@ export const EpisodeCard = memo(
 							{!loading && watched && (
 								<span className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-200">
 									<Check className="size-3 stroke-[2.4]" />
-									Assistido
+									{t("infoPage.episode.watched")}
 								</span>
 							)}
 							{!loading && !watched && resumePercent > 0 && (

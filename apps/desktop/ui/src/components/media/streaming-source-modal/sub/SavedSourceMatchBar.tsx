@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import type { SourceMatch } from "@/server/sources";
 
 export function SavedSourceMatchBar({
@@ -11,6 +12,7 @@ export function SavedSourceMatchBar({
 	onChange: () => void;
 	onRemove: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="flex h-9 items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-3">
 			<div className="flex min-w-0 items-center gap-2">
@@ -30,7 +32,7 @@ export function SavedSourceMatchBar({
 					className="rounded-md px-2 py-1 text-[11px] font-medium text-zinc-300 transition-[color,background-color] duration-150 hover:bg-white/[0.08] hover:text-white"
 					onClick={onChange}
 				>
-					Trocar
+					{t("streamingModal.match.change")}
 				</button>
 
 				<button
@@ -38,7 +40,7 @@ export function SavedSourceMatchBar({
 					className="rounded-md px-2 py-1 text-[11px] font-medium text-zinc-500 transition-[color,background-color] duration-150 hover:bg-red-500/15 hover:text-red-300"
 					onClick={onRemove}
 				>
-					Remover
+					{t("common.remove")}
 				</button>
 			</div>
 		</div>

@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface WalunaBootSplashProps {
@@ -9,6 +10,7 @@ export function WalunaBootSplash({
 	overlay = false,
 	exiting = false,
 }: WalunaBootSplashProps) {
+	const { t } = useI18n();
 	return (
 		<div
 			data-waluna-boot-splash="1"
@@ -55,7 +57,7 @@ export function WalunaBootSplash({
 				<div className="waluna-boot-signal" aria-hidden="true" />
 			</div>
 			<output aria-live="polite" className="sr-only">
-				Carregando Waluna
+				{t("layout.boot.loadingWaluna")}
 			</output>
 		</div>
 	);

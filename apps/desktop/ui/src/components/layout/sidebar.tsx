@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	BookOpen,
@@ -24,17 +25,23 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { ProfileAvatarView } from "@/features/profiles/components/profile-avatar-view";
 import { ProfileDisplayName } from "@/features/profiles/components/profile-display-name";
+import { ProfileNameplate } from "@/features/profiles/components/profile-nameplate";
 import {
 	prefetchProfileChunk,
 	preloadProfilePrimaryMedia,
 } from "@/features/profiles/hooks/usePreloadProfile";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
-import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
+import {
+	prefetchCosmeticPacks,
+	prefetchSettingsChunk,
+	prefetchSettingsData,
+} from "@/hooks/usePreloadSettings";
 import {
 	useActiveProfile,
 	useProfileAnilistSync,
 } from "@/hooks/useProfiles";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const MagnetModal = lazy(() =>
@@ -50,17 +57,17 @@ const AnimeSearchDialog = lazy(() =>
 
 type SidebarItem = {
 	icon: LucideIcon;
-	label: string;
+	labelKey: TranslationKey;
 	path: string;
 };
 
 const mainNavItems: SidebarItem[] = [
-	{ label: "Home", icon: Home, path: "/" },
-	{ label: "Explorar", icon: BookOpen, path: "/catalog" },
-	{ label: "Biblioteca", icon: Library, path: "/library" },
-	{ label: "Calendário", icon: CalendarDays, path: "/calendar" },
-	{ label: "Torrents", icon: Download, path: "/torrents" },
-	{ label: "Marketplace", icon: Puzzle, path: "/marketplace" },
+	{ labelKey: "nav.home", icon: Home, path: "/" },
+	{ labelKey: "nav.explore", icon: BookOpen, path: "/catalog" },
+	{ labelKey: "nav.library", icon: Library, path: "/library" },
+	{ labelKey: "nav.calendar", icon: CalendarDays, path: "/calendar" },
+	{ labelKey: "nav.torrents", icon: Download, path: "/torrents" },
+	{ labelKey: "nav.marketplace", icon: Puzzle, path: "/marketplace" },
 ];
 
 const menuItemClass =
@@ -80,11 +87,12 @@ function AniListMiniIcon({ className }: { className?: string }) {
 }
 
 export function BottomBar() {
+	const { t } = useI18n();
+	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [openSearch, setOpenSearch] = useState(false);
 	const [openMagnet, setOpenMagnet] = useState(false);
 	const { data: activeProfile } = useActiveProfile();
-	const customizationsEnabled = useProfileCustomizationsEnabled();
 	const pluginUiReady = useIdleReady();
 	const { data: anilistSync } = useProfileAnilistSync(
 		activeProfile?.id,
@@ -129,8 +137,8 @@ export function BottomBar() {
 		return () => document.removeEventListener("keydown", down);
 	}, []);
 
-	// Warm main route chunks during browser idle time so switching tabs never
-	// stalls on a Suspense boundary or triggers a mid-transition frame drop.
+	// Warm main route chunks + Settings/Cache data during browser idle time so switching tabs never
+	// stalls on a Suspense boundary or shows "Carregando..." flashes.
 	useEffect(() => {
 		if (!pluginUiReady) return;
 		const run = () => {
@@ -140,7 +148,10 @@ export function BottomBar() {
 				import("@/features/library/components/DesktopLibraryScreen"),
 				import("@/features/calendar/components/EpisodeCalendar"),
 				import("@/features/profiles/components/profile-experience"),
+				import("@/routes/settings"),
 			]);
+			prefetchSettingsData(queryClient);
+			prefetchCosmeticPacks(queryClient);
 		};
 		if (typeof window.requestIdleCallback === "function") {
 			const id = window.requestIdleCallback(run, { timeout: 2500 });
@@ -148,14 +159,14 @@ export function BottomBar() {
 		}
 		const timer = window.setTimeout(run, 1200);
 		return () => window.clearTimeout(timer);
-	}, [pluginUiReady]);
+	}, [pluginUiReady, queryClient]);
 
 	return (
 		<>
 			<div className="waluna-bottom-dock">
 				<div className="waluna-bottom-dock-handle" aria-hidden="true" />
 				<nav
-					aria-label="Navegação principal"
+					aria-label={t("nav.mainAria")}
 					className="waluna-bottom-bar relative grid w-full grid-cols-5 items-center gap-1 rounded-[10px] bg-[#09090b] p-1.5 text-zinc-100 shadow-[0_14px_36px_rgba(0,0,0,0.88)] ring-1 ring-white/[0.07]"
 				>
 					{activeDockSlot >= 0 && (
@@ -172,6 +183,7 @@ export function BottomBar() {
 						<DockLink
 							key={item.path}
 							item={item}
+							label={t(item.labelKey)}
 							active={isActivePath(currentPath, item.path)}
 						/>
 					))}
@@ -179,22 +191,24 @@ export function BottomBar() {
 						type="button"
 						onClick={() => setOpenSearch(true)}
 						className={dockItemClass(false)}
-						aria-label="Buscar"
-						title="Buscar (Ctrl+K)"
+						aria-label={t("nav.search")}
+						title={t("nav.searchShortcut")}
 					>
 						<Search
 							className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
 							aria-hidden="true"
 						/>
-						<DockTooltip label="Buscar" />
+						<DockTooltip label={t("nav.search")} />
 					</button>
 					<DropdownMenu.Root modal={false}>
 						<DropdownMenu.Trigger
 							className={dockItemClass(moreActive)}
-							aria-label="Mais"
-							title="Mais"
+							aria-label={t("nav.more")}
+							title={t("nav.more")}
 							onMouseEnter={() => {
 								prefetchProfileChunk();
+								prefetchSettingsData(queryClient);
+								prefetchCosmeticPacks(queryClient);
 								void preloadProfilePrimaryMedia(activeProfile);
 							}}
 						>
@@ -202,7 +216,7 @@ export function BottomBar() {
 								className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
 								aria-hidden="true"
 							/>
-							<DockTooltip label="Mais" />
+							<DockTooltip label={t("nav.more")} />
 						</DropdownMenu.Trigger>
 						<DropdownMenuContent
 							side="top"
@@ -210,61 +224,62 @@ export function BottomBar() {
 							sideOffset={14}
 							className="waluna-dock-menu w-64 rounded-xl border-0 bg-[#09090b] p-2 text-zinc-100 shadow-[0_24px_56px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.07]"
 						>
-							<div className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] p-1">
-								<DropdownMenu.Item asChild>
-									<Link
-										to="/profiles"
-										onMouseEnter={() => {
-											prefetchProfileChunk();
-											void preloadProfilePrimaryMedia(activeProfile);
-										}}
-										onFocus={() => {
-											prefetchProfileChunk();
-											void preloadProfilePrimaryMedia(activeProfile);
-										}}
-										onClick={() =>
-											window.dispatchEvent(
-												new CustomEvent("waluna:profiles-view", {
-													detail: "profile",
-												}),
-											)
-										}
-										aria-current={
-											isActivePath(currentPath, "/profiles")
-												? "page"
-												: undefined
-										}
-										className="group/profile flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 outline-none transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] data-[highlighted]:bg-white/[0.07] aria-[current=page]:bg-white/[0.08]"
-									>
-										<ProfileAvatarView
-											name={activeProfile?.name || "Perfil"}
-											avatar={activeProfile?.avatar}
-											accentColor={activeProfile?.accentColor}
-											cosmetics={activeProfile?.cosmetics}
-											frameVariant="mini"
-											size="xs"
-											className="border-white/15"
-										/>
-										<div className="min-w-0 flex-1">
-											<p className="truncate text-xs font-semibold">
-												<ProfileDisplayName
-													name={activeProfile?.name || "Perfis"}
-													cosmetics={activeProfile?.cosmetics}
-												/>
-											</p>
-											<p className="mt-0.5 truncate text-[10.5px] text-zinc-500">
-												{customizationsEnabled
-													? activeProfile?.cosmetics?.customTitle ||
-														"Meu perfil"
-													: "Meu perfil"}
-											</p>
-										</div>
-										<ChevronRight
-											className="size-3.5 shrink-0 text-zinc-600 transition-transform duration-150 group-data-[highlighted]/profile:translate-x-0.5 group-data-[highlighted]/profile:text-zinc-300"
-											aria-hidden="true"
-										/>
-									</Link>
-								</DropdownMenu.Item>
+							<ProfileNameplate
+								nameplate={activeProfile?.nameplate}
+								className="rounded-lg bg-white/[0.03] p-1"
+							>
+								<div className="flex items-center gap-1.5">
+									<DropdownMenu.Item asChild>
+										<Link
+											to="/profiles"
+											onMouseEnter={() => {
+												prefetchProfileChunk();
+												void preloadProfilePrimaryMedia(activeProfile);
+											}}
+											onFocus={() => {
+												prefetchProfileChunk();
+												void preloadProfilePrimaryMedia(activeProfile);
+											}}
+											onClick={() =>
+												window.dispatchEvent(
+													new CustomEvent("waluna:profiles-view", {
+														detail: "profile",
+													}),
+												)
+											}
+											aria-current={
+												isActivePath(currentPath, "/profiles")
+													? "page"
+													: undefined
+											}
+											className="group/profile flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 outline-none transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] data-[highlighted]:bg-white/[0.07] aria-[current=page]:bg-white/[0.08]"
+										>
+											<ProfileAvatarView
+												name={activeProfile?.name || "Perfil"}
+												avatar={activeProfile?.avatar}
+												accentColor={activeProfile?.accentColor}
+												cosmetics={activeProfile?.cosmetics}
+												decoration={activeProfile?.avatarDecoration}
+												frameVariant="mini"
+												size="xs"
+												className="border-white/15"
+											/>
+											<div className="min-w-0 flex-1">
+												<p className="truncate text-xs font-semibold">
+													<ProfileDisplayName
+														name={activeProfile?.name || t("nav.profiles")}
+													/>
+												</p>
+												<p className="mt-0.5 truncate text-[10.5px] text-zinc-400">
+													{t("nav.myProfile")}
+												</p>
+											</div>
+											<ChevronRight
+												className="size-3.5 shrink-0 text-zinc-500 transition-transform duration-150 group-data-[highlighted]/profile:translate-x-0.5 group-data-[highlighted]/profile:text-zinc-200"
+												aria-hidden="true"
+											/>
+										</Link>
+									</DropdownMenu.Item>
 
 								<DropdownMenu.Item asChild>
 									<button
@@ -335,14 +350,15 @@ export function BottomBar() {
 												}),
 											)
 										}
-										title="Trocar perfil"
-										aria-label="Trocar perfil"
+										title={t("nav.switchProfile")}
+										aria-label={t("nav.switchProfile")}
 										className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md bg-white/[0.03] text-zinc-400 outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.96] data-[highlighted]:bg-white/[0.09] data-[highlighted]:text-white"
 									>
 										<Users className="size-3.5" aria-hidden="true" />
 									</Link>
 								</DropdownMenu.Item>
 							</div>
+							</ProfileNameplate>
 
 							<div className="my-2 h-px bg-white/[0.06]" />
 
@@ -362,7 +378,7 @@ export function BottomBar() {
 												className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:translate-x-0.5 group-data-[highlighted]/menu:text-zinc-100"
 												aria-hidden="true"
 											/>
-											<span className="truncate">{item.label}</span>
+											<span className="truncate">{t(item.labelKey)}</span>
 										</Link>
 									</DropdownMenu.Item>
 								))}
@@ -389,7 +405,7 @@ export function BottomBar() {
 										className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:translate-x-0.5 group-data-[highlighted]/menu:text-zinc-100"
 										aria-hidden="true"
 									/>
-									<span className="flex-1 truncate">Abrir link magnet</span>
+									<span className="flex-1 truncate">{t("nav.openMagnet")}</span>
 									<kbd className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
 										Ctrl+M
 									</kbd>
@@ -397,6 +413,15 @@ export function BottomBar() {
 								<DropdownMenu.Item asChild>
 									<Link
 										to="/settings"
+										preload="intent"
+										onMouseEnter={() => {
+											prefetchSettingsChunk();
+											prefetchSettingsData(queryClient);
+										}}
+										onFocus={() => {
+											prefetchSettingsChunk();
+											prefetchSettingsData(queryClient);
+										}}
 										aria-current={
 											isActivePath(currentPath, "/settings")
 												? "page"
@@ -408,7 +433,7 @@ export function BottomBar() {
 											className="size-4 shrink-0 text-zinc-400 transition-transform duration-150 group-data-[highlighted]/menu:rotate-45 group-data-[highlighted]/menu:text-zinc-100"
 											aria-hidden="true"
 										/>
-										<span className="truncate">Ajustes</span>
+										<span className="truncate">{t("nav.settings")}</span>
 									</Link>
 								</DropdownMenu.Item>
 							</div>
@@ -494,7 +519,15 @@ function PluginSidebarLink({
 	);
 }
 
-function DockLink({ active, item }: { active: boolean; item: SidebarItem }) {
+function DockLink({
+	active,
+	item,
+	label,
+}: {
+	active: boolean;
+	item: SidebarItem;
+	label: string;
+}) {
 	const Icon = item.icon;
 	return (
 		<Link
@@ -502,15 +535,15 @@ function DockLink({ active, item }: { active: boolean; item: SidebarItem }) {
 			preload="intent"
 			preloadDelay={40}
 			aria-current={active ? "page" : undefined}
-			aria-label={item.label}
+			aria-label={label}
 			className={dockItemClass(active)}
-			title={item.label}
+			title={label}
 		>
 			<Icon
 				className="size-[18px] transition-transform duration-150 ease-out group-hover/dock:-translate-y-[1px] group-active/dock:scale-90"
 				aria-hidden="true"
 			/>
-			<DockTooltip label={item.label} />
+			<DockTooltip label={label} />
 		</Link>
 	);
 }

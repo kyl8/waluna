@@ -1,5 +1,6 @@
 import { ChevronRight, Film } from "lucide-react";
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import type { TorrentFileInfo } from "@/server/torrent";
 
 interface TorrentCardFilePickerProps {
@@ -17,10 +18,13 @@ export function TorrentCardFilePicker({
 	onSelectFile,
 	converting,
 }: TorrentCardFilePickerProps) {
+	const { t } = useI18n();
 	return (
 		<div className="mb-3 overflow-hidden rounded-xl bg-black/45 p-1.5">
 			<p className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-				{converting ? "Escolha o arquivo" : "Escolha o vídeo"}
+				{converting
+					? t("torrentUi.filePicker.chooseFile")
+					: t("torrentUi.filePicker.chooseVideo")}
 			</p>
 			<div className="max-h-40 space-y-0.5 overflow-y-auto ep-scrollbar">
 				{files.map((file) => (
@@ -56,7 +60,7 @@ export function TorrentCardFilePicker({
 					onCancel();
 				}}
 			>
-				Cancelar
+				{t("common.cancel")}
 			</button>
 		</div>
 	);

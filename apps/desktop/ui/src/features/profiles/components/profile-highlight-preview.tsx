@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ProfileAnimeHighlight } from "@/server/profiles";
 
@@ -302,6 +303,7 @@ export function ProfileHighlightPreview({
 	onKeepOpen: () => void;
 	onLeave: () => void;
 }) {
+	const { t } = useI18n();
 	const items = useMemo(
 		() => (preview?.selection.items ?? []).slice(0, 5),
 		[preview],
@@ -351,7 +353,7 @@ export function ProfileHighlightPreview({
 			) : (
 				<div className="flex min-h-[64px] items-center justify-center px-4 text-center">
 					<p className="text-[11px] text-zinc-500">
-						{preview.selection.emptyLabel ?? "Nada por aqui."}
+						{preview.selection.emptyLabel ?? t("profileOverview.emptyHighlight")}
 					</p>
 				</div>
 			)}

@@ -1,3 +1,4 @@
+import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
 import type {
 	LibraryAnime,
 	LibraryHistoryEntry,
@@ -81,6 +82,7 @@ export interface LibraryCardProgressInfo {
 
 export function getLibraryCardProgressInfo(
 	item: LibraryAnime,
+	locale: UiLocale = getUiLocale(),
 ): LibraryCardProgressInfo {
 	const episodesWatched = getEpisodesWatched(item);
 	const totalEpisodes =
@@ -104,11 +106,22 @@ export function getLibraryCardProgressInfo(
 			(item.status === "watching" && currentEpisode > episodesWatched));
 
 	const watchedCountLabel = totalEpisodes
-		? `${episodesWatched}/${totalEpisodes} vistos`
-		: `${episodesWatched} ${episodesWatched === 1 ? "visto" : "vistos"}`;
+		? t(
+				"library.progress.watchedOfTotal",
+				{ watched: episodesWatched, total: totalEpisodes },
+				locale,
+			)
+		: t(
+				episodesWatched === 1
+					? "library.progress.watchedOne"
+					: "library.progress.watchedMany",
+				{ count: episodesWatched },
+				locale,
+			);
 
 	if (hasActivePlayback) {
-		const epLabel = `Ep. ${formatEpisodeNumber(currentEpisode)}`;
+		const epNum = formatEpisodeNumber(currentEpisode);
+		const epLabel = t("library.progress.epShort", { ep: epNum }, locale);
 		const compactLabel =
 			episodePercent !== null
 				? `${epLabel} · ${episodePercent}%`
@@ -117,8 +130,12 @@ export function getLibraryCardProgressInfo(
 					: epLabel;
 		const listPrimaryLabel =
 			episodePercent !== null
-				? `Assistindo ${epLabel} (${episodePercent}%)`
-				: `Assistindo ${epLabel}`;
+				? t(
+						"library.progress.watchingPercent",
+						{ ep: epNum, percent: episodePercent },
+						locale,
+					)
+				: t("library.progress.watching", { ep: epNum }, locale);
 		return {
 			hasActivePlayback: true,
 			currentEpisode,
@@ -143,18 +160,31 @@ export function getLibraryCardProgressInfo(
 	};
 }
 
-export function getEpisodeCounterLabel(item: LibraryAnime): string {
-	return getLibraryCardProgressInfo(item).compactLabel;
+export function getEpisodeCounterLabel(
+	item: LibraryAnime,
+	locale: UiLocale = getUiLocale(),
+): string {
+	return getLibraryCardProgressInfo(item, locale).compactLabel;
 }
 
 export function getWatchEpisodeNumberLabel(
 	item: LibraryAnime | LibraryHistoryEntry,
+	locale: UiLocale = getUiLocale(),
 ) {
-	return `EP ${formatEpisodeNumber(getWatchEpisode(item))}`;
+	return t(
+		"library.progress.epBadge",
+		{ ep: formatEpisodeNumber(getWatchEpisode(item)) },
+		locale,
+	);
 }
 
-export function getHistoryHeroAction(item: HistoryCardItem) {
-	return "progress" in item ? "Continuar" : "Reassistir";
+export function getHistoryHeroAction(
+	item: HistoryCardItem,
+	locale: UiLocale = getUiLocale(),
+) {
+	return "progress" in item
+		? t("library.action.continue", undefined, locale)
+		: t("library.action.rewatch", undefined, locale);
 }
 
 export function getProgressPercent(item: LibraryAnime) {
@@ -174,29 +204,47 @@ export function getProgressPercent(item: LibraryAnime) {
 	return Math.max(0, Math.min(100, (current / duration) * 100));
 }
 
-export function secondaryLine(item: LibraryAnime) {
+export function secondaryLine(
+	item: LibraryAnime,
+	locale: UiLocale = getUiLocale(),
+) {
 	const pieces: string[] = [];
 	const currentEp = item.currentEpisode || item.progress.currentEpisode;
 	if (currentEp) {
-		pieces.push(getEpisodeLabel(item.progress.episodeTitle, currentEp));
+		pieces.push(getEpisodeLabel(item.progress.episodeTitle, currentEp, locale));
 	}
-	if (item.status === "completed") pieces.push("Concluído");
-	else if (item.status === "planned") pieces.push("Planejado");
-	else if (item.status === "paused") pieces.push("Pausado");
-	else if (item.status === "dropped") pieces.push("Dropado");
+	if (item.status === "completed")
+		pieces.push(t("library.status.completedPast", undefined, locale));
+	else if (item.status === "planned")
+		pieces.push(t("library.status.planned", undefined, locale));
+	else if (item.status === "paused")
+		pieces.push(t("library.status.paused", undefined, locale));
+	else if (item.status === "dropped")
+		pieces.push(t("library.status.dropped", undefined, locale));
 	const progress = getProgressPercent(item);
 	if (progress > 0 && progress < 100) pieces.push(`${Math.round(progress)}%`);
-	return pieces.join(" · ") || statusLabel(item.status);
+	return pieces.join(" · ") || statusLabel(item.status, locale);
 }
 
-export function historyEpisodeLine(item: LibraryHistoryEntry) {
-	return getEpisodeLabel(item.episodeTitle, item.episodeNumber);
+export function historyEpisodeLine(
+	item: LibraryHistoryEntry,
+	locale: UiLocale = getUiLocale(),
+) {
+	return getEpisodeLabel(item.episodeTitle, item.episodeNumber, locale);
 }
 
-function getEpisodeLabel(title: string | undefined, episodeNumber: number) {
+function getEpisodeLabel(
+	title: string | undefined,
+	episodeNumber: number,
+	locale: UiLocale,
+) {
 	const cleaned = title?.trim();
 	if (cleaned && isUsefulEpisodeTitle(cleaned, episodeNumber)) return cleaned;
-	return `Episódio ${formatEpisodeNumber(episodeNumber)}`;
+	return t(
+		"library.episodeNumber",
+		{ ep: formatEpisodeNumber(episodeNumber) },
+		locale,
+	);
 }
 
 function isUsefulEpisodeTitle(title: string, episodeNumber: number) {
@@ -208,13 +256,20 @@ function isUsefulEpisodeTitle(title: string, episodeNumber: number) {
 	);
 }
 
-export function statusLabel(status: LibraryAnime["status"]) {
-	if (status === "planned") return "Planejado";
-	if (status === "completed") return "Completo";
-	if (status === "paused") return "Pausado";
-	if (status === "dropped") return "Dropado";
-	if (status === "favorite") return "Favorito";
-	return "Assistindo";
+export function statusLabel(
+	status: LibraryAnime["status"],
+	locale: UiLocale = getUiLocale(),
+) {
+	if (status === "planned")
+		return t("library.status.planned", undefined, locale);
+	if (status === "completed")
+		return t("library.status.completed", undefined, locale);
+	if (status === "paused") return t("library.status.paused", undefined, locale);
+	if (status === "dropped")
+		return t("library.status.dropped", undefined, locale);
+	if (status === "favorite")
+		return t("library.status.favorite", undefined, locale);
+	return t("library.status.watching", undefined, locale);
 }
 
 export function formatEpisodeNumber(value: number) {
@@ -226,11 +281,24 @@ export function formatScore(score: number | undefined): string {
 	return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
 
-export function formatHeroStatsLine(stats: LibraryStats | undefined): string {
+export function formatHeroStatsLine(
+	stats: LibraryStats | undefined,
+	locale: UiLocale = getUiLocale(),
+): string {
 	if (!stats || stats.totalAnime <= 0) return "";
-	const obras = `${stats.totalAnime} ${stats.totalAnime === 1 ? "obra" : "obras"}`;
-	const eps = `${stats.totalEpisodes} eps`;
-	const days = `${stats.daysWatched.toFixed(1).replace(".", ",")} dias`;
+	const obras = t(
+		stats.totalAnime === 1
+			? "library.stats.titleOne"
+			: "library.stats.titleMany",
+		{ count: stats.totalAnime },
+		locale,
+	);
+	const eps = t("library.stats.eps", { count: stats.totalEpisodes }, locale);
+	const formattedDays = new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	}).format(stats.daysWatched);
+	const days = t("library.stats.days", { days: formattedDays }, locale);
 	const parts = [obras, eps, days];
 	if (stats.meanScore > 0) {
 		parts.push(`★ ${stats.meanScore.toFixed(1)}`);
@@ -238,7 +306,7 @@ export function formatHeroStatsLine(stats: LibraryStats | undefined): string {
 	return parts.join(" · ");
 }
 
-export function formatDate(value: number) {
+export function formatDate(value: number, locale: UiLocale = getUiLocale()) {
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return "";
 	const dayMs = 24 * 60 * 60 * 1000;
@@ -246,15 +314,15 @@ export function formatDate(value: number) {
 		(startOfLocalDay(new Date()).getTime() - startOfLocalDay(date).getTime()) /
 			dayMs,
 	);
-	if (dayDiff === 0) return "Hoje";
-	if (dayDiff === 1) return "Ontem";
-	return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+	if (dayDiff === 0) return t("library.date.today", undefined, locale);
+	if (dayDiff === 1) return t("library.date.yesterday", undefined, locale);
+	return date.toLocaleDateString(locale, { day: "2-digit", month: "short" });
 }
 
-export function formatTime(value: number) {
+export function formatTime(value: number, locale: UiLocale = getUiLocale()) {
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return "";
-	return date.toLocaleTimeString("pt-BR", {
+	return date.toLocaleTimeString(locale, {
 		hour: "2-digit",
 		minute: "2-digit",
 	});
@@ -268,6 +336,7 @@ export interface HistoryDateGroup {
 
 export function groupHistoryByDate(
 	items: LibraryHistoryEntry[],
+	locale: UiLocale = getUiLocale(),
 ): HistoryDateGroup[] {
 	const groups = new Map<string, HistoryDateGroup>();
 	for (const item of items) {
@@ -281,7 +350,9 @@ export function groupHistoryByDate(
 		} else {
 			groups.set(key, {
 				key,
-				label: formatDate(item.watchedAt) || "Recente",
+				label:
+					formatDate(item.watchedAt, locale) ||
+					t("library.date.recent", undefined, locale),
 				items: [item],
 			});
 		}

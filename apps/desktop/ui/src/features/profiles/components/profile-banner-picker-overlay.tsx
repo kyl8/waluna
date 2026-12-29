@@ -9,6 +9,7 @@ import {
 	useProfilePackSyncStatus,
 	useTriggerProfilePackSync,
 } from "@/hooks/useProfiles";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	type ProfileBanner,
@@ -57,6 +58,7 @@ export function ProfileBannerPickerOverlay({
 	onCancel: () => void;
 	onSelect: (banner: string) => void;
 }) {
+	const { t } = useI18n();
 	const [tab, setTab] = useState<BannerPickerTab>("packs");
 	const [input, setInput] = useState("");
 	const [submittedQuery, setSubmittedQuery] = useState("");
@@ -162,7 +164,7 @@ export function ProfileBannerPickerOverlay({
 			ref={rootRef}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Escolher banner"
+			aria-label={t("profilePicker.chooseBannerAria")}
 			tabIndex={-1}
 			onPointerDown={(e) => e.stopPropagation()}
 			onWheel={(e) => e.stopPropagation()}
@@ -193,7 +195,7 @@ export function ProfileBannerPickerOverlay({
 									: "text-zinc-400 hover:text-zinc-100",
 							)}
 						>
-							Pacotes
+							{t("profilePicker.tabPacks")}
 						</button>
 						<button
 							type="button"
@@ -205,7 +207,7 @@ export function ProfileBannerPickerOverlay({
 									: "text-zinc-400 hover:text-zinc-100",
 							)}
 						>
-							Buscar
+							{t("profilePicker.tabSearch")}
 						</button>
 					</div>
 				</div>
@@ -226,8 +228,8 @@ export function ProfileBannerPickerOverlay({
 						type="text"
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
-						placeholder="Buscar anime..."
-						aria-label="Buscar banner"
+						placeholder={t("profilePicker.searchAnimePlaceholder")}
+						aria-label={t("profilePicker.searchBannerAria")}
 						autoFocus
 						className={cn(
 							"h-10 w-full rounded-xl bg-zinc-900 pl-10 pr-9 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none transition-shadow duration-200",
@@ -244,7 +246,7 @@ export function ProfileBannerPickerOverlay({
 								setSubmittedQuery("");
 								searchInputRef.current?.focus();
 							}}
-							aria-label="Limpar busca"
+							aria-label={t("profilePicker.clearSearchAria")}
 							className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
 						>
 							<X className="size-3.5" />
@@ -263,8 +265,8 @@ export function ProfileBannerPickerOverlay({
 								})
 							}
 							disabled={triggerSync.isPending}
-							title="Sincronizar pacote de banners"
-							aria-label="Sincronizar pacote de banners"
+							title={t("profilePicker.syncBannersPack")}
+							aria-label={t("profilePicker.syncBannersPack")}
 							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-40"
 						>
 							<RefreshCw
@@ -279,8 +281,8 @@ export function ProfileBannerPickerOverlay({
 						<button
 							type="button"
 							onClick={() => setEditingUrl(selected)}
-							title="Ajustar banner"
-							aria-label="Ajustar banner"
+							title={t("profileEditor.adjustBanner")}
+							aria-label={t("profileEditor.adjustBanner")}
 							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
 						>
 							<Crop className="size-3.5" />
@@ -292,7 +294,7 @@ export function ProfileBannerPickerOverlay({
 						className="h-9 rounded-lg px-3 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={onCancel}
 					>
-						Cancelar
+						{t("common.cancel")}
 					</Button>
 					<Button
 						type="button"
@@ -303,7 +305,7 @@ export function ProfileBannerPickerOverlay({
 						}}
 					>
 						<Check className="size-3.5" />
-						Selecionar
+						{t("profilePicker.select")}
 					</Button>
 				</div>
 			</header>
@@ -327,13 +329,15 @@ export function ProfileBannerPickerOverlay({
 						{bannersQuery.isLoading && filteredGroups.length === 0 && (
 							<div className="flex min-h-[40vh] items-center justify-center gap-3 pr-5 text-sm font-medium text-zinc-500">
 								<Loader2 className="h-4 w-4 animate-spin" />
-								Carregando banners...
+								{t("profilePicker.loadingBanners")}
 							</div>
 						)}
 
 						{bannersQuery.isError && (
 							<div className="pr-5 text-sm text-zinc-400">
-								Falha ao carregar banners: {String(bannersQuery.error)}
+								{t("profilePicker.loadBannersError", {
+									error: String(bannersQuery.error),
+								})}
 							</div>
 						)}
 
@@ -343,8 +347,8 @@ export function ProfileBannerPickerOverlay({
 								<div className="flex min-h-[40vh] flex-col items-center justify-center gap-2 pr-5 text-center">
 									<p className="text-sm text-zinc-500">
 										{bannerSyncProgress?.status === "running"
-											? "Baixando..."
-											: "Nenhum resultado."}
+											? t("profilePicker.downloading")
+											: t("profilePicker.noResults")}
 									</p>
 								</div>
 							)}
@@ -370,7 +374,7 @@ export function ProfileBannerPickerOverlay({
 						{submittedQuery && searchQuery.isFetching && (
 							<div className="flex min-h-[45vh] items-center justify-center gap-2.5 text-sm font-medium text-zinc-500">
 								<Loader2 className="h-4 w-4 animate-spin" />
-								Buscando...
+								{t("profilePicker.searching")}
 							</div>
 						)}
 
@@ -378,7 +382,7 @@ export function ProfileBannerPickerOverlay({
 							!searchQuery.isFetching &&
 							searchQuery.isError && (
 								<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
-									Falha ao buscar.
+									{t("profilePicker.searchError")}
 								</div>
 							)}
 
@@ -388,8 +392,8 @@ export function ProfileBannerPickerOverlay({
 							results.length === 0 && (
 								<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
 									{noProvidersConfigured
-										? "Configure uma chave em Ajustes → Integrações."
-										: "Nenhum resultado."}
+										? t("profilePicker.noProvidersConfigured")
+										: t("profilePicker.noResults")}
 								</div>
 							)}
 
@@ -450,6 +454,7 @@ const BannerRailRow = memo(function BannerRailRow({
 	onSelect: (id: string) => void;
 	onConfirm: (id: string) => void;
 }) {
+	const { t } = useI18n();
 	const [visible, setVisible] = useState(groupIndex < 4);
 	const sentinelRef = useRef<HTMLDivElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -495,7 +500,7 @@ const BannerRailRow = memo(function BannerRailRow({
 			<ProfileRailArrowButton
 				direction="left"
 				visible={canScrollLeft}
-				ariaLabel="Banners anteriores"
+				ariaLabel={t("profilePicker.prevBannersAria")}
 				onClick={() => scrollRow(-1)}
 			/>
 			<div
@@ -510,7 +515,9 @@ const BannerRailRow = memo(function BannerRailRow({
 							key={banner.id}
 							type="button"
 							aria-pressed={isSelected}
-							aria-label={`Selecionar banner ${banner.name}`}
+							aria-label={t("profilePicker.selectBannerNamedAria", {
+								name: banner.name,
+							})}
 							onClick={() => onSelect(banner.id)}
 							onDoubleClick={() => onConfirm(banner.id)}
 							className={cn(
@@ -537,7 +544,7 @@ const BannerRailRow = memo(function BannerRailRow({
 			<ProfileRailArrowButton
 				direction="right"
 				visible={canScrollRight}
-				ariaLabel="Próximos banners"
+				ariaLabel={t("profilePicker.nextBannersAria")}
 				onClick={() => scrollRow(1)}
 			/>
 		</div>
@@ -555,6 +562,7 @@ const BannerImageCard = memo(function BannerImageCard({
 	onSelect: (url: string) => void;
 	onConfirm: (url: string) => void;
 }) {
+	const { t } = useI18n();
 	const [direct, setDirect] = useState(false);
 	const src = resolveBannerImageSrc(item.url, direct);
 
@@ -562,7 +570,7 @@ const BannerImageCard = memo(function BannerImageCard({
 		<button
 			type="button"
 			aria-pressed={selected}
-			aria-label="Selecionar banner"
+			aria-label={t("profilePicker.selectBannerAria")}
 			onClick={() => onSelect(item.url)}
 			onDoubleClick={() => onConfirm(item.url)}
 			className={cn(

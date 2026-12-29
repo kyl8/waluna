@@ -58,6 +58,8 @@ function makeTopBar(
 		showTime: true,
 		notificationsEnabled: true,
 		notificationsPosition: "left",
+		watchTogetherEnabled: true,
+		watchTogetherPosition: "right",
 		metricsEnabled: true,
 		metricsPosition: "right",
 		showRam: true,

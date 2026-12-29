@@ -8,6 +8,7 @@ import {
 	Loader2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ExtensionFileEntry } from "@/server/plugins";
 import type { EditorLang } from "./CodeEditor";
@@ -165,6 +166,7 @@ export function PlaygroundFileTree({
 	width = 192,
 	onSelectFile,
 }: PlaygroundFileTreeProps) {
+	const { t } = useI18n();
 	const tree = useMemo(() => buildFileTree(files), [files]);
 	const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(
 		() => new Set(),
@@ -237,12 +239,12 @@ export function PlaygroundFileTree({
 					<span className="min-w-0 flex-1 truncate">{node.name}</span>
 					{entry.isEntry && (
 						<span className="shrink-0 rounded bg-white/[0.06] px-1 py-0.2 font-mono text-[9px] text-zinc-500">
-							main
+							{t("playground.fileTree.entryBadge")}
 						</span>
 					)}
 					{hasDraft && (
 						<span
-							title="Rascunho .tmp ativo"
+							title={t("playground.fileTree.draftActive")}
 							className="size-1.5 shrink-0 rounded-full bg-amber-300"
 						/>
 					)}

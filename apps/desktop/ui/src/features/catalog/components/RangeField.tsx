@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 interface RangeFieldProps {
 	label: string;
 	min: number;
@@ -17,6 +19,7 @@ export function RangeField({
 	valueMax,
 	onChange,
 }: RangeFieldProps) {
+	const { t } = useI18n();
 	const clamp = (n: number) => Math.min(max, Math.max(min, n));
 
 	const inputClass =
@@ -39,7 +42,7 @@ export function RangeField({
 				<input
 					type="text"
 					inputMode="numeric"
-					placeholder="Mín"
+					placeholder={t("catalog.range.min")}
 					value={valueMin ?? ""}
 					onChange={(e) =>
 						onChange({ min: parse(e.target.value), max: valueMax })
@@ -50,7 +53,7 @@ export function RangeField({
 				<input
 					type="text"
 					inputMode="numeric"
-					placeholder="Máx"
+					placeholder={t("catalog.range.max")}
 					value={valueMax ?? ""}
 					onChange={(e) =>
 						onChange({ min: valueMin, max: parse(e.target.value) })

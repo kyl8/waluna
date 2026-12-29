@@ -24,7 +24,7 @@ import {
 } from "@/lib/app-performance-lifecycle";
 import { resolveClearLogo } from "@/lib/artwork";
 import { resolveGenreIcon, selectInformativeGenres } from "@/lib/genre-icons";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import {
 	normalizeAnimeData,
 	type UnifiedAnime,
@@ -82,11 +82,12 @@ export const HeroCarousel = memo(function HeroCarousel({
 }) {
 	const [index, setIndex] = useState(0);
 	const [paused, setPaused] = useState(false);
+	const { t, locale: uiLocale, translateAnimeFormat } = useI18n();
 	const isRouteActive = useIsRouteActive();
 	const lifecycle = useAppPerformanceLifecycle();
 	const queryClient = useQueryClient();
 	const activeProfile = useActiveProfile();
-	const locale = activeProfile.data?.preferences.language || "pt-BR";
+	const locale = activeProfile.data?.preferences.language || uiLocale;
 	const localeReady = !activeProfile.isPending;
 
 	const total = animes.length;
@@ -254,12 +255,19 @@ export const HeroCarousel = memo(function HeroCarousel({
 		rawHeroLogo && hasCleanLogolessHeroBackdrop(enrichedCurrent, heroImage)
 			? rawHeroLogo
 			: null;
-	const genres = selectInformativeGenres(enrichedCurrent.genres ?? [], 2);
+	const genres = selectInformativeGenres(
+		enrichedCurrent.genres ?? [],
+		2,
+		uiLocale,
+	);
 	const year = `${enrichedCurrent.year}`.match(/\d{4}/)?.[0] ?? "";
-	const format = enrichedCurrent.formatLabel || enrichedCurrent.format;
-	const FormatIcon = /^(ona|web)$/i.test(format ?? "")
+	const rawFormat = enrichedCurrent.format || enrichedCurrent.formatLabel;
+	const format = rawFormat
+		? translateAnimeFormat(rawFormat) || rawFormat
+		: "";
+	const FormatIcon = /^(ona|web)$/i.test(rawFormat ?? "")
 		? MonitorPlay
-		: /^(filme|movie)$/i.test(format ?? "")
+		: /^(filme|movie)$/i.test(rawFormat ?? "")
 			? Clapperboard
 			: Tv;
 
@@ -269,7 +277,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 		<section
 			className="group relative isolate w-full overflow-hidden bg-background text-foreground"
 			aria-roledescription="carousel"
-			aria-label="Animes em destaque"
+			aria-label={t("homeUi.carousel.aria")}
 			onMouseEnter={() => setPaused(true)}
 			onMouseLeave={() => setPaused(false)}
 		>
@@ -340,17 +348,21 @@ export const HeroCarousel = memo(function HeroCarousel({
 								{score && (
 									<span className="inline-flex h-6 items-center gap-1 rounded-lg bg-black/45 px-2 font-semibold text-white">
 										<Star className="size-3 fill-current" aria-hidden="true" />
-										<span className="sr-only">Nota </span>
+										<span className="sr-only">
+											{t("homeUi.carousel.scoreSr")}{" "}
+										</span>
 										{score}
 									</span>
 								)}
 								{year && (
 									<span
 										className="inline-flex h-6 items-center gap-1.5 rounded-lg bg-black/40 px-2 text-zinc-200"
-										title={`Ano de lançamento: ${year}`}
+										title={t("homeUi.carousel.releaseYearTitle", { year })}
 									>
 										<CalendarDays className="size-3.5 text-zinc-400" aria-hidden="true" />
-										<span className="sr-only">Ano de lançamento </span>
+										<span className="sr-only">
+											{t("homeUi.carousel.releaseYearSr")}{" "}
+										</span>
 										{year}
 									</span>
 								)}
@@ -358,8 +370,8 @@ export const HeroCarousel = memo(function HeroCarousel({
 									<span
 										className="inline-flex size-6 items-center justify-center rounded-lg bg-black/40 text-zinc-300"
 										role="img"
-										aria-label={`Formato: ${format}`}
-										title={`Formato: ${format}`}
+										aria-label={t("homeUi.carousel.formatLabel", { format })}
+										title={t("homeUi.carousel.formatLabel", { format })}
 									>
 										<FormatIcon className="size-3.5" aria-hidden="true" />
 									</span>
@@ -397,7 +409,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 								params={{ id: enrichedCurrent.id.toString() }}
 							>
 								<Play className="size-3.5 fill-current" aria-hidden="true" />
-								Assistir agora
+								{t("homeUi.carousel.watchNow")}
 							</Link>
 						</Button>
 					</div>
@@ -406,14 +418,14 @@ export const HeroCarousel = memo(function HeroCarousel({
 
 			{total > 1 && (
 				<nav
-					aria-label="Navegação dos destaques"
+					aria-label={t("homeUi.carousel.navAria")}
 					className="absolute inset-x-0 bottom-5 z-20 mx-auto flex w-fit items-center gap-0.5"
 				>
 					<button
 						type="button"
 						onClick={prev}
 						className={HERO_ARROW_STYLE}
-						aria-label="Destaque anterior"
+						aria-label={t("homeUi.carousel.prevAria")}
 					>
 						<ChevronLeft className="size-3.5" aria-hidden="true" />
 					</button>
@@ -427,7 +439,9 @@ export const HeroCarousel = memo(function HeroCarousel({
 									onClick={() => go(slideIndex)}
 									className="group/indicator flex h-6 items-center justify-center px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-full"
 									aria-current={active ? "true" : undefined}
-									aria-label={`Ir para o destaque ${slideIndex + 1}`}
+									aria-label={t("homeUi.carousel.goToSlideAria", {
+										index: slideIndex + 1,
+									})}
 								>
 									<span
 										aria-hidden="true"
@@ -445,7 +459,7 @@ export const HeroCarousel = memo(function HeroCarousel({
 						type="button"
 						onClick={next}
 						className={HERO_ARROW_STYLE}
-						aria-label="Próximo destaque"
+						aria-label={t("homeUi.carousel.nextAria")}
 					>
 						<ChevronRight className="size-3.5" aria-hidden="true" />
 					</button>
@@ -521,6 +535,7 @@ export function resolveHeroContent(
 }
 
 function HeroCarouselEmpty() {
+	const { t } = useI18n();
 	return (
 		<section
 			className="waluna-home-hero-height relative isolate w-full overflow-hidden bg-background"
@@ -537,10 +552,10 @@ function HeroCarouselEmpty() {
 							className="h-7 w-auto object-contain opacity-90"
 						/>
 						<h2 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-							Não foi possível carregar destaques.
+							{t("homeUi.carousel.emptyTitle")}
 						</h2>
 						<p className="text-sm text-muted-foreground">
-							Verifique conexão com backend local e tente atualizar.
+							{t("homeUi.carousel.emptyDesc")}
 						</p>
 					</div>
 				</div>

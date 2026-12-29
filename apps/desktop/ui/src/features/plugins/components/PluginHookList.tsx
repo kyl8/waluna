@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface PluginHookListProps {
@@ -6,8 +7,9 @@ interface PluginHookListProps {
 }
 
 export function PluginHookList({ hooks, className }: PluginHookListProps) {
+	const { t } = useI18n();
 	if (hooks.length === 0) {
-		return <span className="text-xs text-zinc-600">Nenhum hook</span>;
+		return <span className="text-xs text-zinc-600">{t("plugins.hooks.empty")}</span>;
 	}
 	return (
 		<div className={cn("flex flex-wrap gap-1.5", className)}>

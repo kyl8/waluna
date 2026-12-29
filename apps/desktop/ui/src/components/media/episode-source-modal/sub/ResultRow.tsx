@@ -1,7 +1,7 @@
 import { Download, Folder, Loader2, Play } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/format-utils";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	videoCodecLabel,
@@ -27,6 +27,7 @@ export function ResultRow({
 	index?: number;
 	loading?: boolean;
 }) {
+	const { t, locale } = useI18n();
 	if (!result) {
 		return (
 			<div
@@ -50,11 +51,19 @@ export function ResultRow({
 	const metadata = torrentDisplayMetadata(result);
 	const videoType =
 		metadata.videoTypeId != null
-			? videoTypeLabel(metadata.videoTypeId, metadata.videoType || undefined)
+			? videoTypeLabel(
+					metadata.videoTypeId,
+					metadata.videoType || undefined,
+					locale,
+				)
 			: metadata.videoType;
 	const videoCodec =
 		metadata.videoCodecId != null
-			? videoCodecLabel(metadata.videoCodecId, metadata.videoCodec || undefined)
+			? videoCodecLabel(
+					metadata.videoCodecId,
+					metadata.videoCodec || undefined,
+					locale,
+				)
 			: metadata.videoCodec;
 	const seeders = Number(result.seeders || 0);
 	const recommended = index === 0;
@@ -105,10 +114,12 @@ export function ResultRow({
 					}}
 					title={
 						metadata.batch
-							? "Escolher arquivo(s) para baixar"
-							: "Baixar torrent"
+							? t("episodeModal.result.chooseFilesToDownload")
+							: t("episodeModal.result.downloadTorrent")
 					}
-					aria-label={`Baixar ${result.title}`}
+					aria-label={t("episodeModal.result.downloadAria", {
+						title: result.title,
+					})}
 					className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900/80 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
 				>
 					<Download className="size-3.5" aria-hidden="true" />
@@ -133,6 +144,7 @@ function ResultTags({
 	resolution: string | null;
 	dualAudio: boolean;
 }) {
+	const { t } = useI18n();
 	return (
 		<div
 			className={cn(
@@ -232,6 +244,7 @@ function ResultBody({
 	recommended: boolean;
 	batch: boolean;
 }) {
+	const { t, locale } = useI18n();
 	return (
 		<div className="min-w-0 flex-1 space-y-1">
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -272,7 +285,9 @@ function ResultBody({
 							: "?")}
 				</span>
 				<span className="text-zinc-600">·</span>
-				<span className="text-zinc-500">{timeAgo(result.uploadedAt)}</span>
+				<span className="text-zinc-500">
+					{timeAgo(result.uploadedAt, locale)}
+				</span>
 			</div>
 		</div>
 	);

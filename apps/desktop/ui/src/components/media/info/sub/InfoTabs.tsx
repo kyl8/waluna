@@ -22,7 +22,7 @@ interface LoadedInfoTabsProps {
 type InfoTabsProps = LoadedInfoTabsProps | { loading: true };
 
 export function InfoTabs(props: InfoTabsProps) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const loading = props.loading === true;
 	const loadedProps = "activeTab" in props ? props : undefined;
 	const activeTab = loadedProps?.activeTab || "Episodes";
@@ -38,7 +38,7 @@ export function InfoTabs(props: InfoTabsProps) {
 			left: activeNode.offsetLeft,
 			width: activeNode.offsetWidth,
 		});
-	}, [activeTab]);
+	}, [activeTab, locale]);
 
 	useEffect(() => {
 		updateIndicator();
@@ -75,7 +75,7 @@ export function InfoTabs(props: InfoTabsProps) {
 						disabled={loading}
 						className={`relative py-4 text-[15px] tracking-[-0.01em] transition duration-200 ease-out whitespace-nowrap ${activeTab === tab ? "font-semibold text-zinc-100" : "font-medium text-zinc-400 hover:-translate-y-0.5 hover:text-zinc-100"}`}
 					>
-						{tabLabel(tab)}
+						{tabLabel(tab, locale)}
 					</button>
 				))}
 				<span

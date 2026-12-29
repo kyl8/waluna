@@ -1,5 +1,6 @@
 import { Bookmark, Check, Heart, Play } from "lucide-react";
 import type { MouseEvent } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type {
 	AnimeCardData,
@@ -27,6 +28,7 @@ export function PreviewActions({
 	onToggleLiked: () => void;
 	onToggleSaved: () => void;
 }) {
+	const { t } = useI18n();
 	const stop = (event: MouseEvent<HTMLButtonElement>) =>
 		event.stopPropagation();
 
@@ -39,10 +41,10 @@ export function PreviewActions({
 					onWatch(anime);
 				}}
 				className="col-span-3 row-start-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-[background-color,transform] hover:bg-zinc-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
-				aria-label={`Assistir ${normalized.title} agora`}
+				aria-label={t("animeCard.watchNowAria", { title: normalized.title })}
 			>
 				<Play className="size-3 fill-current" />
-				<span>Assistir</span>
+				<span>{t("animeCard.watch")}</span>
 			</button>
 			<button
 				type="button"
@@ -54,8 +56,8 @@ export function PreviewActions({
 				className="col-start-2 row-start-1 flex size-7 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70 disabled:opacity-50"
 				aria-label={
 					isFavorite
-						? `Remover ${normalized.title} dos favoritos`
-						: `Adicionar ${normalized.title} aos favoritos`
+						? t("animeCard.removeFavoritesAria", { title: normalized.title })
+						: t("animeCard.addFavoritesAria", { title: normalized.title })
 				}
 			>
 				<Heart
@@ -72,8 +74,8 @@ export function PreviewActions({
 				className="col-start-3 row-start-1 flex size-7 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70 disabled:opacity-50"
 				aria-label={
 					isPlanned
-						? `Remover ${normalized.title} da lista`
-						: `Salvar ${normalized.title} na lista`
+						? t("animeCard.removeListAria", { title: normalized.title })
+						: t("animeCard.saveListAria", { title: normalized.title })
 				}
 			>
 				{isPlanned ? (

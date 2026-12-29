@@ -8,7 +8,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { useTorrentPlayback } from "@/hooks/useTorrentPlayback";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useEpisodeSourceSearch } from "./hooks/useEpisodeSourceSearch";
 import { AutoSelectButton } from "./sub/AutoSelectButton";
 import { EpisodeSourceFilters } from "./sub/EpisodeSourceFilters";
@@ -32,6 +32,7 @@ export function EpisodeSourceModal({
 	animeId,
 	infoSource,
 }: EpisodeSourceModalProps) {
+	const { t } = useI18n();
 	const search = useEpisodeSourceSearch({
 		animeTitle,
 		animeRomajiTitle,
@@ -87,7 +88,7 @@ export function EpisodeSourceModal({
 			return;
 		}
 		selectResult(first);
-	}, [search.displayResults, selectResult]);
+	}, [search.displayResults, selectResult, t]);
 
 	const handleOpenChange = useCallback(
 		(nextOpen: boolean) => {
@@ -156,11 +157,15 @@ export function EpisodeSourceModal({
 
 						{search.fallback?.used && (
 							<p className="truncate text-[11px] text-amber-300/80">
-								Fallback:{" "}
-								{search.fallback.provider === "nyaa"
-									? "Nyaa"
-									: (search.fallback.provider ?? "Nyaa")}
-								{search.fallback.reason ? ` (${search.fallback.reason})` : ""}
+								{t("episodeModal.fallbackNotice", {
+									provider:
+										search.fallback.provider === "nyaa"
+											? "Nyaa"
+											: (search.fallback.provider ?? "Nyaa"),
+									reason: search.fallback.reason
+										? ` (${search.fallback.reason})`
+										: "",
+								})}
 							</p>
 						)}
 					</div>

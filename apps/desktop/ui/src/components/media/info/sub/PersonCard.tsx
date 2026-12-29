@@ -1,5 +1,6 @@
 import { UserRound } from "lucide-react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 
 interface PersonCardProps {
 	image?: string;
@@ -70,11 +71,12 @@ export function PersonCard({
 }
 
 function PersonImagePlaceholder({ name }: { name: string }) {
+	const { t } = useI18n();
 	return (
 		<div
 			className="relative flex size-full items-center justify-center bg-[radial-gradient(circle_at_50%_35%,rgb(63_63_70/.58),rgb(24_24_27))]"
 			role="img"
-			aria-label={`Imagem indisponível para ${name}`}
+			aria-label={t("infoPage.person.imageUnavailable", { name })}
 		>
 			<div
 				className="absolute inset-2 rounded-full border border-white/10"

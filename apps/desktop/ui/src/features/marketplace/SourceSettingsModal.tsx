@@ -8,6 +8,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n";
 import type { JsonValue } from "@/server/json";
 import {
 	getSourceSettings,
@@ -29,6 +30,7 @@ export function SourceSettingsModal({
 	open,
 	onOpenChange,
 }: SourceSettingsModalProps) {
+	const { t } = useI18n();
 	const [schema, setSchema] = useState<SourceSettingSchema[]>([]);
 	const [meta, setMeta] = useState<Record<string, SourceSettingValueEntry>>({});
 	const [draft, setDraft] = useState<Record<string, JsonValue>>({});
@@ -41,7 +43,7 @@ export function SourceSettingsModal({
 		void getSourceSettings(sourceId)
 			.then((res) => {
 				if (!res.ok || !res.data) {
-					toast.error(res.error || "Falha ao carregar configurações");
+					toast.error(res.error || t("marketplace.sourceSettings.loadError"));
 					return;
 				}
 				setSchema(res.data.schema ?? []);
@@ -60,9 +62,11 @@ export function SourceSettingsModal({
 				}
 				setDraft(initial);
 			})
-			.catch((err) => toast.error(`Erro: ${String(err)}`))
+			.catch((err) =>
+				toast.error(t("marketplace.errorPrefix", { error: String(err) })),
+			)
 			.finally(() => setLoading(false));
-	}, [open, sourceId]);
+	}, [open, sourceId, t]);
 
 	const handleSave = async () => {
 		setSaving(true);
@@ -76,13 +80,13 @@ export function SourceSettingsModal({
 			}
 			const res = await saveSourceSettings(sourceId, payload);
 			if (res.ok) {
-				toast.success(`"${sourceName}" salvo`);
+				toast.success(t("marketplace.sourceSettings.saved", { name: sourceName }));
 				onOpenChange(false);
 			} else {
-				toast.error(res.error || "Falha ao salvar");
+				toast.error(res.error || t("marketplace.sourceSettings.saveError"));
 			}
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(t("marketplace.errorPrefix", { error: String(err) }));
 		} finally {
 			setSaving(false);
 		}
@@ -99,10 +103,12 @@ export function SourceSettingsModal({
 				{loading ? (
 					<div className="flex items-center gap-2 py-6 text-xs text-zinc-500">
 						<Loader2 className="size-3.5 animate-spin" />
-						Carregando...
+						{t("common.loading")}
 					</div>
 				) : schema.length === 0 ? (
-					<p className="py-4 text-xs text-zinc-500">Sem opções.</p>
+					<p className="py-4 text-xs text-zinc-500">
+						{t("marketplace.sourceSettings.empty")}
+					</p>
 				) : (
 					<div className="space-y-3.5 py-1">
 						{schema.map((field) => {
@@ -174,7 +180,7 @@ export function SourceSettingsModal({
 										</label>
 										{isSecret && info?.hasValue && (
 											<span className="text-[10px] text-emerald-400/80">
-												Salvo
+												{t("marketplace.sourceSettings.secretSaved")}
 											</span>
 										)}
 									</div>
@@ -187,7 +193,7 @@ export function SourceSettingsModal({
 										}
 										placeholder={
 											isSecret && info?.hasValue
-												? "Manter valor atual"
+												? t("marketplace.sourceSettings.keepCurrent")
 												: undefined
 										}
 										value={typeof val === "string" ? val : ""}
@@ -215,7 +221,7 @@ export function SourceSettingsModal({
 						onClick={() => onOpenChange(false)}
 						className="h-8 rounded-lg bg-white/[0.04] px-3 text-xs font-medium text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100"
 					>
-						Cancelar
+						{t("common.cancel")}
 					</button>
 					{schema.length > 0 && (
 						<button
@@ -224,7 +230,7 @@ export function SourceSettingsModal({
 							onClick={() => void handleSave()}
 							className="h-8 rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
 						>
-							{saving ? "Salvando..." : "Salvar"}
+							{saving ? t("common.saving") : t("common.save")}
 						</button>
 					)}
 				</div>

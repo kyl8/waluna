@@ -1,3 +1,4 @@
+import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
 import type { SourceEpisodeItem } from "@/server/streams";
 
 export function episodeKey(episode: SourceEpisodeItem) {
@@ -25,23 +26,38 @@ export function selectStreamingEpisode(
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function episodeRowCopy(episode: SourceEpisodeItem) {
+export function episodeRowCopy(
+	episode: SourceEpisodeItem,
+	locale: UiLocale = getUiLocale(),
+) {
 	if (isDirectoryEpisode(episode))
 		return { title: episode.title, detail: undefined };
 	const release = episode.title?.trim() || "";
 	if (!/\bs\d{1,3}[ ._-]*e\d{1,4}/i.test(release)) {
 		return {
-			title: release || `Episódio ${episode.number}`,
+			title:
+				release ||
+				t(
+					"streamingModal.episodeNumber",
+					{ number: episode.number },
+					locale,
+				),
 			detail: undefined,
 		};
 	}
 	const quality = release.match(/\b(?:2160|1080|720|480)p\b/i)?.[0];
-	const audio = /\bdual\b/i.test(release) ? "Áudio dual" : undefined;
+	const audio = /\bdual\b/i.test(release)
+		? t("streamingModal.dualAudio", undefined, locale)
+		: undefined;
 	const format = release
 		.match(/\b(?:blu-?ray|bdrip|bd|web[ ._-]?dl|webrip)\b/i)?.[0]
 		?.toUpperCase();
 	return {
-		title: `Episódio ${episode.number}`,
+		title: t(
+			"streamingModal.episodeNumber",
+			{ number: episode.number },
+			locale,
+		),
 		detail: [quality, audio, format].filter(Boolean).join(" · ") || undefined,
 	};
 }

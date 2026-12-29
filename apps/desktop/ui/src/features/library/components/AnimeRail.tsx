@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { LibraryAnime } from "@/server/library";
 import type { ViewMode } from "../types/library.types";
@@ -41,6 +42,7 @@ export function AnimeRail({
 	isLoadingMore,
 	onLoadMore,
 }: AnimeRailProps) {
+	const { t } = useI18n();
 	if (items.length === 0) {
 		return <EmptyLibrary title={emptyTitle} copy={emptyCopy} />;
 	}
@@ -103,7 +105,9 @@ export function AnimeRail({
 						disabled={isLoadingMore}
 						className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
 					>
-						{isLoadingMore ? "Carregando..." : "Carregar mais"}
+						{isLoadingMore
+							? t("library.loadMore.loading")
+							: t("library.loadMore.action")}
 					</button>
 				</div>
 			)}

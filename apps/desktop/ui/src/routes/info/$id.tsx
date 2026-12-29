@@ -11,6 +11,7 @@ import {
 	resolveExternalDetails,
 	resolveExternalEpisodes,
 } from "@/content-sources/resolve";
+import { t, useI18n } from "@/lib/i18n";
 import { parseOptionalStringWithFallback } from "@/lib/search-params";
 import {
 	type AnimeDetailsResponse,
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/info/$id")({
 		const typedResponse = response as AnimeDetailsResponse | null;
 
 		if (!typedResponse?.data) {
-			throw new Error(`Nao foi possivel carregar o anime ${params.id}.`);
+			throw new Error(t("infoPage.loadError", { id: params.id }));
 		}
 		return {
 			details: typedResponse,
@@ -112,12 +113,13 @@ function InfoPage() {
 }
 
 function InfoRouteSkeleton() {
+	const { t: translate } = useI18n();
 	return (
 		<output
 			className="relative block min-h-dvh overflow-hidden bg-background text-foreground"
 			aria-busy="true"
 		>
-			<span className="sr-only">Carregando detalhes</span>
+			<span className="sr-only">{translate("infoPage.loadingDetails")}</span>
 			<InfoHero loading />
 			<div className="waluna-page-gutter relative z-20 mx-auto mt-4 w-full max-w-[1800px]">
 				<InfoTabs loading />

@@ -1,5 +1,6 @@
 import { Check, Loader2, Play } from "lucide-react";
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentFileItem } from "../types/magnet-modal.types";
 
@@ -24,16 +25,19 @@ export function TorrentFileList({
 	onSelectAll,
 	onWatchFile,
 }: TorrentFileListProps) {
+	const { t } = useI18n();
 	return (
 		<div className="min-h-0 overflow-hidden rounded-xl bg-white/[0.03] p-2">
 			<div className="mb-1.5 flex items-center justify-between gap-3 px-2 py-1">
-				<span className="text-[11px] font-medium text-zinc-500">Arquivos</span>
+				<span className="text-[11px] font-medium text-zinc-500">
+					{t("torrentUi.tabs.files")}
+				</span>
 				<button
 					type="button"
 					onClick={onSelectAll}
 					className="rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 				>
-					Selecionar tudo
+					{t("torrentUi.magnet.selectAll")}
 				</button>
 			</div>
 
@@ -92,7 +96,8 @@ export function TorrentFileList({
 									type="button"
 									disabled={isUpdatingFiles}
 									onClick={() => onWatchFile(file.index)}
-									title="Assistir este arquivo"
+									title={t("torrentUi.magnet.watchFileTitle")}
+									aria-label={t("torrentUi.magnet.watchFileTitle")}
 									className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 transition-colors hover:bg-zinc-200 hover:text-zinc-950 disabled:opacity-45"
 								>
 									{isThisStarting ? (

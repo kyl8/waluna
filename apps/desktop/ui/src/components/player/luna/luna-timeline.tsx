@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { clamp, formatTime } from "./luna-player-utils";
 
@@ -106,6 +107,7 @@ export function LunaTimeline({
 	onDragFinish,
 	onDragCancel,
 }: LunaTimelineProps) {
+	const { t } = useI18n();
 	const max = Math.max(1, duration || 1);
 	const trackRef = useRef<HTMLDivElement>(null);
 	const thumbCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -530,7 +532,7 @@ export function LunaTimeline({
 					style={{ left: `${seekProgress}%` }}
 				/>
 				<input
-					aria-label="Buscar no vídeo"
+					aria-label={t("player.controls.seek")}
 					type="range"
 					min={0}
 					max={max}

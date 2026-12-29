@@ -1,39 +1,39 @@
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
-const MONTHS_PT = [
-	"Janeiro",
-	"Fevereiro",
-	"Março",
-	"Abril",
-	"Maio",
-	"Junho",
-	"Julho",
-	"Agosto",
-	"Setembro",
-	"Outubro",
-	"Novembro",
-	"Dezembro",
-];
-const MONTHS_SHORT_PT = [
-	"Jan",
-	"Fev",
-	"Mar",
-	"Abr",
-	"Mai",
-	"Jun",
-	"Jul",
-	"Ago",
-	"Set",
-	"Out",
-	"Nov",
-	"Dez",
-];
-
 type PickerView = "days" | "months" | "years";
+
+function capitalize(value: string): string {
+	return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+function getLocaleCalendarLabels(locale: string) {
+	const weekdayFormatter = new Intl.DateTimeFormat(locale, {
+		weekday: "narrow",
+	});
+	const monthFormatter = new Intl.DateTimeFormat(locale, { month: "long" });
+	const monthShortFormatter = new Intl.DateTimeFormat(locale, {
+		month: "short",
+	});
+
+	const weekdays = Array.from({ length: 7 }, (_, dayIdx) =>
+		weekdayFormatter.format(new Date(2024, 0, 7 + dayIdx)).toUpperCase(),
+	);
+	const months = Array.from({ length: 12 }, (_, monthIdx) =>
+		capitalize(monthFormatter.format(new Date(2024, monthIdx, 1))),
+	);
+	const monthsShort = Array.from({ length: 12 }, (_, monthIdx) =>
+		capitalize(
+			monthShortFormatter
+				.format(new Date(2024, monthIdx, 1))
+				.replace(/\.$/, ""),
+		),
+	);
+	return { weekdays, months, monthsShort };
+}
 
 function parseIsoDate(value: string): { year: number; month: number; day: number } | null {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -51,10 +51,14 @@ function toIsoDate(year: number, month: number, day: number): string {
 	return `${year}-${mm}-${dd}`;
 }
 
-function formatDisplayDate(value: string): string {
+function formatDisplayDate(value: string, locale: string): string {
 	const parsed = parseIsoDate(value);
 	if (!parsed) return "";
-	return `${String(parsed.day).padStart(2, "0")}/${String(parsed.month + 1).padStart(2, "0")}/${parsed.year}`;
+	return new Intl.DateTimeFormat(locale, {
+		day: "2-digit",
+		month: "2-digit",
+		year: "numeric",
+	}).format(new Date(parsed.year, parsed.month, parsed.day));
 }
 
 interface LibraryDatePickerProps {
@@ -67,9 +71,15 @@ interface LibraryDatePickerProps {
 export function LibraryDatePicker({
 	value,
 	onChange,
-	placeholder = "dd/mm/aaaa",
+	placeholder,
 	ariaLabel,
 }: LibraryDatePickerProps) {
+	const { t, locale } = useI18n();
+	const resolvedPlaceholder = placeholder ?? t("library.datePicker.placeholder");
+	const { weekdays, months, monthsShort } = useMemo(
+		() => getLocaleCalendarLabels(locale),
+		[locale],
+	);
 	const today = useMemo(() => {
 		const now = new Date();
 		return {
@@ -212,7 +222,7 @@ export function LibraryDatePicker({
 		[yearPageStart],
 	);
 
-	const display = formatDisplayDate(value);
+	const display = formatDisplayDate(value, locale);
 
 	return (
 		<div className="relative">
@@ -230,7 +240,7 @@ export function LibraryDatePicker({
 						display ? "text-zinc-100" : "text-zinc-500",
 					)}
 				>
-					{display || placeholder}
+					{display || resolvedPlaceholder}
 				</span>
 				<Calendar className="size-3.5 text-zinc-500" />
 			</button>
@@ -258,9 +268,9 @@ export function LibraryDatePicker({
 										? "bg-zinc-800 text-white"
 										: "text-zinc-100 hover:bg-zinc-800/80 hover:text-white",
 								)}
-								aria-label="Selecionar mês"
+								aria-label={t("library.datePicker.selectMonthAria")}
 							>
-								{MONTHS_PT[viewMonth]}
+								{months[viewMonth]}
 							</button>
 							<button
 								type="button"
@@ -274,7 +284,7 @@ export function LibraryDatePicker({
 										? "bg-zinc-800 text-white"
 										: "text-zinc-400 hover:bg-zinc-800/80 hover:text-white",
 								)}
-								aria-label="Selecionar ano"
+								aria-label={t("library.datePicker.selectYearAria")}
 							>
 								{viewMode === "years"
 									? `${yearPageStart}–${yearPageStart + 11}`
@@ -288,10 +298,10 @@ export function LibraryDatePicker({
 								className="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
 								aria-label={
 									viewMode === "days"
-										? "Mês anterior"
+										? t("library.datePicker.prevMonthAria")
 										: viewMode === "months"
-											? "Ano anterior"
-											: "Anos anteriores"
+											? t("library.datePicker.prevYearAria")
+											: t("library.datePicker.prevYearsAria")
 								}
 							>
 								<ChevronLeft className="size-3.5" />
@@ -302,10 +312,10 @@ export function LibraryDatePicker({
 								className="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
 								aria-label={
 									viewMode === "days"
-										? "Próximo mês"
+										? t("library.datePicker.nextMonthAria")
 										: viewMode === "months"
-											? "Próximo ano"
-											: "Próximos anos"
+											? t("library.datePicker.nextYearAria")
+											: t("library.datePicker.nextYearsAria")
 								}
 							>
 								<ChevronRight className="size-3.5" />
@@ -316,7 +326,7 @@ export function LibraryDatePicker({
 					{viewMode === "days" && (
 						<>
 							<div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-zinc-500">
-								{WEEKDAYS.map((day, idx) => (
+								{weekdays.map((day, idx) => (
 									<span key={`${day}-${idx}`} className="py-1">
 										{day}
 									</span>
@@ -360,7 +370,7 @@ export function LibraryDatePicker({
 
 					{viewMode === "months" && (
 						<div className="grid grid-cols-3 gap-1.5 py-1">
-							{MONTHS_SHORT_PT.map((label, monthIndex) => {
+							{monthsShort.map((label, monthIndex) => {
 								const selected = viewMonth === monthIndex;
 								const isCurrent =
 									viewYear === today.year && monthIndex === today.month;
@@ -426,7 +436,7 @@ export function LibraryDatePicker({
 							}}
 							className="rounded-md px-2 py-1 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
 						>
-							Limpar
+							{t("common.clear")}
 						</button>
 						<button
 							type="button"
@@ -436,7 +446,7 @@ export function LibraryDatePicker({
 							}}
 							className="rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-zinc-800 hover:text-white"
 						>
-							Hoje
+							{t("library.date.today")}
 						</button>
 					</div>
 				</div>,

@@ -36,6 +36,7 @@ pub async fn get_config() -> impl IntoResponse {
 pub async fn health_check() -> impl IntoResponse {
     let config = AppConfig::active();
     let identity = current_server_identity();
+    let providers = crate::infra::external::circuit_breaker::circuit_breakers().snapshot();
 
     Json(json!({
         "ok": true,
@@ -48,6 +49,7 @@ pub async fn health_check() -> impl IntoResponse {
         "allowLan": identity.allow_lan,
         "startedAtMs": identity.started_at_ms,
         "message": "Waluna Backend is running",
+        "providers": providers,
         "server": {
             "host": config.server.host,
             "port": config.server.port

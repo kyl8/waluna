@@ -1,3 +1,4 @@
+import { getUiLocale, t, type UiLocale } from "@/lib/i18n";
 import type { SourceCandidate, SourceInfo } from "@/server/sources";
 
 const DEFAULT_CANDIDATE_ID_FIELDS = ["url", "href", "id", "path"];
@@ -45,12 +46,15 @@ export function isPlayableSourceCandidate(
 	return true;
 }
 
-export function sourceCandidateTitle(candidate: SourceCandidate) {
+export function sourceCandidateTitle(
+	candidate: SourceCandidate,
+	locale: UiLocale = getUiLocale(),
+) {
 	return (
 		candidate.title ||
 		candidate.anime_title ||
 		sourceCandidatePoster(candidate) ||
-		"Source"
+		t("streamingModal.candidateFallback", undefined, locale)
 	);
 }
 

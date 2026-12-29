@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { getUiLocale, t, type UiLocale, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export type NotificationKind =
@@ -436,6 +437,7 @@ function WalunaToastCard({
 	onDismiss: () => void;
 	onAction: () => void;
 }) {
+	const { t: translate } = useI18n();
 	const tier = PRIORITY_DEFAULTS[item.priority];
 	const Icon = NOTIFICATION_KIND_ICON[item.kind];
 
@@ -459,7 +461,9 @@ function WalunaToastCard({
 				<button
 					type="button"
 					onClick={onAction}
-					aria-label={`Abrir notificação: ${item.title ?? item.message}`}
+					aria-label={translate("topbar.openNotificationAria", {
+						label: item.title ?? item.message,
+					})}
 					className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
 				/>
 			)}
@@ -489,7 +493,7 @@ function WalunaToastCard({
 			<button
 				type="button"
 				onClick={onDismiss}
-				aria-label="Fechar"
+				aria-label={translate("common.close")}
 				className="absolute right-2 top-2 z-20 inline-flex size-5 items-center justify-center rounded-md text-zinc-600 opacity-0 transition-opacity hover:bg-white/[0.06] hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
 			>
 				<X className="size-3" />
@@ -574,14 +578,17 @@ export function RichNotificationText({ text }: { text: string }) {
 	return <>{renderInlineFormatted(text)}</>;
 }
 
-export function formatRelativeNotificationTime(ts: number): string {
+export function formatRelativeNotificationTime(
+	ts: number,
+	locale: UiLocale = getUiLocale(),
+): string {
 	const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-	if (diffSec < 45) return "agora";
+	if (diffSec < 45) return t("time.justNow", undefined, locale);
 	const mins = Math.floor(diffSec / 60);
-	if (mins < 60) return `${mins}m`;
+	if (mins < 60) return t("time.minutesShort", { count: mins }, locale);
 	const hours = Math.floor(mins / 60);
-	if (hours < 24) return `${hours}h`;
-	return `${Math.floor(hours / 24)}d`;
+	if (hours < 24) return t("time.hoursShort", { count: hours }, locale);
+	return t("time.daysShort", { count: Math.floor(hours / 24) }, locale);
 }
 
 export { Bell };

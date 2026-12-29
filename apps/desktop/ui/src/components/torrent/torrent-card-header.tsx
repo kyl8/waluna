@@ -1,5 +1,6 @@
 import { Film } from "lucide-react";
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentFileInfo, TorrentSeedInfo } from "@/server/torrent";
 import type { TorrentStateConfig } from "./torrent-card.types";
@@ -17,6 +18,7 @@ export function TorrentCardHeader({
 	isMultiFile,
 	state,
 }: TorrentCardHeaderProps) {
+	const { t } = useI18n();
 	const StateIcon = state.icon;
 
 	return (
@@ -44,7 +46,11 @@ export function TorrentCardHeader({
 						{isMultiFile && files.length > 0 && (
 							<span className="inline-flex items-center gap-1">
 								<Film className="size-3" />
-								<span>{files.length} arquivos</span>
+								<span>
+									{files.length === 1
+										? t("torrentUi.files.countOne", { count: files.length })
+										: t("torrentUi.files.countMany", { count: files.length })}
+								</span>
 							</span>
 						)}
 					</p>
@@ -57,7 +63,7 @@ export function TorrentCardHeader({
 					state.color,
 				)}
 			>
-				{state.label}
+				{t(state.labelKey)}
 			</span>
 		</div>
 	);

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { LibraryHistoryEntry } from "@/server/library";
-import { tabCopy } from "../constants/library.constants";
+import { getLibraryTabCopy } from "../constants/library.constants";
 import { groupHistoryByDate } from "../utils/library-utils";
 import { EmptyLibrary } from "./EmptyLibrary";
 import { HistoryCard } from "./HistoryCard";
@@ -20,13 +21,18 @@ export function HistoryList({
 	isLoadingMore,
 	onLoadMore,
 }: HistoryListProps) {
-	const groups = useMemo(() => groupHistoryByDate(items), [items]);
+	const { t, locale } = useI18n();
+	const groups = useMemo(
+		() => groupHistoryByDate(items, locale),
+		[items, locale],
+	);
 
 	if (items.length === 0) {
+		const historyCopy = getLibraryTabCopy("history", locale);
 		return (
 			<EmptyLibrary
-				title={tabCopy.history.emptyTitle}
-				copy={tabCopy.history.emptyCopy}
+				title={historyCopy.emptyTitle}
+				copy={historyCopy.emptyCopy}
 			/>
 		);
 	}
@@ -69,7 +75,9 @@ export function HistoryList({
 						disabled={isLoadingMore}
 						className="rounded-lg border border-white/10 bg-[#111113] px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-[#18181b] hover:text-zinc-100 disabled:opacity-50"
 					>
-						{isLoadingMore ? "Carregando..." : "Carregar mais"}
+						{isLoadingMore
+							? t("library.loadMore.loading")
+							: t("library.loadMore.action")}
 					</button>
 				</div>
 			)}

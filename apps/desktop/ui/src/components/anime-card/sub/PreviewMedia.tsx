@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { YouTubeTrailer } from "../YouTubeTrailer";
 
 interface PreviewMediaProps {
@@ -17,11 +18,12 @@ export function PreviewMedia({
 	loading = false,
 	onClose,
 }: PreviewMediaProps) {
+	const { t } = useI18n();
 	return (
 		<section
 			className="relative block aspect-video w-full shrink-0 overflow-hidden bg-zinc-950 leading-none"
 			aria-busy={loading || undefined}
-			aria-label={loading ? "Carregando mídia localizada" : undefined}
+			aria-label={loading ? t("animeCard.loadingMediaAria") : undefined}
 		>
 			{loading ? (
 				<Skeleton
@@ -54,6 +56,7 @@ function PreviewCloseButton({
 	title: string;
 	onClose: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"
@@ -62,7 +65,7 @@ function PreviewCloseButton({
 				onClose();
 			}}
 			className="absolute right-2 top-2 z-30 flex size-6 items-center justify-center rounded-full bg-black/50 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-			aria-label={`Fechar prévia de ${title}`}
+			aria-label={t("animeCard.closePreviewAria", { title })}
 		>
 			<X className="size-3.5" />
 		</button>

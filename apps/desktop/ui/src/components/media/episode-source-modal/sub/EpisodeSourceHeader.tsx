@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 export function EpisodeSourceHeader({
 	animeTitle,
@@ -21,6 +21,7 @@ export function EpisodeSourceHeader({
 	onClose: () => void;
 	onQueryChange: (query: string) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="space-y-3">
 			<div className="relative flex justify-center">
@@ -46,11 +47,15 @@ export function EpisodeSourceHeader({
 						</h2>
 					)}
 					<p className="mt-1 text-[11px] font-medium text-zinc-500">
-						<span>Episódio {episodeNumber}</span>
+						<span>
+							{t("episodeModal.episodeNumber", { number: episodeNumber })}
+						</span>
 						{typeof resultCount === "number" && resultCount > 0 && (
 							<span>
 								{" · "}
-								{resultCount} {resultCount === 1 ? "torrent" : "torrents"}
+								{resultCount === 1
+									? t("episodeModal.torrentCountOne", { count: resultCount })
+									: t("episodeModal.torrentCountOther", { count: resultCount })}
 							</span>
 						)}
 					</p>
@@ -71,6 +76,7 @@ export function EpisodeSourceHeader({
 					value={manualQuery}
 					onChange={(event) => onQueryChange(event.target.value)}
 					placeholder={t("torrents.searchPlaceholder")}
+					aria-label={t("torrents.searchPlaceholder")}
 					className="h-10 w-full rounded-xl border-0 bg-zinc-900/65 pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-700"
 				/>
 			</div>

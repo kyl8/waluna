@@ -26,8 +26,8 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 		resumeCheckPending = false,
 		resumePrompt = null,
 	} = props;
-	const desktopMpv =
-		isDesktopRuntime() && !props.embedUrl && !externalStreamFailed;
+	const isDesktop = isDesktopRuntime();
+	const desktopMpv = isDesktop && !props.embedUrl && !externalStreamFailed;
 	const loadingImageSrc = useMpvLoadingImage(
 		`${props.operationId ?? props.title}:${props.currentEpisodeIndex}`,
 		desktopMpv,
@@ -75,6 +75,33 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 					: props.embedUrl
 						? "embed-player"
 						: "anime-player";
+
+	if (isDesktop && externalStreamFailed && !resolvingStream) {
+		const backdropImage = props.backdrop || props.poster;
+		if (props.sourceAuth?.required) {
+			return (
+				<WatchSourceAuthPanel
+					auth={props.sourceAuth}
+					backdrop={backdropImage}
+					fullscreenStage
+					onBack={props.onBack}
+					onRetry={props.onRetryExternalStream}
+				/>
+			);
+		}
+		return (
+			<ExternalStreamErrorState
+				error={props.externalStreamError}
+				sourceLabel={props.sourceLabel}
+				title={props.title}
+				episodeTitle={props.episodeTitle}
+				backdrop={backdropImage}
+				fullscreenStage
+				onBack={props.onBack}
+				onRetry={props.onRetryExternalStream}
+			/>
+		);
+	}
 
 	if (desktopMpv) {
 		return (
@@ -157,12 +184,16 @@ export function WatchPlayerPanel(props: WatchPlayerPanelProps) {
 					props.sourceAuth?.required ? (
 						<WatchSourceAuthPanel
 							auth={props.sourceAuth}
+							onBack={props.onBack}
 							onRetry={props.onRetryExternalStream}
 						/>
 					) : (
 						<ExternalStreamErrorState
 							error={props.externalStreamError}
 							sourceLabel={props.sourceLabel}
+							title={props.title}
+							episodeTitle={props.episodeTitle}
+							onBack={props.onBack}
 							onRetry={props.onRetryExternalStream}
 						/>
 					)

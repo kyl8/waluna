@@ -1,6 +1,8 @@
 import { Globe } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export function SourcesHeader() {
+	const { t } = useI18n();
 	return (
 		<header className="sources-reveal flex items-center gap-3">
 			<div className="flex items-center gap-4">
@@ -9,7 +11,7 @@ export function SourcesHeader() {
 				</div>
 				<div>
 					<h1 className="text-2xl font-bold tracking-tight text-zinc-100">
-						Sources
+						{t("sources.title")}
 					</h1>
 				</div>
 			</div>

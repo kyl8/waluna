@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { t } from "@/lib/i18n";
 import {
 	reportPlayerFailure,
 	reportPlayerMilestone,
@@ -609,7 +610,7 @@ export function useMpvPlayback(
 		lifecycle = lifecycle.then(async () => {
 			if (cancelled) return;
 			if (!url) {
-				const message = "Não foi possível abrir a mídia no player.";
+				const message = t("player.error.openMedia");
 				setState({
 					...initialState,
 					error: message,
@@ -647,7 +648,7 @@ export function useMpvPlayback(
 				} else {
 					ctx = canvasRef.current?.getContext("2d", { alpha: false }) ?? null;
 					if (!ctx) {
-						fail("Não foi possível abrir a mídia no player.");
+						fail(t("player.error.openMedia"));
 						return;
 					}
 					ctx.clearRect?.(0, 0, FRAME_WIDTH, FRAME_HEIGHT);

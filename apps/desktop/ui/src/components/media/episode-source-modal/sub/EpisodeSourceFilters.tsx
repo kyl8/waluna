@@ -6,7 +6,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import {
 	VIDEO_CODEC_OPTIONS,
 	VIDEO_TYPE_OPTIONS,
@@ -33,6 +33,7 @@ export function EpisodeSourceFilters({
 	onVideoTypeChange: (value: VideoTypeFilter) => void;
 	onVideoCodecChange: (value: VideoCodecFilter) => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="grid grid-cols-3 gap-2">
 			<div className="flex h-10 min-w-0 items-center gap-2 rounded-xl bg-zinc-900/65 px-3">

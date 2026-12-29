@@ -2,6 +2,7 @@ import { Lock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { UserProfile } from "@/server/profiles";
 import { ProfileAvatarView } from "./profile-avatar-view";
@@ -21,6 +22,7 @@ export function ProfilePinModal({
 	onSubmit,
 	onCancel,
 }: ProfilePinModalProps) {
+	const { t } = useI18n();
 	const [digits, setDigits] = useState<string[]>(["", "", "", ""]);
 	const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -97,7 +99,7 @@ export function ProfilePinModal({
 			onClick={onCancel}
 			role="dialog"
 			aria-modal="true"
-			aria-label={`PIN do perfil ${profile.name}`}
+			aria-label={t("profilePin.modalAria", { name: profile.name })}
 		>
 			<section
 				onClick={(e) => e.stopPropagation()}
@@ -106,7 +108,7 @@ export function ProfilePinModal({
 				<button
 					type="button"
 					onClick={onCancel}
-					aria-label="Fechar"
+					aria-label={t("common.close")}
 					className="absolute right-4 top-4 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-100"
 				>
 					<X className="size-4" />
@@ -117,6 +119,7 @@ export function ProfilePinModal({
 						name={profile.name}
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
+						decoration={profile.avatarDecoration}
 						size="md"
 					/>
 					<div className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
@@ -124,7 +127,7 @@ export function ProfilePinModal({
 						<span>{profile.name}</span>
 					</div>
 					<p className="mt-1 text-xs text-zinc-500">
-						Digite o PIN de 4 dígitos para entrar
+						{t("profilePin.enterPrompt")}
 					</p>
 				</div>
 
@@ -142,7 +145,7 @@ export function ProfilePinModal({
 							value={digit}
 							onChange={(e) => handleDigitChange(index, e.target.value)}
 							onKeyDown={(e) => handleKeyDown(index, e)}
-							aria-label={`Dígito ${index + 1}`}
+							aria-label={t("profilePin.digitAria", { index: index + 1 })}
 							className={cn(
 								"h-13 w-12 rounded-xl border bg-zinc-900/90 text-center text-xl font-semibold text-zinc-100 outline-none transition focus:border-zinc-400",
 								error ? "border-zinc-500" : "border-zinc-800",
@@ -162,7 +165,7 @@ export function ProfilePinModal({
 						onClick={onCancel}
 						className="h-9 rounded-lg px-4 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 					>
-						Cancelar
+						{t("common.cancel")}
 					</Button>
 					<Button
 						type="button"
@@ -170,7 +173,7 @@ export function ProfilePinModal({
 						onClick={() => onSubmit(pinValue)}
 						className="h-9 rounded-lg bg-zinc-300 px-5 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40"
 					>
-						{verifying ? "Verificando..." : "Entrar"}
+						{verifying ? t("profilePin.verifying") : t("profilePin.enter")}
 					</Button>
 				</div>
 			</section>

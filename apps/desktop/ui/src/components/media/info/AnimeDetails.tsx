@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAnimeDetails } from "@/hooks/useAnimeDetails";
 import { useAnimeEpisodes } from "@/hooks/useAnimeEpisodes";
 import { useActiveProfile } from "@/hooks/useProfiles";
+import { useI18n } from "@/lib/i18n";
 import {
 	hasLocalizedAnimeMetadata,
 	normalizeAnimeData,
@@ -32,7 +33,8 @@ export function AnimeDetails({
 	);
 	const isExternal = source !== "anilist";
 	const { data: activeProfile } = useActiveProfile();
-	const locale = activeProfile?.preferences.language || "pt-BR";
+	const { t, locale: uiLocale } = useI18n();
+	const locale = uiLocale || activeProfile?.preferences.language || "pt-BR";
 	const initialDetails = useMemo(() => {
 		if (isExternal) return apiResponse;
 		return hasLocalizedAnimeMetadata(normalizeAnimeData(apiResponse), locale)
@@ -110,9 +112,9 @@ export function AnimeDetails({
 				number,
 				name:
 					anime.seasonOptions.find((season) => season.number === number)
-						?.name || `Temporada ${number}`,
+						?.name || t("infoPage.seasonNumber", { number }),
 			})),
-		[anime.seasonOptions, seasons],
+		[anime.seasonOptions, seasons, t],
 	);
 	const [currentPage, setCurrentPage] = useState(1);
 	const youtubeId =
@@ -176,7 +178,7 @@ export function AnimeDetails({
 			page: {
 				route: `/info/${id}`,
 				search: source ? `?source=${source}` : undefined,
-				title: `Lendo informacoes do anime ${pluginAnime.title}`,
+				title: t("infoPage.readingAnimeContext", { title: pluginAnime.title }),
 				idle: false,
 				watching: false,
 				changedAt: Date.now(),
@@ -195,7 +197,7 @@ export function AnimeDetails({
 		})
 			.then((response) => response.body?.cancel())
 			.catch(() => {});
-	}, [id, pluginAnime, source]);
+	}, [id, pluginAnime, source, t]);
 
 	const itemsPerPage = "24";
 	const openEpisode = (episode: InfoEpisode) => {

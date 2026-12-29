@@ -24,8 +24,8 @@ const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 static EVENT_COUNTER: AtomicU64 = AtomicU64::new(1);
 static SOCKET_HUB: OnceLock<WalunaSocketHub> = OnceLock::new();
 
-const DEFAULT_TOPICS: &[&str] = &["downloads", "plugins"];
-const VALID_TOPICS: &[&str] = &["downloads", "plugins", "observability", "debug"];
+const DEFAULT_TOPICS: &[&str] = &["downloads", "plugins", "rooms"];
+const VALID_TOPICS: &[&str] = &["downloads", "plugins", "rooms", "observability", "debug"];
 
 const CLIENT_MESSAGE_TYPES: &[&str] = &[
     "client.subscribe",
@@ -649,11 +649,15 @@ fn default_subscriptions() -> HashSet<String> {
 }
 
 fn topic_for_event(message_type: &str) -> &str {
+    if message_type.starts_with("room_") {
+        return "rooms";
+    }
     let prefix = message_type.split('.').next().unwrap_or_default();
     match prefix {
         "plugin" | "marketplace" | "source" | "extensions" | "anilist_sync_updated"
         | "profile" | "library" => "plugins",
         "download" => "downloads",
+        "room" => "rooms",
         _ => prefix,
     }
 }
@@ -736,6 +740,10 @@ mod tests {
         .unwrap();
 
         assert!(subscriptions.contains("observability"));
+        assert!(subscriptions.contains("rooms"));
+        assert_eq!(subscriptions.len(), DEFAULT_TOPICS.len() + 1);
+
+        update_subscriptions(&mut subscriptions, &json!({ "topics": ["debug"] }), true).unwrap();
         assert_eq!(subscriptions.len(), VALID_TOPICS.len());
     }
 

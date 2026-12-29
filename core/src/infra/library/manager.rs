@@ -441,6 +441,9 @@ impl LibraryManager {
             .await?;
         }
         tx.commit().await?;
+        if let Some(aid) = saved.anilist_id.filter(|&v| v > 0) {
+            crate::infra::cache_pin::spawn_sync_pin_for_anime(aid);
+        }
         self.enqueue_anilist_upsert(&profile_id, &saved).await;
         Ok(row_to_anime(saved))
     }
@@ -723,6 +726,7 @@ impl LibraryManager {
         let deleted = lib_repo::delete_item(&self.pool, &profile_id, id as i64).await?;
         if deleted {
             if let Some(aid) = existing_aid.filter(|&v| v > 0) {
+                crate::infra::cache_pin::spawn_sync_pin_for_anime(aid);
                 let _ = anilist_sync::enqueue_library_change(
                     &self.pool,
                     &profile_id,

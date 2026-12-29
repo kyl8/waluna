@@ -1,11 +1,14 @@
-import { getUiLocale } from "@/lib/i18n";
+import { getUiLocale, type UiLocale } from "@/lib/i18n";
 import type { TorrentResult } from "../types/episode-source.types";
 
 export function episodeLabel(value: number) {
 	return String(value).padStart(2, "0");
 }
 
-export function timeAgo(timestamp: number | null) {
+export function timeAgo(
+	timestamp: number | null,
+	locale: UiLocale = getUiLocale(),
+) {
 	if (!timestamp) return "";
 	const date = new Date(timestamp);
 	if (!Number.isFinite(date.getTime())) return "";
@@ -14,7 +17,7 @@ export function timeAgo(timestamp: number | null) {
 		0,
 		Math.floor((Date.now() - date.getTime()) / 1000),
 	);
-	const relative = new Intl.RelativeTimeFormat(getUiLocale(), { numeric: "auto" });
+	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 	if (elapsedSeconds < 60) return relative.format(-elapsedSeconds, "second");
 	const minutes = Math.floor(elapsedSeconds / 60);
 	if (minutes < 60) return relative.format(-minutes, "minute");

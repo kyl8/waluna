@@ -1,6 +1,7 @@
 import { Globe, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n";
 import type { MarketplaceRepoRecord } from "@/server/marketplace";
 
 type GitProvider =
@@ -19,7 +20,11 @@ interface RepoMeta {
 	avatarUrl: string | null;
 }
 
-function parseRepoMeta(url: string, fallbackName: string): RepoMeta {
+function parseRepoMeta(
+	url: string,
+	fallbackName: string,
+	remoteLabel: string,
+): RepoMeta {
 	try {
 		const parsed = new URL(url);
 		const host = parsed.hostname.toLowerCase();
@@ -83,7 +88,7 @@ function parseRepoMeta(url: string, fallbackName: string): RepoMeta {
 		}
 		return {
 			provider: "generic",
-			providerLabel: host || "Remoto",
+			providerLabel: host || remoteLabel,
 			owner: segs.length >= 2 ? segs[0] : null,
 			repoName: segs.length >= 2 ? segs[1] : fallbackName,
 			avatarUrl: null,
@@ -91,7 +96,7 @@ function parseRepoMeta(url: string, fallbackName: string): RepoMeta {
 	} catch {
 		return {
 			provider: "generic",
-			providerLabel: "Remoto",
+			providerLabel: remoteLabel,
 			owner: null,
 			repoName: fallbackName,
 			avatarUrl: null,
@@ -170,7 +175,8 @@ export function RepoCard({
 	onRemove: (id: string) => void;
 	onToggleAutoUpdate?: (repo: MarketplaceRepoRecord, next: boolean) => void;
 }) {
-	const meta = parseRepoMeta(repo.url, repo.name);
+	const { t } = useI18n();
+	const meta = parseRepoMeta(repo.url, repo.name, t("marketplace.repo.remote"));
 	const isHttps = repo.url.startsWith("https://");
 	const [avatarBroken, setAvatarBroken] = useState(false);
 	const autoUpdateId = useId();
@@ -218,20 +224,22 @@ export function RepoCard({
 						htmlFor={autoUpdateId}
 						className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-400"
 					>
-						<span>Auto-update</span>
+						<span>{t("marketplace.autoUpdate")}</span>
 						<Switch
 							id={autoUpdateId}
 							checked={Boolean(repo.autoUpdate)}
 							onCheckedChange={(checked) => onToggleAutoUpdate(repo, checked)}
-							aria-label={`Auto-update ${meta.repoName}`}
+							aria-label={t("marketplace.repo.autoUpdateAria", {
+								name: meta.repoName,
+							})}
 						/>
 					</label>
 				)}
 				<span
 					title={
 						isHttps
-							? "HTTPS verificado + origem travada no repositório"
-							: "HTTP local (sem TLS)"
+							? t("marketplace.repo.httpsTitle")
+							: t("marketplace.repo.httpTitle")
 					}
 					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300"
 				>
@@ -246,11 +254,11 @@ export function RepoCard({
 				<button
 					type="button"
 					onClick={() => onRemove(repo.id)}
-					aria-label={`Remover ${meta.repoName}`}
+					aria-label={t("marketplace.repo.removeAria", { name: meta.repoName })}
 					className="inline-flex h-8 items-center gap-1 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-800/60 hover:text-red-400"
 				>
 					<Trash2 className="size-3.5" />
-					Remover
+					{t("common.remove")}
 				</button>
 			</div>
 		</article>

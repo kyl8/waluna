@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSourceAuthStatuses, useTestSourceAuth } from "@/hooks/useSources";
+import { useI18n } from "@/lib/i18n";
 import {
 	formatAuthProviderLabel,
 	groupAuthSources,
@@ -36,6 +37,7 @@ export function ProfileSourceAuthSummary({
 	compact = false,
 	className,
 }: ProfileSourceAuthSummaryProps) {
+	const { t } = useI18n();
 	const { data, isLoading, refetch } = useSourceAuthStatuses();
 	const testAuth = useTestSourceAuth();
 	const [testingSource, setTestingSource] = useState<string | null>(null);
@@ -61,7 +63,10 @@ export function ProfileSourceAuthSummary({
 	function testConnection(sourceId: string, sourceName: string) {
 		setTestingSource(sourceId);
 		testAuth.mutate(sourceId, {
-			onSuccess: () => toast.success(`${sourceName}: conexão OK`),
+			onSuccess: () =>
+				toast.success(
+					t("profilePage.sourceConnectionOk", { name: sourceName }),
+				),
 			onError: (error) => toast.error(`${sourceName}: ${String(error)}`),
 			onSettled: () => setTestingSource(null),
 		});
@@ -85,7 +90,9 @@ export function ProfileSourceAuthSummary({
 		<section className={cn("space-y-4", className)}>
 			{!compact && (
 				<div>
-					<p className="text-sm font-semibold text-zinc-200">Sources</p>
+					<p className="text-sm font-semibold text-zinc-200">
+						{t("profilePage.sourcesHeading")}
+					</p>
 					{activeProfile && (
 						<p className="mt-1 text-sm text-zinc-500">{activeProfile.name}</p>
 					)}
@@ -94,11 +101,11 @@ export function ProfileSourceAuthSummary({
 
 			{pendingProfile ? (
 				<p className="profile-state-message rounded-lg border border-zinc-800 bg-zinc-950/70 px-4 py-3 text-sm text-zinc-500">
-					Crie o perfil e entre nele para conectar sources privadas.
+					{t("profilePage.sourcesPendingProfile")}
 				</p>
 			) : !isActiveProfile ? (
 				<p className="profile-state-message rounded-lg border border-zinc-800 bg-zinc-950/70 px-4 py-3 text-sm text-zinc-500">
-					Entre neste perfil para ver e testar as conexões dele.
+					{t("profilePage.sourcesInactiveProfile")}
 				</p>
 			) : isLoading ? (
 				<div className="space-y-2">
@@ -107,7 +114,7 @@ export function ProfileSourceAuthSummary({
 				</div>
 			) : authGroups.length === 0 ? (
 				<p className="profile-state-message rounded-lg border border-zinc-800 bg-zinc-950/70 px-4 py-3 text-sm text-zinc-500">
-					Nenhuma source instalada exige login agora.
+					{t("profilePage.sourcesNoneRequireLogin")}
 				</p>
 			) : (
 				<div className="space-y-2">
@@ -140,14 +147,16 @@ export function ProfileSourceAuthSummary({
 											<span className="truncate text-[11px] text-zinc-500">
 												· +{sharedSources.length}{" "}
 												{sharedSources.length === 1
-													? "compartilhada"
-													: "compartilhadas"}
+													? t("profilePage.sourcesSharedOne")
+													: t("profilePage.sourcesSharedMany")}
 											</span>
 										)}
 									</div>
 									<p className="mt-1 text-xs text-zinc-600">
-										{connected ? "Conectado" : "Desconectado"} ·{" "}
-										{formatAuthProviderLabel(source)}
+										{connected
+											? t("profilePage.sourceConnected")
+											: t("profilePage.sourceDisconnected")}{" "}
+										· {formatAuthProviderLabel(source)}
 									</p>
 								</div>
 
@@ -169,7 +178,7 @@ export function ProfileSourceAuthSummary({
 													isTesting && "animate-spin",
 												)}
 											/>
-											Testar
+											{t("profilePage.sourceTest")}
 										</Button>
 									) : (
 										<Button
@@ -191,7 +200,7 @@ export function ProfileSourceAuthSummary({
 											) : (
 												<KeyRound className="h-3.5 w-3.5" />
 											)}
-											Conectar
+											{t("profilePage.sourceConnect")}
 										</Button>
 									)}
 									<Button
@@ -203,7 +212,7 @@ export function ProfileSourceAuthSummary({
 									>
 										<Link to="/sources" search={{ tab: "auth" }}>
 											<ExternalLink className="h-3.5 w-3.5" />
-											Gerenciar
+											{t("profilePage.sourceManage")}
 										</Link>
 									</Button>
 								</div>

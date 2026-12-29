@@ -11,6 +11,7 @@ import {
 import { shouldLimitImagePreload } from "@/components/ui/optimized-image";
 import { animeDetailsOptions } from "@/hooks/useAnimeDetails";
 import { useActiveProfile } from "@/hooks/useProfiles";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useAnimePreview } from "./hooks/useAnimePreview";
 import { AnimePoster } from "./sub/AnimePoster";
@@ -33,12 +34,13 @@ export const AnimeCard = memo(
 		const navigate = useNavigate();
 		const queryClient = useQueryClient();
 		const activeProfile = useActiveProfile();
-		const locale = activeProfile.data?.preferences.language || "pt-BR";
+		const { t, locale: uiLocale } = useI18n();
+		const locale = activeProfile.data?.preferences.language || uiLocale;
 		const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 		const preview = useAnimePreview();
 		const normalized = useMemo(
-			() => normalizeAnime(anime, rank),
-			[anime, rank],
+			() => normalizeAnime(anime, rank, uiLocale),
+			[anime, rank, uiLocale],
 		);
 		const source = sourceOverride || anime.sourceType || "anilist";
 		const cancelPrefetch = useCallback(() => {
@@ -125,7 +127,7 @@ export const AnimeCard = memo(
 					onBlur={preview.handleBlur}
 					onKeyDown={preview.handleCardKeyDown}
 					className="group/poster relative block overflow-hidden rounded-xl text-left outline-none ring-offset-background after:pointer-events-none after:absolute after:inset-0 after:bg-zinc-950/35 after:opacity-0 after:transition-opacity after:duration-200 hover:after:opacity-100 aria-expanded:after:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-100/70 focus-visible:ring-offset-2 motion-reduce:after:transition-none"
-					aria-label={`Abrir ${normalized.title}`}
+					aria-label={t("animeCard.openAria", { title: normalized.title })}
 					aria-expanded={preview.previewVisible}
 					aria-haspopup="dialog"
 				>

@@ -1,189 +1,251 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import ptBRJson from "@/locales/pt-BR.json";
 
-export type UiLocale = "pt-BR" | "en-US";
+export interface LocaleTranslator {
+	name: string;
+	github?: string;
+	url?: string;
+}
 
-const TRANSLATIONS = {
-	"pt-BR": {
-		"common.play": "Assistir",
-		"common.close": "Fechar",
-		"common.unknown": "Desconhecido",
-		"common.clearFilters": "Limpar filtros",
-		"common.previous": "Anterior",
-		"common.next": "Próxima",
-		"common.go": "Ir",
-		"info.tabs.episodes": "Episódios",
-		"info.tabs.details": "Detalhes",
-		"info.tabs.similar": "Semelhantes",
-		"info.orderLabel": "Ordem",
-		"info.orderOldest": "Mais antigos",
-		"info.orderNewest": "Mais novos",
-		"info.cast": "Elenco",
-		"info.creators": "Criadores",
-		"info.standardStream": "Episódio",
-		"info.episodePrefix": "Ep {number}:",
-		"info.pageOf": "Página {current} de {total}",
-		"info.jumpEpisodePlaceholder": "Ir para ep...",
-		"info.jumpEpisodeTitle": "Ir direto para o número do episódio",
-		"info.jumpEpisodeAria": "Ir para o episódio número",
-		"info.emptyEpisodes": "Nenhum episódio disponível.",
-		"info.emptyRecommendations": "Nenhuma recomendação disponível.",
-		"info.emptyGeneric": "Sem informações disponíveis.",
-		"info.upcomingTitle": "Este anime ainda não lançou",
-		"info.upcomingScheduled": "Estreia prevista",
-		"info.upcomingUnannounced": "A data de estreia ainda não foi anunciada.",
-		"info.upcomingTomorrow": "Estreia amanhã",
-		"info.upcomingInDays": "Em {days} dias",
-		"home.continueWatching": "Continuar assistindo",
-		"home.viewLibrary": "Ver biblioteca",
-		"home.popularThisSeason": "Populares nesta temporada",
-		"home.trendingNow": "Em alta agora",
-		"home.allTimePopular": "Mais populares",
-		"home.comingSoon": "Em breve",
-		"home.seeMore": "Ver mais",
-		"home.scrollLeft": "Rolar fileira para a esquerda",
-		"home.scrollRight": "Rolar fileira para a direita",
-		"home.featuredLoading": "Carregando animes em destaque",
-		"home.featuredUnavailable": "Animes em destaque indisponíveis",
-		"torrents.noneFound": "Nenhum torrent encontrado",
-		"torrents.noneFoundHint":
-			"Tente remover os filtros aplicados ou ajustar o número do episódio.",
-		"torrents.noneAutoSelect": "Nenhum torrent disponível para seleção automática.",
-		"torrents.searchPlaceholder": "Buscar por título ou colar magnet",
-		"torrents.episode": "Episódio",
-		"torrents.episodePlaceholder": "Episódio",
-		"torrents.videoType": "Tipo",
-		"torrents.videoCodec": "Codec de vídeo",
-		"torrents.videoType.all": "Todos",
-		"torrents.videoType.other": "Outro",
-		"torrents.videoType.vhs": "VHS",
-		"torrents.videoType.laserDisc": "LaserDisc",
-		"torrents.videoType.tvEncode": "TV - Codificado",
-		"torrents.videoType.tvRaw": "TV - Original",
-		"torrents.videoType.dvdRemux": "DVD - Remux",
-		"torrents.videoType.dvdEncode": "DVD - Codificado",
-		"torrents.videoType.webMini": "WEB - Compacto",
-		"torrents.videoType.webEncode": "WEB - Codificado",
-		"torrents.videoType.webDl": "WEB-DL",
-		"torrents.videoType.bdDisc": "Blu-ray - Disco",
-		"torrents.videoType.bdMini": "Blu-ray - Compacto",
-		"torrents.videoType.bdEncode": "Blu-ray - Codificado",
-		"torrents.videoType.bdRemux": "Blu-ray - Remux",
-		"torrents.videoType.hybrid": "Híbrido",
-		"torrents.videoType.dvdDisc": "DVD - Disco",
-		"torrents.videoCodec.all": "Qualquer codec",
-		"torrents.videoCodec.other": "Outro",
-		"torrents.videoCodec.h264": "H.264",
-		"torrents.videoCodec.h265": "H.265",
-		"torrents.videoCodec.av1": "AV1",
-		"torrents.videoCodec.vp9": "VP9",
-		"torrents.autoSelect": "Selecionar torrent automaticamente",
-		"torrents.starting": "Iniciando…",
-		"torrents.selectTitle": "Selecionar fonte para o episódio {episode}",
-		"torrents.selectDescription": "Escolha um torrent para baixar e iniciar a reprodução.",
-		"torrents.readingMetadata": "Lendo metadados do torrent",
-		"torrents.resolveHint": "O player continuará assim que os arquivos forem identificados.",
-		"torrents.backToResults": "Voltar aos resultados",
-		"torrents.multiFile": "Torrent com vários arquivos",
-		"torrents.recommended": "Recomendado",
-		"torrents.batch": "Temporada completa",
-		"torrents.seeders": "Seeders",
-		"torrents.dualAudio": "Áudio duplo",
-		"torrents.hardSub": "Legenda fixa",
-		"torrents.updated": "Atualizado",
-		"analytics.overview": "Visão geral",
-	},
-	"en-US": {
-		"common.play": "Play",
-		"common.close": "Close",
-		"common.unknown": "Unknown",
-		"common.clearFilters": "Clear filters",
-		"common.previous": "Previous",
-		"common.next": "Next",
-		"common.go": "Go",
-		"info.tabs.episodes": "Episodes",
-		"info.tabs.details": "Details",
-		"info.tabs.similar": "More Like This",
-		"info.orderLabel": "Order",
-		"info.orderOldest": "Oldest",
-		"info.orderNewest": "Newest",
-		"info.cast": "Cast",
-		"info.creators": "Creators",
-		"info.standardStream": "Standard Stream",
-		"info.episodePrefix": "Ep {number}:",
-		"info.pageOf": "Page {current} of {total}",
-		"info.jumpEpisodePlaceholder": "Jump to ep...",
-		"info.jumpEpisodeTitle": "Jump directly to an episode number",
-		"info.jumpEpisodeAria": "Jump to episode number",
-		"info.emptyEpisodes": "No Episodes information available.",
-		"info.emptyRecommendations": "No Recommendations information available.",
-		"info.emptyGeneric": "No information available.",
-		"info.upcomingTitle": "This anime hasn't aired yet",
-		"info.upcomingScheduled": "Expected premiere",
-		"info.upcomingUnannounced": "Release date has not been announced yet.",
-		"info.upcomingTomorrow": "Premieres tomorrow",
-		"info.upcomingInDays": "In {days} days",
-		"home.continueWatching": "Continue watching",
-		"home.viewLibrary": "View library",
-		"home.popularThisSeason": "Popular this season",
-		"home.trendingNow": "Trending now",
-		"home.allTimePopular": "All-time popular",
-		"home.comingSoon": "Coming soon",
-		"home.seeMore": "See more",
-		"home.scrollLeft": "Scroll row left",
-		"home.scrollRight": "Scroll row right",
-		"home.featuredLoading": "Loading featured anime",
-		"home.featuredUnavailable": "Featured anime unavailable",
-		"torrents.noneFound": "No torrents found",
-		"torrents.noneFoundHint":
-			"Try removing the structured filters or adjusting the episode number.",
-		"torrents.noneAutoSelect": "No torrents available for auto-select.",
-		"torrents.searchPlaceholder": "Search by title or paste magnet",
-		"torrents.episode": "Episode",
-		"torrents.episodePlaceholder": "Episode",
-		"torrents.videoType": "Type",
-		"torrents.videoCodec": "Video codec",
-		"torrents.videoType.all": "All",
-		"torrents.videoType.other": "Other",
-		"torrents.videoType.vhs": "VHS",
-		"torrents.videoType.laserDisc": "LaserDisc",
-		"torrents.videoType.tvEncode": "TV - Encode",
-		"torrents.videoType.tvRaw": "TV - Raw",
-		"torrents.videoType.dvdRemux": "DVD - Remux",
-		"torrents.videoType.dvdEncode": "DVD - Encode",
-		"torrents.videoType.webMini": "WEB - Mini",
-		"torrents.videoType.webEncode": "WEB - Encode",
-		"torrents.videoType.webDl": "WEB-DL",
-		"torrents.videoType.bdDisc": "BD - Disc",
-		"torrents.videoType.bdMini": "BD - Mini",
-		"torrents.videoType.bdEncode": "BD - Encode",
-		"torrents.videoType.bdRemux": "BD - Remux",
-		"torrents.videoType.hybrid": "Hybrid",
-		"torrents.videoType.dvdDisc": "DVD - Disc",
-		"torrents.videoCodec.all": "Any codec",
-		"torrents.videoCodec.other": "Other",
-		"torrents.videoCodec.h264": "H.264",
-		"torrents.videoCodec.h265": "H.265",
-		"torrents.videoCodec.av1": "AV1",
-		"torrents.videoCodec.vp9": "VP9",
-		"torrents.autoSelect": "Auto Select Torrent",
-		"torrents.starting": "Starting…",
-		"torrents.selectTitle": "Select source for episode {episode}",
-		"torrents.selectDescription": "Choose a torrent to download and start playback.",
-		"torrents.readingMetadata": "Reading torrent metadata",
-		"torrents.resolveHint": "The player will continue once files are resolved.",
-		"torrents.backToResults": "Back to results",
-		"torrents.multiFile": "Multi-file torrent",
-		"torrents.recommended": "Recommended",
-		"torrents.batch": "Batch",
-		"torrents.seeders": "Seeders",
-		"torrents.dualAudio": "Dual Audio",
-		"torrents.hardSub": "Hardsub",
-		"torrents.updated": "Updated",
-		"analytics.overview": "Overview",
-	},
-} as const;
+export interface LocaleMeta {
+	code: string;
+	name: string;
+	nativeName: string;
+	flagCode: string;
+	direction?: "ltr" | "rtl";
+	translators?: LocaleTranslator[];
+}
 
-export type TranslationKey = keyof (typeof TRANSLATIONS)["pt-BR"];
+interface RawLocaleFile {
+	_meta: LocaleMeta;
+	strings: Record<string, string>;
+}
+
+export interface LocaleSummary {
+	code: string;
+	name: string;
+	nativeName: string;
+	flagCode: string;
+	direction: "ltr" | "rtl";
+	translators: LocaleTranslator[];
+	translatedCount: number;
+	totalCount: number;
+	completionPercent: number;
+	isReference: boolean;
+}
+
+export type UiLocale = string;
+export type TranslationKey = keyof typeof ptBRJson.strings;
+
+export const DEFAULT_UI_LOCALE = "pt-BR";
+const LOCALE_EVENT = "waluna-locale-changed";
+const UI_PREFERENCES_STORAGE_KEY = "waluna-ui-preferences-v1";
+
+// Auto-discover every community translation JSON placed in `src/locales/*.json`.
+// Adding a new language via PR requires ZERO code changes!
+const rawLocaleModules = import.meta.glob<RawLocaleFile>("../locales/*.json", {
+	eager: true,
+	import: "default",
+});
+
+const referenceStrings: Record<string, string> = ptBRJson.strings;
+const referenceKeys = Object.keys(referenceStrings);
+
+const LOCALE_REGISTRY = new Map<
+	string,
+	{ meta: LocaleMeta; strings: Record<string, string> }
+>();
+
+for (const mod of Object.values(rawLocaleModules)) {
+	if (!mod || !mod._meta?.code || !mod.strings) continue;
+	const code = mod._meta.code.trim();
+	if (!code) continue;
+	LOCALE_REGISTRY.set(code, {
+		meta: {
+			code,
+			name: mod._meta.name || code,
+			nativeName: mod._meta.nativeName || mod._meta.name || code,
+			flagCode: (mod._meta.flagCode || "").trim().toUpperCase(),
+			direction: mod._meta.direction === "rtl" ? "rtl" : "ltr",
+			translators: Array.isArray(mod._meta.translators)
+				? mod._meta.translators.filter((tr) => Boolean(tr?.name?.trim()))
+				: [],
+		},
+		strings: mod.strings,
+	});
+}
+
+// Always guarantee reference locale is registered even in unusual test runners.
+if (!LOCALE_REGISTRY.has(DEFAULT_UI_LOCALE)) {
+	LOCALE_REGISTRY.set(DEFAULT_UI_LOCALE, {
+		meta: ptBRJson._meta as LocaleMeta,
+		strings: ptBRJson.strings,
+	});
+}
+
+const localeListeners = new Set<() => void>();
+
+function notifyLocaleListeners() {
+	for (const listener of localeListeners) {
+		listener();
+	}
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(
+			new CustomEvent(LOCALE_EVENT, { detail: getUiLocale() }),
+		);
+	}
+}
+
+function subscribeLocale(listener: () => void): () => void {
+	localeListeners.add(listener);
+	if (typeof window === "undefined") {
+		return () => {
+			localeListeners.delete(listener);
+		};
+	}
+	const onExternal = () => listener();
+	window.addEventListener(LOCALE_EVENT, onExternal);
+	window.addEventListener("waluna-appearance-changed", onExternal);
+	return () => {
+		localeListeners.delete(listener);
+		window.removeEventListener(LOCALE_EVENT, onExternal);
+		window.removeEventListener("waluna-appearance-changed", onExternal);
+	};
+}
+
+export function normalizeUiLocale(locale?: string | null): UiLocale {
+	const cleaned = (locale || "").trim().replace(/_/g, "-");
+	if (!cleaned) return DEFAULT_UI_LOCALE;
+	const lower = cleaned.toLowerCase();
+
+	for (const code of LOCALE_REGISTRY.keys()) {
+		if (code.toLowerCase() === lower) return code;
+	}
+	const base = lower.split("-")[0];
+	for (const code of LOCALE_REGISTRY.keys()) {
+		if (code.toLowerCase().split("-")[0] === base) return code;
+	}
+	return DEFAULT_UI_LOCALE;
+}
+
+export function getAvailableLocales(): LocaleSummary[] {
+	const total = referenceKeys.length;
+	const list: LocaleSummary[] = [];
+	for (const [code, entry] of LOCALE_REGISTRY.entries()) {
+		let translatedCount = 0;
+		for (const key of referenceKeys) {
+			const val = entry.strings[key];
+			if (typeof val === "string" && val.trim().length > 0) {
+				translatedCount += 1;
+			}
+		}
+		const completionPercent =
+			total > 0 ? Math.min(100, Math.round((translatedCount / total) * 100)) : 100;
+		list.push({
+			code,
+			name: entry.meta.name,
+			nativeName: entry.meta.nativeName,
+			flagCode: entry.meta.flagCode,
+			direction: entry.meta.direction === "rtl" ? "rtl" : "ltr",
+			translators: entry.meta.translators ?? [],
+			translatedCount,
+			totalCount: total,
+			completionPercent,
+			isReference: code === DEFAULT_UI_LOCALE,
+		});
+	}
+	return list.sort((a, b) => {
+		if (a.code === DEFAULT_UI_LOCALE) return -1;
+		if (b.code === DEFAULT_UI_LOCALE) return 1;
+		if (a.code === "en-US") return -1;
+		if (b.code === "en-US") return 1;
+		return a.nativeName.localeCompare(b.nativeName);
+	});
+}
+
+export function getLocaleMeta(code?: string | null): LocaleMeta {
+	const normalized = normalizeUiLocale(code);
+	return (
+		LOCALE_REGISTRY.get(normalized)?.meta ??
+		LOCALE_REGISTRY.get(DEFAULT_UI_LOCALE)!.meta
+	);
+}
+
+function readStoredAppearanceLocale(): string | null {
+	if (typeof window === "undefined") return null;
+	try {
+		const raw = window.localStorage.getItem(UI_PREFERENCES_STORAGE_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as { appearance?: { language?: string } };
+		const lang = parsed?.appearance?.language;
+		return typeof lang === "string" && lang.trim() ? lang.trim() : null;
+	} catch {
+		return null;
+	}
+}
+
+export function getUiLocale(): UiLocale {
+	const stored = readStoredAppearanceLocale();
+	if (stored) return normalizeUiLocale(stored);
+	if (typeof document !== "undefined") {
+		const htmlLang = document.documentElement.lang?.trim();
+		if (htmlLang) return normalizeUiLocale(htmlLang);
+	}
+	return DEFAULT_UI_LOCALE;
+}
+
+export function applyLocaleToDocument(locale: string): UiLocale {
+	const normalized = normalizeUiLocale(locale);
+	if (typeof document !== "undefined") {
+		const meta = getLocaleMeta(normalized);
+		document.documentElement.lang = normalized;
+		document.documentElement.dir = meta.direction === "rtl" ? "rtl" : "ltr";
+	}
+	return normalized;
+}
+
+export function setUiLocale(locale: string): UiLocale {
+	const normalized = applyLocaleToDocument(locale);
+	if (typeof window !== "undefined") {
+		try {
+			const raw = window.localStorage.getItem(UI_PREFERENCES_STORAGE_KEY);
+			const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+			const appearance =
+				parsed.appearance && typeof parsed.appearance === "object"
+					? { ...(parsed.appearance as Record<string, unknown>) }
+					: {};
+			appearance.language = normalized;
+			window.localStorage.setItem(
+				UI_PREFERENCES_STORAGE_KEY,
+				JSON.stringify({ ...parsed, appearance }),
+			);
+		} catch {
+			// Ignore storage quota errors
+		}
+	}
+	notifyLocaleListeners();
+	return normalized;
+}
+
+export function t(
+	key: TranslationKey,
+	vars?: Record<string, string | number>,
+	locale: UiLocale = getUiLocale(),
+): string {
+	const normalized = normalizeUiLocale(locale);
+	const dict = LOCALE_REGISTRY.get(normalized)?.strings;
+	const enFallback = LOCALE_REGISTRY.get("en-US")?.strings;
+	let text: string =
+		dict?.[key] ||
+		(normalized !== DEFAULT_UI_LOCALE ? enFallback?.[key] : undefined) ||
+		referenceStrings[key] ||
+		String(key);
+	if (!vars) return text;
+	for (const [name, value] of Object.entries(vars)) {
+		text = text.replaceAll(`{${name}}`, String(value));
+	}
+	return text;
+}
 
 const PERSON_ROLE_MAP_PT: Record<string, string> = {
 	main: "Principal",
@@ -214,33 +276,6 @@ const PERSON_ROLE_MAP_PT: Record<string, string> = {
 	"theme song performance": "Tema musical",
 };
 
-export function normalizeUiLocale(locale?: string | null): UiLocale {
-	const normalized = (locale || "").trim().toLowerCase();
-	if (normalized.startsWith("en")) return "en-US";
-	return "pt-BR";
-}
-
-export function getUiLocale(): UiLocale {
-	if (typeof document !== "undefined") {
-		const htmlLang = document.documentElement.lang?.trim();
-		if (htmlLang) return normalizeUiLocale(htmlLang);
-	}
-	return "pt-BR";
-}
-
-export function t(
-	key: TranslationKey,
-	vars?: Record<string, string | number>,
-	locale: UiLocale = getUiLocale(),
-): string {
-	let text: string = TRANSLATIONS[locale][key] ?? TRANSLATIONS["pt-BR"][key];
-	if (!vars) return text;
-	for (const [name, value] of Object.entries(vars)) {
-		text = text.replaceAll(`{${name}}`, String(value));
-	}
-	return text;
-}
-
 export function translateInfoTab(
 	tab: string,
 	locale: UiLocale = getUiLocale(),
@@ -265,6 +300,18 @@ export function translateEmptyStateType(
 	return t("info.emptyGeneric", undefined, locale);
 }
 
+function lookupOptionalLocaleKey(
+	key: string,
+	locale: UiLocale,
+): string | undefined {
+	const normalized = normalizeUiLocale(locale);
+	const dict = LOCALE_REGISTRY.get(normalized)?.strings;
+	const value = dict?.[key];
+	return typeof value === "string" && value.trim().length > 0
+		? value
+		: undefined;
+}
+
 export function translatePersonRole(
 	role?: string,
 	locale: UiLocale = getUiLocale(),
@@ -274,7 +321,10 @@ export function translatePersonRole(
 		.replace(/\s+/g, " ")
 		.trim();
 	if (!normalized) return "";
-	if (locale === "pt-BR") {
+	const slug = normalizeLookupKey(normalized).replace(/\s+/g, "_");
+	const fromJson = lookupOptionalLocaleKey(`role.${slug}`, locale);
+	if (fromJson) return fromJson;
+	if (normalizeUiLocale(locale) === "pt-BR") {
 		const mapped = PERSON_ROLE_MAP_PT[normalized.toLowerCase()];
 		if (mapped) return mapped;
 	}
@@ -479,7 +529,10 @@ export function translateGenre(
 	const trimmed = genre.trim();
 	if (!trimmed) return "";
 	const key = normalizeLookupKey(trimmed);
-	const map = locale === "en-US" ? GENRE_MAP_EN : GENRE_MAP_PT;
+	const slug = key.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+	const fromJson = lookupOptionalLocaleKey(`genre.${slug}`, locale);
+	if (fromJson) return fromJson;
+	const map = normalizeUiLocale(locale) === "pt-BR" ? GENRE_MAP_PT : GENRE_MAP_EN;
 	return map[key] ?? trimmed;
 }
 
@@ -490,7 +543,13 @@ export function translateAnimeStatus(
 	const trimmed = (status || "").trim();
 	if (!trimmed) return "";
 	const key = trimmed.toUpperCase().replace(/[\s-]+/g, "_");
-	const map = locale === "en-US" ? STATUS_MAP_EN : STATUS_MAP_PT;
+	const fromJson = lookupOptionalLocaleKey(
+		`status.${key.toLowerCase()}`,
+		locale,
+	);
+	if (fromJson) return fromJson;
+	const map =
+		normalizeUiLocale(locale) === "pt-BR" ? STATUS_MAP_PT : STATUS_MAP_EN;
 	return map[key] ?? trimmed;
 }
 
@@ -501,7 +560,13 @@ export function translateAnimeFormat(
 	const trimmed = (format || "").trim();
 	if (!trimmed) return "";
 	const key = trimmed.toUpperCase().replace(/[\s-]+/g, "_");
-	const map = locale === "en-US" ? FORMAT_MAP_EN : FORMAT_MAP_PT;
+	const fromJson = lookupOptionalLocaleKey(
+		`format.${key.toLowerCase()}`,
+		locale,
+	);
+	if (fromJson) return fromJson;
+	const map =
+		normalizeUiLocale(locale) === "pt-BR" ? FORMAT_MAP_PT : FORMAT_MAP_EN;
 	return map[key] ?? trimmed;
 }
 
@@ -516,11 +581,12 @@ export function translateTagCategory(
 	const parts =
 		dashIndex === -1
 			? [trimmed]
-			: [trimmed.slice(0, dashIndex).trim(), trimmed.slice(dashIndex + 1).trim()].filter(
-					Boolean,
-				);
+			: [
+					trimmed.slice(0, dashIndex).trim(),
+					trimmed.slice(dashIndex + 1).trim(),
+				].filter(Boolean);
 
-	if (locale === "en-US") return parts.join(" · ");
+	if (normalizeUiLocale(locale) !== "pt-BR") return parts.join(" · ");
 
 	const normalizedWhole = normalizeLookupKey(trimmed);
 	if (TAG_CATEGORY_SEGMENT_PT[normalizedWhole]) {
@@ -550,12 +616,18 @@ export function translateTagCategory(
 }
 
 export function useI18n(preferredLocale?: string | null) {
+	const reactiveLocale = useSyncExternalStore(
+		subscribeLocale,
+		getUiLocale,
+		() => DEFAULT_UI_LOCALE,
+	);
 	const locale = preferredLocale
 		? normalizeUiLocale(preferredLocale)
-		: getUiLocale();
+		: reactiveLocale;
 	return useMemo(
 		() => ({
 			locale,
+			meta: getLocaleMeta(locale),
 			t: (key: TranslationKey, vars?: Record<string, string | number>) =>
 				t(key, vars, locale),
 			translateInfoTab: (tab: string) => translateInfoTab(tab, locale),

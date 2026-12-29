@@ -11,7 +11,7 @@ import {
 import { useMemo, useState } from "react";
 import type { TorrentFilePickerMode } from "@/hooks/useTorrentPlayback";
 import { formatBytes } from "@/lib/format-utils";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PickerFile } from "../types/episode-source.types";
 
@@ -44,6 +44,7 @@ export function FilePickerView({
 	onSelect: (fileIndex: number) => void;
 	onDownloadFiles?: (fileIndices: number[]) => void;
 }) {
+	const { t } = useI18n();
 	const [query, setQuery] = useState("");
 	const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => {
 		if (mode === "download" && preferredEpisode) {
@@ -102,8 +103,13 @@ export function FilePickerView({
 					{t("torrents.backToResults")}
 				</button>
 				<span className="text-xs tabular-nums text-zinc-500">
-					{files.length} {files.length === 1 ? "arquivo" : "arquivos"} · baixa
-					apenas o escolhido
+					{files.length === 1
+						? t("episodeModal.filePicker.fileCountHintOne", {
+								count: files.length,
+							})
+						: t("episodeModal.filePicker.fileCountHintOther", {
+								count: files.length,
+							})}
 				</span>
 			</div>
 
@@ -132,7 +138,8 @@ export function FilePickerView({
 							type="search"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
-							placeholder="Filtrar episódio..."
+							placeholder={t("episodeModal.filePicker.filterPlaceholder")}
+							aria-label={t("episodeModal.filePicker.filterPlaceholder")}
 							className="h-10 w-full rounded-xl bg-zinc-900/65 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-700"
 						/>
 					</label>
@@ -163,10 +170,13 @@ export function FilePickerView({
 				<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zinc-900/70 px-4 py-2.5">
 					<p className="text-xs text-zinc-300 tabular-nums">
 						<strong className="font-semibold text-zinc-100">
-							{selectedIndices.size}{" "}
 							{selectedIndices.size === 1
-								? "arquivo selecionado"
-								: "arquivos selecionados"}
+								? t("episodeModal.filePicker.selectedOne", {
+										count: selectedIndices.size,
+									})
+								: t("episodeModal.filePicker.selectedOther", {
+										count: selectedIndices.size,
+									})}
 						</strong>{" "}
 						· {formatBytes(selectedSizeBytes)}
 					</p>
@@ -176,7 +186,7 @@ export function FilePickerView({
 							onClick={() => setSelectedIndices(new Set())}
 							className="h-8 rounded-lg px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 						>
-							Limpar
+							{t("common.clear")}
 						</button>
 						<button
 							type="button"
@@ -189,7 +199,7 @@ export function FilePickerView({
 							) : (
 								<Download className="size-3.5" aria-hidden="true" />
 							)}
-							Baixar apenas selecionados
+							{t("episodeModal.filePicker.downloadSelected")}
 						</button>
 					</div>
 				</div>
@@ -217,6 +227,7 @@ function FilePickerRow({
 	onWatch: () => void;
 	onDownloadSingle: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div
 			className={cn(
@@ -231,7 +242,9 @@ function FilePickerRow({
 					type="button"
 					role="checkbox"
 					aria-checked={checked}
-					aria-label={`Selecionar ${file.name}`}
+					aria-label={t("episodeModal.filePicker.selectFileAria", {
+						name: file.name,
+					})}
 					disabled={disabled}
 					onClick={onToggle}
 					className={cn(
@@ -264,7 +277,7 @@ function FilePickerRow({
 						</p>
 						{isPreferred && (
 							<span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-								Correspondente
+								{t("episodeModal.filePicker.matching")}
 							</span>
 						)}
 					</div>
@@ -282,15 +295,17 @@ function FilePickerRow({
 					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-800 px-3 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-300 hover:text-zinc-950 disabled:opacity-50"
 				>
 					<Play className="size-3" aria-hidden="true" />
-					Assistir
+					{t("episodeModal.filePicker.watch")}
 				</button>
 				{canDownload && (
 					<button
 						type="button"
 						disabled={disabled}
 						onClick={onDownloadSingle}
-						title="Baixar somente este arquivo"
-						aria-label={`Baixar somente ${file.name}`}
+						title={t("episodeModal.filePicker.downloadSingleTitle")}
+						aria-label={t("episodeModal.filePicker.downloadSingleAria", {
+							name: file.name,
+						})}
 						className="inline-flex size-8 items-center justify-center rounded-lg bg-zinc-900/90 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
 					>
 						<Download className="size-3.5" aria-hidden="true" />

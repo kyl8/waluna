@@ -412,6 +412,9 @@ impl PluginManager {
         if let Some(registry) = self.services.profile_banners.as_ref() {
             registry.clear_plugin(plugin_id).await;
         }
+        if let Some(cosmetics) = self.services.cosmetics.as_ref() {
+            cosmetics.unregister_plugin_pack(plugin_id).await;
+        }
         if let Some(registry) = self.services.ui_registry.as_ref() {
             registry.clear_plugin(plugin_id).await;
         }

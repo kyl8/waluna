@@ -1,6 +1,7 @@
 import { CalendarDays, Star } from "lucide-react";
 import { Tooltip } from "radix-ui";
 import { resolveGenreIcon, selectInformativeGenres } from "@/lib/genre-icons";
+import { translateGenre, useI18n } from "@/lib/i18n";
 import type {
 	AnimeCardData,
 	NormalizedAnimeCardData,
@@ -21,6 +22,7 @@ interface PreviewBodyProps {
 }
 
 export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
+	const { t, locale } = useI18n();
 	const informativeGenres = selectInformativeGenres(normalized.genres, 3);
 	const hasScore = Boolean(normalized.scoreLabel);
 	const year = normalized.yearLabel;
@@ -40,13 +42,15 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 					{hasScore && (
 						<span
 							className="inline-flex shrink-0 items-center gap-1 font-semibold text-zinc-200"
-							title={`Nota ${normalized.scoreLabel}`}
+							title={t("animeCard.scoreTitle", {
+								score: normalized.scoreLabel,
+							})}
 						>
 							<Star
 								className="size-3 fill-amber-400 text-amber-400"
 								aria-hidden="true"
 							/>
-							<span className="sr-only">Nota </span>
+							<span className="sr-only">{t("animeCard.scoreSr")} </span>
 							{normalized.scoreLabel}
 						</span>
 					)}
@@ -54,7 +58,7 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 					{year && (
 						<span
 							className="inline-flex shrink-0 items-center gap-1"
-							title="Ano de lançamento"
+							title={t("animeCard.releaseYearTitle")}
 						>
 							<CalendarDays className="size-3.5" aria-hidden="true" />
 							{year}
@@ -69,12 +73,13 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 								)}
 								{informativeGenres.map((genre) => {
 									const Icon = resolveGenreIcon(genre);
+									const genreLabel = translateGenre(genre, locale);
 									return (
 										<Tooltip.Root key={genre}>
 											<Tooltip.Trigger asChild>
 												<span
 													role="img"
-													aria-label={genre}
+													aria-label={genreLabel}
 													className="inline-flex shrink-0 items-center text-zinc-400 hover:text-zinc-100"
 												>
 													<Icon className="size-3.5" aria-hidden="true" />
@@ -86,7 +91,7 @@ export function PreviewBody({ normalized, ...actions }: PreviewBodyProps) {
 													sideOffset={6}
 													className="waluna-overlay-font pointer-events-none z-[10000] rounded-md bg-zinc-900/95 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg backdrop-blur-sm animate-in fade-in-0 zoom-in-95"
 												>
-													{genre}
+													{genreLabel}
 												</Tooltip.Content>
 											</Tooltip.Portal>
 										</Tooltip.Root>

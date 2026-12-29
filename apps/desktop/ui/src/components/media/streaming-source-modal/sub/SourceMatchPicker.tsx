@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import type { SourceCandidate, SourceInfo } from "@/server/sources";
 import {
 	sourceAnimeIdFromCandidate,
@@ -28,6 +29,7 @@ export function SourceMatchPicker({
 	onChoose: (candidate: SourceCandidate) => void;
 	onCancel: () => void;
 }) {
+	const { t, locale } = useI18n();
 	const showImages = source.has_images !== false;
 
 	if (loading) {
@@ -61,7 +63,9 @@ export function SourceMatchPicker({
 				<div className="flex min-h-0 flex-1 items-center justify-center">
 					<EpisodeErrorState
 						type="empty"
-						message={`Nenhum resultado no ${source.name}.`}
+						message={t("streamingModal.match.noResults", {
+							source: source.name,
+						})}
 					/>
 				</div>
 			)}
@@ -73,7 +77,7 @@ export function SourceMatchPicker({
 							<div
 								key={
 									sourceAnimeIdFromCandidate(candidate, source) ||
-									sourceCandidateTitle(candidate)
+									sourceCandidateTitle(candidate, locale)
 								}
 								className="flex w-full items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5 transition-[background-color] duration-150 hover:bg-white/[0.06]"
 							>
@@ -88,7 +92,7 @@ export function SourceMatchPicker({
 									)}
 
 									<p className="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug text-zinc-100">
-										{sourceCandidateTitle(candidate)}
+										{sourceCandidateTitle(candidate, locale)}
 									</p>
 								</div>
 
@@ -98,7 +102,7 @@ export function SourceMatchPicker({
 									disabled={saving}
 									onClick={() => onChoose(candidate)}
 								>
-									Escolher
+									{t("streamingModal.match.select")}
 								</Button>
 							</div>
 						))}
@@ -113,7 +117,7 @@ export function SourceMatchPicker({
 					className="h-8 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition-[color,background-color] duration-150 hover:bg-white/[0.06] hover:text-zinc-100"
 					onClick={onCancel}
 				>
-					Cancelar
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>

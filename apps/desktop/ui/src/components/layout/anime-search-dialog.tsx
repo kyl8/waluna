@@ -20,6 +20,7 @@ import {
 } from "@/hooks/useAnimeSearch";
 import { usePluginUiSlots } from "@/hooks/usePluginUiSlots";
 import { formatAnimeSeason } from "@/lib/anime-season";
+import { translateAnimeFormat, translateGenre, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Anime } from "@/server/anime";
 import { type PluginUiSlot, triggerPluginFn } from "@/server/plugins";
@@ -35,6 +36,7 @@ const TYPE_ICONS: Record<string, ElementType> = {
 };
 
 function GroupHeader({ type, count }: { type: string; count: number }) {
+	const { locale } = useI18n();
 	const Icon = TYPE_ICONS[type] || Tv;
 	return (
 		<div className="flex items-center justify-between px-3 pt-3 pb-1.5">
@@ -43,7 +45,7 @@ function GroupHeader({ type, count }: { type: string; count: number }) {
 					<Icon className="size-3.5 text-zinc-500" />
 				</div>
 				<span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-					{type}
+					{translateAnimeFormat(type, locale)}
 				</span>
 			</div>
 			<span className="flex h-5 min-w-[22px] items-center justify-center rounded-full bg-zinc-900 px-1.5 text-[10px] font-semibold tabular-nums text-zinc-400">
@@ -61,6 +63,7 @@ function SearchResultItem({
 	onSelect?: () => void;
 	loading?: boolean;
 }) {
+	const { t, locale } = useI18n();
 	if (!anime) {
 		return (
 			<div
@@ -83,20 +86,24 @@ function SearchResultItem({
 	const poster = getPoster(anime);
 	const genres = getGenres(anime);
 	const title =
-		anime.titles?.portuguese ||
+		(locale === "pt-BR" ? anime.titles?.portuguese : anime.titles?.english) ||
 		anime.titles?.display ||
 		anime.titles?.romaji ||
 		anime.title ||
-		"Título Desconhecido";
+		t("searchDialog.unknownTitle");
 	const subtitle = anime.titles?.native || undefined;
 	const seasonLabel = formatAnimeSeason(
-		anime.seasonLabel || anime.season,
+		anime.season || anime.seasonLabel,
 		anime.year,
+		locale,
 	);
-	const formatLabel = anime.formatLabel || anime.format || anime.type;
+	const formatLabel = translateAnimeFormat(
+		anime.format || anime.type || anime.formatLabel,
+		locale,
+	);
 	const episodesLabel =
 		typeof anime.episodes === "number" && anime.episodes > 0
-			? `${anime.episodes} eps`
+			? t("searchDialog.episodesShort", { count: anime.episodes })
 			: "";
 
 	return (
@@ -159,7 +166,7 @@ function SearchResultItem({
 								key={g}
 								className="rounded bg-zinc-900 px-2 py-[3px] text-[10px] font-medium leading-none text-zinc-500"
 							>
-								{g}
+								{translateGenre(g, locale)}
 							</span>
 						))}
 					</div>
@@ -219,6 +226,7 @@ export function AnimeSearchDialog({
 	open,
 	onOpenChange,
 }: AnimeSearchDialogProps) {
+	const { t } = useI18n();
 	const search = useAnimeSearch(open, onOpenChange);
 	const { data: pluginUiData } = usePluginUiSlots(open);
 	const pluginCommands = (pluginUiData?.data ?? []).filter(
@@ -243,10 +251,12 @@ export function AnimeSearchDialog({
 				},
 			});
 			if (!res.ok) {
-				toast.error(res.error || `Falha ao executar ${cmd.label}`);
+				toast.error(
+					res.error || t("searchDialog.pluginCmdError", { label: cmd.label }),
+				);
 			}
 		} catch (err) {
-			toast.error(`Erro: ${String(err)}`);
+			toast.error(`${t("common.error")}: ${String(err)}`);
 		}
 	};
 	const grouped = groupByType(search.results);
@@ -283,9 +293,9 @@ export function AnimeSearchDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogHeader className="sr-only">
-				<DialogTitle>Buscar Anime</DialogTitle>
+				<DialogTitle>{t("searchDialog.title")}</DialogTitle>
 				<DialogDescription>
-					Pesquise por animes, filmes e OVAs
+					{t("searchDialog.description")}
 				</DialogDescription>
 			</DialogHeader>
 			<DialogContent
@@ -306,7 +316,7 @@ export function AnimeSearchDialog({
 							ref={search.inputRef}
 							value={search.query}
 							onValueChange={search.setQuery}
-							placeholder="Buscar animes, filmes ou OVAs..."
+							placeholder={t("searchDialog.placeholder")}
 							className="flex h-full w-full bg-transparent text-base font-semibold text-zinc-100 outline-none placeholder:text-zinc-600 sm:text-lg"
 						/>
 						{search.query && (
@@ -314,7 +324,7 @@ export function AnimeSearchDialog({
 								type="button"
 								onClick={search.clearQuery}
 								className="shrink-0 rounded-md p-2 text-zinc-500 transition-[background-color,color] duration-150 hover:bg-zinc-800/50 hover:text-zinc-100"
-								aria-label="Limpar busca"
+								aria-label={t("searchDialog.clearAria")}
 							>
 								<XIcon className="size-4" />
 							</button>
@@ -351,7 +361,7 @@ export function AnimeSearchDialog({
 										: "text-zinc-500 hover:text-zinc-300",
 								)}
 							>
-								Sources externas{" "}
+								{t("searchDialog.externalSources")}{" "}
 								<span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] tabular-nums text-zinc-400">
 									{search.externalResults.length}
 								</span>
@@ -376,7 +386,7 @@ export function AnimeSearchDialog({
 							<div className="flex flex-col items-center justify-center gap-2 py-12">
 								<SearchIcon className="size-8 text-zinc-800" />
 								<p className="text-sm text-zinc-600">
-									Nenhum resultado encontrado.
+									{t("searchDialog.empty")}
 								</p>
 							</div>
 						)}
@@ -387,7 +397,7 @@ export function AnimeSearchDialog({
 									<SearchIcon className="size-5 text-zinc-700" />
 								</div>
 								<p className="text-xs text-zinc-700">
-									Digite para buscar animes...
+									{t("searchDialog.prompt")}
 								</p>
 							</div>
 						)}
@@ -399,7 +409,7 @@ export function AnimeSearchDialog({
 										<Terminal className="size-3.5 text-zinc-500" />
 									</div>
 									<span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-										Comandos de Plugins
+										{t("searchDialog.pluginCommands")}
 									</span>
 								</div>
 								{filteredCommands.map((cmd) => (
@@ -466,8 +476,13 @@ export function AnimeSearchDialog({
 						<div className="flex items-center justify-between border-t border-zinc-800/50 bg-zinc-950 px-5 py-2">
 							<div className="flex items-center gap-2">
 								<p className="text-[10px] text-zinc-600">
-									{visibleCount} resultado
-									{visibleCount !== 1 && "s"}
+									{visibleCount === 1
+										? t("searchDialog.resultsCountSingular", {
+												count: visibleCount,
+											})
+										: t("searchDialog.resultsCountPlural", {
+												count: visibleCount,
+											})}
 								</p>
 								<span className="rounded border border-zinc-800/60 bg-zinc-950 px-1.5 py-0.5 text-[9px] font-medium text-zinc-500">
 									{search.source}

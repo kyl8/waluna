@@ -64,8 +64,10 @@ import dev.kyl8.waluna.mobile.ui.catalog.CatalogScreen
 import dev.kyl8.waluna.mobile.ui.components.LocalActiveProfile
 import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
 import dev.kyl8.waluna.mobile.ui.components.LocalNotificationBell
+import dev.kyl8.waluna.mobile.ui.components.LocalProfileCosmeticsSettings
 import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
 import dev.kyl8.waluna.mobile.ui.components.NotificationBellHook
+import dev.kyl8.waluna.mobile.ui.components.ProfileCosmeticsSettingsLocal
 import dev.kyl8.waluna.mobile.ui.notifications.MobileNotificationsHub
 import dev.kyl8.waluna.mobile.ui.notifications.NotificationsBottomSheet
 import kotlinx.coroutines.launch
@@ -82,6 +84,7 @@ import dev.kyl8.waluna.mobile.ui.library.LibraryScreen
 import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceScreen
 import dev.kyl8.waluna.mobile.ui.more.MoreScreen
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsScreen
+import dev.kyl8.waluna.mobile.ui.rooms.WatchTogetherScreen
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementScreen
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileWelcomeScreen
 import dev.kyl8.waluna.mobile.ui.profiles.ProfilesScreen
@@ -119,7 +122,11 @@ fun WalunaApp(viewModel: AppViewModel = koinViewModel(), preferences: WalunaPref
         CompositionLocalProvider(
             LocalWalunaServerUrl provides nativePreferences.serverUrl,
             LocalActiveProfile provides activeProfile,
-            LocalDisablePersonalization provides nativePreferences.disableProfilePersonalization,
+            LocalDisablePersonalization provides !nativePreferences.enableProfileCosmetics,
+            LocalProfileCosmeticsSettings provides ProfileCosmeticsSettingsLocal(
+                enableProfileCosmetics = nativePreferences.enableProfileCosmetics,
+                animateCosmeticsOnHoverOnly = nativePreferences.animateCosmeticsOnHoverOnly,
+            ),
         ) {
             // Edge-to-edge root: screens with full-bleed artwork (Home hero, Details hero) rise behind the transparent status bar.
             Box(Modifier.fillMaxSize().background(WalunaColors.Background)) {
@@ -347,6 +354,16 @@ private fun NativeNavigation(
             composable("downloads") {
                 Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
                     DownloadsScreen(onBack = { navController.popBackStack() })
+                }
+            }
+            composable("watch-together") {
+                Box(Modifier.fillMaxSize().background(WalunaColors.Background).statusBarsPadding().navigationBarsPadding()) {
+                    WatchTogetherScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAnime = { animeId, episode ->
+                            navController.navigate(WatchRoute(animeId, episode))
+                        },
+                    )
                 }
             }
             composable("marketplace") {

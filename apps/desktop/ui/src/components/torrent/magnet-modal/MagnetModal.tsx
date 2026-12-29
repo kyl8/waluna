@@ -6,6 +6,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useI18n } from "@/lib/i18n";
 import { useMagnetModal } from "./hooks/useMagnetModal";
 import { MagnetInputForm } from "./sub/MagnetInputForm";
 import { TorrentFileList } from "./sub/TorrentFileList";
@@ -13,6 +14,7 @@ import { TorrentInfoHeader } from "./sub/TorrentInfoHeader";
 import type { MagnetModalProps } from "./types/magnet-modal.types";
 
 export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
+	const { t } = useI18n();
 	const modal = useMagnetModal(open, onOpenChange);
 
 	return (
@@ -34,10 +36,10 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 						</div>
 						<div className="min-w-0">
 							<DialogTitle className="text-sm font-semibold text-zinc-100">
-								Adicionar torrent
+								{t("torrentUi.magnet.title")}
 							</DialogTitle>
 							<DialogDescription className="text-[11px] text-zinc-500">
-								Cole o link magnet para baixar ou assistir
+								{t("torrentUi.magnet.description")}
 							</DialogDescription>
 						</div>
 					</div>
@@ -72,7 +74,7 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 							) : !modal.hasSelection ? (
 								<div className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3.5 py-3 text-xs text-zinc-400">
 									<Loader2 className="size-4 animate-spin text-zinc-300" />
-									<span>Lendo arquivos…</span>
+									<span>{t("torrentUi.magnet.readingFiles")}</span>
 								</div>
 							) : (
 								<TorrentFileList
@@ -94,7 +96,7 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 									disabled={modal.isPending || modal.isUpdatingFiles}
 									className="inline-flex h-9 items-center justify-center rounded-xl bg-white/[0.05] px-4 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-white active:scale-[0.96] disabled:opacity-50"
 								>
-									Cancelar
+									{t("common.cancel")}
 								</button>
 								<button
 									type="button"
@@ -113,7 +115,9 @@ export function MagnetModal({ open, onOpenChange }: MagnetModalProps) {
 										<Play className="size-3.5 fill-current" />
 									)}
 									<span>
-										{!modal.isMultiFile ? "Assistir" : "Baixar selecionados"}
+										{!modal.isMultiFile
+											? t("common.play")
+											: t("torrentUi.magnet.downloadSelected")}
 									</span>
 								</button>
 							</div>

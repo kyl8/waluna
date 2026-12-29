@@ -1,4 +1,5 @@
 import RakunParser from "@lowlighter/rakun";
+import { t } from "@/lib/i18n";
 import type { ParsedTorrentTitle } from "../types/watch-types";
 
 export function parseTorrentTitle(rawTitle: string): ParsedTorrentTitle {
@@ -95,5 +96,7 @@ export function formatQualityLabel(height: number, fallback?: string): string {
 	if (Number.isFinite(height) && height >= 1300) return `2K (${height}p)`;
 	if (Number.isFinite(height) && height > 0) return `${height}p`;
 	const clean = String(fallback || "").trim();
-	return clean && !isContainerOnlyQuality(clean) ? clean : "Auto";
+	return clean && !isContainerOnlyQuality(clean)
+		? clean
+		: t("player.settings.auto");
 }

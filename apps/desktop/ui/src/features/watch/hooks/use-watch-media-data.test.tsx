@@ -31,7 +31,7 @@ vi.mock("@/hooks/useStreams", () => ({
 		}
 		return mocks.resolveStream();
 	},
-	useSourceEpisodes: () => mocks.sourceEpisodes(),
+	useSourceEpisodes: (...args: unknown[]) => mocks.sourceEpisodes(...args),
 }));
 
 vi.mock("@/hooks/useTorrent", () => ({
@@ -280,5 +280,63 @@ describe("useWatchMediaData", () => {
 			"1080p",
 			"480p",
 		]);
+	});
+
+	it("parses plain path sourceEpisode from Continue Watching and resolves sibling episodes via parent directory", () => {
+		mocks.sourceEpisodes.mockReturnValue({
+			data: {
+				ok: true,
+				episodes: [
+					{
+						id: "Animes/Letra S/Sousou no Frieren/Season 1/[Anitsu] Sousou no Frieren - S01E28.mkv",
+						path: "Animes/Letra S/Sousou no Frieren/Season 1/[Anitsu] Sousou no Frieren - S01E28.mkv",
+						number: 28,
+						title: "Episódio 28",
+					},
+				],
+			},
+			isLoading: false,
+			isError: false,
+			error: null,
+		});
+		mocks.resolveStream.mockReturnValue({
+			data: {
+				ok: true,
+				url: "http://127.0.0.1:8080/sources/anitsu/proxy/ep28",
+				streamType: "direct",
+			},
+			isLoading: false,
+			isError: false,
+			error: null,
+		});
+
+		const { result } = renderHook(
+			() =>
+				useWatchMediaData({
+					routeId: "154587",
+					animeId: "154587",
+					animeTitle: "Frieren e a Jornada para o Além",
+					source: "anitsu",
+					sourceEpisode:
+						"Animes/Letra S/Sousou no Frieren/Season 1/[Anitsu] Sousou no Frieren - S01E01 [BD 1080p x265 Opus].mkv",
+					ep: 28,
+				}),
+			{ wrapper: createWrapper() },
+		);
+
+		expect(mocks.sourceEpisodes).toHaveBeenCalledWith(
+			"anitsu",
+			expect.any(String),
+			expect.any(Array),
+			true,
+			expect.any(String),
+			expect.objectContaining({
+				path: "Animes/Letra S/Sousou no Frieren/Season 1",
+				isDirectory: true,
+			}),
+			154587,
+		);
+		expect(result.current.externalStreamFailed).toBe(false);
+		expect(result.current.resolvedSourceEpisodeId).toContain("S01E28.mkv");
 	});
 });

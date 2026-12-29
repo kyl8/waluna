@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Play } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { HistoryCardItem } from "../types/library.types";
 
@@ -20,6 +21,7 @@ export function LibraryHeroActions({
 	heroWatchSearch,
 	hasCopy,
 }: LibraryHeroActionsProps) {
+	const { t } = useI18n();
 	return (
 		<div
 			className={cn(
@@ -39,7 +41,7 @@ export function LibraryHeroActions({
 					to="/catalog"
 					className="inline-flex h-10 max-w-full transform-gpu items-center justify-center rounded-md bg-zinc-300 px-4 text-sm font-semibold text-zinc-950 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-[0.98]"
 				>
-					Explorar catálogo
+					{t("library.action.exploreCatalog")}
 				</Link>
 			)}
 			{heroItem && heroGoesToWatch && (
@@ -48,11 +50,13 @@ export function LibraryHeroActions({
 					params={{ id: String(heroItem.anilistId) }}
 					className="inline-flex h-10 transform-gpu items-center justify-center rounded-md bg-zinc-900/85 px-4 text-sm font-semibold text-zinc-300 transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-800 hover:text-zinc-100 active:scale-[0.98]"
 				>
-					Ver detalhes
+					{t("library.action.viewDetails")}
 				</Link>
 			)}
 			<span className="inline-flex h-8 items-center rounded-full bg-zinc-900/85 px-3 text-xs font-semibold tabular-nums text-zinc-300">
-				{activeCount} {activeCount === 1 ? "item" : "itens"}
+				{t(activeCount === 1 ? "library.count.one" : "library.count.many", {
+					count: activeCount,
+				})}
 			</span>
 		</div>
 	);

@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { EpisodeCalendarItem } from "../types/calendar.types";
 import {
@@ -17,15 +18,23 @@ import {
 	type MonthCalendarCell,
 } from "../utils/calendar-utils";
 
-const WEEKDAY_COLUMNS = [
-	{ full: "Domingo", short: "Dom", weekend: true },
-	{ full: "Segunda", short: "Seg", weekend: false },
-	{ full: "Terça", short: "Ter", weekend: false },
-	{ full: "Quarta", short: "Qua", weekend: false },
-	{ full: "Quinta", short: "Qui", weekend: false },
-	{ full: "Sexta", short: "Sex", weekend: false },
-	{ full: "Sábado", short: "Sáb", weekend: true },
-] as const;
+function capitalize(value: string) {
+	return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+function getWeekdayColumns(locale: string) {
+	const fullFmt = new Intl.DateTimeFormat(locale, { weekday: "long" });
+	const shortFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
+	return Array.from({ length: 7 }, (_, idx) => {
+		const date = new Date(2024, 0, 7 + idx); // Sunday = Jan 7, 2024
+		return {
+			index: idx,
+			full: capitalize(fullFmt.format(date)),
+			short: capitalize(shortFmt.format(date).replace(/\.$/, "")),
+			weekend: idx === 0 || idx === 6,
+		};
+	});
+}
 
 export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 	year,
@@ -40,11 +49,13 @@ export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 	now: number;
 	loading?: boolean;
 }) {
+	const { t, locale } = useI18n();
 	const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+	const weekdayColumns = useMemo(() => getWeekdayColumns(locale), [locale]);
 
 	const cells = useMemo(
-		() => buildMonthCalendarGrid(year, month, now),
-		[month, now, year],
+		() => buildMonthCalendarGrid(year, month, now, locale),
+		[locale, month, now, year],
 	);
 
 	const itemsByDay = useMemo(() => {
@@ -83,9 +94,9 @@ export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 			<div className="overflow-hidden rounded-2xl bg-white/[0.07] p-px">
 				<div className="overflow-hidden rounded-[15px] bg-white/[0.07]">
 					<div className="grid grid-cols-7 gap-px bg-white/[0.07]">
-						{WEEKDAY_COLUMNS.map((col) => (
+						{weekdayColumns.map((col) => (
 							<div
-								key={col.full}
+								key={col.index}
 								className={cn(
 									"px-3 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wider",
 									col.weekend
@@ -104,7 +115,7 @@ export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 							className="mt-px grid grid-cols-7 gap-px bg-white/[0.07]"
 							aria-busy="true"
 						>
-							<span className="sr-only">Carregando calendário mensal</span>
+							<span className="sr-only">{t("calendar.month.loadingSr")}</span>
 							{Array.from({ length: 35 }, (_, idx) => (
 								<div
 									key={`skeleton-${idx}`}
@@ -122,7 +133,7 @@ export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 						<div
 							className="mt-px grid grid-cols-7 gap-px bg-white/[0.07]"
 							role="grid"
-							aria-label="Grade mensal de episódios"
+							aria-label={t("calendar.month.gridAria")}
 						>
 							{cells.map((cell) => {
 								const dayItems = itemsByDay.get(cell.key) ?? [];
@@ -145,19 +156,19 @@ export const EpisodeMonthCalendar = memo(function EpisodeMonthCalendar({
 			<div className="flex flex-wrap items-center justify-end gap-4 px-1 text-[11px] text-zinc-400">
 				<span className="inline-flex items-center gap-1.5">
 					<span className="size-2 rounded-full bg-sky-400" />
-					Hoje
+					{t("calendar.today")}
 				</span>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="size-2 rounded-full bg-indigo-400/85" />
-					Fim de semana
+					{t("calendar.legend.weekend")}
 				</span>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="size-2 rounded-full bg-amber-400/90" />
-					Feriado
+					{t("calendar.legend.holiday")}
 				</span>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="size-2 rounded-full bg-emerald-400" />
-					Assistido
+					{t("calendar.state.watched")}
 				</span>
 			</div>
 
@@ -182,6 +193,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
 	items: EpisodeCalendarItem[];
 	onSelect: () => void;
 }) {
+	const { t, locale } = useI18n();
 	const hasItems = items.length > 0;
 	const visibleItems = items.slice(0, 3);
 	const overflowCount = items.length - visibleItems.length;
@@ -229,7 +241,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
 					</span>
 					{cell.isToday && (
 						<span className="hidden truncate text-[10px] font-semibold text-sky-300 xl:inline">
-							Hoje
+							{t("calendar.today")}
 						</span>
 					)}
 					{!cell.isToday && cell.holiday && cell.inCurrentMonth && (
@@ -259,7 +271,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
 						return (
 							<div
 								key={item.release.id}
-								title={`${item.release.displayTitle} · EP ${item.release.episode} · ${formatLocalTime(item.release.airingAt * 1000)}`}
+								title={`${item.release.displayTitle} · ${t("calendar.epBadge", { episode: item.release.episode })} · ${formatLocalTime(item.release.airingAt * 1000, locale)}`}
 								className={cn(
 									"flex items-center gap-1.5 rounded-md p-1 pr-1.5 transition-colors",
 									cell.isToday
@@ -282,7 +294,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
 									{item.release.displayTitle}
 								</span>
 								<span className="hidden shrink-0 text-[10px] font-medium tabular-nums text-zinc-500 xl:inline">
-									E{item.release.episode}
+									{t("calendar.epTiny", { episode: item.release.episode })}
 								</span>
 								{item.watched && (
 									<span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
@@ -293,7 +305,7 @@ const CalendarDayCell = memo(function CalendarDayCell({
 
 					{overflowCount > 0 && (
 						<span className="mt-auto px-1 pt-0.5 text-[11px] font-medium tabular-nums text-zinc-400 transition-colors group-hover:text-zinc-200">
-							+{overflowCount} mais
+							{t("calendar.month.moreCount", { count: overflowCount })}
 						</span>
 					)}
 				</div>
@@ -309,7 +321,12 @@ const CalendarDayCell = memo(function CalendarDayCell({
 		<button
 			type="button"
 			onClick={onSelect}
-			aria-label={`Dia ${cell.dayNumber}, ${items.length} ${items.length === 1 ? "episódio" : "episódios"}`}
+			aria-label={t(
+				items.length === 1
+					? "calendar.month.dayCellAriaOne"
+					: "calendar.month.dayCellAriaMany",
+				{ day: cell.dayNumber, count: items.length },
+			)}
 			className={cellClasses}
 		>
 			{content}
@@ -328,6 +345,7 @@ function DayEpisodesModal({
 	now: number;
 	onClose: () => void;
 }) {
+	const { t, locale, translateAnimeFormat } = useI18n();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
@@ -336,15 +354,15 @@ function DayEpisodesModal({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [onClose]);
 
-	const title = formatCalendarDayTitle(cell.timestampMs, now);
-	const fullDate = formatLocalCalendarDate(cell.timestampMs);
+	const title = formatCalendarDayTitle(cell.timestampMs, now, locale);
+	const fullDate = formatLocalCalendarDate(cell.timestampMs, locale);
 
 	const modal = (
 		<div
 			className="waluna-library-backdrop fixed inset-0 z-[250] flex items-center justify-center bg-black/70 p-4 pt-12"
 			role="dialog"
 			aria-modal="true"
-			aria-label={`Episódios de ${fullDate}`}
+			aria-label={t("calendar.month.modalAria", { date: fullDate })}
 			onMouseDown={(event) => {
 				if (event.target === event.currentTarget) onClose();
 			}}
@@ -363,14 +381,18 @@ function DayEpisodesModal({
 							)}
 						</div>
 						<p className="mt-0.5 text-xs text-zinc-400">
-							{items.length}{" "}
-							{items.length === 1 ? "episódio" : "episódios"}
+							{t(
+								items.length === 1
+									? "calendar.episodeCountOne"
+									: "calendar.episodeCountMany",
+								{ count: items.length },
+							)}
 						</p>
 					</div>
 					<button
 						type="button"
 						onClick={onClose}
-						aria-label="Fechar"
+						aria-label={t("common.close")}
 						className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
 					>
 						<X className="size-4" aria-hidden="true" />
@@ -386,12 +408,18 @@ function DayEpisodesModal({
 							release.coverImage?.medium ||
 							release.coverImage?.extraLarge ||
 							release.bannerImage;
-						const localTime = formatLocalTime(release.airingAt * 1000);
-						const countdown = formatAiringCountdown(release.airingAt, now);
+						const localTime = formatLocalTime(release.airingAt * 1000, locale);
+						const countdown = formatAiringCountdown(
+							release.airingAt,
+							now,
+							locale,
+						);
 						const meta = [
-							`Episódio ${release.episode}`,
-							release.format,
-							release.duration ? `${release.duration} min` : null,
+							t("calendar.episodeLabel", { episode: release.episode }),
+							release.format ? translateAnimeFormat(release.format) : null,
+							release.duration
+								? t("calendar.durationMin", { minutes: release.duration })
+								: null,
 						].filter(Boolean);
 
 						return (
@@ -428,7 +456,7 @@ function DayEpisodesModal({
 											{watched && (
 												<span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
 													<Check className="size-2.5" aria-hidden="true" />
-													Visto
+													{t("calendar.state.watchedShort")}
 												</span>
 											)}
 											<span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-100">

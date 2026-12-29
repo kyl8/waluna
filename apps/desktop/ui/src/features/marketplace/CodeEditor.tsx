@@ -39,6 +39,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { useEffect, useMemo, useRef } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export type EditorLang = "js" | "lua" | "json" | "text";
@@ -294,9 +295,11 @@ export function CodeEditor({
 	onSave,
 	className,
 }: CodeEditorProps) {
+	const { t: tr } = useI18n();
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const viewRef = useRef<EditorView | null>(null);
 	const langCompartment = useMemo(() => new Compartment(), []);
+	const phrasesCompartment = useMemo(() => new Compartment(), []);
 	const onChangeRef = useRef(onChange);
 	const onRunRef = useRef(onRun);
 	const onSaveRef = useRef(onSave);
@@ -304,6 +307,31 @@ export function CodeEditor({
 	onChangeRef.current = onChange;
 	onRunRef.current = onRun;
 	onSaveRef.current = onSave;
+
+	const editorPhrases = useMemo(
+		() => ({
+			Find: tr("playground.editor.find"),
+			Replace: tr("playground.editor.replace"),
+			next: tr("playground.editor.next"),
+			previous: tr("playground.editor.previous"),
+			all: tr("playground.editor.all"),
+			"match case": tr("playground.editor.matchCase"),
+			regexp: tr("playground.editor.regexp"),
+			"by word": tr("playground.editor.byWord"),
+			replace: tr("playground.editor.replaceOne"),
+			"replace all": tr("playground.editor.replaceAll"),
+			close: tr("playground.editor.close"),
+			"Go to line": tr("playground.editor.goToLine"),
+			go: tr("playground.editor.go"),
+			"current match": tr("playground.editor.currentMatch"),
+			"on line": tr("playground.editor.onLine"),
+			"replaced $ matches": tr("playground.editor.replacedMatches"),
+			"replaced match on line $": tr("playground.editor.replacedMatchOnLine"),
+		}),
+		[tr],
+	);
+	const editorPhrasesRef = useRef(editorPhrases);
+	editorPhrasesRef.current = editorPhrases;
 
 	useEffect(() => {
 		const host = hostRef.current;
@@ -335,6 +363,7 @@ export function CodeEditor({
 				highlightSelectionMatches(),
 				autocompletion({ override: [walunaCompletions(lang)] }),
 				langCompartment.of(languageExt),
+				phrasesCompartment.of(EditorState.phrases.of(editorPhrasesRef.current)),
 				walunaEditorTheme,
 				syntaxHighlighting(monokaiHighlight),
 				keymap.of([
@@ -377,7 +406,17 @@ export function CodeEditor({
 		};
 		// Recreate only when lang or tab key changes; incremental doc sync lives below.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [lang, langCompartment]);
+	}, [lang, langCompartment, phrasesCompartment]);
+
+	useEffect(() => {
+		const view = viewRef.current;
+		if (!view) return;
+		view.dispatch({
+			effects: phrasesCompartment.reconfigure(
+				EditorState.phrases.of(editorPhrases),
+			),
+		});
+	}, [editorPhrases, phrasesCompartment]);
 
 	useEffect(() => {
 		const view = viewRef.current;

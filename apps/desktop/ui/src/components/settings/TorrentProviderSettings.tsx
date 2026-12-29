@@ -12,10 +12,13 @@ import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { torrentProviderConfigKey } from "@/hooks/useTorrentProviderConfig";
+import {
+	torrentProviderConfigKey,
+	useTorrentProviderConfig,
+} from "@/hooks/useTorrentProviderConfig";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
-	getTorrentProviderConfigFn,
 	type TorrentProviderConfig,
 	type TorrentProviderId,
 	testNekoBtConnectionFn,
@@ -23,29 +26,41 @@ import {
 } from "@/server/torrent-providers";
 
 export function TorrentProviderSettings() {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const apiKeyId = useId();
-	const [config, setConfig] = useState<TorrentProviderConfig | null>(null);
-	const [provider, setProvider] = useState<TorrentProviderId>("nekobt");
-	const [fallbackEnabled, setFallbackEnabled] = useState(true);
+	const configQuery = useTorrentProviderConfig();
+	const [config, setConfig] = useState<TorrentProviderConfig | null>(
+		() => configQuery.data ?? null,
+	);
+	const [provider, setProvider] = useState<TorrentProviderId>(
+		() => configQuery.data?.provider ?? "nekobt",
+	);
+	const [fallbackEnabled, setFallbackEnabled] = useState(
+		() => configQuery.data?.fallback.enabled ?? true,
+	);
 	const [apiKey, setApiKey] = useState("");
 	const [editingKey, setEditingKey] = useState(false);
 	const [testState, setTestState] = useState<"idle" | "ok" | "error">("idle");
-	const [busy, setBusy] = useState<"load" | "save" | "test" | null>("load");
+	const [busy, setBusy] = useState<"load" | "save" | "test" | null>(() =>
+		configQuery.data ? null : "load",
+	);
 
 	useEffect(() => {
-		getTorrentProviderConfigFn()
-			.then((next) => {
-				setConfig(next);
-				queryClient.setQueryData(torrentProviderConfigKey, next);
-				setProvider(next.provider);
-				setFallbackEnabled(next.fallback.enabled);
-			})
-			.catch((error) =>
-				toast.error(error instanceof Error ? error.message : String(error)),
-			)
-			.finally(() => setBusy(null));
-	}, [queryClient]);
+		if (configQuery.data) {
+			setConfig(configQuery.data);
+			setProvider(configQuery.data.provider);
+			setFallbackEnabled(configQuery.data.fallback.enabled);
+			setBusy((prev) => (prev === "load" ? null : prev));
+		} else if (configQuery.isError) {
+			toast.error(
+				configQuery.error instanceof Error
+					? configQuery.error.message
+					: String(configQuery.error),
+			);
+			setBusy((prev) => (prev === "load" ? null : prev));
+		}
+	}, [configQuery.data, configQuery.isError, configQuery.error]);
 
 	const configured = Boolean(config?.nekobt.apiKeyConfigured);
 	const showInput = !configured || editingKey;
@@ -57,7 +72,7 @@ export function TorrentProviderSettings() {
 			!apiKey.trim() &&
 			!configured
 		) {
-			toast.error("Informe a API key do nekoBT.");
+			toast.error(t("settingsTorrent.missingApiKey"));
 			return;
 		}
 		setBusy("save");
@@ -76,7 +91,9 @@ export function TorrentProviderSettings() {
 			setEditingKey(false);
 			setTestState("idle");
 			toast.success(
-				clearApiKey ? "Chave removida." : "Fonte de torrents salva.",
+				clearApiKey
+					? t("settingsTorrent.keyRemoved")
+					: t("settingsTorrent.saved"),
 			);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : String(error));
@@ -116,10 +133,10 @@ export function TorrentProviderSettings() {
 					</div>
 					<div>
 						<h3 className="text-sm font-semibold leading-tight text-zinc-100">
-							Fonte de torrents
+							{t("settingsTorrent.title")}
 						</h3>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							nekoBT completo ou Nyaa.si como alternativa simples.
+							{t("settingsTorrent.description")}
 						</p>
 					</div>
 				</div>
@@ -130,7 +147,7 @@ export function TorrentProviderSettings() {
 					onClick={() => void save(false)}
 					className="rounded-lg bg-zinc-300 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
 				>
-					{busy === "save" ? "Salvando..." : "Salvar"}
+					{busy === "save" ? t("common.saving") : t("common.save")}
 				</Button>
 			</div>
 
@@ -138,8 +155,8 @@ export function TorrentProviderSettings() {
 				<div className="grid gap-2.5 sm:grid-cols-2">
 					{(
 						[
-							["nekobt", "nekoBT", "Filtros e metadados avançados"],
-							["nyaa", "Nyaa.si", "Busca direta sem API key"],
+							["nekobt", "nekoBT", t("settingsTorrent.nekobtDesc")],
+							["nyaa", "Nyaa.si", t("settingsTorrent.nyaaDesc")],
 						] as const
 					).map(([value, label, description]) => {
 						const active = provider === value;
@@ -186,7 +203,7 @@ export function TorrentProviderSettings() {
 									className="text-xs font-medium text-zinc-300"
 									htmlFor={apiKeyId}
 								>
-									API Key do nekoBT
+									{t("settingsTorrent.apiKeyLabel")}
 								</label>
 								<span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
 									<span
@@ -195,7 +212,9 @@ export function TorrentProviderSettings() {
 											configured ? "bg-zinc-400" : "bg-zinc-700",
 										)}
 									/>
-									{configured ? "Ativa" : "Não configurada"}
+									{configured
+										? t("settingsTorrent.statusActive")
+										: t("settingsTorrent.statusNotConfigured")}
 								</span>
 							</div>
 
@@ -223,7 +242,9 @@ export function TorrentProviderSettings() {
 											) : (
 												<Wifi className="size-3" />
 											)}
-											{testState === "ok" ? "Conectado" : "Testar"}
+											{testState === "ok"
+												? t("settingsTorrent.connected")
+												: t("settingsTorrent.test")}
 										</button>
 										<button
 											type="button"
@@ -235,14 +256,14 @@ export function TorrentProviderSettings() {
 											className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-45"
 										>
 											<Pencil className="size-3" />
-											Trocar
+											{t("settingsTorrent.change")}
 										</button>
 										<button
 											type="button"
 											onClick={() => void save(true)}
 											disabled={busy !== null}
-											aria-label="Remover chave"
-											title="Remover chave"
+											aria-label={t("settingsTorrent.removeKey")}
+											title={t("settingsTorrent.removeKey")}
 											className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-500 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:opacity-45"
 										>
 											<Trash2 className="size-3.5" />
@@ -261,7 +282,9 @@ export function TorrentProviderSettings() {
 											setTestState("idle");
 										}}
 										placeholder={
-											configured ? "Cole a nova chave" : "Cole a API key"
+											configured
+												? t("settingsTorrent.placeholderNewKey")
+												: t("settingsTorrent.placeholderKey")
 										}
 										className="h-8 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none"
 									/>
@@ -283,7 +306,9 @@ export function TorrentProviderSettings() {
 										) : (
 											<Wifi className="size-3.5" />
 										)}
-										{testState === "ok" ? "OK" : "Testar"}
+										{testState === "ok"
+											? t("settingsTorrent.ok")
+											: t("settingsTorrent.test")}
 									</button>
 									{configured && (
 										<button
@@ -293,7 +318,7 @@ export function TorrentProviderSettings() {
 												setApiKey("");
 												setTestState("idle");
 											}}
-											aria-label="Cancelar"
+											aria-label={t("common.cancel")}
 											className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 										>
 											<X className="size-3.5" />
@@ -306,14 +331,14 @@ export function TorrentProviderSettings() {
 						<div className="flex items-center justify-between gap-4 py-3">
 							<div className="min-w-0">
 								<p className="text-xs font-medium text-zinc-200">
-									Fallback para Nyaa.si
+									{t("settingsTorrent.fallbackTitle")}
 								</p>
 								<p className="mt-0.5 text-[11px] text-zinc-500">
-									Usa o Nyaa.si se o nekoBT estiver indisponível.
+									{t("settingsTorrent.fallbackDesc")}
 								</p>
 							</div>
 							<Switch
-								aria-label="Fallback para Nyaa.si"
+								aria-label={t("settingsTorrent.fallbackTitle")}
 								checked={fallbackEnabled}
 								onCheckedChange={setFallbackEnabled}
 							/>

@@ -1,4 +1,8 @@
 import type { DebugLogEntry } from "@/lib/debug-mode";
+import type {
+	CacheWarmupStatus,
+	ProviderCircuitSnapshot,
+} from "@/server/settings";
 import { getApiUrl, rustFetch } from "@/server/utils";
 
 export interface DebugProfilerEntry {
@@ -34,6 +38,26 @@ export interface DebugMetrics {
 	};
 	dataDir: string;
 	logDir: string;
+	providers?: Record<string, ProviderCircuitSnapshot>;
+	cacheStats?: {
+		pinnedBytes: number;
+		temporaryBytes: number;
+		imageCache: {
+			pinnedCount: number;
+			pinnedBytes: number;
+			temporaryCount: number;
+			temporaryBytes: number;
+			maxMb: number;
+		};
+		metadataCache: {
+			pinnedCount: number;
+			pinnedBytes: number;
+			temporaryCount: number;
+			temporaryBytes: number;
+			l1Entries: number;
+		};
+		warmup: CacheWarmupStatus;
+	};
 }
 
 interface DebugListResponse<T> {
@@ -83,6 +107,22 @@ export async function clearDebugCaches(): Promise<{
 		ok: boolean;
 		clearedEntries: number;
 		freedBytes: number;
+	};
+}
+
+export async function resetCircuitBreakersDebug(): Promise<{
+	ok: boolean;
+	providers: Record<string, ProviderCircuitSnapshot>;
+}> {
+	const res = await rustFetch(`${getApiUrl()}/debug/circuit-breakers/reset`, {
+		method: "POST",
+	});
+	if (!res.ok) {
+		throw new Error(`Falha ao resetar circuit breakers (${res.status})`);
+	}
+	return (await res.json()) as {
+		ok: boolean;
+		providers: Record<string, ProviderCircuitSnapshot>;
 	};
 }
 

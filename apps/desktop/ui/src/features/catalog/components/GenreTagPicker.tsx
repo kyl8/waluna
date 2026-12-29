@@ -37,7 +37,7 @@ export function GenreTagPicker({
 	onToggleTag,
 	onClear,
 }: GenreTagPickerProps) {
-	const { translateGenre } = useI18n();
+	const { t, translateGenre } = useI18n();
 	const [query, setQuery] = useState("");
 
 	const q = normalizeSearch(query.trim());
@@ -61,12 +61,12 @@ export function GenreTagPicker({
 	const totalSelected = selectedGenres.length + selectedTags.length;
 	const triggerLabel =
 		totalSelected === 0
-			? "Gêneros"
+			? t("catalog.advanced.tabGenres")
 			: totalSelected === 1
 				? selectedGenres.length === 1
 					? translateGenre(selectedGenres[0])
 					: selectedTags[0]
-				: `${totalSelected} selecionados`;
+				: t("catalog.picker.selectedCount", { count: totalSelected });
 
 	return (
 		<DropdownMenu>
@@ -90,7 +90,7 @@ export function GenreTagPicker({
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						onKeyDown={(e) => e.stopPropagation()}
-						placeholder="Buscar gênero ou tag..."
+						placeholder={t("catalog.picker.searchPlaceholder")}
 						className="h-9 w-full rounded-md border border-zinc-800 bg-zinc-900 pl-8 pr-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-700 focus:outline-none"
 					/>
 				</div>
@@ -102,13 +102,13 @@ export function GenreTagPicker({
 						className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 					>
 						<X className="size-3.5" />
-						Limpar seleção ({totalSelected})
+						{t("catalog.picker.clearSelection", { count: totalSelected })}
 					</button>
 				)}
 
 				<div className="ep-scrollbar max-h-72 overflow-y-auto pr-1">
 					{filteredGenres.length > 0 && (
-						<Section title="Gêneros">
+						<Section title={t("catalog.advanced.tabGenres")}>
 							{filteredGenres.map((genre) => (
 								<Row
 									key={`g-${genre}`}
@@ -120,7 +120,7 @@ export function GenreTagPicker({
 						</Section>
 					)}
 					{filteredTags.length > 0 && (
-						<Section title="Tags">
+						<Section title={t("catalog.advanced.tabTags")}>
 							{filteredTags.map((tag) => (
 								<Row
 									key={`t-${tag}`}
@@ -133,7 +133,7 @@ export function GenreTagPicker({
 					)}
 					{filteredGenres.length === 0 && filteredTags.length === 0 && (
 						<p className="px-2 py-3 text-center text-xs text-zinc-500">
-							Nada encontrado
+							{t("catalog.nothingFound")}
 						</p>
 					)}
 				</div>

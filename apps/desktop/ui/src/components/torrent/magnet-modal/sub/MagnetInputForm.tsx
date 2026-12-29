@@ -1,5 +1,6 @@
 import { AlertTriangle, ClipboardPaste, Loader2, Play } from "lucide-react";
 import { useId } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface MagnetInputFormProps {
@@ -21,6 +22,7 @@ export function MagnetInputForm({
 	onSubmit,
 	onCancel,
 }: MagnetInputFormProps) {
+	const { t } = useI18n();
 	const magnetInputId = useId();
 
 	const handlePaste = async () => {
@@ -40,7 +42,7 @@ export function MagnetInputForm({
 						htmlFor={magnetInputId}
 						className="text-[11px] font-medium text-zinc-500"
 					>
-						Magnet link
+						{t("torrentUi.magnet.inputLabel")}
 					</label>
 					<button
 						type="button"
@@ -49,7 +51,7 @@ export function MagnetInputForm({
 						className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 					>
 						<ClipboardPaste className="size-3" />
-						<span>Colar</span>
+						<span>{t("torrentUi.magnet.paste")}</span>
 					</button>
 				</div>
 
@@ -83,7 +85,7 @@ export function MagnetInputForm({
 					disabled={isPending}
 					className="inline-flex h-9 items-center justify-center rounded-xl bg-white/[0.05] px-4 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-white active:scale-[0.96] disabled:opacity-50"
 				>
-					Cancelar
+					{t("common.cancel")}
 				</button>
 				<button
 					type="submit"
@@ -95,7 +97,7 @@ export function MagnetInputForm({
 					) : (
 						<Play className="size-3.5 fill-current" />
 					)}
-					<span>Continuar</span>
+					<span>{t("torrentUi.magnet.continue")}</span>
 				</button>
 			</div>
 		</form>

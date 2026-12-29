@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { t } from "@/lib/i18n";
 import { rustFetch as fetch, getApiUrl } from "@/server/utils";
 
 const PAGE_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -187,16 +188,16 @@ function normalizeRoute(pathname: string) {
 }
 
 function getPageTitle(route: string) {
-	if (route === "/") return "Na tela inicial";
-	if (route === "/library") return "Navegando pela biblioteca";
-	if (route === "/calendar") return "Vendo o calendário";
-	if (route === "/plugins") return "Vendo os plugins";
-	if (route === "/catalog") return "Explorando o catalogo";
-	if (route === "/settings") return "Ajustando configuracoes";
-	if (route === "/sources") return "Gerenciando fontes";
-	if (route === "/torrents") return "Vendo downloads";
-	if (route === "/profiles") return "Escolhendo perfil";
-	if (route.startsWith("/info/")) return "Vendo detalhes de anime";
-	if (route.startsWith("/watch/")) return "Abrindo um episodio";
-	return "Navegando pelo Waluna";
+	if (route === "/") return t("runtime.page.home");
+	if (route === "/library") return t("runtime.page.library");
+	if (route === "/calendar") return t("runtime.page.calendar");
+	if (route === "/plugins") return t("runtime.page.plugins");
+	if (route === "/catalog") return t("runtime.page.catalog");
+	if (route === "/settings") return t("runtime.page.settings");
+	if (route === "/sources") return t("runtime.page.sources");
+	if (route === "/torrents") return t("runtime.page.torrents");
+	if (route === "/profiles") return t("runtime.page.profiles");
+	if (route.startsWith("/info/")) return t("runtime.page.info");
+	if (route.startsWith("/watch/")) return t("runtime.page.watch");
+	return t("runtime.page.default");
 }

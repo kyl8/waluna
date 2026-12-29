@@ -1,6 +1,7 @@
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { LibraryAnime, LibraryHistoryEntry } from "@/server/library";
-import { tabCopy } from "../constants/library.constants";
+import { getLibraryTabCopy } from "../constants/library.constants";
 import type { LibraryTab, ViewMode } from "../types/library.types";
 import { AnimeRail } from "./AnimeRail";
 import { HistoryCard } from "./HistoryCard";
@@ -42,6 +43,7 @@ export function LibraryContent({
 	isLoadingMore,
 	onLoadMore,
 }: LibraryContentProps) {
+	const { locale } = useI18n();
 	if (isLoading) {
 		return (
 			<div
@@ -79,7 +81,7 @@ export function LibraryContent({
 		);
 	}
 
-	const copy = tabCopy[activeTab];
+	const copy = getLibraryTabCopy(activeTab, locale);
 	return (
 		<div key={`${activeTab}-${viewMode}`}>
 			<AnimeRail

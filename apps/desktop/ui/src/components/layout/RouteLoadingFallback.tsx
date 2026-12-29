@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 export function InAppSpinner({ className = "" }: { className?: string }) {
 	return (
 		<span
@@ -8,14 +10,15 @@ export function InAppSpinner({ className = "" }: { className?: string }) {
 }
 
 export function RouteLoadingFallback({
-	label = "Carregando",
+	label,
 }: {
 	label?: string;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="flex min-h-dvh w-full items-center justify-center bg-background text-foreground">
 			<InAppSpinner />
-			<span className="sr-only">{label}</span>
+			<span className="sr-only">{label ?? t("common.loading")}</span>
 		</div>
 	);
 }

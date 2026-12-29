@@ -8,6 +8,7 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { useState } from "react";
+import { t, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function ErrorView({
@@ -17,6 +18,7 @@ export function ErrorView({
 	error?: unknown;
 	reset?: () => void;
 }) {
+	const { t: tr } = useI18n();
 	const message = getErrorMessage(error);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
@@ -48,7 +50,7 @@ export function ErrorView({
 				<div className="relative mb-5 flex items-center justify-center">
 					<img
 						src={mascotSrc}
-						alt="Mascote do Waluna"
+						alt={tr("layout.error.mascotAlt")}
 						width={168}
 						height={168}
 						draggable={false}
@@ -62,11 +64,11 @@ export function ErrorView({
 				</div>
 
 				<h1 className="text-2xl font-semibold tracking-tight text-white sm:text-[28px]">
-					Algo deu errado
+					{tr("layout.error.title")}
 				</h1>
 
 				<p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400 sm:text-sm">
-					A tela não pôde ser carregada. Tente novamente ou volte para o início.
+					{tr("layout.error.description")}
 				</p>
 
 				<div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
@@ -77,7 +79,7 @@ export function ErrorView({
 							className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 active:scale-[0.98]"
 						>
 							<RefreshCw className="size-3.5" />
-							Tentar novamente
+							{tr("layout.error.retry")}
 						</button>
 					) : null}
 
@@ -87,7 +89,7 @@ export function ErrorView({
 						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
 						<ArrowLeft className="size-3.5" />
-						Voltar
+						{tr("common.back")}
 					</button>
 
 					<Link
@@ -95,7 +97,7 @@ export function ErrorView({
 						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
 						<Home className="size-3.5" />
-						Início
+						{tr("layout.error.home")}
 					</Link>
 				</div>
 
@@ -107,7 +109,7 @@ export function ErrorView({
 							aria-expanded={detailsOpen}
 							className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-white/[0.04] hover:text-zinc-300"
 						>
-							<span>Detalhes técnicos</span>
+							<span>{tr("layout.error.technicalDetails")}</span>
 							<ChevronDown
 								className={cn(
 									"size-3.5 transition-transform duration-150",
@@ -120,7 +122,7 @@ export function ErrorView({
 							<div className="mt-2.5 overflow-hidden rounded-xl bg-white/[0.03] p-3.5 text-left select-text">
 								<div className="mb-2 flex items-center justify-between gap-2">
 									<span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-										Log do erro
+										{tr("layout.error.logHeader")}
 									</span>
 									<button
 										type="button"
@@ -132,7 +134,7 @@ export function ErrorView({
 										) : (
 											<Copy className="size-3" />
 										)}
-										{copied ? "Copiado" : "Copiar"}
+										{copied ? tr("layout.error.copied") : tr("layout.error.copy")}
 									</button>
 								</div>
 								<pre className="player-settings-scrollbar max-h-36 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-zinc-400">
@@ -155,5 +157,5 @@ function getErrorMessage(error: unknown) {
 			: error.message;
 	}
 	if (typeof error === "string") return error;
-	return "Erro desconhecido.";
+	return t("layout.error.unknown");
 }

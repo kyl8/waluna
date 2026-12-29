@@ -3,6 +3,7 @@ import { Building2, Film, HelpCircle, Loader2, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { getUiLocale, t, type UiLocale, useI18n } from "@/lib/i18n";
 import {
 	getAnimePreviewFn,
 	getCharacterDetailsFn,
@@ -12,7 +13,10 @@ import {
 
 export type NormalizedGender = "female" | "male" | "nonbinary" | "undefined";
 
-export function normalizeGender(raw?: string | null): {
+export function normalizeGender(
+	raw?: string | null,
+	locale: UiLocale = getUiLocale(),
+): {
 	kind: NormalizedGender;
 	label: string;
 } | null {
@@ -24,7 +28,7 @@ export function normalizeGender(raw?: string | null): {
 		value === "woman" ||
 		value === "mulher"
 	) {
-		return { kind: "female", label: "Mulher" };
+		return { kind: "female", label: t("infoPage.gender.female", undefined, locale) };
 	}
 	if (
 		value === "male" ||
@@ -32,12 +36,18 @@ export function normalizeGender(raw?: string | null): {
 		value === "man" ||
 		value === "homem"
 	) {
-		return { kind: "male", label: "Homem" };
+		return { kind: "male", label: t("infoPage.gender.male", undefined, locale) };
 	}
 	if (value === "non-binary" || value === "nonbinary" || value === "nb") {
-		return { kind: "nonbinary", label: "Não-binário" };
+		return {
+			kind: "nonbinary",
+			label: t("infoPage.gender.nonBinary", undefined, locale),
+		};
 	}
-	return { kind: "undefined", label: "Indefinido" };
+	return {
+		kind: "undefined",
+		label: t("infoPage.gender.undefined", undefined, locale),
+	};
 }
 
 export function GenderIcon({ kind }: { kind: NormalizedGender }) {
@@ -154,21 +164,24 @@ export function isAniListMangaUrl(url: string): boolean {
 	return /^https?:\/\/(?:www\.)?anilist\.co\/manga\/\d+(?:[/?#]|$)/i.test(url);
 }
 
-function formatShortAnimeFormat(format?: string | null): string | null {
+function formatShortAnimeFormat(
+	format: string | null | undefined,
+	locale: UiLocale,
+): string | null {
 	if (!format) return null;
 	switch (format.toUpperCase()) {
 		case "TV":
-			return "TV";
+			return t("infoPage.shortFormat.tv", undefined, locale);
 		case "TV_SHORT":
-			return "Curta";
+			return t("infoPage.shortFormat.tvShort", undefined, locale);
 		case "MOVIE":
-			return "Filme";
+			return t("infoPage.shortFormat.movie", undefined, locale);
 		case "SPECIAL":
-			return "Especial";
+			return t("infoPage.shortFormat.special", undefined, locale);
 		case "OVA":
-			return "OVA";
+			return t("infoPage.shortFormat.ova", undefined, locale);
 		case "ONA":
-			return "ONA";
+			return t("infoPage.shortFormat.ona", undefined, locale);
 		default:
 			return format;
 	}
@@ -193,6 +206,7 @@ function AniListEntityHoverCard({
 	entity: AniListEntityRef;
 	rect: DOMRect;
 }) {
+	const { t: translate, locale } = useI18n();
 	const staffQuery = useQuery({
 		queryKey: ["anime-staff", entity.id],
 		queryFn: () => getStaffDetailsFn({ data: { id: entity.id } }),
@@ -242,10 +256,12 @@ function AniListEntityHoverCard({
 		const cover = data?.cover || entity.image;
 		const metaParts = [
 			data?.year ? String(data.year) : null,
-			formatShortAnimeFormat(data?.format),
+			formatShortAnimeFormat(data?.format, locale),
 		].filter(Boolean);
 		const subtitle =
-			metaParts.length > 0 ? metaParts.join(" · ") : entity.subtitle || "Anime";
+			metaParts.length > 0
+				? metaParts.join(" · ")
+				: entity.subtitle || translate("infoPage.entity.anime");
 
 		return (
 			<div
@@ -320,7 +336,9 @@ function AniListEntityHoverCard({
 					<div className="min-w-0 flex-1">
 						<p className="truncate text-xs font-medium text-zinc-100">{name}</p>
 						<p className="text-[10.5px] text-zinc-400">
-							{data?.isAnimationStudio === false ? "Produtora" : "Estúdio"}
+							{data?.isAnimationStudio === false
+								? translate("infoPage.studio.producer")
+								: translate("infoPage.studio.label")}
 						</p>
 					</div>
 					{topWorks.length > 0 && (

@@ -34,6 +34,7 @@ import {
 	toggleDebugMode,
 	useDebugModeState,
 } from "@/lib/debug-mode";
+import { type UiLocale, useI18n } from "@/lib/i18n";
 import {
 	getAppearancePreferences,
 	updateAppearancePreferences,
@@ -52,6 +53,7 @@ import {
 	fetchDebugReport,
 	reloadPluginsDebug,
 	reloadSourcesDebug,
+	resetCircuitBreakersDebug,
 	triggerAnilistSyncDebug,
 } from "@/server/debug";
 import { openStoragePathFn } from "@/server/settings";
@@ -174,9 +176,9 @@ function formatSpeed(bps: number): string {
 	return `${formatBytes(bps)}/s`;
 }
 
-function formatTime(iso: string): string {
+function formatTime(iso: string, locale: UiLocale): string {
 	try {
-		return new Date(iso).toLocaleTimeString("pt-BR", {
+		return new Date(iso).toLocaleTimeString(locale, {
 			hour12: false,
 			hour: "2-digit",
 			minute: "2-digit",
@@ -506,6 +508,7 @@ function DebugHud({
 	drawerOpen: boolean;
 	onToggleDrawer: () => void;
 }) {
+	const { t } = useI18n();
 	const [expanded, setExpanded] = useState(false);
 	const rustRamMb =
 		metrics && metrics.memoryBytes > 0
@@ -546,7 +549,7 @@ function DebugHud({
 				{perf.drops.length > 0 && (
 					<span
 						className="tabular-nums text-amber-300/90"
-						title="Quedas de FPS detectadas"
+						title={t("dev.hud.dropsTitle")}
 					>
 						{perf.drops.length}↓
 					</span>
@@ -569,7 +572,7 @@ function DebugHud({
 					type="button"
 					onClick={() => setExpanded((v) => !v)}
 					className="inline-flex size-5 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400 transition-colors hover:bg-white/[0.12] hover:text-zinc-100"
-					title={expanded ? "Compactar HUD" : "Expandir HUD"}
+					title={expanded ? t("dev.hud.collapse") : t("dev.hud.expand")}
 				>
 					{expanded ? (
 						<Minimize2 className="size-2.5" />
@@ -581,20 +584,20 @@ function DebugHud({
 					type="button"
 					onClick={onToggleDrawer}
 					className="inline-flex h-5 items-center gap-1 rounded-full bg-white/[0.08] px-2 font-sans text-[10px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.14]"
-					title="Abrir Drawer de Debug (Ctrl+Shift+D)"
+					title={t("dev.hud.openDrawerTitle")}
 				>
 					<Bug className="size-3" />
-					<span>{drawerOpen ? "Fechar" : "Debug"}</span>
+					<span>{drawerOpen ? t("common.close") : t("dev.title")}</span>
 				</button>
 			</div>
 
 			{expanded && (
 				<div className="flex items-center gap-3 border-t border-white/[0.06] pt-1 text-[10px] text-zinc-400 tabular-nums">
-					<span>avg {perf.avgFps}</span>
-					<span>min {perf.minFps}</span>
-					<span>base {perf.baselineFps}Hz</span>
-					<span>worst {perf.worstFrameMs}ms</span>
-					<span>drop {perf.droppedFrames}f</span>
+					<span>{t("dev.hud.avg", { value: perf.avgFps })}</span>
+					<span>{t("dev.hud.min", { value: perf.minFps })}</span>
+					<span>{t("dev.hud.base", { value: perf.baselineFps })}</span>
+					<span>{t("dev.hud.worst", { value: perf.worstFrameMs })}</span>
+					<span>{t("dev.hud.drop", { value: perf.droppedFrames })}</span>
 					{lastRoute && (
 						<span className="truncate text-zinc-300">
 							{lastRoute.to} {lastRoute.durationMs}ms
@@ -607,6 +610,7 @@ function DebugHud({
 }
 
 function DebugOverlayInner() {
+	const { t, locale } = useI18n();
 	const debug = useDebugModeState();
 	const queryClient = useQueryClient();
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -692,7 +696,9 @@ function DebugOverlayInner() {
 			if (buf === SECRET_CODE) {
 				clearCheatBuffer();
 				const next = toggleDebugMode();
-				toast.message(next ? "Debug Mode ativado" : "Debug Mode desativado");
+				toast.message(
+					next ? t("dev.toastEnabled") : t("dev.toastDisabled"),
+				);
 				return;
 			}
 			cheatResetTimerRef.current = window.setTimeout(() => {
@@ -708,7 +714,7 @@ function DebugOverlayInner() {
 			window.removeEventListener("keydown", onKeyDown);
 			window.removeEventListener("blur", onBlur);
 		};
-	}, [debug.enabled]);
+	}, [debug.enabled, t]);
 
 	// Track WS status and subscribe to live debug topic only when enabled.
 	useEffect(() => {
@@ -863,7 +869,7 @@ function DebugOverlayInner() {
 			const report = await buildFullReport();
 			await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
 			setCopied(true);
-			toast.success("Diagnóstico sanitizado copiado");
+			toast.success(t("dev.toastReportCopied"));
 			window.setTimeout(() => setCopied(false), 1800);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : String(error));
@@ -887,7 +893,7 @@ function DebugOverlayInner() {
 			link.click();
 			link.remove();
 			URL.revokeObjectURL(url);
-			toast.success("Diagnóstico exportado");
+			toast.success(t("dev.toastReportExported"));
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : String(error));
 		} finally {
@@ -949,7 +955,7 @@ function DebugOverlayInner() {
 					<div className="flex min-w-0 items-center gap-2">
 						<Bug className="size-4 shrink-0 text-zinc-300" />
 						<h2 className="truncate text-sm font-semibold text-zinc-100">
-							Debug
+							{t("dev.title")}
 						</h2>
 						<span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
 							DEV
@@ -967,13 +973,13 @@ function DebugOverlayInner() {
 							) : (
 								<Copy className="size-3.5" />
 							)}
-							<span>{copied ? "Copiado" : "Copiar Diagnóstico"}</span>
+							<span>{copied ? t("common.copied") : t("dev.copyReport")}</span>
 						</button>
 						<button
 							type="button"
 							disabled={busyAction !== null}
 							onClick={() => void handleExportReport()}
-							title="Exportar JSON sanitizado"
+							title={t("dev.exportReportTitle")}
 							className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-white disabled:opacity-50"
 						>
 							<Download className="size-3.5" />
@@ -981,7 +987,7 @@ function DebugOverlayInner() {
 						<button
 							type="button"
 							onClick={() => setDebugDrawerOpen(false)}
-							title="Fechar (Ctrl+Shift+D)"
+							title={t("dev.closeDrawerTitle")}
 							className="inline-flex size-7 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-400 transition-colors hover:bg-white/[0.12] hover:text-white"
 						>
 							<X className="size-3.5" />
@@ -993,12 +999,12 @@ function DebugOverlayInner() {
 					<div className="flex items-center gap-1 overflow-x-auto">
 						{(
 							[
-								["perf", "Perf", Gauge],
-								["logs", "Logs", Bug],
-								["profiler", "Profiler", Activity],
-								["system", "Sistema", RefreshCw],
-								["profile", "Perfil", Crown],
-								["actions", "Ações", Wrench],
+								["perf", t("dev.tabs.perf"), Gauge],
+								["logs", t("dev.tabs.logs"), Bug],
+								["profiler", t("dev.tabs.profiler"), Activity],
+								["system", t("dev.tabs.system"), RefreshCw],
+								["profile", t("dev.tabs.profile"), Crown],
+								["actions", t("dev.tabs.actions"), Wrench],
 							] as const
 						).map(([id, label, Icon]) => {
 							const active = tab === id;
@@ -1021,9 +1027,9 @@ function DebugOverlayInner() {
 						})}
 					</div>
 					<label className="flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-400">
-						<span>HUD</span>
+						<span>{t("dev.hud.label")}</span>
 						<Switch
-							aria-label="Mostrar HUD de FPS e sistema"
+							aria-label={t("dev.hud.aria")}
 							checked={debug.showHud}
 							onCheckedChange={setDebugHudVisible}
 						/>
@@ -1035,7 +1041,7 @@ function DebugOverlayInner() {
 						<div className="space-y-4">
 							<div className="flex items-center justify-between">
 								<span className="text-xs text-zinc-400">
-									Monitoramento em tempo real · {perf.baselineFps}Hz
+									{t("dev.perf.realtime", { hz: perf.baselineFps })}
 								</span>
 								<button
 									type="button"
@@ -1043,16 +1049,28 @@ function DebugOverlayInner() {
 									className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 text-xs text-zinc-300 hover:bg-white/[0.12]"
 								>
 									<Trash2 className="size-3" />
-									<span>Zerar</span>
+									<span>{t("dev.perf.reset")}</span>
 								</button>
 							</div>
 
 							<div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-								<MetricCard label="FPS" value={`${perf.fps}`} />
-								<MetricCard label="Média" value={`${perf.avgFps}`} />
-								<MetricCard label="Mín" value={`${perf.minFps}`} />
-								<MetricCard label="Pior" value={`${perf.worstFrameMs}ms`} />
-								<MetricCard label="Drops" value={`${perf.droppedFrames}f`} />
+								<MetricCard label={t("dev.perf.fps")} value={`${perf.fps}`} />
+								<MetricCard
+									label={t("dev.perf.avg")}
+									value={`${perf.avgFps}`}
+								/>
+								<MetricCard
+									label={t("dev.perf.min")}
+									value={`${perf.minFps}`}
+								/>
+								<MetricCard
+									label={t("dev.perf.worst")}
+									value={`${perf.worstFrameMs}ms`}
+								/>
+								<MetricCard
+									label={t("dev.perf.drops")}
+									value={`${perf.droppedFrames}f`}
+								/>
 							</div>
 
 							<div className="rounded-xl bg-black/45 p-3">
@@ -1066,12 +1084,12 @@ function DebugOverlayInner() {
 
 							<div className="space-y-2">
 								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-									Quedas de FPS ({perf.drops.length})
+									{t("dev.perf.fpsDropsTitle", { count: perf.drops.length })}
 								</p>
 								<div className="max-h-44 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
 									{perf.drops.length === 0 ? (
 										<p className="py-5 text-center font-sans text-xs text-zinc-500">
-											Nenhuma queda brusca detectada.
+											{t("dev.perf.noDrops")}
 										</p>
 									) : (
 										perf.drops.map((d) => (
@@ -1081,7 +1099,7 @@ function DebugOverlayInner() {
 											>
 												<div className="flex min-w-0 items-center gap-2">
 													<span className="shrink-0 text-zinc-600 tabular-nums">
-														{formatTime(d.timestamp)}
+														{formatTime(d.timestamp, locale)}
 													</span>
 													<span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] uppercase text-amber-300">
 														{d.cause}
@@ -1106,12 +1124,14 @@ function DebugOverlayInner() {
 
 							<div className="space-y-2">
 								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-									Trocas de página ({perf.routeTimings.length})
+									{t("dev.perf.routeChangesTitle", {
+										count: perf.routeTimings.length,
+									})}
 								</p>
 								<div className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
 									{perf.routeTimings.length === 0 ? (
 										<p className="py-4 text-center font-sans text-xs text-zinc-500">
-											Troque de rota para medir.
+											{t("dev.perf.noRouteTimings")}
 										</p>
 									) : (
 										perf.routeTimings.map((rt) => (
@@ -1134,7 +1154,7 @@ function DebugOverlayInner() {
 													</span>
 													{rt.minFps > 0 && (
 														<span className="ml-2 text-zinc-500">
-															min {rt.minFps}
+															{t("dev.hud.min", { value: rt.minFps })}
 														</span>
 													)}
 												</span>
@@ -1147,7 +1167,9 @@ function DebugOverlayInner() {
 							{perf.longTasks.length > 0 && (
 								<div className="space-y-2">
 									<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-										Long Tasks JS &gt; 50ms ({perf.longTasks.length})
+										{t("dev.perf.longTasksTitle", {
+											count: perf.longTasks.length,
+										})}
 									</p>
 									<div className="max-h-32 space-y-1 overflow-y-auto rounded-xl bg-black/40 p-2 font-mono text-[11px]">
 										{perf.longTasks.map((lt) => (
@@ -1183,7 +1205,9 @@ function DebugOverlayInner() {
 								>
 									{LEVEL_FILTERS.map((lvl) => (
 										<option key={lvl} value={lvl}>
-											{lvl === "all" ? "Todos níveis" : lvl.toUpperCase()}
+											{lvl === "all"
+												? t("dev.logs.allLevels")
+												: lvl.toUpperCase()}
 										</option>
 									))}
 								</select>
@@ -1198,14 +1222,14 @@ function DebugOverlayInner() {
 								>
 									{MODULE_FILTERS.map((mod) => (
 										<option key={mod} value={mod}>
-											{mod === "all" ? "Todos módulos" : mod}
+											{mod === "all" ? t("dev.logs.allModules") : mod}
 										</option>
 									))}
 								</select>
 								<input
 									value={search}
 									onChange={(e) => setSearch(e.target.value)}
-									placeholder="Buscar…"
+									placeholder={t("dev.logs.searchPlaceholder")}
 									className="h-7 min-w-[120px] flex-1 rounded-lg bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
 								/>
 								<button
@@ -1214,14 +1238,14 @@ function DebugOverlayInner() {
 									className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2 text-xs text-zinc-300 hover:bg-white/[0.12]"
 								>
 									<Trash2 className="size-3" />
-									<span>Limpar</span>
+									<span>{t("common.clear")}</span>
 								</button>
 							</div>
 
 							<div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl bg-black/50 p-2 font-mono text-[11px]">
 								{mergedLogs.length === 0 ? (
 									<p className="py-8 text-center font-sans text-xs text-zinc-500">
-										Sem logs para os filtros atuais.
+										{t("dev.logs.empty")}
 									</p>
 								) : (
 									mergedLogs.map((entry, idx) => {
@@ -1233,7 +1257,7 @@ function DebugOverlayInner() {
 											>
 												<div className="flex items-center gap-2 text-[10px]">
 													<span className="shrink-0 tabular-nums text-zinc-600">
-														{formatTime(entry.timestamp)}
+														{formatTime(entry.timestamp, locale)}
 													</span>
 													<span
 														className={cn(
@@ -1271,7 +1295,7 @@ function DebugOverlayInner() {
 						<div className="space-y-3">
 							<div className="flex items-center justify-between">
 								<span className="text-xs text-zinc-400">
-									Últimas {profiler.length} chamadas JS / Lua
+									{t("dev.profiler.summary", { count: profiler.length })}
 								</span>
 								<button
 									type="button"
@@ -1279,23 +1303,29 @@ function DebugOverlayInner() {
 									className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 text-xs text-zinc-300 hover:bg-white/[0.12]"
 								>
 									<RefreshCw className="size-3" />
-									<span>Atualizar</span>
+									<span>{t("dev.refresh")}</span>
 								</button>
 							</div>
 							<div className="overflow-hidden rounded-xl bg-black/40">
 								{profiler.length === 0 ? (
 									<p className="py-8 text-center text-xs text-zinc-500">
-										Nenhuma execução registrada ainda.
+										{t("dev.profiler.empty")}
 									</p>
 								) : (
 									<table className="w-full text-left font-mono text-[11px]">
 										<thead className="border-b border-white/[0.06] text-[10px] text-zinc-500">
 											<tr>
-												<th className="px-2.5 py-2 font-medium">Extensão</th>
-												<th className="px-2 py-2 font-medium">Operação</th>
-												<th className="px-2 py-2 text-right font-medium">ms</th>
+												<th className="px-2.5 py-2 font-medium">
+													{t("dev.profiler.colExtension")}
+												</th>
+												<th className="px-2 py-2 font-medium">
+													{t("dev.profiler.colOperation")}
+												</th>
+												<th className="px-2 py-2 text-right font-medium">
+													{t("dev.profiler.colMs")}
+												</th>
 												<th className="px-2.5 py-2 text-right font-medium">
-													Status
+													{t("dev.profiler.colStatus")}
 												</th>
 											</tr>
 										</thead>
@@ -1357,8 +1387,13 @@ function DebugOverlayInner() {
 							<div className="flex items-center justify-between">
 								<span className="text-xs text-zinc-400">
 									{metrics
-										? `v${metrics.version} · ${metrics.os}/${metrics.arch} · uptime ${formatDuration(metrics.uptimeSec)}`
-										: "Carregando métricas…"}
+										? t("dev.system.summary", {
+												version: metrics.version,
+												os: metrics.os,
+												arch: metrics.arch,
+												uptime: formatDuration(metrics.uptimeSec),
+											})
+										: t("dev.system.loadingMetrics")}
 								</span>
 								<button
 									type="button"
@@ -1366,7 +1401,7 @@ function DebugOverlayInner() {
 									className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 text-xs text-zinc-300 hover:bg-white/[0.12]"
 								>
 									<RefreshCw className="size-3" />
-									<span>Atualizar</span>
+									<span>{t("dev.refresh")}</span>
 								</button>
 							</div>
 
@@ -1374,28 +1409,30 @@ function DebugOverlayInner() {
 								<>
 									<div className="grid grid-cols-2 gap-2.5">
 										<MetricCard
-											label="RAM Rust"
+											label={t("dev.system.ramRust")}
 											value={formatBytes(metrics.memoryBytes)}
 										/>
 										<MetricCard
-											label="CPU Rust"
+											label={t("dev.system.cpuRust")}
 											value={`${metrics.cpuPercent.toFixed(1)}%`}
 										/>
 										<MetricCard
-											label="SQLite"
+											label={t("dev.system.sqlite")}
 											value={formatBytes(metrics.sqliteBytes)}
 										/>
 										<MetricCard
-											label="Cache disco"
+											label={t("dev.system.diskCache")}
 											value={formatBytes(metrics.cacheBytes)}
 										/>
 										<MetricCard
 											label="cf_clearance"
-											value={`${metrics.cfClearanceDomains} domínios`}
+											value={t("dev.system.domainsCount", {
+												count: metrics.cfClearanceDomains,
+											})}
 										/>
 										<MetricCard
 											label="waluna.browser"
-											value={`${metrics.browser.backend} · ${metrics.browser.available ? "ok" : "off"}`}
+											value={`${metrics.browser.backend} · ${metrics.browser.available ? t("dev.system.statusOk") : t("dev.system.statusOff")}`}
 										/>
 									</div>
 
@@ -1403,24 +1440,26 @@ function DebugOverlayInner() {
 										<div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3.5 text-xs">
 											<div>
 												<p className="font-medium text-zinc-200">
-													React Query Cache
+													{t("dev.system.rqCache")}
 												</p>
 												<p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
-													{queryCacheStats.total} queries ·{" "}
-													{queryCacheStats.fetching} ativos ·{" "}
-													{queryCacheStats.stale} stale
+													{t("dev.system.rqStats", {
+														total: queryCacheStats.total,
+														fetching: queryCacheStats.fetching,
+														stale: queryCacheStats.stale,
+													})}
 												</p>
 											</div>
 											<button
 												type="button"
 												onClick={() => {
 													void queryClient.invalidateQueries();
-													toast.success("Queries invalidadas");
+													toast.success(t("dev.toastQueriesInvalidated"));
 												}}
 												className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/[0.07] px-3 text-xs font-medium text-zinc-200 hover:bg-white/[0.13]"
 											>
 												<RefreshCw className="size-3" />
-												<span>Invalidar</span>
+												<span>{t("dev.system.invalidate")}</span>
 											</button>
 										</div>
 									)}
@@ -1428,11 +1467,13 @@ function DebugOverlayInner() {
 									<div className="rounded-xl bg-white/[0.03] p-3.5">
 										<div className="flex items-center justify-between text-xs">
 											<span className="font-medium text-zinc-200">
-												Torrents (librqbit)
+												{t("dev.system.torrents")}
 											</span>
 											<span className="tabular-nums text-zinc-400">
-												{metrics.torrents.active} ativos ·{" "}
-												{metrics.torrents.peers} peers
+												{t("dev.system.torrentsStats", {
+													active: metrics.torrents.active,
+													peers: metrics.torrents.peers,
+												})}
 											</span>
 										</div>
 										<div className="mt-2 flex items-center gap-4 font-mono text-[11px] text-zinc-400">
@@ -1441,13 +1482,118 @@ function DebugOverlayInner() {
 										</div>
 									</div>
 
+									{metrics.providers && (
+										<div className="rounded-xl bg-white/[0.03] p-3.5 space-y-2.5">
+											<div className="flex items-center justify-between text-xs">
+												<span className="font-medium text-zinc-200">
+													{t("dev.system.providersTitle")}
+												</span>
+												<button
+													type="button"
+													disabled={busyAction !== null}
+													onClick={() =>
+														void runAction(
+															"reset-breakers",
+															async () => {
+																await resetCircuitBreakersDebug();
+																await refreshMetrics();
+															},
+															t("dev.toastBreakersReset"),
+														)
+													}
+													className="inline-flex h-7 items-center gap-1 rounded-lg bg-white/[0.07] px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/[0.13] disabled:opacity-50"
+												>
+													<RefreshCw className="size-3" />
+													<span>{t("dev.reset")}</span>
+												</button>
+											</div>
+											<div className="grid grid-cols-2 gap-2">
+												{(
+													[
+														["anilist", "AniList"],
+														["tmdb", "TMDB"],
+														["fanart", "Fanart.tv"],
+														["id_mapping", "ID Mapping"],
+													] as const
+												).map(([key, label]) => {
+													const snap = metrics.providers?.[key];
+													const state = snap?.state ?? "ok";
+													const dotClass =
+														state === "open"
+															? "bg-red-400"
+															: state === "degraded"
+																? "bg-amber-400"
+																: "bg-emerald-400";
+													const statusText =
+														state === "open"
+															? t("dev.system.breakerOpen", {
+																	sec: snap?.retryInSec ?? 0,
+																})
+															: state === "degraded"
+																? t("dev.system.breakerDegraded", {
+																		count: snap?.consecutiveFailures ?? 0,
+																	})
+																: t("common.online");
+													return (
+														<div
+															key={key}
+															className="flex items-center justify-between rounded-lg bg-black/30 px-2.5 py-2 text-[11px]"
+														>
+															<span className="flex items-center gap-1.5 font-medium text-zinc-200">
+																<span
+																	className={cn(
+																		"size-1.5 rounded-full",
+																		dotClass,
+																	)}
+																/>
+																{label}
+															</span>
+															<span className="tabular-nums text-zinc-400">
+																{statusText}
+															</span>
+														</div>
+													);
+												})}
+											</div>
+										</div>
+									)}
+
+									{metrics.cacheStats && (
+										<div className="rounded-xl bg-white/[0.03] p-3.5 text-xs space-y-1.5">
+											<div className="flex items-center justify-between">
+												<span className="font-medium text-zinc-200">
+													{t("dev.system.offlineCacheTitle")}
+												</span>
+												<span className="tabular-nums text-[11px] text-zinc-500">
+													{t("dev.system.l1Items", {
+														count: metrics.cacheStats.metadataCache.l1Entries,
+													})}
+												</span>
+											</div>
+											<div className="grid grid-cols-2 gap-2 pt-1 text-[11px] tabular-nums text-zinc-400">
+												<div>
+													{t("dev.system.pinned")}{" "}
+													<span className="text-zinc-200">
+														{formatBytes(metrics.cacheStats.pinnedBytes)}
+													</span>
+												</div>
+												<div>
+													{t("dev.system.temporary")}{" "}
+													<span className="text-zinc-200">
+														{formatBytes(metrics.cacheStats.temporaryBytes)}
+													</span>
+												</div>
+											</div>
+										</div>
+									)}
+
 									<div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3.5">
 										<div>
 											<p className="text-xs font-medium text-zinc-200">
-												Limpar cache temporário
+												{t("settings.storage.clearTempLabel")}
 											</p>
 											<p className="mt-0.5 text-[11px] text-zinc-500">
-												Remove imagens e arquivos temp sem tocar no banco.
+												{t("dev.system.clearTempDesc")}
 											</p>
 										</div>
 										<button
@@ -1460,16 +1606,18 @@ function DebugOverlayInner() {
 														const res = await clearDebugCaches();
 														await refreshMetrics();
 														toast.message(
-															`Liberado ${formatBytes(res.freedBytes)}`,
+															t("dev.toastFreed", {
+																size: formatBytes(res.freedBytes),
+															}),
 														);
 													},
-													"Cache limpo",
+													t("dev.toastCacheCleared"),
 												)
 											}
 											className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 										>
 											<Trash2 className="size-3.5" />
-											<span>Limpar cache</span>
+											<span>{t("dev.system.clearCache")}</span>
 										</button>
 									</div>
 								</>
@@ -1483,12 +1631,14 @@ function DebugOverlayInner() {
 						<div className="space-y-4">
 							<div className="space-y-2 rounded-xl bg-white/[0.03] p-3.5">
 								<p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-									Teste A/B de GPU
+									{t("dev.actions.gpuAbTest")}
 								</p>
 								<div className="flex items-center justify-between text-xs">
-									<span className="text-zinc-200">Animações da interface</span>
+									<span className="text-zinc-200">
+										{t("dev.actions.uiAnimations")}
+									</span>
 									<Switch
-										aria-label="Alternar animações"
+										aria-label={t("dev.actions.toggleAnimationsAria")}
 										checked={animationsEnabled}
 										onCheckedChange={(checked) => {
 											setAnimationsEnabled(checked);
@@ -1497,9 +1647,11 @@ function DebugOverlayInner() {
 									/>
 								</div>
 								<div className="flex items-center justify-between text-xs">
-									<span className="text-zinc-200">Desativar backdrop-blur</span>
+									<span className="text-zinc-200">
+										{t("dev.actions.disableBackdropBlur")}
+									</span>
 									<Switch
-										aria-label="Desativar backdrop-blur"
+										aria-label={t("dev.actions.disableBackdropBlur")}
 										checked={backdropOff}
 										onCheckedChange={(checked) => {
 											setBackdropOff(checked);
@@ -1514,55 +1666,55 @@ function DebugOverlayInner() {
 							<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 								<ActionTile
 									icon={RefreshCw}
-									label="Recarregar Sources"
+									label={t("dev.actions.reloadSources")}
 									busy={busyAction === "reload-sources"}
 									onClick={() =>
 										void runAction(
 											"reload-sources",
 											reloadSourcesDebug,
-											"Sources recarregadas",
+											t("dev.actions.reloadSourcesDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={RefreshCw}
-									label="Recarregar Plugins"
+									label={t("dev.actions.reloadPlugins")}
 									busy={busyAction === "reload-plugins"}
 									onClick={() =>
 										void runAction(
 											"reload-plugins",
 											reloadPluginsDebug,
-											"Plugins recarregados",
+											t("dev.actions.reloadPluginsDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={FolderOpen}
-									label="Abrir pasta de dados"
+									label={t("dev.actions.openData")}
 									busy={busyAction === "open-data"}
 									onClick={() =>
 										void runAction(
 											"open-data",
 											() => handleOpenDir("data"),
-											"Pasta aberta",
+											t("dev.actions.openDataDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={FolderOpen}
-									label="Abrir pasta de logs"
+									label={t("dev.actions.openLogs")}
 									busy={busyAction === "open-logs"}
 									onClick={() =>
 										void runAction(
 											"open-logs",
 											() => handleOpenDir("logs"),
-											"Pasta de logs aberta",
+											t("dev.actions.openLogsDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={Wrench}
-									label="Reabrir Setup Wizard"
+									label={t("dev.actions.reopenSetup")}
 									busy={false}
 									onClick={() => {
 										openSetupWizard();
@@ -1571,7 +1723,7 @@ function DebugOverlayInner() {
 								/>
 								<ActionTile
 									icon={Activity}
-									label="Preview Tela de Update"
+									label={t("dev.actions.previewUpdate")}
 									busy={false}
 									onClick={() => {
 										openPreviewUpdatePrompt();
@@ -1580,19 +1732,19 @@ function DebugOverlayInner() {
 								/>
 								<ActionTile
 									icon={RefreshCw}
-									label="Disparar Sync AniList"
+									label={t("dev.actions.syncAnilist")}
 									busy={busyAction === "sync-anilist"}
 									onClick={() =>
 										void runAction(
 											"sync-anilist",
 											() => triggerAnilistSyncDebug(getActiveProfileIdSafe()),
-											"Sync AniList disparado",
+											t("dev.actions.syncAnilistDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={Bug}
-									label="Testar waluna.browser"
+									label={t("dev.actions.testBrowser")}
 									busy={busyAction === "test-browser"}
 									onClick={() =>
 										void runAction(
@@ -1607,31 +1759,36 @@ function DebugOverlayInner() {
 												};
 												const browser = json.data?.browser;
 												toast.message(
-													`Browser: ${browser?.backend ?? "none"} (${browser?.available ? "disponível" : "indisponível"})`,
+													t("dev.actions.browserStatus", {
+														backend: browser?.backend ?? "none",
+														status: browser?.available
+															? t("dev.actions.available")
+															: t("dev.actions.unavailable"),
+													}),
 												);
 											},
-											"Status do browser verificado",
+											t("dev.actions.testBrowserDone"),
 										)
 									}
 								/>
 								<ActionTile
 									icon={RefreshCw}
-									label="Invalidar React Query"
+									label={t("dev.actions.invalidateQuery")}
 									busy={false}
 									onClick={() => {
 										void queryClient.invalidateQueries();
-										toast.success("Queries invalidadas");
+										toast.success(t("dev.toastQueriesInvalidated"));
 									}}
 								/>
 								<ActionTile
 									icon={Trash2}
-									label="Resetar Miniplayer Pos"
+									label={t("dev.actions.resetMiniplayer")}
 									busy={false}
 									onClick={() => {
 										window.localStorage.removeItem(
 											"waluna:miniplayer-position",
 										);
-										toast.success("Posição do miniplayer resetada");
+										toast.success(t("dev.actions.resetMiniplayerDone"));
 									}}
 								/>
 							</div>

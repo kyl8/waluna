@@ -8,6 +8,7 @@ import {
 	useRef,
 } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Episode } from "../player-types";
 
@@ -41,18 +42,19 @@ function normalizeTitle(value: string) {
 		.trim();
 }
 
-function episodeTitleParts(episode: Episode) {
+function episodeTitleParts(episode: Episode, fallback: string) {
 	const number = episode.numberDisplay || String(episode.number);
-	const fallback = `Episódio ${number}`;
 	const title = String(episode.title || "").trim();
 	if (!title) return { label: "", title: fallback };
 
 	const normalizedTitle = normalizeTitle(title);
 	const normalizedFallback = normalizeTitle(fallback);
+	const normalizedPt = normalizeTitle(`Episódio ${number}`);
 	const normalizedEnglish = normalizeTitle(`Episode ${number}`);
 	const normalizedNumber = normalizeTitle(number);
 	const isGeneratedTitle =
 		normalizedTitle === normalizedFallback ||
+		normalizedTitle === normalizedPt ||
 		normalizedTitle === normalizedEnglish ||
 		normalizedTitle === normalizedNumber;
 
@@ -69,6 +71,7 @@ export function PlayerEpisodeList({
 	visible,
 	onSelect,
 }: PlayerEpisodeListProps) {
+	const { t } = useI18n();
 	const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const shouldVirtualize = episodes.length > EPISODE_VIRTUALIZATION_THRESHOLD;
@@ -112,7 +115,7 @@ export function PlayerEpisodeList({
 
 	return (
 		<section
-			aria-label="Lista de episódios"
+			aria-label={t("player.episodes.listAria")}
 			data-visible={visible ? "true" : "false"}
 			className={cn(
 				"relative h-full w-full",
@@ -122,7 +125,9 @@ export function PlayerEpisodeList({
 		>
 			<div className="flex h-10 shrink-0 items-center gap-2 px-3 text-sm font-medium text-zinc-400">
 				<BookOpen className="size-3.5" />
-				<span className="min-w-0 truncate">{title || "Season 1"}</span>
+				<span className="min-w-0 truncate">
+					{title || t("player.episodes.seasonDefault")}
+				</span>
 			</div>
 
 			<div
@@ -193,8 +198,13 @@ function PlayerEpisodeButton({
 	buttonRef?: Ref<HTMLButtonElement>;
 	onSelect?: (episode: Episode, index: number) => void;
 }) {
+	const { t } = useI18n();
 	const description = cleanDescription(episode.description);
-	const titleParts = episodeTitleParts(episode);
+	const number = episode.numberDisplay || String(episode.number);
+	const titleParts = episodeTitleParts(
+		episode,
+		t("player.episodes.episodeNumber", { number }),
+	);
 
 	return (
 		<button

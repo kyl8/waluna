@@ -2,17 +2,30 @@ import { Globe, Loader2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTorrentPeers } from "@/hooks/useTorrent";
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import { getTorrentKey } from "./torrent-workspace-utils";
 
 const geoCache = new Map<string, string | null>();
 const geoInFlight = new Map<string, Promise<string | null>>();
+const regionNamesCache = new Map<string, Intl.DisplayNames | null>();
 
-const regionNames =
-	typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
-		? new Intl.DisplayNames(["pt-BR"], { type: "region" })
-		: null;
+function getRegionNames(locale: string): Intl.DisplayNames | null {
+	if (regionNamesCache.has(locale)) {
+		return regionNamesCache.get(locale) ?? null;
+	}
+	let instance: Intl.DisplayNames | null = null;
+	if (typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function") {
+		try {
+			instance = new Intl.DisplayNames([locale], { type: "region" });
+		} catch {
+			instance = null;
+		}
+	}
+	regionNamesCache.set(locale, instance);
+	return instance;
+}
 
 function extractRawIp(raw: string): string {
 	const trimmed = raw.trim();
@@ -126,6 +139,7 @@ function usePeerCountries(rawIps: string[]): Record<string, string | null> {
 }
 
 function PeerFlag({ code }: { code: string | null | undefined }) {
+	const { t, locale } = useI18n();
 	const [broken, setBroken] = useState(false);
 
 	if (!code) {
@@ -142,7 +156,7 @@ function PeerFlag({ code }: { code: string | null | undefined }) {
 	if (code === "LAN") {
 		return (
 			<span
-				title="Rede local"
+				title={t("torrentUi.peers.localNetwork")}
 				className="inline-flex h-3.5 shrink-0 items-center rounded bg-white/[0.08] px-1 font-mono text-[8.5px] font-semibold text-zinc-400"
 			>
 				LAN
@@ -152,7 +166,7 @@ function PeerFlag({ code }: { code: string | null | undefined }) {
 
 	const label = (() => {
 		try {
-			return regionNames?.of(code) || code;
+			return getRegionNames(locale)?.of(code) || code;
 		} catch {
 			return code;
 		}
@@ -190,6 +204,7 @@ export function TorrentPeersTable({
 }: {
 	torrent: TorrentSeedInfo | null;
 }) {
+	const { t } = useI18n();
 	const torrentId = torrent ? getTorrentKey(torrent) : null;
 	const { data, isLoading, error } = useTorrentPeers(torrentId);
 	const rows = data?.peers ?? [];
@@ -197,21 +212,21 @@ export function TorrentPeersTable({
 	const countries = usePeerCountries(peerIps);
 
 	if (!torrent) {
-		return <EmptyState title="Nenhum torrent selecionado" />;
+		return <EmptyState title={t("torrentUi.empty.noSelection")} />;
 	}
 	if (isLoading && !rows.length) {
 		return (
 			<div className="flex items-center justify-center gap-2 py-16 text-xs text-zinc-500">
 				<Loader2 className="size-4 animate-spin" />
-				<span>Carregando peers…</span>
+				<span>{t("torrentUi.peers.loading")}</span>
 			</div>
 		);
 	}
 	if ((error || data?.ok === false) && !rows.length) {
-		return <EmptyState title="Nenhum peer disponível" />;
+		return <EmptyState title={t("torrentUi.peers.unavailable")} />;
 	}
 	if (!rows.length) {
-		return <EmptyState title="Nenhum peer conectado nesta sessão" />;
+		return <EmptyState title={t("torrentUi.peers.empty")} />;
 	}
 
 	return (
@@ -222,11 +237,22 @@ export function TorrentPeersTable({
 				</p>
 				<div className="flex items-center gap-3">
 					<span className="text-zinc-200">
-						{torrent.peers_connected} ativos
+						{t("torrentUi.peers.activeCount", {
+							count: torrent.peers_connected,
+						})}
 					</span>
-					<span>{torrent.peers_seen} vistos</span>
-					<span>{torrent.peers_dead ?? 0} inativos</span>
-					<span className="text-zinc-300" title="Total enviado neste torrent">
+					<span>
+						{t("torrentUi.metrics.seenCount", { count: torrent.peers_seen })}
+					</span>
+					<span>
+						{t("torrentUi.peers.deadCount", {
+							count: torrent.peers_dead ?? 0,
+						})}
+					</span>
+					<span
+						className="text-zinc-300"
+						title={t("torrentUi.peers.totalUploadedTitle")}
+					>
 						↑ {formatBytes(torrent.uploaded_bytes)}
 					</span>
 				</div>
@@ -259,9 +285,14 @@ export function TorrentPeersTable({
 							</div>
 
 							<div className="flex shrink-0 items-center gap-3.5 text-[11px] tabular-nums text-zinc-400">
-								<span title="Baixado">↓ {formatBytes(peer.downloaded_bytes)}</span>
+								<span title={t("torrentUi.peers.downloadedTitle")}>
+									↓ {formatBytes(peer.downloaded_bytes)}
+								</span>
 								{peer.uploaded_bytes > 0 && (
-									<span className="text-zinc-300" title="Enviado">
+									<span
+										className="text-zinc-300"
+										title={t("torrentUi.peers.uploadedTitle")}
+									>
 										↑ {formatBytes(peer.uploaded_bytes)}
 									</span>
 								)}
@@ -270,7 +301,7 @@ export function TorrentPeersTable({
 								</span>
 								{peer.errors > 0 && (
 									<span className="rounded bg-red-500/12 px-1.5 py-0.5 text-[10px] text-red-300">
-										{peer.errors} err
+										{t("torrentUi.peers.errorsCount", { count: peer.errors })}
 									</span>
 								)}
 							</div>

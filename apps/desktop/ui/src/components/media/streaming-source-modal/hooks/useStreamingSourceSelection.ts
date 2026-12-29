@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useSources } from "@/hooks/useSources";
+import { useI18n } from "@/lib/i18n";
 import type { SourceInfo } from "@/server/sources";
 
 export function useStreamingSourceSelection(preferredSourceId?: string) {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const {
 		data: sourcesData,
@@ -62,7 +64,7 @@ export function useStreamingSourceSelection(preferredSourceId?: string) {
 			const refreshed = await refetch();
 			if (refreshed.data?.ok === false || refreshed.error) {
 				throw (
-					refreshed.error || new Error("Não foi possível recarregar sources")
+					refreshed.error || new Error(t("streamingModal.refreshError"))
 				);
 			}
 		},

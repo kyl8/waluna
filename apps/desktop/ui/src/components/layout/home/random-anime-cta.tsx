@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { translateGenre } from "@/lib/i18n";
+import {
+	getUiLocale,
+	type TranslationKey,
+	translateGenre,
+	type UiLocale,
+	useI18n,
+} from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	getAllTimePopularAnimeFn,
@@ -65,12 +71,15 @@ function getNormalizedScore10(item: UnifiedAnimeItem): number | null {
 	return Math.round(normalized * 10) / 10;
 }
 
-function pickRealGenre(item: UnifiedAnimeItem): string | null {
+function pickRealGenre(
+	item: UnifiedAnimeItem,
+	locale: UiLocale = getUiLocale(),
+): string | null {
 	for (const g of item.genres ?? []) {
 		const trimmed = String(g || "").trim();
 		if (!trimmed) continue;
 		if (IGNORED_GENRES.has(trimmed.toLowerCase())) continue;
-		return translateGenre(trimmed);
+		return translateGenre(trimmed, locale);
 	}
 	return null;
 }
@@ -182,48 +191,56 @@ async function loadAnimePool(forceExpand = false): Promise<UnifiedAnimeItem[]> {
 	return list;
 }
 
-function formatMeta(item: UnifiedAnimeItem): string {
+function formatMeta(
+	item: UnifiedAnimeItem,
+	locale: UiLocale = getUiLocale(),
+): string {
 	const parts: string[] = [];
 	if (item.year) parts.push(String(item.year));
 	const score = getNormalizedScore10(item);
 	if (score !== null) parts.push(score.toFixed(1));
-	const genre = pickRealGenre(item);
+	const genre = pickRealGenre(item, locale);
 	if (genre) parts.push(genre);
 	return parts.slice(0, 3).join(" · ");
 }
 
 const MODE_META: Record<
 	Exclude<DiscoveryMode, "idle">,
-	{ label: string; subtitle: string; icon: typeof Shuffle }
+	{
+		labelKey: TranslationKey;
+		subtitleKey: TranslationKey;
+		icon: typeof Shuffle;
+	}
 > = {
 	roulette: {
-		label: "Sortear",
-		subtitle: "Roleta aleatória",
+		labelKey: "homeUi.discover.mode.roulette.label",
+		subtitleKey: "homeUi.discover.mode.roulette.subtitle",
 		icon: Shuffle,
 	},
 	duel: {
-		label: "Duelo",
-		subtitle: "Escolha o seu favorito",
+		labelKey: "homeUi.discover.mode.duel.label",
+		subtitleKey: "homeUi.discover.mode.duel.subtitle",
 		icon: Swords,
 	},
 	guess: {
-		label: "Capa",
-		subtitle: "Descubra o anime pela capa",
+		labelKey: "homeUi.discover.mode.guess.label",
+		subtitleKey: "homeUi.discover.mode.guess.subtitle",
 		icon: Eye,
 	},
 	higher: {
-		label: "Nota",
-		subtitle: "O da direita tem nota maior ou menor?",
+		labelKey: "homeUi.discover.mode.higher.label",
+		subtitleKey: "homeUi.discover.mode.higher.subtitle",
 		icon: TrendingUp,
 	},
 	memory: {
-		label: "Memória",
-		subtitle: "Encontre todos os pares",
+		labelKey: "homeUi.discover.mode.memory.label",
+		subtitleKey: "homeUi.discover.mode.memory.subtitle",
 		icon: Grid3X3,
 	},
 };
 
 export function RandomAnimeCta() {
+	const { t } = useI18n();
 	const navigate = useNavigate();
 	const [mode, setMode] = useState<DiscoveryMode>("idle");
 	const [loading, setLoading] = useState(false);
@@ -266,12 +283,12 @@ export function RandomAnimeCta() {
 			try {
 				const loaded = await loadAnimePool(false);
 				if (loaded.length < 6) {
-					toast.error("Catálogo indisponível no momento.");
+					toast.error(t("homeUi.discover.catalogUnavailable"));
 					return;
 				}
 				poolRef.current = loaded;
 			} catch {
-				toast.error("Não foi possível carregar animes agora.");
+				toast.error(t("homeUi.discover.loadError"));
 				return;
 			} finally {
 				setLoading(false);
@@ -292,19 +309,19 @@ export function RandomAnimeCta() {
 
 	return (
 		<section
-			aria-label="Descobrir anime"
+			aria-label={t("homeUi.discover.sectionAria")}
 			style={{ overflowAnchor: "none" }}
 			className="flex w-full flex-col items-center justify-center px-5 pb-12 pt-12 text-center"
 		>
 			<div className="mb-10 h-px w-full max-w-[560px] bg-gradient-to-r from-transparent via-white/[0.08] to-transparent" />
 
 			<h3 className="text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
-				Não sabe o que ver?
+				{t("homeUi.discover.heading")}
 			</h3>
 
 			<div className="mt-5 flex flex-wrap items-center justify-center gap-2">
 				{modeIds.map((id) => {
-					const { label, icon: Icon } = MODE_META[id];
+					const { labelKey, icon: Icon } = MODE_META[id];
 					const isHighlighted =
 						mode === "idle" ? id === "roulette" : mode === id;
 					return (
@@ -325,7 +342,7 @@ export function RandomAnimeCta() {
 							) : (
 								<Icon className="size-3.5" aria-hidden="true" />
 							)}
-							<span>{label}</span>
+							<span>{t(labelKey)}</span>
 						</button>
 					);
 				})}
@@ -339,15 +356,15 @@ export function RandomAnimeCta() {
 					<div className="mb-5 flex items-center justify-between gap-3">
 						<div className="text-left">
 							<p className="text-xs font-semibold text-zinc-100">
-								{MODE_META[mode].label}
+								{t(MODE_META[mode].labelKey)}
 							</p>
 							<p className="text-[11px] text-zinc-500">
-								{MODE_META[mode].subtitle}
+								{t(MODE_META[mode].subtitleKey)}
 							</p>
 						</div>
 						<button
 							type="button"
-							aria-label="Fechar"
+							aria-label={t("common.close")}
 							onClick={() => setMode("idle")}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100"
 						>
@@ -380,6 +397,7 @@ interface GameProps {
 }
 
 function RouletteGame({ poolRef, onOpen }: GameProps) {
+	const { t, locale } = useI18n();
 	const [strip, setStrip] = useState<UnifiedAnimeItem[]>([]);
 	const [offsetPx, setOffsetPx] = useState(0);
 	const [spinning, setSpinning] = useState(false);
@@ -478,10 +496,14 @@ function RouletteGame({ poolRef, onOpen }: GameProps) {
 						<p className="max-w-md truncate text-sm font-semibold text-zinc-100">
 							{winner.title}
 						</p>
-						<p className="text-[11px] text-zinc-500">{formatMeta(winner)}</p>
+						<p className="text-[11px] text-zinc-500">
+							{formatMeta(winner, locale)}
+						</p>
 					</>
 				) : (
-					<p className="text-xs text-zinc-500">Girando…</p>
+					<p className="text-xs text-zinc-500">
+						{t("homeUi.discover.roulette.spinning")}
+					</p>
 				)}
 			</div>
 
@@ -492,7 +514,7 @@ function RouletteGame({ poolRef, onOpen }: GameProps) {
 						onClick={() => onOpen(winner)}
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96]"
 					>
-						<span>Abrir</span>
+						<span>{t("common.open")}</span>
 						<ArrowUpRight className="size-3.5" />
 					</button>
 				)}
@@ -502,7 +524,7 @@ function RouletteGame({ poolRef, onOpen }: GameProps) {
 					className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.11] active:scale-[0.96]"
 				>
 					<RotateCcw className="size-3.5" />
-					<span>Girar de novo</span>
+					<span>{t("homeUi.discover.roulette.spinAgain")}</span>
 				</button>
 			</div>
 		</div>
@@ -510,6 +532,7 @@ function RouletteGame({ poolRef, onOpen }: GameProps) {
 }
 
 function DuelGame({ poolRef, onOpen }: GameProps) {
+	const { t, locale } = useI18n();
 	const [totalRounds, setTotalRounds] = useState<4 | 8>(4);
 	const [queue, setQueue] = useState<UnifiedAnimeItem[]>([]);
 	const [left, setLeft] = useState<UnifiedAnimeItem | null>(null);
@@ -554,7 +577,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 		return (
 			<div className="flex flex-col items-center gap-4">
 				<span className="rounded-full bg-white/[0.06] px-3 py-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-400">
-					Campeão
+					{t("homeUi.discover.duel.champion")}
 				</span>
 				<div className="w-[164px] overflow-hidden rounded-xl bg-zinc-900">
 					<img
@@ -569,7 +592,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 						{champion.title}
 					</p>
 					<p className="mt-0.5 text-[11px] text-zinc-500">
-						{formatMeta(champion)}
+						{formatMeta(champion, locale)}
 					</p>
 				</div>
 				<div className="flex items-center gap-2">
@@ -578,7 +601,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 						onClick={() => onOpen(champion)}
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96]"
 					>
-						<span>Abrir</span>
+						<span>{t("common.open")}</span>
 						<ArrowUpRight className="size-3.5" />
 					</button>
 					<button
@@ -587,7 +610,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.11] active:scale-[0.96]"
 					>
 						<RotateCcw className="size-3.5" />
-						<span>Novo duelo</span>
+						<span>{t("homeUi.discover.duel.newDuel")}</span>
 					</button>
 				</div>
 			</div>
@@ -600,7 +623,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 		<div className="flex flex-col items-center gap-4">
 			<div className="flex items-center gap-3 text-xs text-zinc-400">
 				<span className="tabular-nums">
-					Rodada {round}/{maxRounds}
+					{t("homeUi.discover.duel.round", { round, total: maxRounds })}
 				</span>
 				<span className="h-3 w-px bg-white/[0.1]" />
 				<div className="inline-flex rounded-lg bg-white/[0.04] p-0.5 text-[11px]">
@@ -624,7 +647,7 @@ function DuelGame({ poolRef, onOpen }: GameProps) {
 			<div className="grid w-full max-w-[460px] grid-cols-[1fr_auto_1fr] items-start gap-3 sm:gap-5">
 				<DuelCard item={left} onPick={() => pick(left)} />
 				<span className="mt-28 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
-					vs
+					{t("homeUi.discover.vs")}
 				</span>
 				<DuelCard item={right} onPick={() => pick(right)} />
 			</div>
@@ -662,6 +685,7 @@ function DuelCard({
 }
 
 function GuessGame({ poolRef, onOpen }: GameProps) {
+	const { t, locale } = useI18n();
 	const [answer, setAnswer] = useState<UnifiedAnimeItem | null>(null);
 	const [options, setOptions] = useState<UnifiedAnimeItem[]>([]);
 	const [wrongIds, setWrongIds] = useState<number[]>([]);
@@ -718,7 +742,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 		if (nextWrong.length >= options.length - 1) setRevealed(true);
 	};
 
-	const hintText = [answer.year || null, pickRealGenre(answer)]
+	const hintText = [answer.year || null, pickRealGenre(answer, locale)]
 		.filter(Boolean)
 		.join(" · ");
 
@@ -727,7 +751,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 			<div className="relative w-[164px] shrink-0 overflow-hidden rounded-xl bg-zinc-900">
 				<img
 					src={getBestPoster(answer)}
-					alt="Capa misteriosa"
+					alt={t("homeUi.discover.guess.mysteryAlt")}
 					draggable={false}
 					decoding="async"
 					className={cn(
@@ -741,13 +765,14 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 				<div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
 					<span className="truncate">
 						{revealed
-							? formatMeta(answer) || "Revelado"
+							? formatMeta(answer, locale) ||
+								t("homeUi.discover.guess.revealed")
 							: showHint && hintText
 								? hintText
-								: "Qual é o anime?"}
+								: t("homeUi.discover.guess.prompt")}
 					</span>
 					<span className="shrink-0 tabular-nums text-zinc-400">
-						{streak} · rec {best}
+						{t("homeUi.discover.guess.streakBest", { streak, best })}
 					</span>
 				</div>
 
@@ -788,7 +813,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 text-[11px] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-zinc-100"
 						>
 							<HelpCircle className="size-3" />
-							<span>Dica</span>
+							<span>{t("homeUi.discover.guess.hint")}</span>
 						</button>
 					)}
 					{revealed && (
@@ -798,7 +823,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 								onClick={() => onOpen(answer)}
 								className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-zinc-200 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96]"
 							>
-								<span>Abrir</span>
+								<span>{t("common.open")}</span>
 								<ArrowUpRight className="size-3.5" />
 							</button>
 							<button
@@ -807,7 +832,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 								className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] px-3 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.11] active:scale-[0.96]"
 							>
 								<RotateCcw className="size-3.5" />
-								<span>Próximo</span>
+								<span>{t("homeUi.discover.guess.next")}</span>
 							</button>
 						</>
 					)}
@@ -818,6 +843,7 @@ function GuessGame({ poolRef, onOpen }: GameProps) {
 }
 
 function HigherLowerGame({ poolRef, onOpen }: GameProps) {
+	const { t } = useI18n();
 	const [left, setLeft] = useState<UnifiedAnimeItem | null>(null);
 	const [right, setRight] = useState<UnifiedAnimeItem | null>(null);
 	const [state, setState] = useState<"playing" | "correct" | "wrong">("playing");
@@ -858,7 +884,7 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 	if (!left || !right) {
 		return (
 			<p className="py-6 text-xs text-zinc-500">
-				Sem notas suficientes no momento.
+				{t("homeUi.discover.higher.notEnoughScores")}
 			</p>
 		);
 	}
@@ -889,10 +915,11 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 		<div className="flex flex-col items-center gap-5">
 			<div className="flex items-center gap-3 text-xs text-zinc-400 tabular-nums">
 				<span>
-					Sequência <span className="font-semibold text-zinc-100">{streak}</span>
+					{t("homeUi.discover.higher.streakLabel")}{" "}
+					<span className="font-semibold text-zinc-100">{streak}</span>
 				</span>
 				<span className="h-3 w-px bg-white/[0.1]" />
-				<span>Recorde {best}</span>
+				<span>{t("homeUi.discover.higher.best", { best })}</span>
 				{state !== "playing" && (
 					<>
 						<span className="h-3 w-px bg-white/[0.1]" />
@@ -909,7 +936,11 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 							) : (
 								<X className="size-3" />
 							)}
-							<span>{state === "correct" ? "Acertou" : "Errou"}</span>
+							<span>
+								{state === "correct"
+									? t("homeUi.discover.higher.correct")
+									: t("homeUi.discover.higher.wrong")}
+							</span>
 						</span>
 					</>
 				)}
@@ -939,7 +970,7 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 				</div>
 
 				<span className="mt-28 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
-					vs
+					{t("homeUi.discover.vs")}
 				</span>
 
 				<div className="flex flex-col items-center gap-2.5">
@@ -966,7 +997,7 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 								className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-zinc-200 text-xs font-semibold text-zinc-950 transition-[background-color,transform] hover:bg-zinc-100 active:scale-[0.96]"
 							>
 								<ArrowUp className="size-3.5" />
-								<span>Maior</span>
+								<span>{t("homeUi.discover.higher.higher")}</span>
 							</button>
 							<button
 								type="button"
@@ -974,7 +1005,7 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 								className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-white/[0.07] text-xs font-medium text-zinc-200 transition-[background-color,transform] hover:bg-white/[0.12] active:scale-[0.96]"
 							>
 								<ArrowDown className="size-3.5" />
-								<span>Menor</span>
+								<span>{t("homeUi.discover.higher.lower")}</span>
 							</button>
 						</div>
 					) : (
@@ -1001,14 +1032,18 @@ function HigherLowerGame({ poolRef, onOpen }: GameProps) {
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] hover:bg-zinc-100 active:scale-[0.96]"
 					>
 						<RotateCcw className="size-3.5" />
-						<span>{state === "correct" ? "Continuar" : "Tentar de novo"}</span>
+						<span>
+							{state === "correct"
+								? t("homeUi.discover.higher.continue")
+								: t("homeUi.discover.higher.tryAgain")}
+						</span>
 					</button>
 					<button
 						type="button"
 						onClick={() => onOpen(right)}
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 hover:bg-white/[0.11]"
 					>
-						<span>Abrir</span>
+						<span>{t("common.open")}</span>
 						<ArrowUpRight className="size-3.5" />
 					</button>
 				</div>
@@ -1023,6 +1058,7 @@ interface MemoryTile {
 }
 
 function MemoryGame({ poolRef, onOpen }: GameProps) {
+	const { t } = useI18n();
 	const [tiles, setTiles] = useState<MemoryTile[]>([]);
 	const [flipped, setFlipped] = useState<string[]>([]);
 	const [matchedIds, setMatchedIds] = useState<number[]>([]);
@@ -1091,15 +1127,18 @@ function MemoryGame({ poolRef, onOpen }: GameProps) {
 	return (
 		<div className="flex flex-col items-center gap-4">
 			<div className="flex items-center gap-3 text-xs text-zinc-400 tabular-nums">
-				<span>Jogadas {moves}</span>
+				<span>{t("homeUi.discover.memory.moves", { moves })}</span>
 				<span className="h-3 w-px bg-white/[0.1]" />
 				<span>
-					Pares {matchedIds.length}/{tiles.length / 2}
+					{t("homeUi.discover.memory.pairs", {
+						matched: matchedIds.length,
+						total: tiles.length / 2,
+					})}
 				</span>
 				{bestMoves > 0 && (
 					<>
 						<span className="h-3 w-px bg-white/[0.1]" />
-						<span>Recorde {bestMoves}</span>
+						<span>{t("homeUi.discover.memory.best", { best: bestMoves })}</span>
 					</>
 				)}
 			</div>
@@ -1114,7 +1153,11 @@ function MemoryGame({ poolRef, onOpen }: GameProps) {
 							key={tile.uid}
 							type="button"
 							onClick={() => handleFlip(tile)}
-							aria-label={isOpen ? tile.item.title : "Carta virada"}
+							aria-label={
+								isOpen
+									? tile.item.title
+									: t("homeUi.discover.memory.faceDownAria")
+							}
 							className={cn(
 								"relative aspect-[2/3] overflow-hidden rounded-xl bg-white/[0.05] transition-[transform,opacity] duration-200 ease-out active:scale-[0.95]",
 								isMatched && "opacity-75",
@@ -1151,7 +1194,7 @@ function MemoryGame({ poolRef, onOpen }: GameProps) {
 						className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-100"
 					>
 						<RotateCcw className="size-3.5" />
-						<span>Jogar de novo</span>
+						<span>{t("homeUi.discover.memory.playAgain")}</span>
 					</button>
 					{tiles[0] && (
 						<button
@@ -1159,7 +1202,7 @@ function MemoryGame({ poolRef, onOpen }: GameProps) {
 							onClick={() => onOpen(tiles[0].item)}
 							className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 hover:bg-white/[0.11]"
 						>
-							<span>Abrir anime</span>
+							<span>{t("homeUi.discover.memory.openAnime")}</span>
 							<ArrowUpRight className="size-3.5" />
 						</button>
 					)}

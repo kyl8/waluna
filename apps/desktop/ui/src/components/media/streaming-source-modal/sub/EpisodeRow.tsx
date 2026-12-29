@@ -1,5 +1,6 @@
 import { Check, ChevronRight, Folder } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function EpisodeRow({
@@ -21,6 +22,7 @@ export function EpisodeRow({
 	onSelect?: () => void;
 	loading?: boolean;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"
@@ -53,7 +55,11 @@ export function EpisodeRow({
 			</span>
 			<span className="min-w-0 flex-1">
 				<span className="line-clamp-1 text-[13px] font-medium leading-tight text-zinc-100">
-					{loading ? <Skeleton width="45%" /> : title || `Episódio ${number}`}
+					{loading ? (
+						<Skeleton width="45%" />
+					) : (
+						title || t("streamingModal.episodeNumber", { number })
+					)}
 				</span>
 				{(loading || detail) && (
 					<span className="mt-0.5 block truncate text-[11px] text-zinc-500">

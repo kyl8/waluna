@@ -5,6 +5,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export interface SeasonSelectOption {
@@ -23,13 +24,14 @@ export function SeasonSelect({
 	onValueChange: (season: number) => void;
 	compact?: boolean;
 }) {
+	const { t } = useI18n();
 	return (
 		<Select
 			value={String(value)}
 			onValueChange={(nextValue) => onValueChange(Number(nextValue))}
 		>
 			<SelectTrigger
-				aria-label="Selecionar temporada"
+				aria-label={t("infoPage.selectSeasonAria")}
 				className={cn(
 					"waluna-overlay-font bg-[#111113]/90 text-zinc-100 shadow-none hover:bg-[#18181b] focus-visible:ring-white/15 data-[state=open]:bg-[#18181b]",
 					compact

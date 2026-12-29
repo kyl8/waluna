@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { formatUpNextRemaining } from "../utils/next-episode";
 
@@ -109,6 +110,7 @@ export function PlayerPausedTitle({
 	children?: ReactNode;
 	active?: boolean;
 }) {
+	const { t } = useI18n();
 	return (
 		<div
 			data-visible={active ? "true" : "false"}
@@ -121,7 +123,7 @@ export function PlayerPausedTitle({
 			{title && (
 				<>
 					<span className="waluna-paused-label text-zinc-500 text-sm font-medium tracking-wide drop-shadow-lg">
-						Você está assistindo
+						{t("player.paused.watching")}
 					</span>
 					{logo ? (
 						<OptimizedImage
@@ -158,7 +160,7 @@ export function PlayerSkipIntroButton({
 	visible,
 	controlsVisible,
 	onSkip,
-	label = "Pular Intro",
+	label,
 	className,
 }: {
 	visible: boolean;
@@ -167,6 +169,7 @@ export function PlayerSkipIntroButton({
 	label?: string;
 	className?: string;
 }) {
+	const { t } = useI18n();
 	if (!visible) return null;
 
 	return (
@@ -179,7 +182,7 @@ export function PlayerSkipIntroButton({
 				className,
 			)}
 		>
-			{label}
+			{label ?? t("player.skip.intro")}
 		</button>
 	);
 }
@@ -203,10 +206,17 @@ export function PlayerNextEpisodeOverlay({
 	onWatchNow: () => void;
 	onCancel: () => void;
 }) {
+	const { t } = useI18n();
+	const hasDistinctTitle =
+		Boolean(episodeTitle) &&
+		episodeTitle !== `Episódio ${episodeNumber}` &&
+		episodeTitle !== `Episode ${episodeNumber}` &&
+		episodeTitle !==
+			t("player.episodes.episodeNumber", { number: episodeNumber });
 	return (
 		<div
 			role="dialog"
-			aria-label="Próximo episódio"
+			aria-label={t("player.controls.nextEpisode")}
 			className={cn(
 				"waluna-overlay-font pointer-events-auto absolute right-6 z-[45] w-[min(320px,calc(100vw-3rem))] overflow-hidden rounded-xl bg-zinc-950/92 p-3 text-zinc-100 shadow-2xl backdrop-blur-md transition-[bottom,opacity,transform] duration-200",
 				controlsVisible ? "bottom-28" : "bottom-6",
@@ -225,22 +235,24 @@ export function PlayerNextEpisodeOverlay({
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center justify-between gap-2">
 						<span className="text-[11px] font-medium text-zinc-400">
-							Próximo em{" "}
+							{t("player.upNext.inPrefix")}{" "}
 							<span className="tabular-nums text-white/90">
 								{formatUpNextRemaining(secondsLeft)}
 							</span>
 						</span>
 						{skippedFillers > 0 && (
 							<span className="text-[10px] text-zinc-400">
-								+{skippedFillers} filler{skippedFillers > 1 ? "s" : ""}
+								{skippedFillers === 1
+									? t("player.upNext.skippedFiller", { count: skippedFillers })
+									: t("player.upNext.skippedFillers", {
+											count: skippedFillers,
+										})}
 							</span>
 						)}
 					</div>
 					<p className="mt-0.5 truncate text-xs font-semibold text-white">
-						Ep. {episodeNumber}
-						{episodeTitle && episodeTitle !== `Episódio ${episodeNumber}`
-							? ` · ${episodeTitle}`
-							: ""}
+						{t("player.episodes.epShort", { number: episodeNumber })}
+						{hasDistinctTitle ? ` · ${episodeTitle}` : ""}
 					</p>
 				</div>
 			</div>
@@ -250,14 +262,14 @@ export function PlayerNextEpisodeOverlay({
 					onClick={onCancel}
 					className="h-7 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition-[color,background-color] duration-150 hover:bg-white/[0.08] hover:text-zinc-100"
 				>
-					Cancelar
+					{t("common.cancel")}
 				</button>
 				<button
 					type="button"
 					onClick={onWatchNow}
 					className="h-7 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.98]"
 				>
-					Assistir agora
+					{t("player.upNext.watchNow")}
 				</button>
 			</div>
 		</div>
@@ -667,6 +679,7 @@ export function PlayerStatsOverlay({
 	nativeSections: PlayerStatsSection[];
 	onClose: () => void;
 }) {
+	const { t } = useI18n();
 	const {
 		overlayRef,
 		scrollContainerRef,
@@ -687,7 +700,7 @@ export function PlayerStatsOverlay({
 			onClick={onClose}
 			onMouseDown={(event) => event.stopPropagation()}
 			onPointerDown={(event) => event.stopPropagation()}
-			aria-label="Fechar estatísticas"
+			aria-label={t("player.stats.closeAria")}
 			className="absolute right-1.5 top-1.5 z-10 flex size-8 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/10 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400"
 		>
 			<X size={16} />
@@ -698,7 +711,7 @@ export function PlayerStatsOverlay({
 		<div
 			ref={overlayRef}
 			role="dialog"
-			aria-label="Estatísticas de vídeo"
+			aria-label={t("player.stats.dialogAria")}
 			data-waluna-no-window-drag
 			onMouseDown={(event) => event.stopPropagation()}
 			onPointerDown={(event) => beginPointerOperation(event, "move")}
@@ -747,7 +760,7 @@ export function PlayerStatsOverlay({
 			<button
 				type="button"
 				data-no-overlay-drag
-				aria-label="Redimensionar Video Stats"
+				aria-label={t("player.stats.resizeAria")}
 				className="absolute bottom-0 right-0 size-5 cursor-se-resize touch-none"
 				onMouseDown={(event) => event.stopPropagation()}
 				onPointerDown={(event) => {

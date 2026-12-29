@@ -1,15 +1,21 @@
 pub mod cache;
+pub mod cache_pin;
+pub mod cosmetics;
 pub mod extension_logs;
 pub mod external;
 pub mod http_client;
 pub mod id_resolver;
+pub mod image_cache;
 pub mod library;
 pub mod marketplace;
 pub mod profiles;
+pub mod rooms;
 pub mod sources;
 pub mod torrent;
 
+pub use cosmetics::CosmeticsManager;
 pub use http_client::SharedHttpClient;
 pub use library::LibraryManager;
 pub use profiles::ProfileManager;
+pub use rooms::RoomManager;
 pub use sources::SourceManager;

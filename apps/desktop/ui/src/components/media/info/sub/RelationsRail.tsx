@@ -1,28 +1,41 @@
 import { Link } from "@tanstack/react-router";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import {
+	getUiLocale,
+	t as translateText,
+	type TranslationKey,
+	type UiLocale,
+	useI18n,
+} from "@/lib/i18n";
 import type { UnifiedRelation } from "@/server/anime-adapter";
 import { HorizontalRail } from "./HorizontalRail";
 
-const RELATION_LABELS_PT: Record<string, string> = {
-	SEQUEL: "Sequência",
-	PREQUEL: "Anterior",
-	SIDE_STORY: "História paralela",
-	SUMMARY: "Resumo",
-	ALTERNATIVE: "Alternativo",
-	SPIN_OFF: "Spin-off",
-	PARENT: "História principal",
-	ADAPTATION: "Adaptação",
-	SOURCE: "Obra original",
-	CHARACTER: "Personagens",
-	COMPILATION: "Compilação",
-	CONTAINS: "Contém",
-	OTHER: "Relacionado",
+const RELATION_LABEL_KEYS: Record<string, TranslationKey> = {
+	SEQUEL: "infoPage.relation.sequel",
+	PREQUEL: "infoPage.relation.prequel",
+	SIDE_STORY: "infoPage.relation.sideStory",
+	SUMMARY: "infoPage.relation.summary",
+	ALTERNATIVE: "infoPage.relation.alternative",
+	SPIN_OFF: "infoPage.relation.spinOff",
+	PARENT: "infoPage.relation.parent",
+	ADAPTATION: "infoPage.relation.adaptation",
+	SOURCE: "infoPage.relation.source",
+	CHARACTER: "infoPage.relation.character",
+	COMPILATION: "infoPage.relation.compilation",
+	CONTAINS: "infoPage.relation.contains",
+	OTHER: "infoPage.relation.other",
 };
 
-export function formatRelationType(relationType?: string): string {
-	if (!relationType) return "Relacionado";
+export function formatRelationType(
+	relationType?: string,
+	locale: UiLocale = getUiLocale(),
+): string {
+	if (!relationType) {
+		return translateText("infoPage.relation.other", undefined, locale);
+	}
 	const normalized = relationType.trim().toUpperCase();
-	return RELATION_LABELS_PT[normalized] ?? "Relacionado";
+	const key = RELATION_LABEL_KEYS[normalized] ?? "infoPage.relation.other";
+	return translateText(key, undefined, locale);
 }
 
 export function RelationsRail({
@@ -30,10 +43,13 @@ export function RelationsRail({
 }: {
 	relations?: UnifiedRelation[];
 }) {
+	const { t, locale } = useI18n();
 	const visibleRelations = (relations ?? []).filter(
 		(relation) => relation.format?.trim().toUpperCase() !== "MUSIC",
 	);
 	if (visibleRelations.length === 0) return null;
+
+	const heading = t("infoPage.relations.heading");
 
 	return (
 		<section className="space-y-6" aria-labelledby="relations-heading">
@@ -41,16 +57,16 @@ export function RelationsRail({
 				id="relations-heading"
 				className="text-center text-xl font-semibold text-foreground"
 			>
-				Relacionados
+				{heading}
 			</h4>
 			<HorizontalRail
-				ariaLabel="Relacionados"
+				ariaLabel={heading}
 				maxVisibleItems={6}
 				className="pb-5 pt-2"
 				contentClassName="gap-4 sm:gap-5"
 			>
 				{visibleRelations.map((relation) => {
-					const badge = formatRelationType(relation.relationType);
+					const badge = formatRelationType(relation.relationType, locale);
 					return (
 						<article
 							key={`${relation.relationType}-${relation.id}`}

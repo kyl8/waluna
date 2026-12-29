@@ -1,5 +1,6 @@
 import { Loader2, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 
 interface CatalogSearchInputProps {
 	value: string;
@@ -13,6 +14,7 @@ export function CatalogSearchInput({
 	onChange,
 	isFetching = false,
 }: CatalogSearchInputProps) {
+	const { t } = useI18n();
 	const [local, setLocal] = useState(value);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -47,13 +49,13 @@ export function CatalogSearchInput({
 				type="text"
 				value={local}
 				onChange={(e) => commit(e.target.value)}
-				placeholder="Buscar animes..."
+				placeholder={t("catalog.searchPlaceholder")}
 				className="h-11 w-full rounded-xl bg-zinc-900/90 pl-11 pr-10 text-sm text-zinc-100 placeholder:text-zinc-500 transition-[background-color,box-shadow] duration-150 hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-white/15"
 			/>
 			{local && (
 				<button
 					type="button"
-					aria-label="Limpar busca"
+					aria-label={t("catalog.clearSearchAria")}
 					onClick={() => {
 						setLocal("");
 						if (timer.current) clearTimeout(timer.current);

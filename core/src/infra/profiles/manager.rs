@@ -128,6 +128,9 @@ impl ProfileManager {
             top_favorites: Vec::new(),
             pinned_badges: Vec::new(),
             cosmetics: ProfileCosmetics::default(),
+            avatar_decoration: None,
+            nameplate: None,
+            name_style: None,
             created_at: now,
             updated_at: now,
             preferences,
@@ -172,8 +175,19 @@ impl ProfileManager {
         if let Some(banner) = request.banner {
             profile.banner = clean_optional_url(banner);
         }
+        let mut touched_fav_ids: Vec<i64> = Vec::new();
         if let Some(favorites) = request.top_favorites {
+            for old in &profile.top_favorites {
+                if let Ok(id) = old.parse::<i64>() {
+                    touched_fav_ids.push(id);
+                }
+            }
             profile.top_favorites = normalize_id_list(favorites, MAX_TOP_FAVORITES);
+            for new_id in &profile.top_favorites {
+                if let Ok(id) = new_id.parse::<i64>() {
+                    touched_fav_ids.push(id);
+                }
+            }
         }
         if let Some(badges) = request.pinned_badges {
             profile.pinned_badges = normalize_id_list(badges, MAX_PINNED_BADGES);
@@ -191,6 +205,9 @@ impl ProfileManager {
         profile.updated_at = now;
 
         self.insert_profile_row(&profile).await?;
+        for aid in touched_fav_ids {
+            crate::infra::cache_pin::spawn_sync_pin_for_anime(aid);
+        }
         Ok(profile)
     }
 
@@ -382,6 +399,15 @@ impl ProfileManager {
         }
         profile.updated_at = now;
         self.insert_profile_row(&profile).await?;
+        let animated_path = crate::infra::cosmetics::is_animated_media_bytes(bytes)
+            .then_some(public_url.as_str());
+        crate::infra::cosmetics::CosmeticsManager::record_animated_profile_media(
+            &self.pool,
+            profile_id,
+            kind,
+            animated_path,
+        )
+        .await;
         Ok((public_url, profile))
     }
 
@@ -726,6 +752,9 @@ impl ProfileRow {
             top_favorites,
             pinned_badges,
             cosmetics,
+            avatar_decoration: None,
+            nameplate: None,
+            name_style: None,
             created_at: self.created_at,
             updated_at: self.updated_at,
             preferences,

@@ -6,6 +6,7 @@ import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.data.settings.WalunaSettingsStore
 import dev.kyl8.waluna.mobile.domain.model.ApiKeyStatusDto
 import dev.kyl8.waluna.mobile.domain.model.ContentSettingsPatch
+import dev.kyl8.waluna.mobile.domain.model.CosmeticsSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.PlaybackSettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.SettingsPatch
 import dev.kyl8.waluna.mobile.domain.model.TorrentProviderConfig
@@ -71,6 +72,8 @@ class SettingsViewModel(
     fun setEnableStreaming(value: Boolean) = update(SettingsPatch(content = ContentSettingsPatch(enableStreaming = value)))
     fun setPreferredAudio(value: String) = update(SettingsPatch(content = ContentSettingsPatch(preferredAudio = value)))
     fun setAutoplay(value: Boolean) = update(SettingsPatch(playback = PlaybackSettingsPatch(autoplay = value)))
+    fun setEnableProfileCosmetics(value: Boolean) = update(SettingsPatch(cosmetics = CosmeticsSettingsPatch(enableProfileCosmetics = value)))
+    fun setAnimateCosmeticsOnHoverOnly(value: Boolean) = update(SettingsPatch(cosmetics = CosmeticsSettingsPatch(animateCosmeticsOnHoverOnly = value)))
 
     fun testApiKey(provider: String, key: String) {
         if (mutableState.value.apiKeyBusy != null) return

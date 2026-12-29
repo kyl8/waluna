@@ -10,7 +10,6 @@ import { memo, startTransition, useEffect, useMemo, useState } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-	AIRING_SEASON_LABELS,
 	getCurrentAiringSeason,
 	getNextAiringSeason,
 	getPreviousAiringSeason,
@@ -19,6 +18,7 @@ import {
 	useAiringCalendar,
 } from "@/hooks/useAiringCalendar";
 import { useLibraryCalendarState } from "@/hooks/useLibrary";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AiringSeason } from "@/server/anime";
 import { useCalendarClock } from "../hooks/useCalendarClock";
@@ -46,17 +46,25 @@ const LOADING_EPISODES = ["one", "two", "three", "four", "five", "six"];
 const INITIAL_VISIBLE_DAYS = 5;
 const LOAD_MORE_DAYS = 5;
 
-const scopes: Array<{ id: EpisodeCalendarScope; label: string }> = [
-	{ id: "all", label: "Todos" },
-	{ id: "my-list", label: "Minha lista" },
-	{ id: "watching", label: "Assistindo" },
+const scopes: Array<{ id: EpisodeCalendarScope; labelKey: TranslationKey }> = [
+	{ id: "all", labelKey: "calendar.scope.all" },
+	{ id: "my-list", labelKey: "calendar.scope.myList" },
+	{ id: "watching", labelKey: "calendar.scope.watching" },
 ];
 
-const temporalFilters: Array<{ id: CalendarFilter; label: string }> = [
-	{ id: "all", label: "Todos" },
-	{ id: "upcoming", label: "Próximos" },
-	{ id: "aired", label: "Anteriores" },
-];
+const temporalFilters: Array<{ id: CalendarFilter; labelKey: TranslationKey }> =
+	[
+		{ id: "all", labelKey: "calendar.filter.all" },
+		{ id: "upcoming", labelKey: "calendar.filter.upcoming" },
+		{ id: "aired", labelKey: "calendar.filter.aired" },
+	];
+
+const seasonLabelKeys: Record<AiringSeason, TranslationKey> = {
+	WINTER: "calendar.season.winter",
+	SPRING: "calendar.season.spring",
+	SUMMER: "calendar.season.summer",
+	FALL: "calendar.season.fall",
+};
 
 export function EpisodeCalendar({
 	season,
@@ -69,6 +77,7 @@ export function EpisodeCalendar({
 	viewMode: CalendarViewMode;
 	onSeasonChange: (next: { season: AiringSeason; year: number }) => void;
 }) {
+	const { t, locale } = useI18n();
 	const [scope, setScope] = useState<EpisodeCalendarScope>("all");
 	const [temporalFilter, setTemporalFilter] = useState<CalendarFilter>("all");
 	const [visibleDayCount, setVisibleDayCount] = useState(INITIAL_VISIBLE_DAYS);
@@ -137,15 +146,18 @@ export function EpisodeCalendar({
 		() =>
 			viewMode === "calendar"
 				? releases
-				: filterCalendarReleases(releases, "", temporalFilter, now),
-		[now, releases, temporalFilter, viewMode],
+				: filterCalendarReleases(releases, "", temporalFilter, now, locale),
+		[locale, now, releases, temporalFilter, viewMode],
 	);
 
 	const items = useMemo(
 		() => buildEpisodeCalendarItems(filteredReleases, scope, library.data),
 		[filteredReleases, library.data, scope],
 	);
-	const days = useMemo(() => groupEpisodeItemsByDay(items, now), [items, now]);
+	const days = useMemo(
+		() => groupEpisodeItemsByDay(items, now, locale),
+		[items, locale, now],
+	);
 	const visibleDays = useMemo(
 		() => days.slice(0, visibleDayCount),
 		[days, visibleDayCount],
@@ -200,7 +212,7 @@ export function EpisodeCalendar({
 	}
 
 	return (
-		<section aria-label="Calendário de episódios" className="space-y-7">
+		<section aria-label={t("calendar.episodes.sectionAria")} className="space-y-7">
 			<div className="flex flex-wrap items-center gap-2.5">
 				{viewMode === "calendar" ? (
 					<>
@@ -209,18 +221,22 @@ export function EpisodeCalendar({
 								type="button"
 								onClick={() => shiftCalendarMonth(-1)}
 								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-								aria-label="Mês anterior"
+								aria-label={t("calendar.month.prevAria")}
 							>
 								<ChevronLeft className="size-4" aria-hidden="true" />
 							</button>
 							<div className="min-w-40 px-3 text-center text-sm font-medium tabular-nums text-zinc-100">
-								{formatMonthYearLabel(calendarMonth.year, calendarMonth.month)}
+								{formatMonthYearLabel(
+									calendarMonth.year,
+									calendarMonth.month,
+									locale,
+								)}
 							</div>
 							<button
 								type="button"
 								onClick={() => shiftCalendarMonth(1)}
 								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-								aria-label="Próximo mês"
+								aria-label={t("calendar.month.nextAria")}
 							>
 								<ChevronRight className="size-4" aria-hidden="true" />
 							</button>
@@ -232,7 +248,7 @@ export function EpisodeCalendar({
 								onClick={jumpToTodayMonth}
 								className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
 							>
-								Hoje
+								{t("calendar.today")}
 							</button>
 						)}
 					</>
@@ -243,18 +259,18 @@ export function EpisodeCalendar({
 								type="button"
 								onClick={() => onSeasonChange(previous)}
 								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-								aria-label="Season anterior"
+								aria-label={t("calendar.season.prevAria")}
 							>
 								<ChevronLeft className="size-4" aria-hidden="true" />
 							</button>
 							<div className="min-w-32 px-3 text-center text-sm font-medium tabular-nums text-zinc-100">
-								{AIRING_SEASON_LABELS[season]} {year}
+								{t(seasonLabelKeys[season])} {year}
 							</div>
 							<button
 								type="button"
 								onClick={() => onSeasonChange(next)}
 								className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
-								aria-label="Próxima season"
+								aria-label={t("calendar.season.nextAria")}
 							>
 								<ChevronRight className="size-4" aria-hidden="true" />
 							</button>
@@ -266,7 +282,7 @@ export function EpisodeCalendar({
 								onClick={() => onSeasonChange(current)}
 								className="h-10 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
 							>
-								Season atual
+								{t("calendar.season.current")}
 							</button>
 						)}
 
@@ -288,7 +304,7 @@ export function EpisodeCalendar({
 												: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
 										)}
 									>
-										{filterItem.label}
+										{t(filterItem.labelKey)}
 									</button>
 								);
 							})}
@@ -318,7 +334,7 @@ export function EpisodeCalendar({
 										: "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100",
 								)}
 							>
-								<span>{item.label}</span>
+								<span>{t(item.labelKey)}</span>
 								{count !== null && count > 0 && (
 									<span
 										className={cn(
@@ -337,8 +353,8 @@ export function EpisodeCalendar({
 
 			{calendar.isError ? (
 				<CalendarMessage
-					title="AniList indisponível"
-					copy="Não foi possível carregar o calendário de episódios."
+					title={t("calendar.episodes.errorTitle")}
+					copy={t("calendar.episodes.errorCopy")}
 					action={
 						<button
 							type="button"
@@ -346,7 +362,7 @@ export function EpisodeCalendar({
 							className="inline-flex h-9 items-center gap-2 rounded-lg bg-zinc-300 px-4 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
 						>
 							<RefreshCw className="size-3.5" aria-hidden="true" />
-							Tentar novamente
+							{t("calendar.retry")}
 						</button>
 					}
 				/>
@@ -365,7 +381,7 @@ export function EpisodeCalendar({
 				</div>
 			) : calendar.isLoading && releases.length === 0 ? (
 				<div className="space-y-4" aria-busy="true">
-					<span className="sr-only">Carregando episódios</span>
+					<span className="sr-only">{t("calendar.episodes.loadingSr")}</span>
 					<CalendarDayHeader loading />
 					<div
 						className={cn(
@@ -379,11 +395,11 @@ export function EpisodeCalendar({
 				</div>
 			) : days.length === 0 ? (
 				<CalendarMessage
-					title="Nenhum episódio"
+					title={t("calendar.episodes.emptyTitle")}
 					copy={
 						scope === "all"
-							? "Não há exibições para os filtros selecionados nesta season."
-							: "Nenhum anime da sua biblioteca corresponde a este filtro nesta season."
+							? t("calendar.episodes.emptyAll")
+							: t("calendar.episodes.emptyLibrary")
 					}
 				/>
 			) : (
@@ -424,7 +440,7 @@ export function EpisodeCalendar({
 								}
 								className="inline-flex h-9 items-center rounded-xl bg-zinc-900/70 px-4 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 							>
-								Carregar mais dias
+								{t("calendar.episodes.loadMoreDays")}
 							</button>
 						</div>
 					)}
@@ -445,6 +461,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 	viewMode: "grid" | "list";
 	loading?: boolean;
 }) {
+	const { t, locale, translateAnimeFormat } = useI18n();
 	if (loading || !item) {
 		if (viewMode === "grid") {
 			return (
@@ -503,18 +520,20 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 		release.coverImage?.medium ||
 		release.bannerImage;
 	const stateLabel = watched
-		? "Assistido"
+		? t("calendar.state.watched")
 		: state === "aired"
-			? "Já lançado"
+			? t("calendar.state.aired")
 			: state === "today"
-				? "Hoje"
+				? t("calendar.today")
 				: null;
 	const meta = [
-		release.format,
-		release.duration ? `${release.duration} min` : null,
+		release.format ? translateAnimeFormat(release.format) : null,
+		release.duration
+			? t("calendar.durationMin", { minutes: release.duration })
+			: null,
 	].filter(Boolean);
-	const localTime = formatLocalTime(release.airingAt * 1000);
-	const countdown = formatAiringCountdown(release.airingAt, now);
+	const localTime = formatLocalTime(release.airingAt * 1000, locale);
+	const countdown = formatAiringCountdown(release.airingAt, now, locale);
 
 	if (viewMode === "grid") {
 		return (
@@ -534,7 +553,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 					/>
 					<div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-zinc-950/75 via-zinc-950/20 to-transparent" />
 					<div className="absolute left-2 top-2 rounded-md bg-zinc-950/85 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
-						EP {release.episode}
+						{t("calendar.epBadge", { episode: release.episode })}
 					</div>
 					{stateLabel && (
 						<div className="absolute right-2 top-2">
@@ -586,7 +605,7 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						imgClassName="opacity-90 transition-opacity duration-200 group-hover:opacity-100"
 					/>
 					<div className="absolute left-1.5 top-1.5 rounded bg-zinc-950/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-100">
-						EP {release.episode}
+						{t("calendar.epBadge", { episode: release.episode })}
 					</div>
 				</Link>
 				<div className="flex min-w-0 flex-col justify-center px-4 py-3 sm:px-5">
@@ -599,7 +618,10 @@ const EpisodeCalendarCard = memo(function EpisodeCalendarCard({
 						{release.displayTitle}
 					</Link>
 					<p className="mt-1 line-clamp-1 text-xs text-zinc-400">
-						{[`Episódio ${release.episode}`, ...meta].join(" · ")}
+						{[
+							t("calendar.episodeLabel", { episode: release.episode }),
+							...meta,
+						].join(" · ")}
 					</p>
 				</div>
 				<div className="flex flex-col items-end justify-center px-5 py-3 text-right">

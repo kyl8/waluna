@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::{
     error::{AppError, AppResult},
     infra::{
+        cosmetics::CosmeticsManager,
         external::{fanarttv::FanartTvClient, tmdb::TmdbClient},
         library::anilist_sync::{
             self, ConnectAnilistAuthRequest, ResolveConflictsRequest, SaveAnilistClientIdRequest,
@@ -40,6 +41,7 @@ use crate::{
 #[derive(Clone)]
 struct ProfilesApiState {
     manager: ProfileManager,
+    cosmetics: CosmeticsManager,
     avatar_registry: ProfileAvatarRegistry,
     banner_registry: ProfileBannerRegistry,
     pack_sync: ProfilePackSyncService,
@@ -84,6 +86,7 @@ struct ClearPinQuery {
 
 pub fn profiles_router(
     manager: ProfileManager,
+    cosmetics: CosmeticsManager,
     avatar_registry: ProfileAvatarRegistry,
     banner_registry: ProfileBannerRegistry,
     pack_sync: ProfilePackSyncService,
@@ -91,6 +94,7 @@ pub fn profiles_router(
 ) -> Router {
     let state = ProfilesApiState {
         manager,
+        cosmetics,
         avatar_registry,
         banner_registry,
         pack_sync,
@@ -191,9 +195,29 @@ pub fn profiles_router(
         .with_state(state)
 }
 
+async fn attach_profile_cosmetics(
+    cosmetics: &CosmeticsManager,
+    profile: &mut crate::infra::profiles::types::UserProfile,
+) {
+    if let Ok(st) = cosmetics.get_profile_cosmetics_state(&profile.id).await {
+        profile.avatar_decoration = st.avatar_decoration;
+        profile.nameplate = st.nameplate;
+        profile.name_style = st.name_style;
+    }
+}
+
 async fn list_profiles(State(state): State<ProfilesApiState>) -> impl IntoResponse {
     let active_profile_id = state.manager.active_profile_id().await;
-    let profiles = state.manager.list_profiles().await;
+    let mut profiles = state.manager.list_profiles().await;
+    if let Ok(states) = state.cosmetics.get_all_profile_cosmetics_states().await {
+        for profile in &mut profiles {
+            if let Some(st) = states.get(&profile.id) {
+                profile.avatar_decoration = st.avatar_decoration.clone();
+                profile.nameplate = st.nameplate.clone();
+                profile.name_style = st.name_style.clone();
+            }
+        }
+    }
     let is_first_entry = profiles.is_empty();
     Json(json!({
         "ok": true,
@@ -204,11 +228,12 @@ async fn list_profiles(State(state): State<ProfilesApiState>) -> impl IntoRespon
 }
 
 async fn get_active_profile(State(state): State<ProfilesApiState>) -> AppResult<impl IntoResponse> {
-    let profile = state
+    let mut profile = state
         .manager
         .active_profile()
         .await
         .ok_or_else(|| AppError::NotFound("Perfil ativo não encontrado".to_string()))?;
+    attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
         "ok": true,
@@ -380,12 +405,13 @@ async fn get_profile(
     State(state): State<ProfilesApiState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
-    let profile = state
+    let mut profile = state
         .manager
         .get_profile(&id)
         .await
         .map_err(|err| AppError::Internal(err.to_string()))?
         .ok_or_else(|| AppError::NotFound(format!("Perfil '{}' não encontrado", id)))?;
+    attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
         "ok": true,
@@ -414,11 +440,12 @@ async fn update_profile(
     Path(id): Path<String>,
     Json(payload): Json<UpdateProfileRequest>,
 ) -> AppResult<impl IntoResponse> {
-    let profile = state
+    let mut profile = state
         .manager
         .update_profile(&id, payload)
         .await
         .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
         "ok": true,
@@ -430,11 +457,12 @@ async fn activate_profile(
     State(state): State<ProfilesApiState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
-    let profile = state
+    let mut profile = state
         .manager
         .set_active_profile(&id)
         .await
         .map_err(|err| AppError::Internal(err.to_string()))?;
+    attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
         "ok": true,
@@ -602,11 +630,12 @@ async fn handle_media_upload(
         body.to_vec()
     };
 
-    let (url, profile) = state
+    let (url, mut profile) = state
         .manager
         .save_profile_media(profile_id, kind, &raw_bytes)
         .await
         .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
         "ok": true,

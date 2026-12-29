@@ -295,6 +295,7 @@ describe("WindowControls top bar drag", () => {
 			"cpu",
 			"cpuGhz",
 			"temperature",
+			"watchTogether",
 		]);
 		expect(topBar.itemPositions.clock).toBeCloseTo(928 / 1128, 5);
 		expect(topBar.itemPositions.server).toBeCloseTo(45 / 1128, 5);
@@ -370,6 +371,7 @@ describe("WindowControls top bar drag", () => {
 			"cpu",
 			"cpuGhz",
 			"temperature",
+			"watchTogether",
 		]);
 		expect(topBar.itemPositions.notifications).toBeCloseTo(1007 / 1128, 5);
 		expect(topBar.itemPositions.clock).toBeCloseTo(628 / 1128, 5);

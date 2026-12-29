@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
+import { t } from "@/lib/i18n";
 
 const FOCUSABLE_SELECTOR = [
 	"a[href]",
@@ -19,9 +20,18 @@ export function useProfilePickerKeyboard(
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") {
-				if (
-					document.querySelector('[role="dialog"][aria-label="Notificações"]')
-				) {
+				const notifLabel = t("settings.topBar.notifications");
+				const hasNotifDialog = Array.from(
+					document.querySelectorAll('[role="dialog"]'),
+				).some((el) => {
+					const label = el.getAttribute("aria-label");
+					return (
+						label === notifLabel ||
+						label === "Notificações" ||
+						label === "Notifications"
+					);
+				});
+				if (hasNotifDialog) {
 					return;
 				}
 				event.preventDefault();

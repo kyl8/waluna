@@ -13,7 +13,7 @@ import { type SelectedStaffSeed, StaffModal } from "./StaffModal";
 import { type SelectedStudioSeed, StudioModal } from "./StudioModal";
 
 export function RelationsTab({ anime }: { anime: InfoAnime }) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const [selectedCharacter, setSelectedCharacter] =
 		useState<SelectedCharacterSeed | null>(null);
 	const [selectedStaff, setSelectedStaff] = useState<SelectedStaffSeed | null>(
@@ -40,7 +40,7 @@ export function RelationsTab({ anime }: { anime: InfoAnime }) {
 				getId={(character, index) => character.id ?? `character-${index}`}
 				getImage={(character) => character.image}
 				getName={(character) => character.name}
-				getSubtitle={(character) => formatPersonRole(character.role)}
+				getSubtitle={(character) => formatPersonRole(character.role, locale)}
 				onItemClick={(character) => {
 					if (!character.id) return;
 					setSelectedStaff(null);
@@ -63,7 +63,7 @@ export function RelationsTab({ anime }: { anime: InfoAnime }) {
 				getId={(person, index) => `${person.id}-${index}`}
 				getImage={(person) => person.image}
 				getName={(person) => person.name}
-				getSubtitle={(person) => formatPersonRole(person.role)}
+				getSubtitle={(person) => formatPersonRole(person.role, locale)}
 				onItemClick={(person) => {
 					if (!person.id) return;
 					setSelectedCharacter(null);

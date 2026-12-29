@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
+import { useI18n } from "@/lib/i18n";
 import type { ProfileStats, UserProfile } from "@/server/profiles";
 import {
 	createWrappedCardRenderer,
@@ -57,9 +58,19 @@ export function ProfileWrappedCardModal({
 	favorites,
 	onClose,
 }: ProfileWrappedCardModalProps) {
+	const { t, locale } = useI18n();
 	const customizationsEnabled = useProfileCustomizationsEnabled();
 	const effectiveProfile = useMemo(
-		() => (customizationsEnabled ? profile : { ...profile, cosmetics: undefined }),
+		() =>
+			customizationsEnabled
+				? profile
+				: {
+						...profile,
+						cosmetics: undefined,
+						avatarDecoration: null,
+						nameplate: null,
+						nameStyle: null,
+					},
 		[customizationsEnabled, profile],
 	);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,7 +101,11 @@ export function ProfileWrappedCardModal({
 
 		void (async () => {
 			try {
-				const loaded = await loadWrappedCardAssets(profile, favorites);
+				const loaded = await loadWrappedCardAssets(
+					effectiveProfile,
+					favorites,
+					customizationsEnabled,
+				);
 				objectUrls = loaded.objectUrls;
 				if (cancelled) {
 					loaded.revoke();
@@ -101,6 +116,7 @@ export function ProfileWrappedCardModal({
 					effectiveProfile,
 					stats,
 					favorites,
+					locale,
 				);
 				delivered = true;
 				setScene({ renderer, dispose: loaded.revoke });
@@ -108,7 +124,7 @@ export function ProfileWrappedCardModal({
 			} catch {
 				if (!cancelled) {
 					setRendering(false);
-					toast.error("Não foi possível gerar o card");
+					toast.error(t("profileWrapped.generateError"));
 				}
 			}
 		})();
@@ -117,7 +133,7 @@ export function ProfileWrappedCardModal({
 			cancelled = true;
 			if (!delivered) revokeObjectUrls(objectUrls);
 		};
-	}, [open, effectiveProfile, stats, favorites]);
+	}, [open, effectiveProfile, stats, favorites, customizationsEnabled, locale, t]);
 
 	useEffect(() => {
 		if (!scene) return;
@@ -177,11 +193,11 @@ export function ProfileWrappedCardModal({
 		if (!canvas) return;
 		canvas.toBlob((blob) => {
 			if (!blob) {
-				toast.error("Não foi possível gerar a imagem");
+				toast.error(t("profileWrapped.imageError"));
 				return;
 			}
 			triggerBlobDownload(blob, `waluna-card-${profile.id}.png`);
-			toast.success("Card exportado em PNG");
+			toast.success(t("profileWrapped.exportedPng"));
 		}, "image/png");
 	};
 
@@ -200,10 +216,10 @@ export function ProfileWrappedCardModal({
 			});
 			if (!blob || exportTokenRef.current !== token) return;
 			triggerBlobDownload(blob, `waluna-card-${profile.id}.gif`);
-			toast.success("Card exportado em GIF animado");
+			toast.success(t("profileWrapped.exportedGif"));
 		} catch {
 			if (exportTokenRef.current === token) {
-				toast.error("Não foi possível gerar o GIF");
+				toast.error(t("profileWrapped.gifError"));
 			}
 		} finally {
 			if (exportTokenRef.current === token) {
@@ -221,15 +237,15 @@ export function ProfileWrappedCardModal({
 			const blob = await new Promise<Blob | null>((resolve) =>
 				canvas.toBlob(resolve, "image/png"),
 			);
-			if (!blob) throw new Error("Falha ao gerar imagem");
+			if (!blob) throw new Error(t("profileWrapped.imageError"));
 			await navigator.clipboard.write([
 				new ClipboardItem({ "image/png": blob }),
 			]);
 			setCopied(true);
-			toast.success("Imagem copiada para a área de transferência");
+			toast.success(t("profileWrapped.copiedToast"));
 			window.setTimeout(() => setCopied(false), 2000);
 		} catch {
-			toast.error("Não foi possível copiar a imagem neste ambiente");
+			toast.error(t("profileWrapped.copyError"));
 		}
 	};
 
@@ -241,7 +257,7 @@ export function ProfileWrappedCardModal({
 			onClick={onClose}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Exportar Card do Perfil"
+			aria-label={t("profileWrapped.modalAria")}
 		>
 			<div
 				onClick={(e) => e.stopPropagation()}
@@ -250,17 +266,17 @@ export function ProfileWrappedCardModal({
 				<div className="relative mb-4 flex items-center justify-center">
 					<div className="text-center">
 						<h3 className="text-sm font-semibold text-zinc-100">
-							Card do Perfil
+							{t("profileWrapped.title")}
 						</h3>
 						<p className="text-[11px] text-zinc-500">
-							1200 × 630 · PNG e GIF animado
+							{t("profileWrapped.subtitle")}
 						</p>
 					</div>
 					<button
 						type="button"
 						onClick={onClose}
 						className="absolute right-0 top-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-100"
-						aria-label="Fechar"
+						aria-label={t("common.close")}
 					>
 						<X className="size-4" />
 					</button>
@@ -295,7 +311,9 @@ export function ProfileWrappedCardModal({
 						) : (
 							<Copy className="size-3.5" />
 						)}
-						<span>{copied ? "Copiado" : "Copiar imagem"}</span>
+						<span>
+							{copied ? t("common.copied") : t("profileWrapped.copyImage")}
+						</span>
 					</button>
 					<button
 						type="button"
@@ -309,7 +327,9 @@ export function ProfileWrappedCardModal({
 							<Film className="size-3.5" />
 						)}
 						<span>
-							{gifBusy ? `Gerando GIF… ${gifPercent}%` : "Baixar GIF"}
+							{gifBusy
+								? t("profileWrapped.generatingGif", { percent: gifPercent })
+								: t("profileWrapped.downloadGif")}
 						</span>
 					</button>
 					<button
@@ -319,7 +339,7 @@ export function ProfileWrappedCardModal({
 						className="inline-flex h-9 items-center gap-2 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
 					>
 						<Download className="size-3.5" />
-						<span>Baixar PNG</span>
+						<span>{t("profileWrapped.downloadPng")}</span>
 					</button>
 				</div>
 			</div>

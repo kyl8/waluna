@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -17,14 +18,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dev.kyl8.waluna.mobile.core.design.PublicaSansRound
 import dev.kyl8.waluna.mobile.core.design.WalunaColors
+import dev.kyl8.waluna.mobile.core.design.WalunaMotion
+import dev.kyl8.waluna.mobile.domain.model.AvatarDecorationDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileCosmetics
 import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
-import dev.kyl8.waluna.mobile.ui.components.WalunaImage
+import dev.kyl8.waluna.mobile.ui.components.LocalProfileCosmeticsSettings
+import dev.kyl8.waluna.mobile.ui.components.LocalWalunaServerUrl
 
 @Composable
 internal fun ProfileAvatarView(
@@ -35,15 +42,54 @@ internal fun ProfileAvatarView(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     cosmetics: ProfileCosmetics? = null,
+    decoration: AvatarDecorationDto? = null,
+    decorationUrl: String? = null,
+    decorationScale: Float = 1.2f,
 ) {
+    val context = LocalContext.current
+    val serverUrl = LocalWalunaServerUrl.current
+    val cosmeticsSettings = LocalProfileCosmeticsSettings.current
     val disablePersonalization = LocalDisablePersonalization.current
-    val accent = remember(accentColor) { parseProfileAccent(accentColor) }
-    val frameColors = remember(cosmetics, disablePersonalization) {
-        if (!disablePersonalization) resolveFrameColors(cosmetics) else null
+    val cosmeticsEnabled = cosmeticsSettings.enableProfileCosmetics && !disablePersonalization
+    val reducedMotion = remember(context) { WalunaMotion.isReducedMotionEnabled(context) }
+
+    val activeDecorationUrl = remember(
+        cosmeticsEnabled,
+        cosmeticsSettings.animateCosmeticsOnHoverOnly,
+        reducedMotion,
+        decoration,
+        decorationUrl,
+        serverUrl,
+    ) {
+        if (!cosmeticsEnabled) return@remember null
+        val preferStatic = reducedMotion || cosmeticsSettings.animateCosmeticsOnHoverOnly
+        val raw = when {
+            decoration != null -> {
+                if (preferStatic && !decoration.staticUrl.isNullOrBlank()) {
+                    decoration.staticUrl
+                } else {
+                    decoration.url.takeIf(String::isNotBlank) ?: decoration.staticUrl
+                }
+            }
+            !decorationUrl.isNullOrBlank() -> decorationUrl
+            else -> null
+        } ?: return@remember null
+        resolveDecorationUrl(raw, serverUrl)
     }
-    val hasRing = frameColors != null || selected
+
+    val effectiveScale = remember(decoration, decorationScale) {
+        val raw = decoration?.scale ?: decorationScale
+        if (raw.isFinite() && raw > 0f) raw.coerceIn(1.0f, 1.5f) else 1.2f
+    }
+
+    val accent = remember(accentColor) { parseProfileAccent(accentColor) }
+    val frameColors = remember(cosmetics, cosmeticsEnabled, activeDecorationUrl) {
+        if (cosmeticsEnabled && activeDecorationUrl == null) resolveFrameColors(cosmetics) else null
+    }
+    val hasRing = frameColors != null || (selected && activeDecorationUrl == null)
     val ringPadding = if (hasRing) 2.5.dp else 0.dp
 
+    // Outer Box stays unclipped (overflow: visible) so the 1.2x square decoration overlays cleanly.
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (frameColors != null) {
             Canvas(Modifier.fillMaxSize()) {
@@ -52,7 +98,7 @@ internal fun ProfileAvatarView(
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }
-        } else if (selected) {
+        } else if (selected && activeDecorationUrl == null) {
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(
                     color = WalunaColors.Text,
@@ -89,7 +135,34 @@ internal fun ProfileAvatarView(
                 )
             }
         }
+
+        // Completely unmounted when enable_profile_cosmetics is false (zero Coil image requests).
+        if (cosmeticsEnabled && activeDecorationUrl != null) {
+            val request = remember(activeDecorationUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(activeDecorationUrl)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.requiredSize(size * effectiveScale),
+            )
+        }
     }
+}
+
+private fun resolveDecorationUrl(raw: String, serverUrl: String): String? {
+    val clean = raw.trim()
+    if (clean.isBlank()) return null
+    if (clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)) {
+        return clean
+    }
+    if (serverUrl.isBlank()) return null
+    val normalized = if (clean.startsWith('/')) clean else "/$clean"
+    val path = if (normalized == "/api" || normalized.startsWith("/api/")) normalized else "/api$normalized"
+    return serverUrl.trimEnd('/') + path
 }
 
 private fun resolveFrameColors(cosmetics: ProfileCosmetics?): List<Color>? {

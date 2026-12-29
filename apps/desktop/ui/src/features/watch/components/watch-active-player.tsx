@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import type { PlaybackProgressSnapshot } from "@/components/player/player-contract";
 import { getPrimarySrc } from "@/components/player/utils/source-utils";
 import { usePluginPlayerBridge } from "@/hooks/usePluginPlayerBridge";
+import { useWatchTogether } from "@/features/rooms/context/watch-together-context";
+import { t, useI18n } from "@/lib/i18n";
 import { usePlayerOperationLifecycle } from "@/lib/observability-store";
 import { testSourceAuthFn } from "@/server/sources";
 import { useWatchArtworkPreload } from "../hooks/use-watch-artwork-preload";
@@ -23,10 +25,10 @@ function extractPlaybackErrorMessage(error: unknown): string {
 			return record.message.trim();
 		}
 		if (typeof record.code === "number") {
-			return `Erro de reprodução (código ${record.code})`;
+			return t("watch.error.code", { code: record.code });
 		}
 	}
-	return "Não foi possível carregar este vídeo.";
+	return t("watch.error.loadFailed");
 }
 
 interface WatchActivePlayerProps {
@@ -34,6 +36,7 @@ interface WatchActivePlayerProps {
 }
 
 export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
+	const { t: translate } = useI18n();
 	usePlayerOperationLifecycle(watch.streamOperationId);
 	useWatchArtworkPreload({
 		logo: watch.logo,
@@ -127,7 +130,9 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 							? `https://www.youtube.com/watch?v=${watch.anime.trailer.id}`
 							: watch.anime.trailerUrl,
 				}
-			: watch.title && watch.title !== "Unknown Anime"
+			: watch.title &&
+					watch.title !== translate("watch.unknownAnime") &&
+					watch.title !== "Unknown Anime"
 				? { title: watch.title }
 				: null;
 
@@ -172,11 +177,86 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 		watch.search.source,
 		watch.resolvedSrc,
 		watch.selectedQuality,
+		translate,
 	]);
 
 	const bridge = usePluginPlayerBridge({
 		context: pluginContext,
 	});
+	const watchTogether = useWatchTogether();
+	const lastRoomMediaKeyRef = useRef<string>("");
+
+	useEffect(() => {
+		if (!watchTogether?.room) {
+			lastRoomMediaKeyRef.current = "";
+			return;
+		}
+		if (!watchTogether.room.isHost && !watchTogether.room.allowGuestControl) {
+			return;
+		}
+		const anilistId = pluginContext.anime?.anilistId;
+		const episodeNumber =
+			pluginContext.episode?.number ?? watch.currentEpisodeNumber ?? 1;
+		const animeTitle =
+			pluginContext.anime?.title ||
+			watch.title ||
+			translate("watch.defaultAnimeTitle");
+		if (!anilistId || !Number.isInteger(anilistId) || anilistId <= 0) return;
+
+		const roomMedia = watchTogether.room.media;
+		if (
+			roomMedia &&
+			roomMedia.anilistId === anilistId &&
+			roomMedia.episodeNumber === episodeNumber
+		) {
+			lastRoomMediaKeyRef.current = `${anilistId}:${episodeNumber}`;
+			return;
+		}
+		const key = `${anilistId}:${episodeNumber}`;
+		if (lastRoomMediaKeyRef.current === key) return;
+		lastRoomMediaKeyRef.current = key;
+
+		const rawHash = watch.isTorrent ? (watch.torrentId ?? undefined) : undefined;
+		const safeMagnetHash =
+			rawHash && /^[0-9a-fA-F]{40}$|^[A-Za-z2-7]{32}$/.test(rawHash)
+				? rawHash
+				: undefined;
+
+		watchTogether.notifyLocalEpisodeChange({
+			anilistId,
+			episodeNumber,
+			animeTitle,
+			animePoster: pluginContext.anime?.coverImage,
+			preferredSourceId: watch.isTorrent
+				? undefined
+				: (watch.search.source ?? undefined),
+			preferredSourceName: watch.isTorrent
+				? undefined
+				: (sourceAuth.sourceName || watch.search.source || undefined),
+			preferredSourceRequiresAuth: Boolean(
+				!watch.isTorrent &&
+					(watch.externalStreamAuthRequired ||
+						sourceAuth.isDiscord ||
+						sourceAuth.required),
+			),
+			magnetHash: safeMagnetHash,
+		});
+	}, [
+		pluginContext.anime?.anilistId,
+		pluginContext.anime?.coverImage,
+		pluginContext.anime?.title,
+		pluginContext.episode?.number,
+		sourceAuth.isDiscord,
+		sourceAuth.required,
+		sourceAuth.sourceName,
+		watch.currentEpisodeNumber,
+		watch.externalStreamAuthRequired,
+		watch.isTorrent,
+		watch.search.source,
+		watch.title,
+		watch.torrentId,
+		watchTogether,
+	]);
 
 	useEffect(() => {
 		lastEventRef.current = "";
@@ -270,6 +350,12 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 					lastPlaybackRef.current = null;
 					bridge.sendEnded();
 					lastEventRef.current = "ended";
+					if (
+						watchTogether?.room?.isHost &&
+						watchTogether.room.queue.length > 0
+					) {
+						void watchTogether.playNextInQueue();
+					}
 					break;
 				case "timeupdate": {
 					const isPaused = lastEventRef.current === "pause";
@@ -348,7 +434,9 @@ export function WatchActivePlayer({ watch }: WatchActivePlayerProps) {
 				title={watch.title}
 				season={
 					watch.torrentSeason ||
-					(watch.title && watch.title !== "Unknown Anime"
+					(watch.title &&
+					watch.title !== translate("watch.unknownAnime") &&
+					watch.title !== "Unknown Anime"
 						? watch.title
 						: undefined)
 				}

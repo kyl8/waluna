@@ -1,4 +1,5 @@
 import type { ContentViewMode } from "@/components/ui/view-mode-toggle";
+import type { TranslationKey } from "@/lib/i18n";
 import type {
 	LibraryAnime,
 	LibraryHistoryEntry,
@@ -29,4 +30,13 @@ export interface LibraryTabCopy {
 	emptyTitle: string;
 	emptyCopy: string;
 	heroAction: string;
+}
+
+export interface LibraryTabCopyKeys {
+	badgeKey: TranslationKey;
+	titleKey: TranslationKey;
+	copyKey: TranslationKey;
+	emptyTitleKey: TranslationKey;
+	emptyCopyKey: TranslationKey;
+	heroActionKey: TranslationKey;
 }

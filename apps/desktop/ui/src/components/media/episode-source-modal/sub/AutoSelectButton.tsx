@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function AutoSelectButton({
@@ -11,6 +11,7 @@ export function AutoSelectButton({
 	loading: boolean;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"

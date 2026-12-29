@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { SourceMatch } from "@/server/sources";
 import { SavedSourceMatchBar } from "./SavedSourceMatchBar";
@@ -23,12 +24,17 @@ export function StreamingEpisodeToolbar({
 	onChangeMatch: () => void;
 	onRemoveMatch: () => void;
 }) {
+	const { t } = useI18n();
 	const summary = [
 		folderCount > 0
-			? `${folderCount} ${folderCount === 1 ? "pasta" : "pastas"}`
+			? folderCount === 1
+				? t("streamingModal.toolbar.folderOne", { count: folderCount })
+				: t("streamingModal.toolbar.folderOther", { count: folderCount })
 			: null,
 		episodeCount > 0
-			? `${episodeCount} ${episodeCount === 1 ? "ep" : "eps"}`
+			? episodeCount === 1
+				? t("streamingModal.toolbar.episodeOne", { count: episodeCount })
+				: t("streamingModal.toolbar.episodeOther", { count: episodeCount })
 			: null,
 	]
 		.filter(Boolean)
@@ -52,7 +58,7 @@ export function StreamingEpisodeToolbar({
 			{seasons.length > 1 && onSelectSeason && (
 				<div
 					role="tablist"
-					aria-label="Temporadas"
+					aria-label={t("streamingModal.seasonsAria")}
 					className="flex flex-wrap items-center gap-1"
 				>
 					{seasons.map((season) => {
@@ -71,7 +77,7 @@ export function StreamingEpisodeToolbar({
 										: "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200",
 								)}
 							>
-								Temporada {season}
+								{t("streamingModal.seasonNumber", { season })}
 							</button>
 						);
 					})}
@@ -88,6 +94,7 @@ export function DirectoryBackButton({
 	title: string;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<div className="mb-2 flex shrink-0 items-center gap-2">
 			<Button
@@ -98,7 +105,7 @@ export function DirectoryBackButton({
 				className="h-8 shrink-0 gap-1 rounded-lg bg-white/[0.05] px-2.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.09]"
 			>
 				<ChevronLeft aria-hidden="true" className="size-3.5" />
-				Pastas
+				{t("streamingModal.foldersBack")}
 			</Button>
 			<span className="min-w-0 truncate text-xs text-zinc-400" title={title}>
 				{title}

@@ -1,11 +1,14 @@
 import { UserRound } from "lucide-react";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
-import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
+import { useProfileCosmeticsSettings } from "@/hooks/useProfileCustomizations";
 import { cn } from "@/lib/utils";
+import {
+	type ResolvedAvatarDecoration,
+	resolveCosmeticAssetUrl,
+} from "@/server/cosmetics";
 import type { ProfileCosmetics } from "@/server/profiles";
 import { resolveClientApiUrl } from "@/server/utils";
-import { getFrameColors } from "../constants/profile-cosmetics";
 import {
 	getProfileMediaImageStyle,
 	parseProfileMediaFraming,
@@ -16,6 +19,9 @@ type ProfileAvatarViewProps = {
 	avatar?: string;
 	accentColor?: string;
 	cosmetics?: ProfileCosmetics | null;
+	decoration?: ResolvedAvatarDecoration | null;
+	/** Force static decoration frame while idle and animate only on hover (used in picker grids). */
+	animateOnHoverOnly?: boolean;
 	frameVariant?: "full" | "compact" | "mini" | "none";
 	size?: "xs" | "sm" | "md" | "lg" | "xl" | "picker";
 	selected?: boolean;
@@ -50,15 +56,16 @@ export function markProfileAvatarLoaded(src?: string | null) {
 
 export function ProfileAvatarView({
 	avatar,
-	accentColor,
-	cosmetics,
-	frameVariant = "none",
+	decoration,
+	animateOnHoverOnly = false,
 	size = "lg",
 	selected = false,
 	className,
 	hideImagePlaceholder = false,
 }: ProfileAvatarViewProps) {
 	const imgRef = useRef<HTMLImageElement | null>(null);
+	const [hovered, setHovered] = useState(false);
+	const [decorationFailed, setDecorationFailed] = useState(false);
 	const isImage = Boolean(avatar && !avatar.startsWith("waluna://avatar/"));
 	const parsedAvatar = useMemo(
 		() => parseProfileMediaFraming(isImage ? avatar : undefined),
@@ -73,16 +80,38 @@ export function ProfileAvatarView({
 		Boolean(imageSrc && loadedAvatarSources.has(imageSrc)),
 	);
 
-	const customizationsEnabled = useProfileCustomizationsEnabled();
-	const frame = useMemo(
-		() =>
-			getFrameColors(customizationsEnabled ? cosmetics : undefined, accentColor),
-		[customizationsEnabled, cosmetics, accentColor],
-	);
-	const showFrame =
-		customizationsEnabled && frameVariant !== "none" && frame.id !== "none";
-	const effectiveFrameStyle =
-		frame.id === "custom" ? frame.customStyle : frame.id;
+	const {
+		enableProfileCosmetics,
+		animateCosmeticsOnHoverOnly,
+		prefersReducedMotion,
+	} = useProfileCosmeticsSettings();
+	const activeDecoration = enableProfileCosmetics ? decoration : null;
+	const decorationAnimatedUrl = activeDecoration?.url
+		? resolveCosmeticAssetUrl(activeDecoration.url)
+		: undefined;
+	const decorationStaticUrl = activeDecoration?.staticUrl
+		? resolveCosmeticAssetUrl(activeDecoration.staticUrl)
+		: undefined;
+	const hoverGate = animateOnHoverOnly || animateCosmeticsOnHoverOnly;
+	const shouldUseStatic =
+		Boolean(decorationStaticUrl) &&
+		(prefersReducedMotion || (hoverGate && !hovered));
+	const decorationSrc = shouldUseStatic
+		? decorationStaticUrl
+		: decorationAnimatedUrl;
+	const decorationScale =
+		activeDecoration &&
+		Number.isFinite(activeDecoration.scale) &&
+		activeDecoration.scale > 0
+			? Math.min(1.5, Math.max(1.0, activeDecoration.scale))
+			: 1.2;
+
+	useEffect(() => {
+		setDecorationFailed(false);
+	}, [decorationSrc]);
+
+	const showImageDecoration =
+		enableProfileCosmetics && Boolean(decorationSrc) && !decorationFailed;
 
 	useEffect(() => {
 		if (!imageSrc) {
@@ -102,33 +131,21 @@ export function ProfileAvatarView({
 		setImageLoaded(false);
 	}, [imageSrc]);
 
-	const frameCssVars = showFrame
-		? ({
-				"--wf-c1": frame.primary,
-				"--wf-c2": frame.secondary,
-			} as CSSProperties)
-		: undefined;
-
 	return (
 		<span
-			style={frameCssVars}
+			onMouseEnter={hoverGate ? () => setHovered(true) : undefined}
+			onMouseLeave={hoverGate ? () => setHovered(false) : undefined}
 			className={cn(
-				"profile-avatar-surface relative flex shrink-0 items-center justify-center rounded-full border text-zinc-400 transition duration-300",
+				"profile-avatar-surface relative flex shrink-0 items-center justify-center overflow-visible rounded-full border text-zinc-400",
 				sizeClass[size],
-				showFrame
+				showImageDecoration
 					? "border-transparent"
 					: selected
 						? "border-zinc-100 ring-2 ring-zinc-100/90"
-						: "border-zinc-800",
+						: "border-zinc-800/80",
 				className,
 			)}
 		>
-			{showFrame && (
-				<AvatarFrameOverlay
-					styleId={effectiveFrameStyle}
-					variant={frameVariant}
-				/>
-			)}
 			<span
 				className={cn(
 					"profile-avatar-clip relative z-10 flex size-full items-center justify-center overflow-hidden rounded-full",
@@ -142,7 +159,7 @@ export function ProfileAvatarView({
 						ref={imgRef}
 						src={imageSrc}
 						alt=""
-						loading={size === "picker" ? "lazy" : "eager"}
+						loading={size === "picker" || animateOnHoverOnly ? "lazy" : "eager"}
 						decoding="async"
 						style={imageFramingStyle}
 						onLoad={() => {
@@ -150,7 +167,7 @@ export function ProfileAvatarView({
 							setImageLoaded(true);
 						}}
 						className={cn(
-							"profile-avatar-image h-full w-full transform-gpu object-cover transition-opacity duration-200",
+							"profile-avatar-image h-full w-full transform-gpu object-cover transition-opacity duration-150",
 							imageLoaded ? "opacity-100" : "opacity-0",
 						)}
 					/>
@@ -161,246 +178,23 @@ export function ProfileAvatarView({
 					/>
 				)}
 			</span>
-		</span>
-	);
-}
-
-function AvatarFrameOverlay({
-	styleId,
-	variant,
-}: {
-	styleId: string;
-	variant: "full" | "compact" | "mini";
-}) {
-	const insetClass =
-		variant === "mini"
-			? "-inset-[2px]"
-			: variant === "compact"
-				? "-inset-[3px]"
-				: "-inset-[4px]";
-
-	// Mini (dock menu): subtle clean ring only, zero visual noise
-	if (variant === "mini") {
-		return (
-			<span
-				aria-hidden="true"
-				className={cn(
-					"waluna-avatar-frame pointer-events-none absolute rounded-full p-[1.5px]",
-					insetClass,
-					styleId === "prism"
-						? "waluna-frame-prism"
-						: "waluna-frame-conic-soft",
-				)}
-			>
-				<span className="block size-full rounded-full bg-zinc-950" />
-			</span>
-		);
-	}
-
-	const isFull = variant === "full";
-
-	return (
-		<>
-			{/* Soft outer ambient halo (GPU opacity/transform only) */}
-			{isFull && (
-				<span
+			{showImageDecoration && decorationSrc && (
+				<img
+					src={decorationSrc}
+					alt=""
 					aria-hidden="true"
-					className={cn(
-						"waluna-avatar-frame pointer-events-none absolute -inset-[7px] rounded-full opacity-30 blur-[8px]",
-						styleId === "prism"
-							? "waluna-frame-prism"
-							: "waluna-frame-conic-soft",
-					)}
+					draggable={false}
+					loading={size === "picker" || animateOnHoverOnly ? "lazy" : "eager"}
+					decoding="async"
+					onError={() => setDecorationFailed(true)}
+					style={{
+						width: `${decorationScale * 100}%`,
+						height: `${decorationScale * 100}%`,
+					}}
+					className="pointer-events-none absolute left-1/2 top-1/2 z-20 max-w-none -translate-x-1/2 -translate-y-1/2 select-none object-contain"
 				/>
 			)}
-
-			{/* Primary luminous ring */}
-			<span
-				aria-hidden="true"
-				className={cn(
-					"waluna-avatar-frame pointer-events-none absolute rounded-full",
-					insetClass,
-					isFull ? "p-[2.5px]" : "p-[2px]",
-					styleId === "pulse"
-						? "waluna-frame-pulse"
-						: styleId === "prism"
-							? "waluna-frame-prism"
-							: styleId === "wired"
-								? "waluna-frame-wired"
-								: styleId === "eclipse"
-									? "waluna-frame-eclipse"
-									: "waluna-frame-conic",
-				)}
-			>
-				<span className="block size-full rounded-full bg-zinc-950" />
-			</span>
-
-			{/* Precision minimal hairline geometric arcs — zero clipart/emojis */}
-			{(styleId === "orbital" ||
-				styleId === "wired" ||
-				styleId === "abyss" ||
-				styleId === "alchemy" ||
-				styleId === "aurora" ||
-				styleId === "constellation") && (
-				<svg
-					viewBox="0 0 120 120"
-					aria-hidden="true"
-					className={cn(
-						"waluna-avatar-frame waluna-frame-orbit-svg pointer-events-none absolute z-20 overflow-visible",
-						isFull ? "-inset-[10px]" : "-inset-[7px]",
-					)}
-				>
-					{styleId === "orbital" && (
-						<>
-							<circle
-								cx="60"
-								cy="60"
-								r="55"
-								fill="none"
-								stroke="var(--wf-c1)"
-								strokeWidth="0.9"
-								strokeDasharray="28 52"
-								strokeLinecap="round"
-								opacity="0.55"
-							/>
-							<circle
-								cx="60"
-								cy="5"
-								r={isFull ? "2.1" : "1.5"}
-								fill="var(--wf-c1)"
-								opacity="0.9"
-							/>
-							<circle
-								cx="60"
-								cy="115"
-								r={isFull ? "1.4" : "1.1"}
-								fill="var(--wf-c2)"
-								opacity="0.7"
-							/>
-						</>
-					)}
-
-					{styleId === "wired" && (
-						<>
-							<circle
-								cx="60"
-								cy="60"
-								r="54.5"
-								fill="none"
-								stroke="var(--wf-c1)"
-								strokeWidth="1"
-								strokeDasharray="16 20 4 20"
-								strokeLinecap="round"
-								opacity="0.7"
-							/>
-							<circle
-								cx="60"
-								cy="60"
-								r="57.5"
-								fill="none"
-								stroke="var(--wf-c2)"
-								strokeWidth="0.75"
-								strokeDasharray="6 24"
-								strokeLinecap="round"
-								opacity="0.45"
-							/>
-						</>
-					)}
-
-					{styleId === "abyss" && (
-						<>
-							<circle
-								cx="60"
-								cy="60"
-								r="55"
-								fill="none"
-								stroke="#2dd4bf"
-								strokeWidth="0.9"
-								strokeDasharray="22 34"
-								strokeLinecap="round"
-								opacity="0.65"
-							/>
-							<circle
-								cx="60"
-								cy="60"
-								r="57.5"
-								fill="none"
-								stroke="#fbbf24"
-								strokeWidth="0.75"
-								strokeDasharray="10 42"
-								strokeLinecap="round"
-								opacity="0.5"
-							/>
-						</>
-					)}
-
-					{styleId === "alchemy" && (
-						<>
-							<circle
-								cx="60"
-								cy="60"
-								r="54.5"
-								fill="none"
-								stroke="#fbbf24"
-								strokeWidth="0.85"
-								opacity="0.5"
-							/>
-							<circle
-								cx="60"
-								cy="60"
-								r="57.5"
-								fill="none"
-								stroke="#f87171"
-								strokeWidth="0.9"
-								strokeDasharray="3 12"
-								strokeLinecap="round"
-								opacity="0.55"
-							/>
-						</>
-					)}
-
-					{styleId === "aurora" && (
-						<>
-							<path
-								d="M16 36a52 52 0 0 1 88 0"
-								fill="none"
-								stroke="#22d3ee"
-								strokeWidth="1.2"
-								strokeLinecap="round"
-								opacity="0.65"
-							/>
-							<path
-								d="M104 84a52 52 0 0 1-88 0"
-								fill="none"
-								stroke="#a78bfa"
-								strokeWidth="1.2"
-								strokeLinecap="round"
-								opacity="0.65"
-							/>
-						</>
-					)}
-
-					{styleId === "constellation" && (
-						<>
-							<circle
-								cx="60"
-								cy="60"
-								r="55"
-								fill="none"
-								stroke="#93c5fd"
-								strokeWidth="0.8"
-								strokeDasharray="18 38"
-								strokeLinecap="round"
-								opacity="0.5"
-							/>
-							<circle cx="60" cy="5" r="1.5" fill="#e0f2fe" opacity="0.9" />
-							<circle cx="111" cy="78" r="1.2" fill="#c4b5fd" opacity="0.8" />
-							<circle cx="14" cy="84" r="1.2" fill="#93c5fd" opacity="0.75" />
-						</>
-					)}
-				</svg>
-			)}
-		</>
+		</span>
 	);
 }
 
@@ -430,7 +224,11 @@ export function resolveProfileMediaUrl(
 	if (clean.startsWith("/banners/")) {
 		return resolveClientApiUrl(`/plugins/cr_banners${clean}`);
 	}
-	if (clean.startsWith("/plugins/") || clean.startsWith("/profiles/")) {
+	if (
+		clean.startsWith("/plugins/") ||
+		clean.startsWith("/profiles/") ||
+		clean.startsWith("/api/v1/cosmetics/")
+	) {
 		return resolveClientApiUrl(clean);
 	}
 	if (isRemotePublicHttpUrl(clean)) {

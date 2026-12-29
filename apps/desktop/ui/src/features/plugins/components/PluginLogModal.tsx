@@ -9,6 +9,7 @@ import {
 import { MonokaiJson, tryPrettyJson } from "@/components/ui/monokai-json";
 import { PLUGIN_LOG_LINES_DEFAULT } from "@/features/plugins/constants";
 import { useClearPluginLogs, usePluginLogs } from "@/hooks/usePlugins";
+import { useI18n } from "@/lib/i18n";
 
 interface PluginLogModalProps {
 	pluginId: string;
@@ -16,14 +17,14 @@ interface PluginLogModalProps {
 	onOpenChange: (open: boolean) => void;
 }
 
-function formatDateTime(ts: string): string {
+function formatDateTime(ts: string, locale: string): string {
 	try {
 		const d = new Date(ts);
-		const date = d.toLocaleDateString("pt-BR", {
+		const date = d.toLocaleDateString(locale, {
 			day: "2-digit",
 			month: "2-digit",
 		});
-		const time = d.toLocaleTimeString("pt-BR", {
+		const time = d.toLocaleTimeString(locale, {
 			hour: "2-digit",
 			minute: "2-digit",
 			second: "2-digit",
@@ -104,6 +105,7 @@ export function PluginLogModal({
 	open,
 	onOpenChange,
 }: PluginLogModalProps) {
+	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
 	const { data, isLoading, error } = usePluginLogs(
 		pluginId,
@@ -123,7 +125,7 @@ export function PluginLogModal({
 								{pluginId}
 							</DialogTitle>
 							<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-400">
-								Logs
+								{t("plugins.logs.badge")}
 							</span>
 						</div>
 						{hasLogs && (
@@ -142,7 +144,7 @@ export function PluginLogModal({
 								className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-50"
 							>
 								<Trash2 className="size-3" />
-								Limpar
+								{t("common.clear")}
 							</button>
 						)}
 					</div>
@@ -152,16 +154,16 @@ export function PluginLogModal({
 					{isLoading && (
 						<div className="flex items-center gap-2 p-2 text-zinc-500">
 							<Loader2 className="size-3.5 animate-spin" />
-							Carregando...
+							{t("common.loading")}
 						</div>
 					)}
 					{error && (
 						<div className="p-2 text-red-400">
-							Falha ao carregar logs: {String(error)}
+							{t("plugins.logs.loadError", { error: String(error) })}
 						</div>
 					)}
 					{!isLoading && !error && !hasLogs && (
-						<div className="p-2 text-zinc-500">Sem logs.</div>
+						<div className="p-2 text-zinc-500">{t("plugins.logs.empty")}</div>
 					)}
 					<div className="space-y-1.5">
 						{data?.data.map((entry, idx) => {
@@ -191,7 +193,9 @@ export function PluginLogModal({
 							const level = (entry.level || "info").toLowerCase();
 							const parsed = parseLogPayload(entry.payload);
 							const stamp =
-								typeof entry.ts === "string" ? formatDateTime(entry.ts) : "";
+								typeof entry.ts === "string"
+									? formatDateTime(entry.ts, locale)
+									: "";
 							return (
 								<div
 									key={stableKey}

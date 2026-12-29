@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { PlaybackProgressSnapshot } from "@/components/player/player-contract";
 import type { Episode } from "@/components/player/player-types";
 import { PlayerEpisodeList } from "@/components/player/ui/player-episode-list";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useEmbedPlaybackProgress } from "../hooks/use-embed-playback-progress";
 import { EmbedPlayerControls } from "./embed-player-controls";
@@ -39,6 +40,7 @@ export function EmbedPlayerShell({
 	onNextEpisode,
 	onPlaybackProgress,
 }: EmbedPlayerShellProps) {
+	const { t } = useI18n();
 	const shellRef = useRef<HTMLDivElement>(null);
 	const [showEpisodes, setShowEpisodes] = useState(false);
 	const hasEpisodes = episodes.length > 0;
@@ -72,7 +74,7 @@ export function EmbedPlayerShell({
 				title={title}
 				logo={logo}
 				episodeTitle={episodeTitle}
-				sourceLabel={sourceLabel || "Embed"}
+				sourceLabel={sourceLabel || t("watch.embed.defaultSource")}
 				hasEpisodes={hasEpisodes}
 				showEpisodes={showEpisodes}
 				hasNext={hasNext}
@@ -95,7 +97,7 @@ export function EmbedPlayerShell({
 						episodes={episodes}
 						currentEpisodeIndex={currentEpisodeIndex}
 						focusEpisodeIndex={currentEpisodeIndex}
-						title={season || "Season 1"}
+						title={season || t("player.episodes.seasonDefault")}
 						visible={showEpisodes}
 						onSelect={(episode, index) => {
 							onEpisodeSelect?.(episode, index);

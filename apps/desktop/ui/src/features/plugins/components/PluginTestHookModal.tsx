@@ -17,6 +17,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useTestPluginHook } from "@/hooks/usePlugins";
+import { useI18n } from "@/lib/i18n";
 import type { JsonObject } from "@/server/json";
 import type { PluginInfo } from "@/server/plugins";
 
@@ -33,6 +34,7 @@ export function PluginTestHookModal({
 	open,
 	onOpenChange,
 }: PluginTestHookModalProps) {
+	const { t } = useI18n();
 	const hooks = useMemo(
 		() => (plugin.hooks.length > 0 ? plugin.hooks : ["on_app_start"]),
 		[plugin.hooks],
@@ -61,7 +63,7 @@ export function PluginTestHookModal({
 				? (JSON.parse(ctxRaw) as JsonObject)
 				: undefined;
 		} catch (err) {
-			setError(`ctx inválido: ${String(err)}`);
+			setError(t("plugins.testHook.invalidCtx", { error: String(err) }));
 			return;
 		}
 		try {
@@ -69,7 +71,7 @@ export function PluginTestHookModal({
 				? (JSON.parse(payloadRaw) as JsonObject)
 				: undefined;
 		} catch (err) {
-			setError(`payload inválido: ${String(err)}`);
+			setError(t("plugins.testHook.invalidPayload", { error: String(err) }));
 			return;
 		}
 
@@ -79,15 +81,15 @@ export function PluginTestHookModal({
 				onSuccess: (response) => {
 					if (response.ok) {
 						setResult(response.result);
-						toast.success(`${hook} executado`);
+						toast.success(t("plugins.testHook.executed", { hook }));
 					} else {
-						setError(response.error || "Execução falhou");
-						toast.error(`${hook} falhou`);
+						setError(response.error || t("plugins.testHook.failedFallback"));
+						toast.error(t("plugins.testHook.failed", { hook }));
 					}
 				},
 				onError: (err) => {
 					setError(String(err));
-					toast.error(`Erro: ${String(err)}`);
+					toast.error(t("plugins.errorPrefix", { error: String(err) }));
 				},
 			},
 		);
@@ -102,7 +104,7 @@ export function PluginTestHookModal({
 							{plugin.name || plugin.id}
 						</DialogTitle>
 						<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-400">
-							Testar hook
+							{t("plugins.card.testHook")}
 						</span>
 					</div>
 				</DialogHeader>
@@ -110,11 +112,13 @@ export function PluginTestHookModal({
 				<div className="space-y-3.5">
 					<div className="space-y-1.5">
 						<span className="block text-[11px] font-medium text-zinc-500">
-							Hook
+							{t("plugins.testHook.hookLabel")}
 						</span>
 						<Select value={hook} onValueChange={setHook}>
 							<SelectTrigger className="h-9 w-full border-0 bg-white/[0.04] font-mono text-xs text-zinc-100 focus:ring-0">
-								<SelectValue placeholder="Selecione" />
+								<SelectValue
+									placeholder={t("plugins.testHook.selectPlaceholder")}
+								/>
 							</SelectTrigger>
 							<SelectContent className="border-0 bg-zinc-900 text-zinc-100 shadow-xl">
 								{hooks.map((h) => (
@@ -158,7 +162,7 @@ export function PluginTestHookModal({
 					{result !== null && (
 						<div className="space-y-1.5">
 							<span className="block text-[11px] font-medium text-zinc-500">
-								Resultado
+								{t("plugins.testHook.resultLabel")}
 							</span>
 							<div className="player-settings-scrollbar max-h-48 overflow-y-auto rounded-lg bg-white/[0.025] p-3 font-mono text-[11.5px]">
 								<pre className="whitespace-pre-wrap break-words leading-relaxed">
@@ -181,7 +185,7 @@ export function PluginTestHookModal({
 						) : (
 							<Play className="size-3.5" />
 						)}
-						Executar
+						{t("plugins.testHook.run")}
 					</button>
 				</DialogFooter>
 			</DialogContent>

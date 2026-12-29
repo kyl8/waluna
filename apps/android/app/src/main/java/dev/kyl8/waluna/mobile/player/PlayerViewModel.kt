@@ -8,6 +8,7 @@ import dev.kyl8.waluna.mobile.core.cache.SessionRequestCache
 import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.data.local.NativePreferences
 import dev.kyl8.waluna.mobile.data.local.WalunaPreferences
+import dev.kyl8.waluna.mobile.domain.model.RoomPlaybackRequestDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,6 +99,7 @@ class PlayerViewModel(
     private var progressSaver: Job? = null
     private var skipLookupJob: Job? = null
     private var noticeDismissJob: Job? = null
+    private var roomSyncJob: Job? = null
     private var skipLookupKey: String? = null
     private var preparedUri: String? = null
     private var allowServerResume = true
@@ -106,6 +108,9 @@ class PlayerViewModel(
     @Volatile private var lastSavedPositionMs = -1L
     @Volatile private var hasScrobbledThisEpisode = false
     @Volatile private var thresholdTriggerFired = false
+    @Volatile private var lastAppliedRoomSeq = -1L
+    @Volatile private var suppressRoomOutboundUntilMs = 0L
+    @Volatile private var lastSyncedRoomMediaKey: String? = null
 
     fun initialize(request: NativePlayerOpenPayload) {
         if (payload?.playbackId == request.playbackId) return
@@ -298,6 +303,162 @@ class PlayerViewModel(
             while (true) {
                 persistProgress(engine, force = false)
                 delay(PROGRESS_INTERVAL_MS)
+            }
+        }
+        startRoomSyncLoop(engine)
+    }
+
+    private fun startRoomSyncLoop(engine: PlaybackEngine) {
+        roomSyncJob?.cancel()
+        lastAppliedRoomSeq = -1L
+        lastSyncedRoomMediaKey = null
+        roomSyncJob = viewModelScope.launch {
+            var lastLocalPlaying: Boolean? = null
+            var lastLocalPosSec = -1.0
+            var lastHeartbeatAtMs = 0L
+            while (true) {
+                val room = runCatching { api.currentRoom() }.getOrNull()
+                if (room == null) {
+                    lastLocalPlaying = null
+                    lastLocalPosSec = -1.0
+                    delay(ROOM_IDLE_POLL_MS)
+                    continue
+                }
+
+                val st = engine.state.value
+                val req = payload
+                val canControl = room.isHost || room.allowGuestControl
+
+                // Announce current episode to the room if we are Host/controller
+                if (canControl && req != null && req.anilistId > 0) {
+                    val epNum = resolveEpisodeNumber(req).toDouble()
+                    val mediaKey = "${req.anilistId}:$epNum"
+                    val sameRoomMedia = room.media?.anilistId == req.anilistId &&
+                        room.media.episodeNumber == epNum
+                    if (lastSyncedRoomMediaKey != mediaKey && !sameRoomMedia) {
+                        lastSyncedRoomMediaKey = mediaKey
+                        runCatching {
+                            api.sendRoomPlayback(
+                                RoomPlaybackRequestDto(
+                                    action = "change_episode",
+                                    anilistId = req.anilistId,
+                                    episodeNumber = epNum,
+                                    animeTitle = req.title,
+                                    animePoster = req.poster,
+                                    preferredSourceId = req.sourceId,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                // Apply remote playback sync when another peer updated the timeline
+                val remotePb = room.playback
+                val nowMs = System.currentTimeMillis()
+                if (st.prepared && remotePb != null && remotePb.senderPeerId != room.localPeerId) {
+                    val elapsedSec = if (remotePb.isPlaying && remotePb.sentAtMs > 0L) {
+                        ((nowMs - remotePb.sentAtMs).coerceIn(0L, 15_000L) / 1000.0) * remotePb.playbackRate
+                    } else 0.0
+                    val expectedSec = (remotePb.positionSec + elapsedSec).coerceAtLeast(0.0)
+                    val currentSec = st.positionMs / 1000.0
+                    val drift = expectedSec - currentSec
+                    val isNewSeq = remotePb.seq > lastAppliedRoomSeq
+
+                    if (isNewSeq || kotlin.math.abs(drift) >= 0.5) {
+                        suppressRoomOutboundUntilMs = nowMs + 1_800L
+                        if (isNewSeq) {
+                            lastAppliedRoomSeq = remotePb.seq
+                            if (remotePb.isPlaying && !st.isPlaying) {
+                                engine.play()
+                            } else if (!remotePb.isPlaying && st.isPlaying) {
+                                engine.pause()
+                            }
+                        }
+                        when {
+                            kotlin.math.abs(drift) > 2.0 -> {
+                                engine.setPlaybackSpeed(remotePb.playbackRate.toFloat().coerceIn(0.5f, 2.0f))
+                                engine.seekTo((expectedSec * 1000.0).toLong())
+                            }
+                            kotlin.math.abs(drift) >= 0.5 && remotePb.isPlaying -> {
+                                val nudge = if (drift > 0.0) 1.05f else 0.95f
+                                engine.setPlaybackSpeed(nudge)
+                            }
+                            else -> {
+                                if (kotlin.math.abs(st.playbackSpeed - 1.0f) > 0.01f) {
+                                    engine.setPlaybackSpeed(1.0f)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Push local state changes if Host/controller and not suppressed by remote sync
+                val curSec = st.positionMs / 1000.0
+                if (st.prepared && canControl && nowMs >= suppressRoomOutboundUntilMs) {
+                    val playChanged = lastLocalPlaying != null && lastLocalPlaying != st.isPlaying
+                    val expectedAdvance = if (lastLocalPlaying == true) ROOM_ACTIVE_POLL_MS / 1000.0 else 0.0
+                    val sought = lastLocalPosSec >= 0.0 && kotlin.math.abs((curSec - lastLocalPosSec) - expectedAdvance) > 2.6
+                    when {
+                        playChanged -> {
+                            runCatching {
+                                api.sendRoomPlayback(
+                                    RoomPlaybackRequestDto(
+                                        action = if (st.isPlaying) "play" else "pause",
+                                        positionSec = curSec,
+                                        playbackRate = st.playbackSpeed.toDouble(),
+                                    ),
+                                )
+                            }
+                            lastHeartbeatAtMs = nowMs
+                        }
+                        sought -> {
+                            runCatching {
+                                api.sendRoomPlayback(
+                                    RoomPlaybackRequestDto(
+                                        action = "seek",
+                                        positionSec = curSec,
+                                        playbackRate = st.playbackSpeed.toDouble(),
+                                    ),
+                                )
+                            }
+                            lastHeartbeatAtMs = nowMs
+                        }
+                        nowMs - lastHeartbeatAtMs >= 5_000L -> {
+                            runCatching {
+                                api.sendRoomPlayback(
+                                    RoomPlaybackRequestDto(
+                                        action = if (st.isPlaying) "play" else "pause",
+                                        positionSec = curSec,
+                                        playbackRate = st.playbackSpeed.toDouble(),
+                                    ),
+                                )
+                            }
+                            lastHeartbeatAtMs = nowMs
+                        }
+                    }
+                } else if (nowMs - lastHeartbeatAtMs >= 5_000L) {
+                    val statusStr = when {
+                        !st.prepared || st.isBuffering -> "loading"
+                        st.isPlaying -> "playing"
+                        else -> "paused"
+                    }
+                    runCatching {
+                        api.sendRoomPlayback(
+                            RoomPlaybackRequestDto(
+                                action = "player_status",
+                                positionSec = curSec,
+                                playerStatus = statusStr,
+                            ),
+                        )
+                    }
+                    lastHeartbeatAtMs = nowMs
+                }
+
+                if (st.prepared) {
+                    lastLocalPlaying = st.isPlaying
+                    lastLocalPosSec = curSec
+                }
+                delay(ROOM_ACTIVE_POLL_MS)
             }
         }
     }
@@ -525,6 +686,7 @@ class PlayerViewModel(
         progressSaver?.cancel()
         skipLookupJob?.cancel()
         noticeDismissJob?.cancel()
+        roomSyncJob?.cancel()
         playerManager.releaseAll()
         super.onCleared()
     }
@@ -539,5 +701,7 @@ class PlayerViewModel(
         private const val SCROBBLE_MIN_DURATION_MS = 180_000L
         private const val SCROBBLE_REMAINING_MS = 120_000L
         private const val SCROBBLE_NOTICE_DURATION_MS = 3_600L
+        private const val ROOM_ACTIVE_POLL_MS = 1_500L
+        private const val ROOM_IDLE_POLL_MS = 10_000L
     }
 }

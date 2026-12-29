@@ -84,9 +84,15 @@ data class NotificationBellHook(
     val onOpen: () -> Unit = {},
 )
 
+data class ProfileCosmeticsSettingsLocal(
+    val enableProfileCosmetics: Boolean = true,
+    val animateCosmeticsOnHoverOnly: Boolean = false,
+)
+
 val LocalWalunaServerUrl = compositionLocalOf { "" }
 val LocalActiveProfile = compositionLocalOf<UserProfile?> { null }
 val LocalDisablePersonalization = compositionLocalOf { false }
+val LocalProfileCosmeticsSettings = compositionLocalOf { ProfileCosmeticsSettingsLocal() }
 val LocalNotificationBell = compositionLocalOf<NotificationBellHook?> { null }
 
 private val WalunaRipple = ripple(bounded = true, color = Color.White.copy(alpha = 0.14f))
@@ -291,10 +297,10 @@ fun WalunaTopBar(
             Spacer(Modifier.width(2.dp))
         }
         if (onProfile != null) {
+            val active = LocalActiveProfile.current
             Box(
                 Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
                     .walunaPressable(pressedScale = .92f, onClick = onProfile),
                 contentAlignment = Alignment.Center,
             ) {
@@ -303,6 +309,8 @@ fun WalunaTopBar(
                     avatar = resolvedAvatar,
                     accentColor = resolvedAccent,
                     size = 34.dp,
+                    cosmetics = active?.cosmetics,
+                    decoration = active?.avatarDecoration,
                 )
             }
         }

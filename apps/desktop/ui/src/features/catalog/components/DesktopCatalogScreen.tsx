@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsRouteActive } from "@/components/layout/KeepAliveTabs";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { animeDetailsOptions } from "@/hooks/useAnimeDetails";
+import { useI18n } from "@/lib/i18n";
 import {
 	extractHdBackdrops,
 	getCachedAnimeBackdrops,
@@ -40,6 +41,7 @@ export function DesktopCatalogScreen({
 	onClear,
 	onPageChange,
 }: DesktopCatalogScreenProps) {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const isRouteActive = useIsRouteActive();
 	const [ambientPool, setAmbientPool] = useState<string[]>(() =>
@@ -136,10 +138,10 @@ export function DesktopCatalogScreen({
 		catalog.activeFilterCount > 0 ||
 		(filters.sort && filters.sort !== "POPULARITY_DESC");
 	const sectionHeading = filters.search.trim()
-		? `Resultados para "${filters.search.trim()}"`
+		? t("catalog.resultsFor", { query: filters.search.trim() })
 		: hasActiveQuery
-			? "Resultados filtrados"
-			: "Em alta agora";
+			? t("catalog.filteredResults")
+			: t("home.trendingNow");
 
 	return (
 		<div className="relative min-h-screen overflow-x-clip bg-zinc-950 pb-24 text-zinc-100">
@@ -183,7 +185,7 @@ export function DesktopCatalogScreen({
 			<div className="relative z-10 mx-auto max-w-[1080px] px-6 pt-12 sm:px-10 sm:pt-16 lg:px-14">
 				<header className="flex flex-col items-center text-center">
 					<h1 className="text-2xl font-semibold tracking-[-0.03em] text-zinc-100 drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)] sm:text-[30px]">
-						O que vamos assistir?
+						{t("catalog.heading")}
 					</h1>
 
 					<div className="mt-5 w-full">

@@ -1,4 +1,9 @@
 import {
+	applyLocaleToDocument,
+	DEFAULT_UI_LOCALE,
+	normalizeUiLocale,
+} from "@/lib/i18n";
+import {
 	DEFAULT_UI_FONT_ID,
 	hydrateCustomFonts,
 	isCustomUiFontId,
@@ -25,6 +30,7 @@ export type TopBarItemId =
 	| "server"
 	| "clock"
 	| "notifications"
+	| "watchTogether"
 	| TopBarMetricItemId;
 type PreferredAudio = "sub" | "dub" | "auto";
 
@@ -38,6 +44,7 @@ export const DEFAULT_TOP_BAR_ORDER: TopBarItemId[] = [
 	"server",
 	"clock",
 	"notifications",
+	"watchTogether",
 	...TOP_BAR_METRIC_ITEM_IDS,
 ];
 
@@ -51,6 +58,8 @@ export interface TopBarPreferences {
 	showTime: boolean;
 	notificationsEnabled: boolean;
 	notificationsPosition: TopBarSlot;
+	watchTogetherEnabled: boolean;
+	watchTogetherPosition: TopBarSlot;
 	metricsEnabled: boolean;
 	metricsPosition: TopBarSlot;
 	showRam: boolean;
@@ -68,6 +77,7 @@ export interface TopBarPreferences {
 /** Pure presentation preferences. These intentionally stay in the WebView. */
 export interface AppearancePreferences {
 	theme: ThemePreference;
+	language: string;
 	animations: boolean;
 	profileCustomizations: boolean;
 	fontFamily: string;
@@ -111,6 +121,10 @@ export interface WalunaSettings {
 		preferredSubtitleLang: string;
 		subtitleDelayEnabled: boolean;
 	};
+	cosmetics: {
+		enableProfileCosmetics: boolean;
+		animateCosmeticsOnHoverOnly: boolean;
+	};
 }
 
 export type WalunaSettingsPatch = DeepPartial<WalunaSettings>;
@@ -146,6 +160,10 @@ const SETTINGS_DEFAULTS: WalunaSettings = {
 		preferredSubtitleLang: "",
 		subtitleDelayEnabled: true,
 	},
+	cosmetics: {
+		enableProfileCosmetics: true,
+		animateCosmeticsOnHoverOnly: false,
+	},
 };
 
 const TOP_BAR_DEFAULTS: TopBarPreferences = {
@@ -158,6 +176,8 @@ const TOP_BAR_DEFAULTS: TopBarPreferences = {
 	showTime: true,
 	notificationsEnabled: true,
 	notificationsPosition: "right",
+	watchTogetherEnabled: true,
+	watchTogetherPosition: "right",
 	metricsEnabled: true,
 	metricsPosition: "right",
 	showRam: true,
@@ -170,6 +190,7 @@ const TOP_BAR_DEFAULTS: TopBarPreferences = {
 
 const APPEARANCE_DEFAULTS: AppearancePreferences = {
 	theme: "system",
+	language: DEFAULT_UI_LOCALE,
 	animations: true,
 	profileCustomizations: true,
 	fontFamily: DEFAULT_UI_FONT_ID,
@@ -247,6 +268,12 @@ export function updateAppearancePreferences(
 	) {
 		delete nextTopBar.itemPositions.notifications;
 	}
+	if (
+		partialTopBar.watchTogetherPosition !== undefined &&
+		!("watchTogether" in explicitPositions)
+	) {
+		delete nextTopBar.itemPositions.watchTogether;
+	}
 	if (partialTopBar.metricsPosition !== undefined) {
 		for (const metricId of TOP_BAR_METRIC_ITEM_IDS) {
 			if (!(metricId in explicitPositions)) {
@@ -306,6 +333,7 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 	const source = objectRecord(input);
 	const content = objectRecord(source.content);
 	const playback = objectRecord(source.playback);
+	const cosmetics = objectRecord(source.cosmetics);
 	return {
 		content: {
 			hideAdultContent: booleanValue(
@@ -347,6 +375,20 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 			preferredSubtitleLang: stringValue(playback.preferredSubtitleLang, 32),
 			subtitleDelayEnabled: booleanValue(playback.subtitleDelayEnabled, true),
 		},
+		cosmetics: {
+			enableProfileCosmetics: booleanValue(
+				cosmetics.enableProfileCosmetics ??
+					cosmetics.enable_profile_cosmetics ??
+					source.enable_profile_cosmetics,
+				true,
+			),
+			animateCosmeticsOnHoverOnly: booleanValue(
+				cosmetics.animateCosmeticsOnHoverOnly ??
+					cosmetics.animate_cosmetics_on_hover_only ??
+					source.animate_cosmetics_on_hover_only,
+				false,
+			),
+		},
 	};
 }
 
@@ -354,6 +396,9 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 	const source = objectRecord(input);
 	return {
 		theme: themeValue(source.theme),
+		language: normalizeUiLocale(
+			typeof source.language === "string" ? source.language : DEFAULT_UI_LOCALE,
+		),
 		animations: booleanValue(source.animations, true),
 		profileCustomizations: booleanValue(source.profileCustomizations, true),
 		fontFamily: normalizeUiFontId(source.fontFamily),
@@ -395,6 +440,14 @@ function normalizeTopBarPreferences(input: unknown): TopBarPreferences {
 		notificationsPosition: topBarSlotValue(
 			source.notificationsPosition,
 			TOP_BAR_DEFAULTS.notificationsPosition,
+		),
+		watchTogetherEnabled: booleanValue(
+			source.watchTogetherEnabled,
+			TOP_BAR_DEFAULTS.watchTogetherEnabled,
+		),
+		watchTogetherPosition: topBarSlotValue(
+			source.watchTogetherPosition,
+			TOP_BAR_DEFAULTS.watchTogetherPosition,
 		),
 		metricsEnabled: booleanValue(
 			source.metricsEnabled,
@@ -450,6 +503,8 @@ export function getTopBarItemPosition(
 			return topBar.clockPosition;
 		case "notifications":
 			return topBar.notificationsPosition;
+		case "watchTogether":
+			return topBar.watchTogetherPosition;
 		default:
 			return topBar.metricsPosition;
 	}
@@ -466,6 +521,8 @@ function topBarPositionPatch(
 			return { clockPosition: targetSlot };
 		case "notifications":
 			return { notificationsPosition: targetSlot };
+		case "watchTogether":
+			return { watchTogetherPosition: targetSlot };
 		default:
 			// Individual metrics move freely via `itemPositions`; changing one
 			// metric must not re-anchor the other monitoring widgets.
@@ -597,10 +654,13 @@ export function applyAppearancePreferencesToDocument(
 	appearance: Pick<
 		AppearancePreferences,
 		"animations" | "fontScale" | "showScrollbars"
-	> & { profileCustomizations?: boolean; fontFamily?: string },
+	> & { profileCustomizations?: boolean; fontFamily?: string; language?: string },
 ) {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
+	if (appearance.language) {
+		applyLocaleToDocument(appearance.language);
+	}
 	const fontId = normalizeUiFontId(appearance.fontFamily);
 	root.dataset.walunaAnimations = appearance.animations ? "on" : "off";
 	root.dataset.walunaProfileCustomizations =
@@ -623,6 +683,17 @@ export function applyAppearancePreferencesToDocument(
 function setSettingsSnapshot(settings: WalunaSettings) {
 	settingsSnapshot = normalizeSettings(settings);
 	if (typeof window === "undefined") return;
+	// Keep local appearance mirror aligned with backend master kill-switch so
+	// initial paint never flashes disabled decorations.
+	const currentAppearance = getAppearancePreferences();
+	if (
+		currentAppearance.profileCustomizations !==
+		settingsSnapshot.cosmetics.enableProfileCosmetics
+	) {
+		updateAppearancePreferences({
+			profileCustomizations: settingsSnapshot.cosmetics.enableProfileCosmetics,
+		});
+	}
 	window.dispatchEvent(
 		new CustomEvent("waluna-settings-changed", { detail: settingsSnapshot }),
 	);

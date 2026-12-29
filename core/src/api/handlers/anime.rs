@@ -34,16 +34,16 @@ const TTL_SEARCH: Duration = Duration::from_secs(15 * 60);
 const TTL_EPISODES: Duration = Duration::from_secs(60 * 60);
 const TTL_GENRES: Duration = Duration::from_secs(6 * 60 * 60);
 const TTL_CHARACTER: Duration = Duration::from_secs(24 * 60 * 60);
-const ENRICHMENT_CACHE_VERSION: &str = "waluna_v17";
+const ENRICHMENT_CACHE_VERSION: &str = "waluna_v18";
 const LEGACY_ENRICHMENT_CACHE_VERSIONS: &[&str] = &[
-    "waluna_v16", "waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11", "waluna_v10",
-    "waluna_v9", "waluna_v8",
+    "waluna_v17", "waluna_v16", "waluna_v15", "waluna_v14", "waluna_v13", "waluna_v11",
+    "waluna_v10", "waluna_v9", "waluna_v8",
 ];
 const OUTAGE_CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Try to get a cached response. Returns body with cached=true flag.
 async fn cache_get(key: &str) -> Option<serde_json::Value> {
-    let mut body = crate::db::cache_get_json(metadata_cache::RESPONSE_NAMESPACE, key, None).await?;
+    let mut body = metadata_cache::get_response_json(key).await?;
     if let Some(obj) = body.as_object_mut() {
         obj.insert("cached".to_string(), json!(true));
     }
@@ -74,12 +74,7 @@ async fn cache_get_or_lock(key: &str) -> ResponseCacheLoad {
 async fn cache_get_stale(key: &str) -> Option<serde_json::Value> {
     let max_age = metadata_cache::MetadataCacheTtls::load().stale;
     for candidate in stale_cache_candidates(key) {
-        let Some(mut body) = crate::db::cache_get_json_stale_within(
-            metadata_cache::RESPONSE_NAMESPACE,
-            &candidate,
-            Some(max_age),
-        )
-        .await
+        let Some(mut body) = metadata_cache::get_response_json_stale(&candidate, max_age).await
         else {
             continue;
         };
@@ -160,10 +155,8 @@ fn legacy_unpaginated_listing_key(key: &str) -> Option<String> {
 
 /// Store a response in the cache.
 async fn cache_set(key: &str, body: &serde_json::Value, ttl: Duration) {
-    match crate::db::cache_set_json(metadata_cache::RESPONSE_NAMESPACE, key, body, ttl).await {
-        Ok(()) => debug!(cache_key = %key, ttl_secs = ttl.as_secs(), "response cache store"),
-        Err(error) => tracing::warn!(cache_key = %key, %error, "response cache store failed"),
-    }
+    metadata_cache::set_response_json(key, body, ttl).await;
+    debug!(cache_key = %key, ttl_secs = ttl.as_secs(), "response cache store");
 }
 
 /// Automatic results from the fallback provider are outage snapshots, not a
@@ -370,16 +363,53 @@ pub async fn search_anime(Query(params): Query<SearchAnimeQuery>) -> AppResult<i
             .advanced_search_with_locale(&filters, forced_source, pagination, &locale)
             .await
     };
-    finish_catalog_response_with_locale(
-        &key,
-        pagination,
-        forced_source,
-        "search",
-        TTL_SEARCH,
-        &locale,
-        search_result,
-    )
-    .await
+    match search_result {
+        Ok(ok_val) => {
+            finish_catalog_response_with_locale(
+                &key,
+                pagination,
+                forced_source,
+                "search",
+                TTL_SEARCH,
+                &locale,
+                Ok(ok_val),
+            )
+            .await
+        }
+        Err(err) => {
+            if let Some(stale) = cache_get_stale(&key).await {
+                return Ok(Json(stale));
+            }
+            if let Some(pool) = crate::db::get_global_pool() {
+                let offline_items = metadata_cache::search_local_offline_in_pool(
+                    pool,
+                    filters.search.as_deref(),
+                    &filters.genres,
+                    filters.year,
+                    pagination.per_page as usize,
+                )
+                .await;
+                let data = enricher::prepare_catalog_summaries_locale(offline_items, &locale);
+                let response = PaginatedAnimeResponse {
+                    ok: true,
+                    cached: true,
+                    page: pagination.page,
+                    per_page: pagination.per_page,
+                    count: data.len(),
+                    total: Some(data.len()),
+                    data,
+                    source: ResponseSource {
+                        primary: "offline_cache".into(),
+                        strategy: "local_offline_fallback".into(),
+                    },
+                };
+                return Ok(Json(
+                    serde_json::to_value(&response).unwrap_or(json!({"ok": false})),
+                ));
+            }
+            Err(err)
+        }
+    }
 }
 
 async fn finish_catalog_response(
@@ -411,10 +441,13 @@ async fn finish_catalog_response_with_locale(
     locale: &str,
     result: AppResult<(Vec<AnimeSummary>, &'static str)>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let (results, provider) = match result {
+    let (mut results, provider) = match result {
         Ok(value) => value,
         Err(error) => return cache_get_stale(key).await.map(Json).ok_or(error),
     };
+    if provider != "tmdb" {
+        enricher::hydrate_cached_pt_br_summaries(&mut results, locale).await;
+    }
     let data = enricher::prepare_catalog_summaries_locale(results, locale);
     let response = PaginatedAnimeResponse {
         ok: true,
@@ -599,6 +632,33 @@ query AiringCalendar($page: Int, $perPage: Int, $season: MediaSeason, $year: Int
         })
         .unwrap_or_default();
 
+    // Hydrate cached PT-BR titles onto AniList calendar releases when available
+    let ttls = metadata_cache::MetadataCacheTtls::load();
+    let mut cached_titles = std::collections::HashMap::<i64, String>::new();
+    for item in &mut releases {
+        if let Some(aid) = item.get("animeId").and_then(|v| v.as_i64()) {
+            let pt_title = if let Some(found) = cached_titles.get(&aid) {
+                Some(found.clone())
+            } else {
+                let mkey = metadata_cache::merged_anime_cache_key(aid as i32, "pt-BR");
+                let fetched = metadata_cache::get::<AnimeDetailResponse>(&mkey, ttls.merged)
+                    .await
+                    .and_then(|r| r.data.titles.portuguese)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                if let Some(ref title) = fetched {
+                    cached_titles.insert(aid, title.clone());
+                }
+                fetched
+            };
+            if let Some(pt_title) = pt_title {
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("displayTitle".to_string(), json!(pt_title));
+                }
+            }
+        }
+    }
+
     releases.sort_by_key(|item| {
         item.get("airingAt")
             .and_then(|value| value.as_i64())
@@ -672,7 +732,16 @@ fn calendar_releases_from_media(media: &serde_json::Value) -> Vec<serde_json::Va
                 "seasonYear": media.get("seasonYear").cloned().unwrap_or(serde_json::Value::Null),
                 "episodes": media.get("episodes").cloned().unwrap_or(serde_json::Value::Null),
                 "duration": media.get("duration").cloned().unwrap_or(serde_json::Value::Null),
-                "genres": media.get("genres").cloned().unwrap_or_else(|| json!([])),
+                "genres": media
+                    .get("genres")
+                    .and_then(|value| value.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|g| g.as_str())
+                            .map(crate::domain::enrichment::localization::localize_genre)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default(),
                 "siteUrl": media.get("siteUrl").cloned().unwrap_or(serde_json::Value::Null),
                 "coverImage": media.get("coverImage").cloned().unwrap_or_else(|| json!({})),
                 "bannerImage": media.get("bannerImage").cloned().unwrap_or(serde_json::Value::Null),
@@ -1610,6 +1679,37 @@ pub async fn get_anime_detail(
                 serde_json::to_value(response).unwrap_or(json!({"ok": false})),
             ));
         }
+        // Fallback 2: Jikan via cached id_mappings_cache (when AniList is down)
+        if let Some(detail) = load_jikan_fallback_detail(id, &locale).await {
+            let response = AnimeDetailResponse {
+                ok: true,
+                cached: false,
+                data: detail,
+                source: ResponseSource {
+                    primary: "jikan".to_string(),
+                    strategy: "detail_fallback".to_string(),
+                },
+            };
+            metadata_cache::set(&key, &response, OUTAGE_CACHE_TTL).await;
+            return Ok(Json(
+                serde_json::to_value(response).unwrap_or(json!({"ok": false})),
+            ));
+        }
+        // Fallback 3: Local library / watch history snapshot so /info/:id NEVER breaks offline
+        if let Some(detail) = load_local_library_fallback_detail(id, &locale).await {
+            let response = AnimeDetailResponse {
+                ok: true,
+                cached: true,
+                data: detail,
+                source: ResponseSource {
+                    primary: "local_library".to_string(),
+                    strategy: "offline_library_fallback".to_string(),
+                },
+            };
+            return Ok(Json(
+                serde_json::to_value(response).unwrap_or(json!({"ok": false})),
+            ));
+        }
         return Err(AppError::NotFound(format!("Anime {} not found", id)));
     };
 
@@ -1656,6 +1756,21 @@ pub async fn get_episodes(
             if let Some(stale) = cache_get_stale(&key).await {
                 return Ok(Json(stale));
             }
+            if let Some(local_eps) = load_local_library_fallback_episodes(id).await {
+                let response = EpisodesResponse {
+                    ok: true,
+                    cached: true,
+                    anime_id: EpisodeAnimeId {
+                        anilist: id,
+                        tvdb: None,
+                    },
+                    count: local_eps.len(),
+                    data: local_eps,
+                };
+                return Ok(Json(
+                    serde_json::to_value(&response).unwrap_or(json!({"ok": false})),
+                ));
+            }
             return Err(error);
         }
     };
@@ -1682,8 +1797,15 @@ pub async fn get_episodes(
 
     let mut episodes = adapters::anizip::to_episodes(legacy_episodes, id, tvdb_id);
 
-    // Enrich with TMDB translations using raw AniZip/TVDB season numbers first.
-    enricher::enrich_episodes(&mut episodes, id, tmdb_id_owned.as_deref(), anime_type_hint).await;
+    // Enrich with TMDB translations (plus TVDB/cache TMDB ID fallback & PT-BR fallback).
+    enricher::enrich_episodes_with_tvdb(
+        &mut episodes,
+        id,
+        tmdb_id_owned.as_deref(),
+        tvdb_id,
+        anime_type_hint,
+    )
+    .await;
 
     // Each AniList ID represents a single anime entry (continuous episodes 1..N).
     // Normalize AniZip's TVDB arc-based season splits so long-running anime
@@ -1865,7 +1987,7 @@ fn anime_detail_from_summary(summary: &AnimeSummary) -> AnimeDetail {
 async fn enrich_detail_with_timeout(detail: AnimeDetail, locale: &str, id: i32) -> AnimeDetail {
     let unenriched = detail.clone();
     match tokio::time::timeout(
-        std::time::Duration::from_secs(7),
+        std::time::Duration::from_secs(10),
         enricher::enrich_detail_locale(detail, locale, CachePolicy::UseCache),
     )
     .await
@@ -1879,6 +2001,262 @@ async fn enrich_detail_with_timeout(detail: AnimeDetail, locale: &str, id: i32) 
             unenriched
         }
     }
+}
+
+async fn load_jikan_fallback_detail(anilist_id: i32, locale: &str) -> Option<AnimeDetail> {
+    let pool = crate::db::get_global_pool()?;
+    let mapping_json: Option<String> = sqlx::query_scalar(
+        "SELECT payload_json FROM id_mappings_cache WHERE anilist_id = ? LIMIT 1",
+    )
+    .bind(anilist_id as i64)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    let resolved = mapping_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<crate::infra::id_resolver::ResolvedIds>(raw).ok())?;
+    let mal_id = resolved.mal_id?;
+
+    let client = SharedHttpClient::global().await;
+    let url = format!("https://api.jikan.moe/v4/anime/{mal_id}");
+    let resp = client
+        .get(&url)
+        .timeout(crate::infra::external::circuit_breaker::PROVIDER_REQUEST_TIMEOUT)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: serde_json::Value = resp.json().await.ok()?;
+    let data = body.get("data")?;
+    let title = data
+        .get("title_english")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| data.get("title").and_then(serde_json::Value::as_str))?
+        .to_string();
+    let cover = data
+        .get("images")
+        .and_then(|i| i.get("jpg"))
+        .and_then(|j| j.get("large_image_url").or_else(|| j.get("image_url")))
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    let synopsis = data
+        .get("synopsis")
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    let genres: Vec<String> = data
+        .get("genres")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g.get("name").and_then(serde_json::Value::as_str))
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let year = data
+        .get("year")
+        .and_then(serde_json::Value::as_i64)
+        .map(|y| y as i32);
+    let episodes = data
+        .get("episodes")
+        .and_then(serde_json::Value::as_i64)
+        .map(|e| e as i32);
+    let score = data
+        .get("score")
+        .and_then(serde_json::Value::as_f64)
+        .map(|s| s * 10.0);
+
+    let summary = AnimeSummary {
+        id: anilist_id.to_string(),
+        kind: "anime".to_string(),
+        ids: AnimeIds {
+            anilist: anilist_id,
+            mal: Some(mal_id as i32),
+            tvdb: resolved.tvdb_id.map(|v| v as i32),
+            tmdb: resolved.tmdb_id.map(|v| v.to_string()),
+            anidb: resolved.anidb_id.map(|v| v as i32),
+            kitsu: resolved.kitsu_id.map(|v| v as i32),
+            anime_planet: None,
+        },
+        titles: Titles {
+            display: title.clone(),
+            romaji: data
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned),
+            english: data
+                .get("title_english")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned),
+            native: data
+                .get("title_japanese")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned),
+            portuguese: None,
+        },
+        format: AnimeFormat::Tv,
+        format_label: "Série".to_string(),
+        status: AnimeStatus::Unknown,
+        status_label: "Desconhecido".to_string(),
+        season: None,
+        season_label: None,
+        year,
+        start_date: None,
+        episodes,
+        score,
+        popularity: None,
+        synopsis,
+        genres,
+        artwork: Artwork {
+            cover: cover.clone(),
+            poster: cover,
+            ..Default::default()
+        },
+        trailer: None,
+        meta: AnimeMeta {
+            source: "jikan".to_string(),
+            enriched_from: vec!["jikan".to_string()],
+            language: locale.to_string(),
+            translation_validated: false,
+            localized_fields: Vec::new(),
+        },
+    };
+    Some(anime_detail_from_summary(&summary))
+}
+
+async fn load_local_library_fallback_detail(anilist_id: i32, locale: &str) -> Option<AnimeDetail> {
+    let pool = crate::db::get_global_pool()?;
+    let row: Option<(String, Option<String>, Option<String>, Option<i64>)> = sqlx::query_as(
+        "SELECT title, cover_url, banner_url, total_episodes
+         FROM library_entries
+         WHERE anilist_id = ?
+         ORDER BY updated_at DESC
+         LIMIT 1",
+    )
+    .bind(anilist_id as i64)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+
+    let (title, cover, banner, total_eps) = match row {
+        Some(found) => found,
+        None => sqlx::query_as(
+            "SELECT title, poster, banner, total_episodes
+             FROM library_items
+             WHERE anilist_id = ?
+             ORDER BY updated_at DESC
+             LIMIT 1",
+        )
+        .bind(anilist_id as i64)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()?,
+    };
+
+    let summary = AnimeSummary {
+        id: anilist_id.to_string(),
+        kind: "anime".to_string(),
+        ids: AnimeIds {
+            anilist: anilist_id,
+            ..Default::default()
+        },
+        titles: Titles {
+            display: title.clone(),
+            romaji: Some(title),
+            ..Default::default()
+        },
+        format: AnimeFormat::Tv,
+        format_label: "Série".to_string(),
+        status: AnimeStatus::Unknown,
+        status_label: "Salvo na biblioteca".to_string(),
+        season: None,
+        season_label: None,
+        year: None,
+        start_date: None,
+        episodes: total_eps.map(|e| e as i32),
+        score: None,
+        popularity: None,
+        synopsis: None,
+        genres: Vec::new(),
+        artwork: Artwork {
+            cover: cover.clone(),
+            poster: cover,
+            banner,
+            ..Default::default()
+        },
+        trailer: None,
+        meta: AnimeMeta {
+            source: "local_library".to_string(),
+            enriched_from: vec!["library".to_string()],
+            language: locale.to_string(),
+            translation_validated: false,
+            localized_fields: Vec::new(),
+        },
+    };
+    Some(anime_detail_from_summary(&summary))
+}
+
+async fn load_local_library_fallback_episodes(anilist_id: i32) -> Option<Vec<Episode>> {
+    let pool = crate::db::get_global_pool()?;
+    let lib_eps: Option<(Option<i64>, i64)> = sqlx::query_as(
+        "SELECT total_episodes, progress FROM library_entries WHERE anilist_id = ? ORDER BY updated_at DESC LIMIT 1",
+    )
+    .bind(anilist_id as i64)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+
+    let max_watched: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(CAST(MAX(episode_number) AS INTEGER), 0) FROM watch_progress WHERE anilist_id = ?",
+    )
+    .bind(anilist_id as i64)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+
+    let count = lib_eps
+        .map(|(tot, prog)| tot.unwrap_or(0).max(prog))
+        .unwrap_or(0)
+        .max(max_watched);
+    if count <= 0 {
+        return None;
+    }
+
+    let capped = count.min(2000) as i32;
+    let eps = (1..=capped)
+        .map(|num| Episode {
+            id: format!("local-{anilist_id}-{num}"),
+            anime_id: EpisodeAnimeId {
+                anilist: anilist_id,
+                tvdb: None,
+            },
+            number: num,
+            absolute_number: Some(num),
+            season_number: Some(1),
+            titles: EpisodeTitles {
+                display: format!("Episódio {num}"),
+                english: None,
+                portuguese: Some(format!("Episódio {num}")),
+                native: None,
+            },
+            synopsis: None,
+            air_date: None,
+            runtime: None,
+            aired: true,
+            artwork: EpisodeArtwork { thumbnail: None },
+            source: EpisodeSource {
+                provider: "local_library".to_string(),
+                translated: true,
+            },
+        })
+        .collect();
+    Some(eps)
 }
 
 #[cfg(test)]

@@ -1026,7 +1026,7 @@ pub(crate) async fn waluna_mpv_open<R: Runtime>(
                 match wid_attempt {
                     Ok(result) => {
                         sync_surface(&app);
-                        crate::set_webview_low_memory(&window, true);
+                        crate::set_webview_low_memory(&window, false);
                         return Ok(result);
                     }
                     Err(err) => {

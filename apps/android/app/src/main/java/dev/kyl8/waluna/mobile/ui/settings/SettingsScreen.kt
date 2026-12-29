@@ -103,6 +103,15 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) { scanServers() }
+    LaunchedEffect(state.settings?.cosmetics) {
+        val remote = state.settings?.cosmetics ?: return@LaunchedEffect
+        if (prefs.enableProfileCosmetics != remote.enableProfileCosmetics) {
+            preferences.setEnableProfileCosmetics(remote.enableProfileCosmetics)
+        }
+        if (prefs.animateCosmeticsOnHoverOnly != remote.animateCosmeticsOnHoverOnly) {
+            preferences.setAnimateCosmeticsOnHoverOnly(remote.animateCosmeticsOnHoverOnly)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(WalunaColors.Background)) {
         WalunaSubHeader(title = "Configurações", onBack = onBack)
@@ -263,17 +272,37 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroup("Aparência") {
+                SettingsGroup("Cosméticos de perfil") {
+                    val enableCosmetics = state.settings?.cosmetics?.enableProfileCosmetics ?: prefs.enableProfileCosmetics
+                    val hoverOnly = state.settings?.cosmetics?.animateCosmeticsOnHoverOnly ?: prefs.animateCosmeticsOnHoverOnly
                     SettingsToggle(
-                        title = "Desativar personalizações de perfil",
-                        description = "Oculta molduras animadas, títulos e badges experimentais.",
-                        checked = prefs.disableProfilePersonalization,
-                        enabled = true,
-                        onChange = { disabled ->
-                            scope.launch { preferences.setDisableProfilePersonalization(disabled) }
+                        title = "Cosméticos de perfil e decorações de avatar",
+                        description = "Desligar remove decorações, oculta pickers e pausa sincronização de pacotes sem apagar nada salvo.",
+                        checked = enableCosmetics,
+                        enabled = !state.saving,
+                        onChange = { enabled ->
+                            scope.launch { preferences.setEnableProfileCosmetics(enabled) }
+                            viewModel.setEnableProfileCosmetics(enabled)
                         },
                     )
-                    SettingsDivider()
+                    if (enableCosmetics) {
+                        SettingsDivider()
+                        SettingsToggle(
+                            title = "Animar cosméticos apenas em foco/hover",
+                            description = "Usa imagem estática em repouso quando disponível e respeita movimento reduzido do sistema.",
+                            checked = hoverOnly,
+                            enabled = !state.saving,
+                            onChange = { enabled ->
+                                scope.launch { preferences.setAnimateCosmeticsOnHoverOnly(enabled) }
+                                viewModel.setAnimateCosmeticsOnHoverOnly(enabled)
+                            },
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingsGroup("Aparência") {
                     SettingsToggle(
                         title = "Modo Debug (FPS)",
                         description = "Mostra FPS em tempo real, taxa da tela (Hz), frame time e jank.",

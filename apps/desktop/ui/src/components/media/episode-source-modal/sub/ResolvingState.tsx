@@ -1,7 +1,8 @@
 import { Loader2 } from "lucide-react";
-import { t } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 export function ResolvingState() {
+	const { t } = useI18n();
 	return (
 		<div className="flex min-h-[300px] flex-col items-center justify-center gap-3 text-center px-6">
 			<div className="flex size-12 items-center justify-center rounded-xl bg-zinc-800">

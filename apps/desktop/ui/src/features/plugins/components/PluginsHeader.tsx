@@ -1,5 +1,6 @@
 import { Loader2, RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 
 export type PluginFilter = "all" | "active" | "disabled" | "error";
 
@@ -16,11 +17,11 @@ interface PluginsHeaderProps {
 	reloading: boolean;
 }
 
-const FILTER_OPTIONS: Array<{ id: PluginFilter; label: string }> = [
-	{ id: "all", label: "Todos" },
-	{ id: "active", label: "Ativos" },
-	{ id: "disabled", label: "Desativados" },
-	{ id: "error", label: "Com erro" },
+const FILTER_OPTIONS: Array<{ id: PluginFilter; labelKey: TranslationKey }> = [
+	{ id: "all", labelKey: "plugins.filter.all" },
+	{ id: "active", labelKey: "plugins.filter.active" },
+	{ id: "disabled", labelKey: "plugins.filter.disabled" },
+	{ id: "error", labelKey: "plugins.filter.error" },
 ];
 
 export function PluginsHeader({
@@ -35,6 +36,7 @@ export function PluginsHeader({
 	onReload,
 	reloading,
 }: PluginsHeaderProps) {
+	const { t } = useI18n();
 	const countByFilter: Record<PluginFilter, number> = {
 		all: count,
 		active: activeCount,
@@ -46,7 +48,7 @@ export function PluginsHeader({
 		<header className="space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-4">
 				<h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-					Plugins
+					{t("plugins.title")}
 				</h1>
 				<Button
 					variant="ghost"
@@ -60,7 +62,7 @@ export function PluginsHeader({
 					) : (
 						<RotateCcw className="h-3.5 w-3.5" />
 					)}
-					Recarregar plugins
+					{t("plugins.reload")}
 				</Button>
 			</div>
 
@@ -82,7 +84,7 @@ export function PluginsHeader({
 										: "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-white/[0.04] hover:text-zinc-200"
 								}
 							>
-								<span>{option.label}</span>
+								<span>{t(option.labelKey)}</span>
 								<span className="text-[11px] tabular-nums text-zinc-500">
 									{itemCount}
 								</span>
@@ -97,8 +99,8 @@ export function PluginsHeader({
 						type="search"
 						value={search}
 						onChange={(e) => onSearchChange(e.target.value)}
-						placeholder="Filtrar plugins..."
-						aria-label="Filtrar plugins"
+						placeholder={t("plugins.searchPlaceholder")}
+						aria-label={t("plugins.searchAria")}
 						className="h-8 w-full rounded-lg bg-white/[0.04] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:bg-white/[0.07]"
 					/>
 				</div>

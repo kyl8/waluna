@@ -4,9 +4,11 @@ import {
 	usePatchLibraryAnime,
 	useUpsertLibraryAnime,
 } from "@/hooks/useLibrary";
+import { useI18n } from "@/lib/i18n";
 import type { InfoAnime } from "../types/info.types";
 
 export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
+	const { t } = useI18n();
 	const numericAnimeId = Number(anime.id);
 	const libraryAnime = useLibraryAnime(anime.id);
 	const upsertLibraryAnime = useUpsertLibraryAnime();
@@ -32,9 +34,8 @@ export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
 			upsertLibraryAnime.mutate(
 				{ ...libraryPayload, favorite: true, status: "favorite" },
 				{
-					onSuccess: () => toast.success("Adicionado aos favoritos"),
-					onError: () =>
-						toast.error("Não foi possível adicionar aos favoritos"),
+					onSuccess: () => toast.success(t("infoPage.toast.addedFavorite")),
+					onError: () => toast.error(t("infoPage.toast.addFavoriteError")),
 				},
 			);
 			return;
@@ -55,10 +56,10 @@ export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
 				onSuccess: () =>
 					toast.success(
 						nextFavorite
-							? "Adicionado aos favoritos"
-							: "Removido dos favoritos",
+							? t("infoPage.toast.addedFavorite")
+							: t("infoPage.toast.removedFavorite"),
 					),
-				onError: () => toast.error("Não foi possível atualizar favoritos"),
+				onError: () => toast.error(t("infoPage.toast.updateFavoriteError")),
 			},
 		);
 	};
@@ -66,15 +67,15 @@ export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
 	const addToPlanned = () => {
 		if (!Number.isFinite(numericAnimeId)) return;
 		if (isPlanned) {
-			toast.message("Já está nos planejados");
+			toast.message(t("infoPage.toast.alreadyPlanned"));
 			return;
 		}
 		if (libraryAnime.data) {
 			patchLibraryAnime.mutate(
 				{ id: numericAnimeId, status: "planned" },
 				{
-					onSuccess: () => toast.success("Adicionado à lista planejada"),
-					onError: () => toast.error("Não foi possível atualizar a lista"),
+					onSuccess: () => toast.success(t("infoPage.toast.addedPlanned")),
+					onError: () => toast.error(t("infoPage.toast.updateListError")),
 				},
 			);
 			return;
@@ -82,8 +83,8 @@ export function useInfoLibraryActions(anime: InfoAnime, totalEpisodes: number) {
 		upsertLibraryAnime.mutate(
 			{ ...libraryPayload, status: "planned" },
 			{
-				onSuccess: () => toast.success("Adicionado à lista planejada"),
-				onError: () => toast.error("Não foi possível adicionar à lista"),
+				onSuccess: () => toast.success(t("infoPage.toast.addedPlanned")),
+				onError: () => toast.error(t("infoPage.toast.addListError")),
 			},
 		);
 	};

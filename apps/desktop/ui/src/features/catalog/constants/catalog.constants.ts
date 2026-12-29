@@ -10,61 +10,64 @@ export const fallbackGenres = [
 export const DEFAULT_SORT = "POPULARITY_DESC" as const;
 
 export const seasonOptions = [
-	{ value: "WINTER", label: "Inverno" },
-	{ value: "SPRING", label: "Primavera" },
-	{ value: "SUMMER", label: "Verão" },
-	{ value: "FALL", label: "Outono" },
+	{ value: "WINTER", labelKey: "catalog.season.winter" },
+	{ value: "SPRING", labelKey: "catalog.season.spring" },
+	{ value: "SUMMER", labelKey: "catalog.season.summer" },
+	{ value: "FALL", labelKey: "catalog.season.fall" },
 ] as const;
 
 export const formatOptions = [
-	{ value: "TV", label: "TV" },
-	{ value: "TV_SHORT", label: "TV Curta" },
-	{ value: "MOVIE", label: "Filme" },
-	{ value: "OVA", label: "OVA" },
-	{ value: "ONA", label: "ONA" },
-	{ value: "SPECIAL", label: "Especial" },
-	{ value: "MUSIC", label: "Música" },
+	{ value: "TV", labelKey: "catalog.format.tv" },
+	{ value: "TV_SHORT", labelKey: "catalog.format.tvShort" },
+	{ value: "MOVIE", labelKey: "catalog.format.movie" },
+	{ value: "OVA", labelKey: "catalog.format.ova" },
+	{ value: "ONA", labelKey: "catalog.format.ona" },
+	{ value: "SPECIAL", labelKey: "catalog.format.special" },
+	{ value: "MUSIC", labelKey: "catalog.format.music" },
 ] as const;
 
 export const statusOptions = [
-	{ value: "RELEASING", label: "Em exibição" },
-	{ value: "FINISHED", label: "Finalizado" },
-	{ value: "NOT_YET_RELEASED", label: "Em breve" },
-	{ value: "CANCELLED", label: "Cancelado" },
-	{ value: "HIATUS", label: "Em hiato" },
+	{ value: "RELEASING", labelKey: "catalog.status.releasing" },
+	{ value: "FINISHED", labelKey: "catalog.status.finished" },
+	{ value: "NOT_YET_RELEASED", labelKey: "catalog.status.notYetReleased" },
+	{ value: "CANCELLED", labelKey: "catalog.status.cancelled" },
+	{ value: "HIATUS", labelKey: "catalog.status.hiatus" },
 ] as const;
 
 export const sortOptions = [
-	{ value: "POPULARITY_DESC", label: "Popularidade" },
-	{ value: "TRENDING_DESC", label: "Em alta" },
-	{ value: "SCORE_DESC", label: "Melhor nota" },
-	{ value: "START_DATE_DESC", label: "Mais recentes" },
-	{ value: "TITLE_ROMAJI", label: "Título (A-Z)" },
+	{ value: "POPULARITY_DESC", labelKey: "catalog.sort.popularity" },
+	{ value: "TRENDING_DESC", labelKey: "catalog.sort.trending" },
+	{ value: "SCORE_DESC", labelKey: "catalog.sort.score" },
+	{ value: "START_DATE_DESC", labelKey: "catalog.sort.startDate" },
+	{ value: "TITLE_ROMAJI", labelKey: "catalog.sort.titleRomaji" },
 ] as const;
 
 export const sourceOptions = [
-	{ value: "ORIGINAL", label: "Original" },
-	{ value: "MANGA", label: "Mangá" },
-	{ value: "LIGHT_NOVEL", label: "Light Novel" },
-	{ value: "VISUAL_NOVEL", label: "Visual Novel" },
-	{ value: "VIDEO_GAME", label: "Video Game" },
-	{ value: "NOVEL", label: "Novel" },
-	{ value: "DOUJINSHI", label: "Doujinshi" },
-	{ value: "ANIME", label: "Anime" },
-	{ value: "WEB_NOVEL", label: "Web Novel" },
-	{ value: "LIVE_ACTION", label: "Live Action" },
-	{ value: "GAME", label: "Jogo" },
-	{ value: "COMIC", label: "Quadrinho" },
-	{ value: "MULTIMEDIA_PROJECT", label: "Projeto Multimídia" },
-	{ value: "PICTURE_BOOK", label: "Livro Ilustrado" },
-	{ value: "OTHER", label: "Outro" },
+	{ value: "ORIGINAL", labelKey: "catalog.source.original" },
+	{ value: "MANGA", labelKey: "catalog.source.manga" },
+	{ value: "LIGHT_NOVEL", labelKey: "catalog.source.lightNovel" },
+	{ value: "VISUAL_NOVEL", labelKey: "catalog.source.visualNovel" },
+	{ value: "VIDEO_GAME", labelKey: "catalog.source.videoGame" },
+	{ value: "NOVEL", labelKey: "catalog.source.novel" },
+	{ value: "DOUJINSHI", labelKey: "catalog.source.doujinshi" },
+	{ value: "ANIME", labelKey: "catalog.source.anime" },
+	{ value: "WEB_NOVEL", labelKey: "catalog.source.webNovel" },
+	{ value: "LIVE_ACTION", labelKey: "catalog.source.liveAction" },
+	{ value: "GAME", labelKey: "catalog.source.game" },
+	{ value: "COMIC", labelKey: "catalog.source.comic" },
+	{
+		value: "MULTIMEDIA_PROJECT",
+		labelKey: "catalog.source.multimediaProject",
+	},
+	{ value: "PICTURE_BOOK", labelKey: "catalog.source.pictureBook" },
+	{ value: "OTHER", labelKey: "catalog.source.other" },
 ] as const;
 
 export const countryOptions = [
-	{ value: "JP", label: "Japão" },
-	{ value: "KR", label: "Coreia do Sul" },
-	{ value: "CN", label: "China" },
-	{ value: "TW", label: "Taiwan" },
+	{ value: "JP", labelKey: "catalog.country.jp" },
+	{ value: "KR", labelKey: "catalog.country.kr" },
+	{ value: "CN", labelKey: "catalog.country.cn" },
+	{ value: "TW", labelKey: "catalog.country.tw" },
 ] as const;
 
 /** Year list from next year down to 1960. */

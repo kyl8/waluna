@@ -2,6 +2,7 @@ import { Check, Loader2, Trash2, Type, Upload } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import {
 	BUILTIN_UI_FONTS,
 	CUSTOM_FONTS_CHANGED_EVENT,
@@ -29,6 +30,7 @@ function formatFontSize(bytes: number): string {
 }
 
 export function FontSettings({ value, onChange }: FontSettingsProps) {
+	const { t, locale } = useI18n();
 	const [customFonts, setCustomFonts] = useState<InstalledCustomFont[]>(() =>
 		readCustomFontsMetaSync(),
 	);
@@ -65,13 +67,15 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 			if (lastInstalled) {
 				const customId = makeCustomUiFontId(lastInstalled.id);
 				onChange(customId);
-				toast.success(`Fonte "${lastInstalled.name}" instalada e aplicada.`);
+				toast.success(
+					t("settingsFonts.toastInstalled", { name: lastInstalled.name }),
+				);
 			}
 		} catch (error) {
 			const message =
 				error instanceof Error
 					? error.message
-					: "Não foi possível instalar a fonte.";
+					: t("settingsFonts.toastInstallError");
 			toast.error(message);
 		} finally {
 			setInstalling(false);
@@ -86,10 +90,12 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 			if (value === removedId) {
 				onChange(DEFAULT_UI_FONT_ID);
 			}
-			toast.success(`Fonte "${font.name}" removida.`);
+			toast.success(t("settingsFonts.toastRemoved", { name: font.name }));
 		} catch (error) {
 			toast.error(
-				error instanceof Error ? error.message : "Erro ao remover fonte.",
+				error instanceof Error
+					? error.message
+					: t("settingsFonts.toastRemoveError"),
 			);
 		}
 	}
@@ -111,11 +117,11 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 		void handleInstallFiles(event.dataTransfer?.files ?? null);
 	}
 
-	const activeLabel = resolveUiFontLabel(value);
+	const activeLabel = resolveUiFontLabel(value, locale);
 
 	return (
 		<section
-			aria-label="Tipografia"
+			aria-label={t("settingsFonts.sectionAria")}
 			onDragOver={onDragOver}
 			onDragLeave={onDragLeave}
 			onDrop={onDrop}
@@ -130,7 +136,7 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 				accept=".ttf,.otf,.woff,.woff2"
 				multiple
 				className="sr-only"
-				aria-label="Selecionar arquivo de fonte"
+				aria-label={t("settingsFonts.fileInputAria")}
 				onChange={(event) => void handleInstallFiles(event.target.files)}
 			/>
 
@@ -141,11 +147,10 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 					</div>
 					<div>
 						<h2 className="text-sm font-semibold leading-tight text-zinc-100">
-							Fonte da interface
+							{t("settingsFonts.title")}
 						</h2>
 						<p className="mt-0.5 text-xs text-zinc-500">
-							Altera a fonte em todo o Waluna ou usa uma fonte instalada por
-							você.
+							{t("settingsFonts.description")}
 						</p>
 					</div>
 				</div>
@@ -167,7 +172,9 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 						) : (
 							<Upload className="size-3.5" />
 						)}
-						{installing ? "Instalando..." : "Instalar fonte"}
+						{installing
+							? t("settingsFonts.installing")
+							: t("settingsFonts.install")}
 					</Button>
 				</div>
 			</div>
@@ -177,17 +184,17 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 				<div className="flex flex-col gap-1.5 rounded-xl bg-white/[0.025] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
 					<div className="min-w-0">
 						<p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-							Outono, 2026
+							{t("settingsFonts.previewSeason")}
 						</p>
 						<p className="mt-0.5 truncate text-[15px] font-semibold tracking-[-0.015em] text-zinc-100">
-							Diários de uma Apotecária
+							{t("settingsFonts.previewTitle")}
 						</p>
 						<p className="mt-0.5 text-xs text-zinc-400">
-							Episódio 1 · 24 min · 05 out 2026
+							{t("settingsFonts.previewMeta")}
 						</p>
 					</div>
 					<span className="shrink-0 self-start rounded-lg bg-white/[0.045] px-2.5 py-1 text-[11px] font-medium tabular-nums text-zinc-400 sm:self-center">
-						Prévia ao vivo
+						{t("settingsFonts.livePreview")}
 					</span>
 				</div>
 
@@ -195,6 +202,7 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 				<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
 					{BUILTIN_UI_FONTS.map((font) => {
 						const selected = value === font.id;
+						const fontName = font.nameKey ? t(font.nameKey) : font.name;
 						return (
 							<button
 								key={font.id}
@@ -227,16 +235,16 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 											style={{ fontFamily: font.stack }}
 											className="truncate text-[13px] font-semibold text-zinc-100"
 										>
-											{font.name}
+											{fontName}
 										</span>
 										{font.isDefault && (
 											<span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[9.5px] font-medium text-zinc-400">
-												Padrão
+												{t("settingsFonts.defaultBadge")}
 											</span>
 										)}
 									</div>
 									<p className="mt-0.5 truncate text-[11px] text-zinc-500">
-										{font.tagline}
+										{t(font.taglineKey)}
 									</p>
 								</div>
 
@@ -257,7 +265,7 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 				<div className="space-y-2.5 pt-1">
 					<div className="flex items-center justify-between gap-2">
 						<span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
-							Fontes instaladas
+							{t("settingsFonts.installedTitle")}
 						</span>
 						<span className="text-[11px] text-zinc-500">
 							.ttf · .otf · .woff · .woff2
@@ -271,10 +279,7 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 							onClick={() => inputRef.current?.click()}
 							className="flex w-full items-center justify-between gap-3 rounded-xl bg-white/[0.02] px-4 py-3 text-left text-xs text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-200"
 						>
-							<span>
-								Arraste um arquivo de fonte aqui ou clique para instalar sua
-								própria fonte.
-							</span>
+							<span>{t("settingsFonts.dropPrompt")}</span>
 							<Upload className="size-3.5 shrink-0 text-zinc-500" />
 						</button>
 					) : (
@@ -320,7 +325,8 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 													{font.name}
 												</p>
 												<p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
-													{formatFontSize(font.sizeBytes)} · Custom
+													{formatFontSize(font.sizeBytes)} ·{" "}
+													{t("settingsFonts.customBadge")}
 												</p>
 											</div>
 										</button>
@@ -337,8 +343,10 @@ export function FontSettings({ value, onChange }: FontSettingsProps) {
 											<button
 												type="button"
 												onClick={() => void handleRemoveCustomFont(font)}
-												aria-label={`Remover fonte ${font.name}`}
-												title="Remover fonte"
+												aria-label={t("settingsFonts.removeAria", {
+													name: font.name,
+												})}
+												title={t("settingsFonts.removeTitle")}
 												className="flex size-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-red-500/15 hover:text-red-300"
 											>
 												<Trash2 className="size-3.5" />

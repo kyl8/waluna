@@ -5,6 +5,7 @@ import {
 	Check,
 	PictureInPicture2,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { PopupShell } from "../ui/player-primitives";
 
 interface LunaMoreMenuProps {
@@ -28,6 +29,7 @@ export function LunaMoreMenu({
 	onScreenshot,
 	onPictureInPicture,
 }: LunaMoreMenuProps) {
+	const { t } = useI18n();
 	return (
 		<PopupShell open={open} className="w-56 p-1.5">
 			<button
@@ -37,7 +39,7 @@ export function LunaMoreMenu({
 			>
 				<Activity size={18} className="text-zinc-400" />
 				<span className="flex-1 text-left font-medium text-white">
-					Video Stats
+					{t("player.more.videoStats")}
 				</span>
 				{showStats && <Check size={14} className="text-zinc-100" />}
 			</button>
@@ -49,19 +51,19 @@ export function LunaMoreMenu({
 				>
 					<BookmarkCheck size={18} className="text-zinc-400" />
 					<span className="flex-1 text-left font-medium text-white">
-						Scrobbling
+						{t("player.more.scrobbling")}
 					</span>
 					{showScrobble ? (
 						<Check size={14} className="text-zinc-100" />
 					) : scrobbleState === "scrobbled" ? (
 						<span
 							className="size-2 rounded-full bg-zinc-100"
-							title="Salvo"
+							title={t("player.more.saved")}
 						/>
 					) : scrobbleState === "monitoring" || scrobbleState === "saving" ? (
 						<span
 							className="size-2 animate-pulse rounded-full bg-zinc-300"
-							title="Monitorando"
+							title={t("player.more.monitoring")}
 						/>
 					) : null}
 				</button>
@@ -73,7 +75,7 @@ export function LunaMoreMenu({
 			>
 				<Camera size={18} className="text-zinc-400" />
 				<span className="flex-1 text-left font-medium text-white">
-					Screenshot
+					{t("player.more.screenshot")}
 				</span>
 			</button>
 			{onPictureInPicture && (
@@ -84,7 +86,7 @@ export function LunaMoreMenu({
 				>
 					<PictureInPicture2 size={18} className="text-zinc-400" />
 					<span className="flex-1 text-left font-medium text-white">
-						Picture-in-Picture
+						{t("player.more.pip")}
 					</span>
 				</button>
 			)}

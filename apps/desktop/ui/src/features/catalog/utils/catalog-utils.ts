@@ -44,7 +44,7 @@ export function extractTags(genresData: unknown): CatalogTag[] {
 		if (obj.isAdult === true) continue;
 		const name = typeof obj.name === "string" ? obj.name : "";
 		if (!name) continue;
-		const category = typeof obj.category === "string" ? obj.category : "Outros";
+		const category = typeof obj.category === "string" ? obj.category : "Other";
 		const description =
 			typeof obj.description === "string" && obj.description.trim()
 				? obj.description.trim()

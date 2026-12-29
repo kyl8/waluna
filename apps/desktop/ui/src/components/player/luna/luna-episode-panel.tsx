@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Episode } from "../player-types";
 import { PlayerEpisodeList } from "../ui/player-episode-list";
@@ -22,6 +23,7 @@ export function LunaEpisodePanel({
 	onClose,
 	onSelect,
 }: LunaEpisodePanelProps) {
+	const { t } = useI18n();
 	const isOpen = showEpisodes && visible;
 	const [mountedList, setMountedList] = useState(isOpen);
 
@@ -42,7 +44,7 @@ export function LunaEpisodePanel({
 		<>
 			<button
 				type="button"
-				aria-label="Fechar painel de episódios"
+				aria-label={t("player.episodes.closePanel")}
 				onClick={onClose}
 				className={cn(
 					"absolute inset-0 z-[38] bg-transparent transition-opacity duration-300",
@@ -63,7 +65,7 @@ export function LunaEpisodePanel({
 						episodes={episodes}
 						currentEpisodeIndex={currentEpisodeIndex}
 						focusEpisodeIndex={currentEpisodeIndex}
-						title={season || "Episódios"}
+						title={season || t("player.episodes.title")}
 						visible={isOpen}
 						onSelect={onSelect}
 					/>

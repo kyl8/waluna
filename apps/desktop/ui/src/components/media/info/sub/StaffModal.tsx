@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { getUiLocale, t as translateText, type UiLocale, useI18n } from "@/lib/i18n";
 import { getStaffDetailsFn } from "@/server/anime";
 import type { UnifiedPerson, UnifiedRelation } from "@/server/anime-adapter";
 import {
@@ -131,7 +132,11 @@ export function detectSocialNetwork(
 	return "website";
 }
 
-function defaultLinkLabel(url: string, network: SocialNetwork): string {
+function defaultLinkLabel(
+	url: string,
+	network: SocialNetwork,
+	locale: UiLocale = getUiLocale(),
+): string {
 	switch (network) {
 		case "x":
 			return "Twitter / X";
@@ -152,7 +157,7 @@ function defaultLinkLabel(url: string, network: SocialNetwork): string {
 		case "github":
 			return "GitHub";
 		case "manga":
-			return "Mangá";
+			return translateText("infoPage.sourceMaterial.manga", undefined, locale);
 		default:
 			try {
 				return new URL(url).hostname.replace(/^www\./, "");
@@ -162,7 +167,10 @@ function defaultLinkLabel(url: string, network: SocialNetwork): string {
 	}
 }
 
-export function parseStaffDescription(raw: string): StaffDescriptionSegment[] {
+export function parseStaffDescription(
+	raw: string,
+	locale: UiLocale = getUiLocale(),
+): StaffDescriptionSegment[] {
 	if (!raw) return [];
 	const cleaned = raw
 		.replace(/<br\s*\/?>/gi, "\n")
@@ -212,7 +220,7 @@ export function parseStaffDescription(raw: string): StaffDescriptionSegment[] {
 				});
 			} else {
 				const network = detectSocialNetwork(url, match[1]);
-				const label = match[1].trim() || defaultLinkLabel(url, network);
+				const label = match[1].trim() || defaultLinkLabel(url, network, locale);
 				segments.push({ type: "link", label, url, network });
 			}
 			cursor = idx + match[0].length;
@@ -230,9 +238,17 @@ export function parseStaffDescription(raw: string): StaffDescriptionSegment[] {
 					slug && !/^\d+$/.test(slug)
 						? decodeURIComponent(slug).replace(/[-_]+/g, " ")
 						: entity.kind === "anime"
-							? `Anime #${entity.id}`
+							? translateText(
+									"infoPage.entity.animeWithId",
+									{ id: entity.id },
+									locale,
+								)
 							: entity.kind === "studio"
-								? `Estúdio #${entity.id}`
+								? translateText(
+										"infoPage.entity.studioWithId",
+										{ id: entity.id },
+										locale,
+									)
 								: `#${entity.id}`;
 				segments.push({
 					type: "entity",
@@ -244,7 +260,7 @@ export function parseStaffDescription(raw: string): StaffDescriptionSegment[] {
 				const network = detectSocialNetwork(rawUrl);
 				segments.push({
 					type: "link",
-					label: defaultLinkLabel(rawUrl, network),
+					label: defaultLinkLabel(rawUrl, network, locale),
 					url: rawUrl,
 					network,
 				});
@@ -387,6 +403,7 @@ export function StaffModal({
 	onBack,
 	onClose,
 }: StaffModalProps) {
+	const { t, locale } = useI18n();
 	const navigate = useNavigate();
 	const [current, setCurrent] = useState<SelectedStaffSeed | null>(staff);
 	const [history, setHistory] = useState<SelectedStaffSeed[]>([]);
@@ -419,16 +436,16 @@ export function StaffModal({
 	const voicedCharacters = detail?.voicedCharacters ?? [];
 
 	const genderInfo = useMemo(
-		() => normalizeGender(detail?.gender),
-		[detail?.gender],
+		() => normalizeGender(detail?.gender, locale),
+		[detail?.gender, locale],
 	);
 
 	const birthdayTooltip = useMemo(() => {
 		const parts: string[] = [];
-		if (detail?.age) parts.push(`${detail.age} anos`);
+		if (detail?.age) parts.push(t("infoPage.ageYears", { age: detail.age }));
 		if (detail?.birthday) parts.push(detail.birthday);
 		return parts.length > 0 ? parts.join(" · ") : null;
-	}, [detail?.age, detail?.birthday]);
+	}, [detail?.age, detail?.birthday, t]);
 
 	const homeTown = detail?.homeTown?.trim() || null;
 
@@ -442,8 +459,8 @@ export function StaffModal({
 	);
 
 	const descriptionSegments = useMemo(
-		() => parseStaffDescription(detail?.description ?? ""),
-		[detail?.description],
+		() => parseStaffDescription(detail?.description ?? "", locale),
+		[detail?.description, locale],
 	);
 
 	const buildEntityRef = useCallback(
@@ -560,7 +577,9 @@ export function StaffModal({
 					className="max-w-xl overflow-hidden rounded-2xl border-0 bg-[#0b0b0d] p-0 text-zinc-100 shadow-[0_28px_80px_rgba(0,0,0,0.88)]"
 				>
 					<DialogHeader className="sr-only">
-						<DialogTitle>{displayName || "Criador"}</DialogTitle>
+						<DialogTitle>
+							{displayName || t("infoPage.staff.fallbackTitle")}
+						</DialogTitle>
 					</DialogHeader>
 
 					<div
@@ -591,7 +610,7 @@ export function StaffModal({
 										className="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 									>
 										<ArrowLeft className="size-3" />
-										<span>Voltar</span>
+										<span>{t("infoPage.back")}</span>
 									</button>
 								)}
 								<div className="flex items-center gap-2">
@@ -603,8 +622,8 @@ export function StaffModal({
 											href={detail.siteUrl}
 											target="_blank"
 											rel="noreferrer"
-											title="Ver no AniList"
-											aria-label="Ver no AniList"
+											title={t("infoPage.viewOnAnilist")}
+											aria-label={t("infoPage.viewOnAnilist")}
 											className="shrink-0 text-zinc-500 transition-colors hover:text-zinc-200"
 										>
 											<ExternalLink className="size-3.5" />
@@ -637,13 +656,15 @@ export function StaffModal({
 											<MetaIconBadge
 												label={
 													favouritesCount === 1
-														? "1 favorito"
-														: `${favouritesCount.toLocaleString("pt-BR")} favoritos`
+														? t("infoPage.favourites.one")
+														: t("infoPage.favourites.other", {
+																count: favouritesCount.toLocaleString(locale),
+															})
 												}
 											>
 												<Heart className="size-3.5" aria-hidden="true" />
 												<span className="tabular-nums">
-													{favouritesCount.toLocaleString("pt-BR")}
+													{favouritesCount.toLocaleString(locale)}
 												</span>
 											</MetaIconBadge>
 										)}
@@ -725,7 +746,7 @@ export function StaffModal({
 										</div>
 									) : works.length === 0 && voicedCharacters.length === 0 ? (
 										<p className="py-4 text-center text-xs text-zinc-500">
-											Sem descrição disponível.
+											{t("infoPage.noDescription")}
 										</p>
 									) : null}
 
@@ -733,7 +754,7 @@ export function StaffModal({
 										{voicedCharacters.length > 0 && (
 											<FilmographySection
 												key={`chars-${current?.id ?? 0}`}
-												title="Personagens dublados"
+												title={t("infoPage.staff.voicedCharacters")}
 												items={voicedCharacters}
 												getKey={(ch) => `${ch.id}-${ch.animeId ?? 0}`}
 												getYear={(ch) => ch.year}
@@ -788,11 +809,13 @@ export function StaffModal({
 																params={{ id: String(ch.animeId) }}
 																search={{ source: "anilist" as const }}
 																onClick={onClose}
-																title={ch.animeTitle ?? "Abrir anime"}
+																title={ch.animeTitle ?? t("infoPage.openAnime")}
 																aria-label={
 																	ch.animeTitle
-																		? `Abrir ${ch.animeTitle}`
-																		: "Abrir anime"
+																		? t("infoPage.openTitle", {
+																				title: ch.animeTitle,
+																			})
+																		: t("infoPage.openAnime")
 																}
 																className="absolute bottom-[34px] right-1 z-10 h-8 w-5.5 overflow-hidden rounded-[4px] bg-zinc-900 shadow-md ring-1 ring-[#0b0b0d] transition-transform duration-150 hover:scale-110"
 															>
@@ -812,7 +835,7 @@ export function StaffModal({
 										{works.length > 0 && (
 											<FilmographySection
 												key={`works-${current?.id ?? 0}`}
-												title="Obras"
+												title={t("infoPage.works")}
 												items={works}
 												getKey={(work) => work.id}
 												getYear={(work) => work.year}

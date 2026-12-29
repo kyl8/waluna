@@ -23,12 +23,11 @@ import {
 	useSourceAuthStatuses,
 	useTestSourceAuth,
 } from "@/hooks/useSources";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import {
 	clearDesktopSourceAuthCookies,
 	closeDesktopSourceAuthWindow,
 	focusDesktopSourceAuthWindow,
-	formatAuthProviderLabel,
-	formatRelativeTimePt,
 	groupAuthSources,
 	isDiscordSourceAuth,
 	type SourceAuthGroup,
@@ -39,13 +38,67 @@ import { cn } from "@/lib/utils";
 import type { SourceAuthStatus } from "@/server/sources";
 import { isDesktopRuntime } from "@/server/utils";
 
+type TranslateFn = (
+	key: TranslationKey,
+	vars?: Record<string, string | number>,
+) => string;
+
+function getAuthProviderLabel(status: SourceAuthStatus, t: TranslateFn): string {
+	if (isDiscordSourceAuth(status)) return t("sources.auth.provider.discord");
+	switch (status.authType) {
+		case "browser":
+			return t("sources.auth.provider.browser");
+		case "oauth":
+			return t("sources.auth.provider.oauth");
+		case "cookie":
+			return t("sources.auth.provider.cookie");
+		case "jwt":
+			return t("sources.auth.provider.jwt");
+		case "custom":
+			return t("sources.auth.provider.custom");
+		default:
+			return t("sources.auth.provider.default");
+	}
+}
+
+function formatRelativeTime(
+	timestampMs: number | undefined,
+	t: TranslateFn,
+): string | null {
+	if (!timestampMs || !Number.isFinite(timestampMs)) return null;
+	const diffMs = Date.now() - timestampMs;
+	const absMin = Math.round(Math.abs(diffMs) / 60_000);
+	if (absMin < 1) {
+		return diffMs >= 0
+			? t("sources.auth.time.now")
+			: t("sources.auth.time.soon");
+	}
+	if (absMin < 60) {
+		return diffMs >= 0
+			? t("sources.auth.time.minsAgo", { count: absMin })
+			: t("sources.auth.time.inMins", { count: absMin });
+	}
+	const absHours = Math.round(absMin / 60);
+	if (absHours < 24) {
+		return diffMs >= 0
+			? t("sources.auth.time.hoursAgo", { count: absHours })
+			: t("sources.auth.time.inHours", { count: absHours });
+	}
+	const absDays = Math.round(absHours / 24);
+	return diffMs >= 0
+		? t("sources.auth.time.daysAgo", { count: absDays })
+		: t("sources.auth.time.inDays", { count: absDays });
+}
+
 interface PendingConnection {
 	sourceId: string;
+	sourceName: string;
 	mode: "desktop-window" | "external-browser" | "mobile";
-	message: string;
+	message?: string;
 }
 
 export function SourceAuthManager() {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const { data, isLoading, isFetching, refetch } = useSourceAuthStatuses();
 	const saveSession = useSaveSourceSession();
@@ -95,7 +148,9 @@ export function SourceAuthManager() {
 				);
 				setAuthErrorBySource((prev) => ({ ...prev, [targetId]: null }));
 				toast.success(
-					`${matchingGroup?.primary.sourceName || targetId} conectado`,
+					t("sources.auth.toast.connected", {
+						name: matchingGroup?.primary.sourceName || targetId,
+					}),
 				);
 				queryClient.invalidateQueries({ queryKey: ["sources"] });
 				queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
@@ -113,11 +168,11 @@ export function SourceAuthManager() {
 			if (event.error) {
 				setAuthErrorBySource((prev) => ({
 					...prev,
-					[targetId]: event.error || "Falha ao autenticar.",
+					[targetId]: event.error || t("sources.auth.errorFallback"),
 				}));
 			}
 		});
-	}, [groups, queryClient, refetch]);
+	}, [groups, queryClient, refetch, t]);
 
 	useEffect(() => {
 		if (!pending || pending.mode === "desktop-window") return;
@@ -152,8 +207,9 @@ export function SourceAuthManager() {
 			});
 			setPending({
 				sourceId: status.sourceId,
+				sourceName: status.sourceName,
 				mode: started.mode,
-				message: started.message,
+				message: started.mode === "desktop-window" ? undefined : started.message,
 			});
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
@@ -180,7 +236,9 @@ export function SourceAuthManager() {
 							...prev,
 							[status.sourceId]: null,
 						}));
-						toast.success(`${status.sourceName}: sessão validada`);
+						toast.success(
+							t("sources.auth.toast.validated", { name: status.sourceName }),
+						);
 						void refetch();
 					},
 					onError: (err) => {
@@ -211,7 +269,9 @@ export function SourceAuthManager() {
 		setAuthErrorBySource((prev) => ({ ...prev, [status.sourceId]: null }));
 		testAuth.mutate(status.sourceId, {
 			onSuccess: () => {
-				toast.success(`${status.sourceName}: conexão ativa`);
+				toast.success(
+					t("sources.auth.toast.active", { name: status.sourceName }),
+				);
 			},
 			onError: (err) => {
 				const message = err instanceof Error ? err.message : String(err);
@@ -235,7 +295,9 @@ export function SourceAuthManager() {
 					...prev,
 					[status.sourceId]: null,
 				}));
-				toast.success(`${status.sourceName} desconectada`);
+				toast.success(
+					t("sources.auth.toast.disconnected", { name: status.sourceName }),
+				);
 			},
 			onError: (err) => {
 				toast.error(`${status.sourceName}: ${String(err)}`);
@@ -251,7 +313,11 @@ export function SourceAuthManager() {
 		const trimmed = rawSession.trim();
 		const isToken = status.authType === "jwt";
 		if (!trimmed) {
-			toast.error(isToken ? "Cole o token." : "Cole o cookie.");
+			toast.error(
+				isToken
+					? t("sources.auth.toast.pasteToken")
+					: t("sources.auth.toast.pasteCookie"),
+			);
 			return false;
 		}
 		try {
@@ -261,7 +327,7 @@ export function SourceAuthManager() {
 			});
 			await testAuth.mutateAsync(status.sourceId);
 			setAuthErrorBySource((prev) => ({ ...prev, [status.sourceId]: null }));
-			toast.success(`${status.sourceName}: sessão salva`);
+			toast.success(t("sources.auth.toast.saved", { name: status.sourceName }));
 			await refetch();
 			return true;
 		} catch (err) {
@@ -289,7 +355,7 @@ export function SourceAuthManager() {
 			<div className="rounded-xl bg-white/[0.02] px-6 py-14 text-center text-zinc-500">
 				<KeyRound className="mx-auto mb-2.5 size-6 text-zinc-600" />
 				<p className="text-sm font-medium text-zinc-300">
-					Nenhuma source exige autenticação
+					{t("sources.auth.empty")}
 				</p>
 			</div>
 		);
@@ -300,7 +366,7 @@ export function SourceAuthManager() {
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-400">
-						Perfil {profileId}
+						{t("sources.auth.profileBadge", { id: profileId })}
 					</span>
 					<span
 						className={cn(
@@ -310,8 +376,15 @@ export function SourceAuthManager() {
 								: "bg-zinc-900 text-zinc-500",
 						)}
 					>
-						{connectedCount}/{groups.length} conectada
-						{connectedCount === 1 ? "" : "s"}
+						{connectedCount === 1
+							? t("sources.auth.connectedOne", {
+									connected: connectedCount,
+									total: groups.length,
+								})
+							: t("sources.auth.connectedMany", {
+									connected: connectedCount,
+									total: groups.length,
+								})}
 					</span>
 				</div>
 
@@ -322,7 +395,7 @@ export function SourceAuthManager() {
 					className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/60 hover:text-zinc-100 disabled:opacity-50"
 				>
 					<RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
-					Atualizar
+					{t("sources.auth.refresh")}
 				</button>
 			</div>
 
@@ -391,21 +464,28 @@ function AuthGroupCard({
 	onDisconnect: () => void;
 	onSaveManualSession: (rawSession: string) => Promise<boolean>;
 }) {
+	const { t } = useI18n();
 	const [showAdvanced, setShowAdvanced] = useState(false);
 	const [manualSession, setManualSession] = useState("");
 	const { primary, sharedSources } = group;
 	const isDiscord = isDiscordSourceAuth(primary);
 	const isToken = primary.authType === "jwt";
 	const canOpenLogin = Boolean(primary.loginUrl);
-	const providerLabel = formatAuthProviderLabel(primary);
+	const providerLabel = getAuthProviderLabel(primary, t);
 	const isExpired =
 		primary.connected &&
 		typeof primary.expiresAt === "number" &&
 		primary.expiresAt <= Date.now();
-	const expiresLabel = formatRelativeTimePt(primary.expiresAt);
-	const lastUsedLabel = formatRelativeTimePt(primary.lastSuccessfulRequest);
+	const expiresLabel = formatRelativeTime(primary.expiresAt, t);
+	const lastUsedLabel = formatRelativeTime(primary.lastSuccessfulRequest, t);
 	const isBusy = starting || testing || removing || savingManual;
 	const isDesktop = isDesktopRuntime();
+	const pendingMessage = pending
+		? pending.mode === "desktop-window"
+			? t("sources.auth.pendingDesktopMessage", { name: pending.sourceName })
+			: pending.message ||
+				t("sources.auth.pendingExternalMessage", { name: pending.sourceName })
+		: null;
 
 	return (
 		<section className="overflow-hidden rounded-xl bg-white/[0.025] transition-colors hover:bg-zinc-900/60">
@@ -439,14 +519,14 @@ function AuthGroupCard({
 							)}
 						>
 							{pending ? (
-								"Aguardando"
+								t("sources.auth.statusWaiting")
 							) : primary.connected ? (
 								<>
 									<CheckCircle2 className="size-3" />
-									Conectado
+									{t("sources.auth.statusConnected")}
 								</>
 							) : (
-								"Desconectado"
+								t("sources.auth.statusDisconnected")
 							)}
 						</span>
 					</div>
@@ -454,21 +534,27 @@ function AuthGroupCard({
 					<div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-500">
 						{sharedSources.length > 0 && (
 							<span className="text-zinc-400">
-								Inclui {sharedSources.map((s) => s.sourceName).join(", ")}
+								{t("sources.auth.includes", {
+									list: sharedSources.map((s) => s.sourceName).join(", "),
+								})}
 							</span>
 						)}
 						{primary.connected && lastUsedLabel && (
-							<span>Usado {lastUsedLabel}</span>
+							<span>
+								{t("sources.auth.lastUsed", { time: lastUsedLabel })}
+							</span>
 						)}
 						{primary.connected && expiresLabel && (
 							<span className={cn(isExpired && "text-amber-300")}>
-								{isExpired ? "Renovação pendente" : `Renova ${expiresLabel}`}
+								{isExpired
+									? t("sources.auth.renewalPending")
+									: t("sources.auth.renews", { time: expiresLabel })}
 							</span>
 						)}
 						{primary.renewFailures > 0 && (
 							<span className="inline-flex items-center gap-1 text-amber-300">
 								<AlertTriangle className="size-3" />
-								Falhas ({primary.renewFailures})
+								{t("sources.auth.failures", { count: primary.renewFailures })}
 							</span>
 						)}
 						<button
@@ -476,7 +562,7 @@ function AuthGroupCard({
 							onClick={() => setShowAdvanced((v) => !v)}
 							className="inline-flex items-center gap-1 text-zinc-500 transition hover:text-zinc-200"
 						>
-							Avançado
+							{t("sources.auth.advanced")}
 							{showAdvanced ? (
 								<ChevronUp className="size-3" />
 							) : (
@@ -505,10 +591,10 @@ function AuthGroupCard({
 									<ExternalLink className="size-3.5" />
 								)}
 								{!canOpenLogin
-									? "Importar"
+									? t("sources.auth.import")
 									: isDiscord
-										? "Conectar Discord"
-										: "Conectar"}
+										? t("sources.auth.connectDiscord")
+										: t("sources.auth.connect")}
 							</button>
 						) : (
 							<>
@@ -519,7 +605,7 @@ function AuthGroupCard({
 										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-300 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
 									>
 										<AppWindow className="size-3.5" />
-										Focar janela
+										{t("sources.auth.focusWindow")}
 									</button>
 								) : (
 									<button
@@ -533,7 +619,7 @@ function AuthGroupCard({
 										) : (
 											<ShieldCheck className="size-3.5" />
 										)}
-										Verificar
+										{t("sources.auth.verify")}
 									</button>
 								)}
 								<button
@@ -542,7 +628,7 @@ function AuthGroupCard({
 									className="inline-flex h-8 items-center gap-1 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/70 hover:text-zinc-100"
 								>
 									<X className="size-3.5" />
-									Cancelar
+									{t("common.cancel")}
 								</button>
 							</>
 						)
@@ -557,7 +643,7 @@ function AuthGroupCard({
 								<RefreshCw
 									className={cn("size-3.5", testing && "animate-spin")}
 								/>
-								Testar
+								{t("sources.auth.test")}
 							</button>
 							<button
 								type="button"
@@ -570,7 +656,7 @@ function AuthGroupCard({
 								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800/70 hover:text-zinc-100 disabled:opacity-50"
 							>
 								<UserRoundCheck className="size-3.5" />
-								Trocar
+								{t("sources.auth.switchAccount")}
 							</button>
 							<button
 								type="button"
@@ -583,17 +669,17 @@ function AuthGroupCard({
 								) : (
 									<LogOut className="size-3.5" />
 								)}
-								Desconectar
+								{t("sources.auth.disconnect")}
 							</button>
 						</>
 					)}
 				</div>
 			</div>
 
-			{pending && (
+			{pending && pendingMessage && (
 				<div className="flex items-center gap-2 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
 					<Loader2 className="size-3.5 shrink-0 animate-spin" />
-					<span>{pending.message}</span>
+					<span>{pendingMessage}</span>
 				</div>
 			)}
 
@@ -608,7 +694,7 @@ function AuthGroupCard({
 					{isDesktop && canOpenLogin && (
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<span className="text-xs text-zinc-500">
-								Problemas na janela integrada?
+								{t("sources.auth.windowTrouble")}
 							</span>
 							<button
 								type="button"
@@ -617,7 +703,7 @@ function AuthGroupCard({
 								className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
 							>
 								<ExternalLink className="size-3.5" />
-								Navegador externo
+								{t("sources.auth.externalBrowser")}
 							</button>
 						</div>
 					)}
@@ -639,9 +725,15 @@ function AuthGroupCard({
 							value={manualSession}
 							onChange={(e) => setManualSession(e.target.value)}
 							placeholder={
-								isToken ? "Colar token de acesso" : "Colar cookie (nome=valor)"
+								isToken
+									? t("sources.auth.tokenPlaceholder")
+									: t("sources.auth.cookiePlaceholder")
 							}
-							aria-label={isToken ? "Token de acesso" : "Cookie de sessão"}
+							aria-label={
+								isToken
+									? t("sources.auth.tokenAria")
+									: t("sources.auth.cookieAria")
+							}
 							className="h-9 flex-1 rounded-lg bg-zinc-900/80 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:bg-zinc-900 focus:outline-none"
 						/>
 						<button
@@ -652,7 +744,7 @@ function AuthGroupCard({
 							{savingManual ? (
 								<Loader2 className="size-3.5 animate-spin" />
 							) : (
-								"Salvar e testar"
+								t("sources.auth.saveAndTest")
 							)}
 						</button>
 					</form>

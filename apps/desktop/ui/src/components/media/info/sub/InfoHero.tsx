@@ -1,9 +1,10 @@
 import { CalendarDays, ListVideo, Star } from "lucide-react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatAnimeSeason } from "@/lib/anime-season";
 import { resolveClearLogo } from "@/lib/artwork";
+import { t as translateText, type UiLocale, useI18n } from "@/lib/i18n";
 import type { InfoAnime } from "../types/info.types";
+import { formatLocalizedAnimeSeason } from "../utils/info-utils";
 import { InfoHeroActions } from "./InfoHeroActions";
 import { InfoHeroTrailer } from "./InfoHeroTrailer";
 
@@ -27,14 +28,21 @@ interface LoadedInfoHeroProps {
 type InfoHeroProps = LoadedInfoHeroProps | { loading: true };
 
 export function InfoHero(props: InfoHeroProps) {
+	const { t, locale } = useI18n();
 	const loading = props.loading === true;
 	const loadedProps = "anime" in props ? props : undefined;
 	const anime = loadedProps?.anime;
 	const logo = anime ? resolveClearLogo(anime.artwork?.logo, anime.logo) : "";
 	const displayTitle = anime?.titles?.display || anime?.title || "";
-	const seasonSubtitle = logo ? extractSeasonSubtitle(displayTitle) : "";
+	const seasonSubtitle = logo
+		? extractSeasonSubtitle(displayTitle, locale)
+		: "";
 	const season = anime
-		? formatAnimeSeason(anime.seasonLabel || anime.season)
+		? formatLocalizedAnimeSeason(
+				anime.season || anime.seasonLabel,
+				undefined,
+				locale,
+			)
 		: "";
 	const year = anime?.year && anime.year !== "?" ? String(anime.year) : "";
 	const seasonAndYear = [season, year].filter(Boolean).join(", ");
@@ -155,9 +163,11 @@ export function InfoHero(props: InfoHeroProps) {
 								{scorePercentage > 0 && (
 									<span
 										className="inline-flex items-center gap-2 font-bold tabular-nums text-green-400"
-										title={`Nota ${scorePercentage}%`}
+										title={t("infoPage.hero.score", { score: scorePercentage })}
 									>
-										<span className="sr-only">Nota {scorePercentage}%.</span>
+										<span className="sr-only">
+											{t("infoPage.hero.scoreSr", { score: scorePercentage })}
+										</span>
 										<Star className="size-5 fill-current" aria-hidden="true" />
 										<span aria-hidden="true">{scorePercentage}%</span>
 									</span>
@@ -168,11 +178,24 @@ export function InfoHero(props: InfoHeroProps) {
 								{episodeCount > 0 && (
 									<span
 										className="inline-flex items-center gap-2 font-semibold tabular-nums text-white/80"
-										title={`${episodeCount} ${episodeCount === 1 ? "episódio" : "episódios"}`}
+										title={
+											episodeCount === 1
+												? t("infoPage.hero.episodeCountOne", {
+														count: episodeCount,
+													})
+												: t("infoPage.hero.episodeCountOther", {
+														count: episodeCount,
+													})
+										}
 									>
 										<span className="sr-only">
-											{episodeCount}{" "}
-											{episodeCount === 1 ? "episódio" : "episódios"}.
+											{episodeCount === 1
+												? t("infoPage.hero.episodeCountOneSr", {
+														count: episodeCount,
+													})
+												: t("infoPage.hero.episodeCountOtherSr", {
+														count: episodeCount,
+													})}
 										</span>
 										<ListVideo
 											className="size-5"
@@ -211,17 +234,32 @@ function normalizeScorePercentage(score?: number) {
 	return Math.round(Math.min(100, score > 10 ? score : score * 10));
 }
 
-function extractSeasonSubtitle(title: string): string {
+function extractSeasonSubtitle(title: string, locale: UiLocale): string {
 	const value = title.trim();
 	if (!value) return "";
 	const seasonMatch = value.match(
-		/(?:[:\-–—]\s*)?((?:Season|Part|Cour|Temporada)\s+\d+(?:\s+Part\s+\d+)?|\d+(?:st|nd|rd|th)\s+Season|Final\s+Season(?:\s+Part\s+\d+)?|The\s+Next\s+Passage(?:\s+Part\s+\d+)?|Zoku\s+Shou(?:\s+\d+)?|Brotherhood|Shippuden|x2\s*(?:Shou|Ten|Ketsu)?)$/i,
+		/(?:[:\-–—]\s*)?((?:Season|Part|Cour|Temporada)\s+\d+(?:\s+(?:Part|Parte)\s+\d+)?|\d+(?:st|nd|rd|th)\s+Season|Final\s+Season(?:\s+(?:Part|Parte)\s+\d+)?|The\s+Next\s+Passage(?:\s+Part\s+\d+)?|Zoku\s+Shou(?:\s+\d+)?|Brotherhood|Shippuden|x2\s*(?:Shou|Ten|Ketsu)?)$/i,
 	);
 	const raw = seasonMatch?.[1]?.trim() || "";
 	if (!raw) return "";
+	const isEnglish = locale.toLowerCase().startsWith("en");
 	return raw
-		.replace(/^Final\s+Season\b/i, "Temporada Final")
-		.replace(/^Season\s+(\d+)\b/i, "Temporada $1")
-		.replace(/^(\d+)(?:st|nd|rd|th)\s+Season\b/i, "$1ª Temporada")
-		.replace(/\bPart\s+(\d+)\b/gi, "Parte $1");
+		.replace(/^Final\s+Season\b/i, () =>
+			translateText("infoPage.seasonSubtitle.final", undefined, locale),
+		)
+		.replace(/^(?:Season|Temporada)\s+(\d+)\b/i, (_match, num: string) =>
+			translateText("infoPage.seasonNumber", { number: num }, locale),
+		)
+		.replace(/^(\d+)(?:st|nd|rd|th)\s+Season\b/i, (match, num: string) =>
+			isEnglish
+				? match
+				: translateText(
+						"infoPage.seasonSubtitle.ordinal",
+						{ number: num },
+						locale,
+					),
+		)
+		.replace(/\b(?:Part|Parte)\s+(\d+)\b/gi, (_match, num: string) =>
+			translateText("infoPage.seasonSubtitle.part", { number: num }, locale),
+		);
 }

@@ -14,6 +14,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { usePluginSettings, useSavePluginSettings } from "@/hooks/usePlugins";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { JsonValue } from "@/server/json";
 import {
@@ -93,6 +94,7 @@ export function PluginSettingsModal({
 	open,
 	onOpenChange,
 }: PluginSettingsModalProps) {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const { data, isLoading, error } = usePluginSettings(pluginId, open);
 	const saveSettings = useSavePluginSettings();
@@ -217,14 +219,15 @@ export function PluginSettingsModal({
 						setBaseline(draft);
 						previewAppliedRef.current = serializedDraft;
 						toast.success(
-							`Configurações de "${pluginName || pluginId}" salvas`,
+							t("plugins.settings.saved", { name: pluginName || pluginId }),
 						);
 						onOpenChange(false);
 					} else {
-						toast.error(res.error || "Falha ao salvar configurações");
+						toast.error(res.error || t("plugins.settings.saveError"));
 					}
 				},
-				onError: (err) => toast.error(`Erro: ${String(err)}`),
+				onError: (err) =>
+					toast.error(t("plugins.errorPrefix", { error: String(err) })),
 			},
 		);
 	};
@@ -247,19 +250,19 @@ export function PluginSettingsModal({
 					{isLoading && !schema && (
 						<div className="flex items-center gap-2 py-8 pr-4 text-xs text-zinc-400">
 							<Loader2 className="size-4 animate-spin" />
-							Carregando...
+							{t("common.loading")}
 						</div>
 					)}
 
 					{error && (
 						<div className="mr-4 rounded-xl border border-red-900/50 bg-red-950/30 p-3 text-xs text-red-300">
-							Falha ao carregar configurações: {String(error)}
+							{t("plugins.settings.loadError", { error: String(error) })}
 						</div>
 					)}
 
 					{!isLoading && !error && (!schema || schema.fields.length === 0) && (
 						<div className="py-8 pr-4 text-xs text-zinc-500">
-							Nenhuma configuração disponível.
+							{t("plugins.settings.empty")}
 						</div>
 					)}
 
@@ -287,7 +290,7 @@ export function PluginSettingsModal({
 						className="h-8 gap-1.5 px-2.5 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
 					>
 						<RotateCcw className="size-3.5" />
-						Padrão
+						{t("plugins.settings.default")}
 					</Button>
 					<div className="flex items-center gap-2">
 						<Button
@@ -298,7 +301,7 @@ export function PluginSettingsModal({
 							disabled={saveSettings.isPending}
 							className="h-8 px-3 text-xs text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
 						>
-							Cancelar
+							{t("common.cancel")}
 						</Button>
 						<Button
 							type="button"
@@ -310,7 +313,7 @@ export function PluginSettingsModal({
 							{saveSettings.isPending && (
 								<Loader2 className="size-3.5 animate-spin" />
 							)}
-							{hasChanges ? "Salvar" : "Concluído"}
+							{hasChanges ? t("common.save") : t("plugins.settings.done")}
 						</Button>
 					</div>
 				</DialogFooter>

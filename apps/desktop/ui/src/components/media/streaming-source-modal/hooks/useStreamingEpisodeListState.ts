@@ -10,6 +10,7 @@ import {
 	useSourceMatch,
 } from "@/hooks/useSources";
 import { useSourceEpisodes } from "@/hooks/useStreams";
+import { useI18n } from "@/lib/i18n";
 import {
 	closeDesktopSourceAuthWindow,
 	focusDesktopSourceAuthWindow,
@@ -65,6 +66,7 @@ export function useStreamingEpisodeListState({
 	animeId?: string;
 	selectedEpisodeNumber: number;
 }) {
+	const { t, locale } = useI18n();
 	const sourceTitle = animeRomajiTitle || animeTitle;
 	const aliases = useSourceAliases(
 		animeTitle,
@@ -215,7 +217,9 @@ export function useStreamingEpisodeListState({
 		setAuthLoginError(null);
 
 		if (!sourceLoginUrl) {
-			setAuthLoginError(`${source.name} não declarou URL de login.`);
+			setAuthLoginError(
+				t("streamingModal.auth.noLoginUrl", { source: source.name }),
+			);
 			return;
 		}
 
@@ -229,7 +233,9 @@ export function useStreamingEpisodeListState({
 			setAuthLoginStarted(true);
 			setAuthLoginMessage(started.message);
 			if (started.mode === "external-browser") {
-				toast.message(`${source.name}: login aberto no navegador`);
+				toast.message(
+					t("streamingModal.auth.openedInBrowser", { source: source.name }),
+				);
 			}
 			queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
 		} catch (error) {
@@ -240,7 +246,7 @@ export function useStreamingEpisodeListState({
 		} finally {
 			setStartingAuth(false);
 		}
-	}, [queryClient, source.id, source.name, sourceLoginUrl, startingAuth]);
+	}, [queryClient, source.id, source.name, sourceLoginUrl, startingAuth, t]);
 
 	const focusAuthWindow = useCallback(() => {
 		void focusDesktopSourceAuthWindow();
@@ -256,7 +262,9 @@ export function useStreamingEpisodeListState({
 				setAuthLoginDismissed(true);
 				setAuthLoginMessage(null);
 				authAutoStartRef.current = `${source.id}:captured`;
-				toast.success(`${source.name}: sessão capturada`);
+				toast.success(
+					t("streamingModal.auth.sessionCaptured", { source: source.name }),
+				);
 				queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
 				queryClient.invalidateQueries({ queryKey: ["source-episodes"] });
 				queryClient.invalidateQueries({ queryKey: ["sources", "candidates"] });
@@ -277,6 +285,7 @@ export function useStreamingEpisodeListState({
 		refetchSourceEpisodes,
 		source.id,
 		source.name,
+		t,
 	]);
 
 	const cancelAuthLogin = useCallback(() => {
@@ -303,7 +312,9 @@ export function useStreamingEpisodeListState({
 				setAuthLoginMessage(null);
 				setAuthLoginError(null);
 				authAutoStartRef.current = `${source.id}:connected`;
-				toast.success(`${source.name}: sessão pronta`);
+				toast.success(
+					t("streamingModal.auth.sessionReady", { source: source.name }),
+				);
 				queryClient.invalidateQueries({ queryKey: ["sources", "auth"] });
 				queryClient.invalidateQueries({ queryKey: ["source-episodes"] });
 				queryClient.invalidateQueries({ queryKey: ["sources", "candidates"] });
@@ -323,6 +334,7 @@ export function useStreamingEpisodeListState({
 		source.auth_session_source,
 		source.id,
 		source.name,
+		t,
 	]);
 
 	useEffect(() => {
@@ -366,7 +378,9 @@ export function useStreamingEpisodeListState({
 		setAuthLoginMessage(null);
 		setAuthLoginError(null);
 		authAutoStartRef.current = `${source.id}:connected`;
-		toast.success(`${source.name}: sessão pronta`);
+		toast.success(
+			t("streamingModal.auth.sessionReady", { source: source.name }),
+		);
 		queryClient.invalidateQueries({ queryKey: ["source-episodes"] });
 		queryClient.invalidateQueries({ queryKey: ["sources", "candidates"] });
 		void refetchSourceEpisodes();
@@ -377,6 +391,7 @@ export function useStreamingEpisodeListState({
 		source.id,
 		source.name,
 		sourceAuthStatus?.connected,
+		t,
 	]);
 
 	useEffect(() => {
@@ -398,7 +413,7 @@ export function useStreamingEpisodeListState({
 		const sourceAnimeId = sourceAnimeIdFromCandidate(candidate, source);
 
 		if (!sourceAnimeId || !anilistId) {
-			toast.error("Candidato sem ID reproduzivel");
+			toast.error(t("streamingModal.match.unplayableCandidate"));
 			return;
 		}
 
@@ -419,10 +434,12 @@ export function useStreamingEpisodeListState({
 					setMatchPickerDismissed(false);
 
 					toast.success(
-						`Match salvo: ${sourceCandidateTitle(candidate) || sourceAnimeId}`,
+						t("streamingModal.match.saved", {
+							title: sourceCandidateTitle(candidate, locale) || sourceAnimeId,
+						}),
 						{
 							action: {
-								label: "Desfazer",
+								label: t("streamingModal.match.undo"),
 								onClick: () => {
 									if (previous) {
 										saveMatch.mutate({
@@ -452,7 +469,7 @@ export function useStreamingEpisodeListState({
 		removeMatch.mutate(
 			{ sourceId: source.id, anilistId },
 			{
-				onSuccess: () => toast.success("Match removido"),
+				onSuccess: () => toast.success(t("streamingModal.match.removed")),
 				onError: (error) => toast.error(String(error)),
 			},
 		);
@@ -491,8 +508,8 @@ export function useStreamingEpisodeListState({
 				authLoginMessage ||
 				authErrorMessage ||
 				(authDisconnected
-					? `${source.name}: sessão ausente neste perfil.`
-					: `${source.name}: login necessário.`),
+					? t("streamingModal.auth.sessionMissing", { source: source.name })
+					: t("streamingModal.auth.loginRequired", { source: source.name })),
 			shouldShow:
 				authRequired ||
 				startingAuth ||

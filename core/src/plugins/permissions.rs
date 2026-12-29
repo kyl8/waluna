@@ -61,6 +61,12 @@ pub fn permission_for_api(module: &str, method: &str) -> Option<&'static str> {
             "register_banner_manifest" | "register_banner_pack" | "register_banner_groups",
         ) => Some("profiles:banners"),
         (
+            "profiles",
+            "register_decoration_manifest"
+            | "register_decoration_pack"
+            | "register_decoration_url",
+        ) => Some("profiles:decorations"),
+        (
             "library",
             "snapshot" | "list" | "continue_watching" | "history" | "favorites" | "planned" | "get",
         ) => Some("library:read"),

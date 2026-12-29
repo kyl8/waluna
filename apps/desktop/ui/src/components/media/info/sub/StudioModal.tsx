@@ -14,6 +14,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import { getStudioDetailsFn } from "@/server/anime";
 import { MetaIconBadge } from "./anilist-references";
 import { FilmographySection } from "./FilmographySection";
@@ -31,6 +32,7 @@ interface StudioModalProps {
 }
 
 export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
+	const { t, locale } = useI18n();
 	const detailQuery = useQuery({
 		queryKey: ["anime-studio", studio?.id ?? 0],
 		queryFn: () => getStudioDetailsFn({ data: { id: studio!.id } }),
@@ -59,7 +61,7 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 				className="max-w-xl overflow-hidden rounded-2xl border-0 bg-[#0b0b0d] p-0 text-zinc-100 shadow-[0_28px_80px_rgba(0,0,0,0.88)]"
 			>
 				<DialogHeader className="sr-only">
-					<DialogTitle>{displayName || "Estúdio"}</DialogTitle>
+					<DialogTitle>{displayName || t("infoPage.studio.label")}</DialogTitle>
 				</DialogHeader>
 
 				<div
@@ -92,7 +94,7 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 									className="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 								>
 									<ArrowLeft className="size-3" />
-									<span>Voltar</span>
+									<span>{t("infoPage.back")}</span>
 								</button>
 							)}
 							<div className="flex items-center gap-2">
@@ -104,8 +106,8 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 										href={detail.siteUrl}
 										target="_blank"
 										rel="noreferrer"
-										title="Ver no AniList"
-										aria-label="Ver no AniList"
+										title={t("infoPage.viewOnAnilist")}
+										aria-label={t("infoPage.viewOnAnilist")}
 										className="shrink-0 text-zinc-500 transition-colors hover:text-zinc-200"
 									>
 										<ExternalLink className="size-3.5" />
@@ -116,20 +118,22 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 							<div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-zinc-400">
 								<span>
 									{detail?.isAnimationStudio === false
-										? "Produtora"
-										: "Estúdio de animação"}
+										? t("infoPage.studio.producer")
+										: t("infoPage.studio.animationStudio")}
 								</span>
 								{favourites !== null && (
 									<MetaIconBadge
 										label={
 											favourites === 1
-												? "1 favorito"
-												: `${favourites.toLocaleString("pt-BR")} favoritos`
+												? t("infoPage.favourites.one")
+												: t("infoPage.favourites.other", {
+														count: favourites.toLocaleString(locale),
+													})
 										}
 									>
 										<Heart className="size-3.5" aria-hidden="true" />
 										<span className="tabular-nums">
-											{favourites.toLocaleString("pt-BR")}
+											{favourites.toLocaleString(locale)}
 										</span>
 									</MetaIconBadge>
 								)}
@@ -146,7 +150,7 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 						) : works.length > 0 ? (
 							<FilmographySection
 								key={`studio-works-${studio?.id ?? 0}`}
-								title="Obras"
+								title={t("infoPage.works")}
 								items={works}
 								getKey={(work) => work.id}
 								getYear={(work) => work.year}
@@ -179,7 +183,7 @@ export function StudioModal({ studio, onBack, onClose }: StudioModalProps) {
 							/>
 						) : (
 							<p className="py-6 text-center text-xs text-zinc-500">
-								Nenhuma obra encontrada para este estúdio.
+								{t("infoPage.studio.noWorks")}
 							</p>
 						)}
 					</div>

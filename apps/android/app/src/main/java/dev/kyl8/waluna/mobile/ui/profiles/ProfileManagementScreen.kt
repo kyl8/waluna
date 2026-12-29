@@ -61,6 +61,7 @@ import dev.kyl8.waluna.mobile.domain.model.ProfileBannerSearchItemDto
 import dev.kyl8.waluna.mobile.domain.model.ProfileStatsDto
 import dev.kyl8.waluna.mobile.domain.model.UserProfile
 import dev.kyl8.waluna.mobile.ui.components.LocalDisablePersonalization
+import dev.kyl8.waluna.mobile.ui.components.LocalProfileCosmeticsSettings
 import dev.kyl8.waluna.mobile.ui.components.WalunaBottomSheet
 import dev.kyl8.waluna.mobile.ui.components.WalunaGlyph
 import dev.kyl8.waluna.mobile.ui.components.WalunaIcon
@@ -80,9 +81,18 @@ private val ManageProfileEase = CubicBezierEasing(.16f, 1f, .3f, 1f)
 @OptIn(ExperimentalLayoutApi::class)
 fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val cosmeticsEnabled = LocalProfileCosmeticsSettings.current.enableProfileCosmetics
     var editing by remember { mutableStateOf<UserProfile?>(null) }
     var creating by remember { mutableStateOf(false) }
     var showSyncSheet by remember { mutableStateOf(false) }
+    var showDecorationsSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(cosmeticsEnabled) {
+        if (!cosmeticsEnabled) {
+            showDecorationsSheet = false
+        }
+        viewModel.loadCosmeticPacks(cosmeticsEnabled)
+    }
 
     Column(Modifier.fillMaxSize().background(WalunaColors.Background)) {
         WalunaSubHeader(
@@ -146,6 +156,9 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
                                 sync = state.anilistSync,
                                 onEdit = { editing = activeProfile },
                                 onOpenSync = { showSyncSheet = true },
+                                onOpenDecorations = if (cosmeticsEnabled) {
+                                    { showDecorationsSheet = true }
+                                } else null,
                             )
                         }
                         state.activeStats?.let { stats ->
@@ -245,6 +258,32 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
         )
     }
 
+    if (showDecorationsSheet && cosmeticsEnabled) {
+        state.activeProfile?.let { activeProfile ->
+            ProfileDecorationsSheet(
+                profile = activeProfile,
+                items = state.cosmeticItems,
+                busy = state.cosmeticsBusy,
+                feedback = state.cosmeticsFeedback,
+                onEquipDecoration = { packId, itemId ->
+                    viewModel.equipPackDecoration(activeProfile.id, packId, itemId)
+                },
+                onUploadCustomDecoration = { bytes, mime ->
+                    viewModel.uploadCustomDecoration(activeProfile.id, bytes, mime)
+                },
+                onUnequipDecoration = { viewModel.unequipDecoration(activeProfile.id) },
+                onEquipNameplate = { packId, itemId ->
+                    viewModel.equipPackNameplate(activeProfile.id, packId, itemId)
+                },
+                onUploadCustomNameplate = { bytes, mime ->
+                    viewModel.uploadCustomNameplate(activeProfile.id, bytes, mime)
+                },
+                onUnequipNameplate = { viewModel.unequipNameplate(activeProfile.id) },
+                onDismiss = { showDecorationsSheet = false },
+            )
+        }
+    }
+
     if (showSyncSheet) {
         AnilistSyncSheet(
             status = state.anilistSync,
@@ -269,14 +308,8 @@ private fun ActiveProfileBannerCard(
     sync: AnilistSyncStatusDto?,
     onEdit: () -> Unit,
     onOpenSync: () -> Unit,
+    onOpenDecorations: (() -> Unit)? = null,
 ) {
-    val disablePersonalization = LocalDisablePersonalization.current
-    val customBadge = if (!disablePersonalization) profile.cosmetics?.customBadgeLabel?.takeIf(String::isNotBlank) else null
-    val customTitle = if (!disablePersonalization) {
-        profile.cosmetics?.customTitle?.takeIf(String::isNotBlank)
-            ?: profile.cosmetics?.selectedTitle?.takeIf(String::isNotBlank)
-    } else null
-
     Column(
         Modifier
             .fillMaxWidth()
@@ -317,66 +350,66 @@ private fun ActiveProfileBannerCard(
         }
 
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ProfileAvatarView(
-                    name = profile.name,
-                    avatar = profile.avatar,
-                    accentColor = profile.accentColor,
-                    size = 66.dp,
-                    cosmetics = profile.cosmetics,
-                )
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileNameplateSurface(
+                nameplate = profile.nameplate,
+                shape = RoundedCornerShape(14.dp),
+                fallbackBackground = Color.Transparent,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (profile.nameplate != null) 10.dp else 0.dp,
+                            vertical = if (profile.nameplate != null) 8.dp else 0.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    ProfileAvatarView(
+                        name = profile.name,
+                        avatar = profile.avatar,
+                        accentColor = profile.accentColor,
+                        size = 66.dp,
+                        cosmetics = profile.cosmetics,
+                        decoration = profile.avatarDecoration,
+                    )
+                    Column(Modifier.weight(1f)) {
                         Text(
                             profile.name,
                             color = WalunaColors.Text,
                             style = WalunaTypography.Title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        customBadge?.let { badge ->
-                            Text(
-                                badge,
-                                color = WalunaColors.Text,
-                                style = WalunaTypography.Micro,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White.copy(alpha = 0.1f))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                    customTitle?.let { title ->
-                        Text(title, color = WalunaColors.TextMuted, style = WalunaTypography.Meta, modifier = Modifier.padding(top = 2.dp))
-                    }
-                    sync?.takeIf { it.linked && !it.anilistUsername.isNullOrBlank() }?.let { linked ->
-                        Row(
-                            Modifier
-                                .padding(top = 6.dp)
-                                .clip(RoundedCornerShape(WalunaShapes.Pill))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .walunaPressable(pressedScale = .96f, onClick = onOpenSync)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            WalunaGlyph(WalunaIcon.ANILIST, Modifier.size(13.dp), WalunaColors.Text)
-                            Text(
-                                linked.anilistUsername.orEmpty(),
-                                color = WalunaColors.Text,
-                                style = WalunaTypography.Micro,
-                            )
-                            val dir = directionSymbol(linked.syncDirection)
-                            if (dir.isNotBlank()) {
+                        sync?.takeIf { it.linked && !it.anilistUsername.isNullOrBlank() }?.let { linked ->
+                            Row(
+                                Modifier
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(WalunaShapes.Pill))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .walunaPressable(pressedScale = .96f, onClick = onOpenSync)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                WalunaGlyph(WalunaIcon.ANILIST, Modifier.size(13.dp), WalunaColors.Text)
                                 Text(
-                                    dir,
-                                    color = WalunaColors.TextFaint,
+                                    linked.anilistUsername.orEmpty(),
+                                    color = WalunaColors.Text,
                                     style = WalunaTypography.Micro,
                                 )
-                            }
-                            if (linked.pendingConflictCount > 0) {
-                                Text("· ${linked.pendingConflictCount} conflitos", color = WalunaColors.Amber, style = WalunaTypography.Micro)
+                                val dir = directionSymbol(linked.syncDirection)
+                                if (dir.isNotBlank()) {
+                                    Text(
+                                        dir,
+                                        color = WalunaColors.TextFaint,
+                                        style = WalunaTypography.Micro,
+                                    )
+                                }
+                                if (linked.pendingConflictCount > 0) {
+                                    Text("· ${linked.pendingConflictCount} conflitos", color = WalunaColors.Amber, style = WalunaTypography.Micro)
+                                }
                             }
                         }
                     }
@@ -392,7 +425,11 @@ private fun ActiveProfileBannerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WalunaSecondaryPill("Editar perfil", icon = WalunaIcon.EDIT, modifier = Modifier.weight(1f), onClick = onEdit)
-                WalunaSecondaryPill("Sincronização", icon = WalunaIcon.SYNC, modifier = Modifier.weight(1f), onClick = onOpenSync)
+                if (onOpenDecorations != null) {
+                    WalunaSecondaryPill("Cosméticos", icon = WalunaIcon.SPARKLES, modifier = Modifier.weight(1f), onClick = onOpenDecorations)
+                } else {
+                    WalunaSecondaryPill("Sincronização", icon = WalunaIcon.SYNC, modifier = Modifier.weight(1f), onClick = onOpenSync)
+                }
             }
         }
     }
@@ -705,7 +742,15 @@ private fun ManagedProfileChoice(
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(Modifier.walunaPressable(enabled = enabled, pressedScale = .95f, onClick = onActivate)) {
-                ProfileAvatarView(profile.name, profile.avatar, profile.accentColor, 84.dp, selected = active, cosmetics = profile.cosmetics)
+                ProfileAvatarView(
+                    profile.name,
+                    profile.avatar,
+                    profile.accentColor,
+                    84.dp,
+                    selected = active,
+                    cosmetics = profile.cosmetics,
+                    decoration = profile.avatarDecoration,
+                )
             }
             Box(
                 Modifier

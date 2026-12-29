@@ -13,28 +13,35 @@ import {
 	useProfileAnilistConflicts,
 	useResolveProfileAnilistConflicts,
 } from "@/hooks/useProfiles";
+import {
+	t as translate,
+	type TranslationKey,
+	type UiLocale,
+	useI18n,
+} from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type {
 	AnilistConflictItem,
 	ConflictResolutionKind,
 } from "@/server/profiles";
 
-const STATUS_LABELS: Record<string, string> = {
-	WATCHING: "Assistindo",
-	PLANNING: "Planejado",
-	COMPLETED: "Concluído",
-	PAUSED: "Pausado",
-	DROPPED: "Dropado",
+const STATUS_LABEL_KEYS: Record<string, TranslationKey> = {
+	WATCHING: "profileAnilist.status.watching",
+	PLANNING: "profileAnilist.status.planning",
+	COMPLETED: "profileAnilist.status.completed",
+	PAUSED: "profileAnilist.status.paused",
+	DROPPED: "profileAnilist.status.dropped",
 };
 
-function formatStatus(status: string): string {
-	return STATUS_LABELS[status.toUpperCase()] ?? status;
+function formatStatus(status: string, locale: UiLocale): string {
+	const key = STATUS_LABEL_KEYS[status.toUpperCase()];
+	return key ? translate(key, undefined, locale) : status;
 }
 
-function formatDateTime(ts: number): string {
+function formatDateTime(ts: number, locale: UiLocale): string {
 	if (!ts) return "—";
 	try {
-		return new Date(ts).toLocaleString("pt-BR", {
+		return new Date(ts).toLocaleString(locale, {
 			day: "2-digit",
 			month: "2-digit",
 			hour: "2-digit",
@@ -60,6 +67,7 @@ export function ProfileAnilistConflictsModal({
 	open: boolean;
 	onClose: () => void;
 }) {
+	const { t } = useI18n();
 	const conflictsQuery = useProfileAnilistConflicts(profileId, open);
 	const resolveMutation = useResolveProfileAnilistConflicts();
 	const [customDrafts, setCustomDrafts] = useState<Record<number, CustomDraft>>(
@@ -94,8 +102,10 @@ export function ProfileAnilistConflictsModal({
 				onSuccess: (res) => {
 					toast.success(
 						res.resolved === 1
-							? "Conflito resolvido"
-							: `${res.resolved} conflitos resolvidos`,
+							? t("profileAnilist.conflictResolvedOne")
+							: t("profileAnilist.conflictResolvedMany", {
+									count: res.resolved,
+								}),
 					);
 					if (res.status.pendingConflictCount === 0) {
 						onClose();
@@ -103,7 +113,9 @@ export function ProfileAnilistConflictsModal({
 				},
 				onError: (err) =>
 					toast.error(
-						err instanceof Error ? err.message : "Erro ao resolver conflito",
+						err instanceof Error
+							? err.message
+							: t("profileAnilist.resolveConflictError"),
 					),
 			},
 		);
@@ -140,7 +152,7 @@ export function ProfileAnilistConflictsModal({
 		<div
 			role="dialog"
 			aria-modal="true"
-			aria-label="Resolver conflitos do AniList"
+			aria-label={t("profileAnilist.conflictsModalAria")}
 			onClick={onClose}
 			className="waluna-library-backdrop fixed inset-0 z-[260] flex items-center justify-center bg-black/80 px-4 py-8 backdrop-blur-sm"
 		>
@@ -153,7 +165,7 @@ export function ProfileAnilistConflictsModal({
 					<div className="flex items-center gap-2.5">
 						<AlertTriangle className="size-4 text-amber-400" />
 						<h2 className="text-sm font-semibold text-zinc-100">
-							Resolver conflitos
+							{t("profileAnilist.resolveConflicts")}
 						</h2>
 						<span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-300">
 							{conflicts.length}
@@ -162,7 +174,7 @@ export function ProfileAnilistConflictsModal({
 					<button
 						type="button"
 						onClick={onClose}
-						aria-label="Fechar"
+						aria-label={t("common.close")}
 						className="flex size-8 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-100"
 					>
 						<X className="size-4" />
@@ -173,7 +185,7 @@ export function ProfileAnilistConflictsModal({
 				{conflicts.length > 1 && (
 					<div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] bg-white/[0.02] px-6 py-3">
 						<span className="text-[11px] text-zinc-400">
-							Ações em lote ({conflicts.length} itens)
+							{t("profileAnilist.batchActions", { count: conflicts.length })}
 						</span>
 						<div className="flex flex-wrap items-center gap-1.5">
 							<button
@@ -182,7 +194,7 @@ export function ProfileAnilistConflictsModal({
 								onClick={() => resolveMany(allIds, "keep_waluna")}
 								className="h-7 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
 							>
-								Manter todos do Waluna
+								{t("profileAnilist.keepAllWaluna")}
 							</button>
 							<button
 								type="button"
@@ -190,7 +202,7 @@ export function ProfileAnilistConflictsModal({
 								onClick={() => resolveMany(allIds, "keep_anilist")}
 								className="h-7 rounded-lg bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
 							>
-								Usar todos do AniList
+								{t("profileAnilist.keepAllAnilist")}
 							</button>
 							<button
 								type="button"
@@ -198,7 +210,7 @@ export function ProfileAnilistConflictsModal({
 								onClick={() => resolveMany(allIds, "merge_highest")}
 								className="h-7 rounded-lg bg-zinc-200 px-2.5 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-100 disabled:opacity-40"
 							>
-								Maior progresso em todos
+								{t("profileAnilist.mergeHighestAll")}
 							</button>
 						</div>
 					</div>
@@ -209,13 +221,13 @@ export function ProfileAnilistConflictsModal({
 					{conflictsQuery.isLoading ? (
 						<div className="flex items-center justify-center gap-2 py-16 text-xs text-zinc-500">
 							<Loader2 className="size-4 animate-spin" />
-							<span>Carregando conflitos...</span>
+							<span>{t("profileAnilist.loadingConflicts")}</span>
 						</div>
 					) : conflicts.length === 0 ? (
 						<div className="flex flex-col items-center justify-center py-16 text-center">
 							<Check className="mb-2 size-6 text-zinc-400" />
 							<p className="text-xs font-medium text-zinc-300">
-								Nenhum conflito pendente
+								{t("profileAnilist.noPendingConflicts")}
 							</p>
 						</div>
 					) : (
@@ -247,7 +259,7 @@ export function ProfileAnilistConflictsModal({
 												{item.animeTitle}
 											</p>
 											<p className="mt-0.5 text-[11px] text-zinc-500">
-												Clique em qualquer valor divergente para montar uma mescla personalizada
+												{t("profileAnilist.conflictCustomHint")}
 											</p>
 										</div>
 									</div>
@@ -282,7 +294,7 @@ export function ProfileAnilistConflictsModal({
 												className="mr-auto inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-400/90 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-40"
 											>
 												<SlidersHorizontal className="size-3" />
-												<span>Aplicar mescla</span>
+												<span>{t("profileAnilist.applyMerge")}</span>
 											</button>
 										)}
 										<button
@@ -291,7 +303,7 @@ export function ProfileAnilistConflictsModal({
 											onClick={() => resolveMany([item.id], "keep_waluna")}
 											className="h-8 rounded-lg bg-white/[0.05] px-3 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
 										>
-											Manter Waluna
+											{t("profileAnilist.keepWaluna")}
 										</button>
 										<button
 											type="button"
@@ -299,7 +311,7 @@ export function ProfileAnilistConflictsModal({
 											onClick={() => resolveMany([item.id], "keep_anilist")}
 											className="h-8 rounded-lg bg-white/[0.05] px-3 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
 										>
-											Usar AniList
+											{t("profileAnilist.keepAnilist")}
 										</button>
 										<button
 											type="button"
@@ -308,7 +320,7 @@ export function ProfileAnilistConflictsModal({
 											className="inline-flex h-8 items-center gap-1 rounded-lg bg-zinc-200 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-100 disabled:opacity-40"
 										>
 											<ArrowUp className="size-3" />
-											<span>Maior progresso</span>
+											<span>{t("profileAnilist.mergeHighest")}</span>
 										</button>
 									</div>
 								</div>
@@ -337,20 +349,25 @@ function SideColumn({
 	draft?: CustomDraft;
 	onPick: (field: "status" | "progress" | "score") => void;
 }) {
+	const { t, locale } = useI18n();
 	const fields: Array<{
 		key: "status" | "progress" | "score";
 		label: string;
 		value: string;
 	}> = [
-		{ key: "status", label: "Status", value: formatStatus(snapshot.status) },
+		{
+			key: "status",
+			label: t("profileAnilist.fieldStatus"),
+			value: formatStatus(snapshot.status, locale),
+		},
 		{
 			key: "progress",
-			label: "Progresso",
-			value: `Ep ${snapshot.progress}`,
+			label: t("profileAnilist.fieldProgress"),
+			value: t("profileAnilist.progressEp", { count: snapshot.progress }),
 		},
 		{
 			key: "score",
-			label: "Nota",
+			label: t("profileAnilist.fieldScore"),
 			value: snapshot.score > 0 ? snapshot.score.toFixed(1) : "—",
 		},
 	];
@@ -360,7 +377,7 @@ function SideColumn({
 			<div className="mb-2 flex items-center justify-between">
 				<span className="text-[11px] font-semibold text-zinc-200">{title}</span>
 				<span className="font-mono text-[10px] tabular-nums text-zinc-500">
-					{formatDateTime(snapshot.updatedAt)}
+					{formatDateTime(snapshot.updatedAt, locale)}
 				</span>
 			</div>
 			<div className="space-y-1.5">

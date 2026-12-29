@@ -11,13 +11,14 @@ import {
 	usePatchLibraryAnime,
 	useUpsertLibraryAnime,
 } from "@/hooks/useLibrary";
+import { useI18n } from "@/lib/i18n";
 import type {
 	LibraryAnime,
 	LibraryHistoryEntry,
 	LibrarySort,
 	PatchLibraryAnimeInput,
 } from "@/server/library";
-import { tabCopy } from "../constants/library.constants";
+import { getLibraryTabCopy } from "../constants/library.constants";
 import type { HistoryCardItem, LibraryTab } from "../types/library.types";
 import {
 	buildUndoPayload,
@@ -26,6 +27,7 @@ import {
 } from "../utils/library-utils";
 
 export function useLibraryPage(activeTab: LibraryTab) {
+	const { t, locale } = useI18n();
 	const [searchInput, setSearchInput] = useState("");
 	const deferredSearch = useDeferredValue(searchInput.trim());
 	const [sort, setSort] = useState<LibrarySort>("recent");
@@ -77,13 +79,11 @@ export function useLibraryPage(activeTab: LibraryTab) {
 	const dismissContinueWatching = useCallback(
 		(item: LibraryAnime | HistoryCardItem) => {
 			dismissContinueMutate(item.anilistId, {
-				onSuccess: () =>
-					toast.success("Removido de Continuar assistindo"),
-				onError: () =>
-					toast.error("Não foi possível remover de Continuar assistindo"),
+				onSuccess: () => toast.success(t("library.toast.dismissedContinue")),
+				onError: () => toast.error(t("library.toast.dismissContinueError")),
 			});
 		},
-		[dismissContinueMutate],
+		[dismissContinueMutate, t],
 	);
 
 	const removeAnime = useCallback(
@@ -91,21 +91,21 @@ export function useLibraryPage(activeTab: LibraryTab) {
 			const restorePayload = buildUndoPayload(item);
 			deleteAnimeMutate(item.anilistId, {
 				onSuccess: () =>
-					toast.success("Removido da biblioteca", {
+					toast.success(t("library.toast.removed"), {
 						action: {
-							label: "Desfazer",
+							label: t("library.toast.undo"),
 							onClick: () => {
 								upsertAnimeMutate(restorePayload, {
-									onSuccess: () => toast.success("Item restaurado"),
-									onError: () => toast.error("Não foi possível desfazer"),
+									onSuccess: () => toast.success(t("library.toast.restored")),
+									onError: () => toast.error(t("library.toast.undoError")),
 								});
 							},
 						},
 					}),
-				onError: () => toast.error("Não foi possível remover"),
+				onError: () => toast.error(t("library.toast.removeError")),
 			});
 		},
-		[deleteAnimeMutate, upsertAnimeMutate],
+		[deleteAnimeMutate, t, upsertAnimeMutate],
 	);
 
 	const removeHistoryEntry = useCallback(
@@ -113,11 +113,11 @@ export function useLibraryPage(activeTab: LibraryTab) {
 			const numericId = entry.historyId ?? Number(entry.id);
 			if (!Number.isFinite(numericId) || numericId <= 0) return;
 			deleteHistoryMutate(numericId, {
-				onSuccess: () => toast.success("Registro removido do histórico"),
-				onError: () => toast.error("Não foi possível remover do histórico"),
+				onSuccess: () => toast.success(t("library.toast.historyRemoved")),
+				onError: () => toast.error(t("library.toast.historyRemoveError")),
 			});
 		},
-		[deleteHistoryMutate],
+		[deleteHistoryMutate, t],
 	);
 
 	const incrementEpisode = useCallback(
@@ -127,14 +127,17 @@ export function useLibraryPage(activeTab: LibraryTab) {
 					const ep = updated.episodesWatched ?? 0;
 					const msg =
 						updated.status === "completed"
-							? `${updated.title} marcado como completo!`
-							: `${updated.title} · Ep. ${ep}`;
+							? t("library.toast.completedAnime", { title: updated.title })
+							: t("library.toast.incrementedEpisode", {
+									title: updated.title,
+									ep,
+								});
 					toast.success(msg);
 				},
-				onError: () => toast.error("Não foi possível incrementar episódio"),
+				onError: () => toast.error(t("library.toast.incrementError")),
 			});
 		},
-		[incrementMutate],
+		[incrementMutate, t],
 	);
 
 	const toggleFavorite = useCallback(
@@ -145,31 +148,36 @@ export function useLibraryPage(activeTab: LibraryTab) {
 				{
 					onSuccess: () =>
 						toast.success(
-							nextFav ? "Adicionado aos favoritos" : "Removido dos favoritos",
+							nextFav
+								? t("library.toast.favoriteAdded")
+								: t("library.toast.favoriteRemoved"),
 						),
-					onError: () => toast.error("Não foi possível atualizar favorito"),
+					onError: () => toast.error(t("library.toast.favoriteError")),
 				},
 			);
 		},
-		[patchAnimeMutate],
+		[patchAnimeMutate, t],
 	);
 
 	const saveEntryEdit = useCallback(
 		(payload: PatchLibraryAnimeInput, onDone?: () => void) => {
 			patchAnimeMutate(payload, {
 				onSuccess: () => {
-					toast.success("Alterações salvas");
+					toast.success(t("library.toast.saved"));
 					onDone?.();
 				},
-				onError: () => toast.error("Não foi possível salvar alterações"),
+				onError: () => toast.error(t("library.toast.saveError")),
 			});
 		},
-		[patchAnimeMutate],
+		[patchAnimeMutate, t],
 	);
 
 	const activePageQuery = isHistoryTab ? historyPageQuery : animePageQuery;
 	const heroItem = activeItems[0] ?? null;
-	const activeTabCopy = tabCopy[activeTab];
+	const activeTabCopy = useMemo(
+		() => getLibraryTabCopy(activeTab, locale),
+		[activeTab, locale],
+	);
 	const heroGoesToWatch =
 		(activeTab === "continue" ||
 			activeTab === "watching" ||
@@ -177,9 +185,9 @@ export function useLibraryPage(activeTab: LibraryTab) {
 		Boolean(heroItem?.sourceId?.trim());
 	const heroPrimaryLabel = heroItem
 		? heroGoesToWatch
-			? getHistoryHeroAction(heroItem)
+			? getHistoryHeroAction(heroItem, locale)
 			: activeTabCopy.heroAction
-		: "Explorar catálogo";
+		: t("library.action.exploreCatalog");
 
 	const hasMore = Boolean(activePageQuery.hasNextPage);
 	const isLoadingMore = activePageQuery.isFetchingNextPage;

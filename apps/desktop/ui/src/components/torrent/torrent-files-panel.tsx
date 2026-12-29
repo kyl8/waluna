@@ -1,6 +1,7 @@
 import { FileText, Film, HardDrive, Loader2, Play } from "lucide-react";
 import { useTorrentFiles } from "@/hooks/useTorrent";
 import { formatBytes } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import { getTorrentKey } from "./torrent-workspace-utils";
 
@@ -13,23 +14,26 @@ export function TorrentFilesPanel({
 	torrent: TorrentSeedInfo | null;
 	onWatchFile?: (torrent: TorrentSeedInfo, fileIndex: number) => void;
 }) {
+	const { t } = useI18n();
 	const torrentId = torrent ? getTorrentKey(torrent) : null;
 	const { data: filesData, isLoading } = useTorrentFiles(torrentId);
 	const files = filesData?.files ?? [];
 
 	if (!torrent) {
-		return <EmptyState icon={FileText} title="Nenhum torrent selecionado" />;
+		return (
+			<EmptyState icon={FileText} title={t("torrentUi.empty.noSelection")} />
+		);
 	}
 	if (isLoading && !files.length) {
 		return (
 			<div className="flex items-center justify-center gap-2 py-16 text-xs text-zinc-500">
 				<Loader2 className="size-4 animate-spin" />
-				<span>Carregando arquivos…</span>
+				<span>{t("torrentUi.files.loading")}</span>
 			</div>
 		);
 	}
 	if (files.length === 0) {
-		return <EmptyState icon={HardDrive} title="Nenhum arquivo encontrado" />;
+		return <EmptyState icon={HardDrive} title={t("torrentUi.files.empty")} />;
 	}
 
 	return (
@@ -39,7 +43,9 @@ export function TorrentFilesPanel({
 					{torrent.name}
 				</p>
 				<span className="shrink-0 text-[11px] text-zinc-500 tabular-nums">
-					{files.length} {files.length === 1 ? "arquivo" : "arquivos"}
+					{files.length === 1
+						? t("torrentUi.files.countOne", { count: files.length })
+						: t("torrentUi.files.countMany", { count: files.length })}
 				</span>
 			</div>
 
@@ -80,7 +86,7 @@ export function TorrentFilesPanel({
 										className="inline-flex h-7 transform-gpu items-center gap-1 rounded-lg bg-zinc-200 px-2.5 text-[11px] font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.95]"
 									>
 										<Play className="size-3 fill-current" />
-										<span>Assistir</span>
+										<span>{t("common.play")}</span>
 									</button>
 								)}
 							</div>

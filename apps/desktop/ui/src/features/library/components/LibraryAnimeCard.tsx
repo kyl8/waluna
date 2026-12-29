@@ -3,6 +3,7 @@ import { Heart, Pencil, Play, Plus, Star, Trash2, X } from "lucide-react";
 import { memo } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { LibraryAnime } from "@/server/library";
 import type { ViewMode } from "../types/library.types";
@@ -44,6 +45,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	removeMode = "delete",
 	viewMode,
 }: LibraryAnimeCardProps) {
+	const { t, locale } = useI18n();
 	if (!item) {
 		if (viewMode === "grid") {
 			return (
@@ -94,8 +96,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 	}
 
 	const progress = getProgressPercent(item);
-	const updatedDateLabel = formatDate(item.updatedAt);
-	const progressInfo = getLibraryCardProgressInfo(item);
+	const updatedDateLabel = formatDate(item.updatedAt, locale);
+	const progressInfo = getLibraryCardProgressInfo(item, locale);
 	const scoreLabel = formatScore(item.score);
 	const watched = getEpisodesWatched(item);
 	const canIncrement =
@@ -104,11 +106,11 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 		watched < item.totalEpisodes;
 	const isDismissContinue = removeMode === "dismiss-continue";
 	const removeAriaLabel = isDismissContinue
-		? "Remover de Continuar assistindo"
-		: "Remover da biblioteca";
+		? t("library.card.dismissContinueAria")
+		: t("library.card.removeAria");
 	const removeTitle = isDismissContinue
-		? "Tirar de Continuar assistindo"
-		: "Remover";
+		? t("library.card.dismissContinueTitle")
+		: t("common.remove");
 	const canWatchDirectly = preferWatchLink && Boolean(item.sourceId?.trim());
 
 	const renderPrimaryLink = (
@@ -182,10 +184,14 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 							)}
 							aria-label={
 								item.favorite
-									? "Remover dos favoritos"
-									: "Adicionar aos favoritos"
+									? t("library.card.removeFavoriteAria")
+									: t("library.card.addFavoriteAria")
 							}
-							title={item.favorite ? "Favorito" : "Favoritar"}
+							title={
+								item.favorite
+									? t("library.status.favorite")
+									: t("library.card.favoriteTitle")
+							}
 						>
 							<Heart
 								className={cn("size-3.5", item.favorite && "fill-current")}
@@ -199,8 +205,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 									onEdit(item);
 								}}
 								className="inline-flex size-7 items-center justify-center rounded-md bg-zinc-950/90 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
-								aria-label="Editar entrada"
-								title="Editar"
+								aria-label={t("library.card.editAria")}
+								title={t("library.card.editTitle")}
 							>
 								<Pencil className="size-3.5" />
 							</button>
@@ -231,8 +237,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								onIncrement(item);
 							}}
 							className="absolute bottom-2.5 right-2 inline-flex h-6 transform-gpu items-center justify-center gap-0.5 rounded-md bg-zinc-300 px-2 text-[10px] font-bold text-zinc-950 transition-[opacity,transform,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-200 active:scale-95 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100"
-							aria-label="Incrementar episódio assistido"
-							title="+1 episódio"
+							aria-label={t("library.card.incrementAria")}
+							title={t("library.card.incrementTitle")}
 						>
 							<Plus className="size-3" />
 							<span>1</span>
@@ -252,7 +258,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 								{progressInfo.compactLabel}
 							</span>
 							<span className="shrink-0 text-zinc-500">
-								{updatedDateLabel || statusLabel(item.status)}
+								{updatedDateLabel || statusLabel(item.status, locale)}
 							</span>
 						</div>
 					</div>,
@@ -311,7 +317,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 						) : (
 							<>
 								<span>·</span>
-								<span>{statusLabel(item.status)}</span>
+								<span>{statusLabel(item.status, locale)}</span>
 							</>
 						)}
 						{updatedDateLabel && (
@@ -334,8 +340,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 							type="button"
 							onClick={() => onIncrement(item)}
 							className="inline-flex h-8 items-center justify-center gap-0.5 rounded-md bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-300 hover:text-zinc-950"
-							aria-label="Incrementar episódio"
-							title="+1 episódio"
+							aria-label={t("library.card.incrementShortAria")}
+							title={t("library.card.incrementTitle")}
 						>
 							<Plus className="size-3" />
 							<span>1</span>
@@ -350,8 +356,8 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 						)}
 						aria-label={
 							item.favorite
-								? "Remover dos favoritos"
-								: "Adicionar aos favoritos"
+								? t("library.card.removeFavoriteAria")
+								: t("library.card.addFavoriteAria")
 						}
 					>
 						<Heart className={cn("size-4", item.favorite && "fill-current")} />
@@ -361,7 +367,7 @@ export const LibraryAnimeCard = memo(function LibraryAnimeCard({
 							type="button"
 							onClick={() => onEdit(item)}
 							className="inline-flex size-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-white"
-							aria-label="Editar entrada"
+							aria-label={t("library.card.editAria")}
 						>
 							<Pencil className="size-4" />
 						</button>

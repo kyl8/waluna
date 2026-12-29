@@ -59,6 +59,10 @@ const KEEP_ALIVE_KEYS: readonly KeepAliveKey[] = [
 	"/profiles",
 ];
 
+// Keep at most 2 recently visited tabs mounted so hidden tabs don't hoard
+// hundreds of MB of GPU textures / WebView2 commit across all 4 heavy views.
+const MAX_KEEP_ALIVE_TABS = 2;
+
 // content-visibility: hidden skips painting/hit-testing while letting Blink
 // retain cached layout/style state (unlike display: none, which destroys the
 // entire LayoutObject tree and causes an 80–100ms relayout stall on return).
@@ -261,16 +265,29 @@ export function KeepAliveTabs() {
 	const scrollMapRef = useRef<Partial<Record<KeepAliveKey, number>>>({});
 	const prevPathRef = useRef<string>(pathname);
 
+	const isWatchRoute = pathname.startsWith("/watch/");
+
 	useEffect(() => {
+		// During active video playback (/watch/*), release hidden keep-alive tabs
+		// so WebView2 + libmpv don't compete for GPU memory / Windows commit.
+		if (isWatchRoute) {
+			setVisited((prev) => (prev.length === 0 ? prev : []));
+			return;
+		}
 		if (!activeKey) return;
-		setVisited((prev) => (prev.includes(activeKey) ? prev : [...prev, activeKey]));
+		setVisited((prev) => {
+			const next = [...prev.filter((k) => k !== activeKey), activeKey];
+			return next.length > MAX_KEEP_ALIVE_TABS
+				? next.slice(next.length - MAX_KEEP_ALIVE_TABS)
+				: next;
+		});
 		const normalized = normalizeSearchRecord(search);
 		setTabSearch((prev) =>
 			shallowEqualRecord(prev[activeKey], normalized)
 				? prev
 				: { ...prev, [activeKey]: normalized },
 		);
-	}, [activeKey, search]);
+	}, [activeKey, isWatchRoute, search]);
 
 	// Track live scroll per active tab passively and restore on switch without
 	// forcing a synchronous reflow inside useLayoutEffect.

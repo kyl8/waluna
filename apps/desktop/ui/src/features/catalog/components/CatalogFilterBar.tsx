@@ -38,7 +38,7 @@ interface ActivePill {
 }
 
 export function CatalogFilterBar(props: CatalogFilterBarProps) {
-	const { translateGenre } = useI18n();
+	const { t, translateGenre } = useI18n();
 	const [showAdvanced, setShowAdvanced] = useState(false);
 	const advBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -55,76 +55,70 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 			});
 		}
 		if (filters.season) {
-			const label =
-				seasonOptions.find((o) => o.value === filters.season)?.label ||
-				filters.season;
+			const opt = seasonOptions.find((o) => o.value === filters.season);
 			pills.push({
 				key: "season",
-				label,
+				label: opt ? t(opt.labelKey) : filters.season,
 				onRemove: () => onPatch({ season: undefined }),
 			});
 		}
 		if (filters.format) {
-			const label =
-				formatOptions.find((o) => o.value === filters.format)?.label ||
-				filters.format;
+			const opt = formatOptions.find((o) => o.value === filters.format);
 			pills.push({
 				key: "format",
-				label,
+				label: opt ? t(opt.labelKey) : filters.format,
 				onRemove: () => onPatch({ format: undefined }),
 			});
 		}
 		if (filters.status) {
-			const label =
-				statusOptions.find((o) => o.value === filters.status)?.label ||
-				filters.status;
+			const opt = statusOptions.find((o) => o.value === filters.status);
 			pills.push({
 				key: "status",
-				label,
+				label: opt ? t(opt.labelKey) : filters.status,
 				onRemove: () => onPatch({ status: undefined }),
 			});
 		}
 		if (filters.country) {
-			const label =
-				countryOptions.find((o) => o.value === filters.country)?.label ||
-				filters.country;
+			const opt = countryOptions.find((o) => o.value === filters.country);
 			pills.push({
 				key: "country",
-				label,
+				label: opt ? t(opt.labelKey) : filters.country,
 				onRemove: () => onPatch({ country: undefined }),
 			});
 		}
 		if (filters.source) {
-			const label =
-				sourceOptions.find((o) => o.value === filters.source)?.label ||
-				filters.source;
+			const opt = sourceOptions.find((o) => o.value === filters.source);
 			pills.push({
 				key: "source",
-				label,
+				label: opt ? t(opt.labelKey) : filters.source,
 				onRemove: () => onPatch({ source: undefined }),
 			});
 		}
 		if (filters.sort && filters.sort !== "POPULARITY_DESC") {
-			const label =
-				sortOptions.find((o) => o.value === filters.sort)?.label ||
-				filters.sort;
+			const opt = sortOptions.find((o) => o.value === filters.sort);
 			pills.push({
 				key: "sort",
-				label,
+				label: opt ? t(opt.labelKey) : filters.sort,
 				onRemove: () => onPatch({ sort: undefined }),
 			});
 		}
 		if (filters.epMin != null || filters.epMax != null) {
 			pills.push({
 				key: "ep",
-				label: `Ep ${filters.epMin ?? "0"}–${filters.epMax ?? "∞"}`,
+				label: t("catalog.pill.episodes", {
+					min: filters.epMin ?? "0",
+					max: filters.epMax ?? "∞",
+				}),
 				onRemove: () => onPatch({ epMin: undefined, epMax: undefined }),
 			});
 		}
 		if (filters.durMin != null || filters.durMax != null) {
 			pills.push({
 				key: "dur",
-				label: `${filters.durMin ?? "0"}–${filters.durMax ?? "∞"} min`,
+				label: t("catalog.pill.duration", {
+					min: filters.durMin ?? "0",
+					max: filters.durMax ?? "∞",
+				}),
 				onRemove: () => onPatch({ durMin: undefined, durMax: undefined }),
 			});
 		}
@@ -143,7 +137,7 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 			});
 		}
 		return pills;
-	}, [props, translateGenre]);
+	}, [props, t, translateGenre]);
 
 	if ("loading" in props) {
 		return (
@@ -186,9 +180,9 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 				<button
 					type="button"
 					ref={advBtnRef}
-					aria-label="Pesquisa avançada"
+					aria-label={t("catalog.advancedSearch")}
 					aria-expanded={showAdvanced}
-					title="Pesquisa avançada"
+					title={t("catalog.advancedSearch")}
 					onClick={() => setShowAdvanced((s) => !s)}
 					className={cn(
 						"relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20",
@@ -225,7 +219,7 @@ export function CatalogFilterBar(props: CatalogFilterBarProps) {
 							onClick={onClearAll}
 							className="inline-flex h-6 items-center rounded-full px-2 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 						>
-							Limpar
+							{t("common.clear")}
 						</button>
 					)}
 				</div>

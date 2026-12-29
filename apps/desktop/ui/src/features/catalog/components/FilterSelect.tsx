@@ -5,6 +5,7 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface FilterSelectOption {
@@ -25,10 +26,12 @@ export function FilterSelect({
 	value,
 	placeholder,
 	options,
-	anyLabel = "Qualquer",
+	anyLabel,
 	onChange,
 	className,
 }: FilterSelectProps) {
+	const { t } = useI18n();
+	const resolvedAnyLabel = anyLabel ?? t("catalog.advanced.any");
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const selected = value ? options.find((o) => o.value === value) : undefined;
@@ -74,7 +77,7 @@ export function FilterSelect({
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
 							onKeyDown={(e) => e.stopPropagation()}
-							placeholder="Buscar..."
+							placeholder={t("catalog.selectSearchPlaceholder")}
 							className="h-8 w-full rounded-lg bg-white/[0.05] pl-8 pr-2 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:bg-white/[0.09]"
 						/>
 					</div>
@@ -82,7 +85,7 @@ export function FilterSelect({
 
 				<div className="player-settings-scrollbar max-h-60 space-y-0.5 overflow-y-auto pr-0.5">
 					<Option
-						label={anyLabel}
+						label={resolvedAnyLabel}
 						active={!value}
 						muted
 						onClick={() => pick(undefined)}
@@ -97,7 +100,7 @@ export function FilterSelect({
 					))}
 					{filtered.length === 0 && (
 						<p className="px-2 py-3 text-center text-xs text-zinc-500">
-							Nada encontrado
+							{t("catalog.nothingFound")}
 						</p>
 					)}
 				</div>

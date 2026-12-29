@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { SkeletonTheme } from "react-loading-skeleton";
+import { AnilistOutageBanner } from "@/components/layout/AnilistOutageBanner";
 import { ErrorView } from "@/components/layout/error";
 import { AnimatedOutlet, KeepAliveTabs } from "@/components/layout/KeepAliveTabs";
 import { NotFound } from "@/components/layout/notfound";
@@ -32,6 +33,9 @@ import {
 	PlayerSessionProvider,
 	usePlayerSession,
 } from "@/features/watch/context/player-session-context";
+import { WatchTogetherModal } from "@/features/rooms/components/WatchTogetherModal";
+import { WatchTogetherSidePanel } from "@/features/rooms/components/WatchTogetherSidePanel";
+import { WatchTogetherProvider } from "@/features/rooms/context/watch-together-context";
 import { useIdleReady } from "@/hooks/useIdleReady";
 import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
 import { loadSettings } from "@/lib/settings";
@@ -422,6 +426,9 @@ function RootComponent() {
                 try {
                   const settings = JSON.parse(localStorage.getItem('waluna-ui-preferences-v1') || '{}');
                   const appearance = settings?.appearance || {};
+                  if (typeof appearance.language === 'string' && appearance.language.trim()) {
+                    window.document.documentElement.lang = appearance.language.trim();
+                  }
                   const theme = appearance.theme || localStorage.getItem('waluna-theme') || 'system';
                   const root = window.document.documentElement;
                   root.classList.remove('light', 'dark');
@@ -478,26 +485,29 @@ function RootComponent() {
 							duration={1.4}
 						>
 							<PlayerSessionProvider>
-								<RootShellChrome
-									immersivePlayer={immersivePlayer}
-									mounted={mounted}
-									startupRevealed={startupRevealed}
-									isDesktopTauri={isDesktopTauri}
-									startupExiting={startupExiting}
-									firstRunSetupComplete={firstRunSetupComplete}
-									onFirstRunSetupComplete={() => {
-										setFirstRunSetupComplete(true);
-										setApiSetupCompleted(true);
-										setApiSetupComplete(true);
-									}}
-									apiSetupComplete={apiSetupComplete}
-									setApiSetupComplete={setApiSetupComplete}
-									profileGateChecked={profileGateChecked}
-									showProfileGate={showProfileGate}
-									handleProfileEnter={handleProfileEnter}
-									devtoolsEnabled={devtoolsEnabled}
-									runtimeReady={runtimeReady}
-								/>
+								<WatchTogetherProvider>
+									<RootShellChrome
+										immersivePlayer={immersivePlayer}
+										isWatchRoute={isWatchRoute}
+										mounted={mounted}
+										startupRevealed={startupRevealed}
+										isDesktopTauri={isDesktopTauri}
+										startupExiting={startupExiting}
+										firstRunSetupComplete={firstRunSetupComplete}
+										onFirstRunSetupComplete={() => {
+											setFirstRunSetupComplete(true);
+											setApiSetupCompleted(true);
+											setApiSetupComplete(true);
+										}}
+										apiSetupComplete={apiSetupComplete}
+										setApiSetupComplete={setApiSetupComplete}
+										profileGateChecked={profileGateChecked}
+										showProfileGate={showProfileGate}
+										handleProfileEnter={handleProfileEnter}
+										devtoolsEnabled={devtoolsEnabled}
+										runtimeReady={runtimeReady}
+									/>
+								</WatchTogetherProvider>
 							</PlayerSessionProvider>
 						</SkeletonTheme>
 					</ThemeProvider>
@@ -511,6 +521,7 @@ function RootComponent() {
 
 function RootShellChrome({
 	immersivePlayer,
+	isWatchRoute,
 	mounted,
 	startupRevealed,
 	isDesktopTauri,
@@ -526,6 +537,7 @@ function RootShellChrome({
 	runtimeReady,
 }: {
 	immersivePlayer: boolean;
+	isWatchRoute: boolean;
 	mounted: boolean;
 	startupRevealed: boolean;
 	isDesktopTauri: boolean;
@@ -543,10 +555,11 @@ function RootShellChrome({
 	const playerSession = usePlayerSession();
 	const manualSetupWizardOpen = useManualSetupWizardOpen();
 	const hideChrome = immersivePlayer || playerSession?.mode === "pip";
+	const inFullPlayer = isWatchRoute && playerSession?.mode !== "mini";
 
 	return (
 		<>
-			{!hideChrome && <WindowControls />}
+			{!hideChrome && <WindowControls inFullPlayer={inFullPlayer} />}
 			{mounted && !startupRevealed && !isDesktopTauri && (
 				<WalunaBootSplash overlay exiting={startupExiting} />
 			)}
@@ -615,6 +628,9 @@ function RootShellChrome({
 			)}
 
 			<UpdatePromptOverlay />
+			<AnilistOutageBanner />
+			<WatchTogetherModal />
+			<WatchTogetherSidePanel />
 
 			<Toaster
 				position="top-right"

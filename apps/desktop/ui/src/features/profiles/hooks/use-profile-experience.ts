@@ -13,6 +13,7 @@ import {
 	useUploadProfileMedia,
 	useVerifyProfilePin,
 } from "@/hooks/useProfiles";
+import { t as translate, useI18n } from "@/lib/i18n";
 import type { ProfilePageTab } from "@/routes/profiles";
 import type { UserProfile } from "@/server/profiles";
 import {
@@ -104,9 +105,10 @@ function readFileAsDataUrl(file: File): Promise<string> {
 		const reader = new FileReader();
 		reader.onload = () => {
 			if (typeof reader.result === "string") resolve(reader.result);
-			else reject(new Error("Falha ao ler arquivo"));
+			else reject(new Error(translate("profileEditor.readFileError")));
 		};
-		reader.onerror = () => reject(reader.error ?? new Error("Falha ao ler arquivo"));
+		reader.onerror = () =>
+			reject(reader.error ?? new Error(translate("profileEditor.readFileError")));
 		reader.readAsDataURL(file);
 	});
 }
@@ -117,6 +119,7 @@ export function useProfileExperience({
 	initialView,
 	onEnter,
 }: ProfileExperienceProps): ProfileExperienceViewModel {
+	const { t } = useI18n();
 	const { data: profilesData, isLoading } = useProfiles();
 	const { data: activeProfile } = useActiveProfile();
 	const { data: avatarGroupsData } = useProfileAvatars(true);
@@ -284,7 +287,7 @@ export function useProfileExperience({
 					accentColor: nextAccent,
 				},
 				{
-					onSuccess: () => toast.success("Avatar atualizado"),
+					onSuccess: () => toast.success(t("profileEditor.avatarUpdated")),
 					onError: (err) => toast.error(String(err)),
 				},
 			);
@@ -306,7 +309,7 @@ export function useProfileExperience({
 			updateProfile.mutate(
 				{ id: editingProfile.id, banner },
 				{
-					onSuccess: () => toast.success("Banner atualizado"),
+					onSuccess: () => toast.success(t("profileEditor.bannerUpdated")),
 					onError: (err) => toast.error(String(err)),
 				},
 			);
@@ -327,7 +330,9 @@ export function useProfileExperience({
 				{
 					onSuccess: () =>
 						toast.success(
-							kind === "avatar" ? "Avatar ajustado" : "Banner ajustado",
+							kind === "avatar"
+								? t("profileEditor.avatarAdjusted")
+								: t("profileEditor.bannerAdjusted"),
 						),
 					onError: (err) => toast.error(String(err)),
 				},
@@ -338,7 +343,7 @@ export function useProfileExperience({
 	function saveDraft() {
 		const name = draftName.trim();
 		if (!name) {
-			toast.error("Nome do perfil obrigatório");
+			toast.error(t("profileEditor.nameRequired"));
 			return;
 		}
 
@@ -358,7 +363,7 @@ export function useProfileExperience({
 						if (isFirstEntry && isStartup) {
 							performActivateProfile(profile);
 						} else {
-							toast.success("Perfil criado");
+							toast.success(t("profileEditor.profileCreated"));
 						}
 					},
 					onError: (error) => toast.error(String(error)),
@@ -379,7 +384,7 @@ export function useProfileExperience({
 			},
 			{
 				onSuccess: () => {
-					toast.success("Perfil atualizado");
+					toast.success(t("profileEditor.profileUpdated"));
 					setEditingId(null);
 				},
 				onError: (error) => toast.error(String(error)),
@@ -410,7 +415,9 @@ export function useProfileExperience({
 					onEnter?.(nextProfile);
 				} else {
 					setViewMode("profile");
-					toast.success(`Perfil ativo: ${nextProfile.name}`);
+					toast.success(
+						t("profilePage.activeProfileToast", { name: nextProfile.name }),
+					);
 				}
 			},
 			onError: (error) => {
@@ -438,7 +445,7 @@ export function useProfileExperience({
 			{
 				onSuccess: (valid) => {
 					if (!valid) {
-						setPinError("PIN incorreto");
+						setPinError(t("profilePin.incorrect"));
 						return;
 					}
 					setPinTargetProfile(null);
@@ -446,7 +453,9 @@ export function useProfileExperience({
 					performActivateProfile(target);
 				},
 				onError: (err) => {
-					setPinError(err instanceof Error ? err.message : "PIN inválido");
+					setPinError(
+						err instanceof Error ? err.message : t("profilePin.invalid"),
+					);
 				},
 			},
 		);
@@ -468,10 +477,12 @@ export function useProfileExperience({
 				pin,
 				currentPin,
 			});
-			toast.success("PIN atualizado");
+			toast.success(t("profilePin.updated"));
 			return true;
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Erro ao salvar PIN");
+			toast.error(
+				err instanceof Error ? err.message : t("profilePin.saveError"),
+			);
 			return false;
 		}
 	}
@@ -483,17 +494,19 @@ export function useProfileExperience({
 				id: editingProfile.id,
 				currentPin,
 			});
-			toast.success("PIN removido");
+			toast.success(t("profilePin.removed"));
 			return true;
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Erro ao remover PIN");
+			toast.error(
+				err instanceof Error ? err.message : t("profilePin.removeError"),
+			);
 			return false;
 		}
 	}
 
 	function uploadMediaFile(kind: "avatar" | "banner", file: File) {
 		if (file.size > 5 * 1024 * 1024) {
-			toast.error("Imagem excede o limite de 5 MB");
+			toast.error(t("profileEditor.imageLimitError"));
 			return;
 		}
 		void readFileAsDataUrl(file)
@@ -501,7 +514,7 @@ export function useProfileExperience({
 				if (!editingProfile) {
 					if (kind === "avatar") setDraftAvatar(dataUrl);
 					else setDraftBanner(dataUrl);
-					toast.success("Imagem selecionada");
+					toast.success(t("profileEditor.imageSelected"));
 					return;
 				}
 				uploadMediaMutation.mutate(
@@ -515,23 +528,27 @@ export function useProfileExperience({
 								setDraftBanner(updated.banner);
 							}
 							toast.success(
-								kind === "avatar" ? "Avatar atualizado" : "Banner atualizado",
+								kind === "avatar"
+									? t("profileEditor.avatarUpdated")
+									: t("profileEditor.bannerUpdated"),
 							);
 						},
 						onError: (err) =>
 							toast.error(
-								err instanceof Error ? err.message : "Falha no upload",
+								err instanceof Error
+									? err.message
+									: t("profileEditor.uploadError"),
 							),
 					},
 				);
 			})
-			.catch(() => toast.error("Não foi possível ler a imagem"));
+			.catch(() => toast.error(t("profileEditor.readImageError")));
 	}
 
 	function removeProfile(profile: UserProfile) {
 		deleteProfile.mutate(profile.id, {
 			onSuccess: () => {
-				toast.success("Perfil removido");
+				toast.success(t("profileEditor.profileDeleted"));
 				setEditingId(null);
 			},
 			onError: (error) => toast.error(String(error)),
@@ -541,7 +558,7 @@ export function useProfileExperience({
 	function applyCustomAvatar() {
 		const value = customAvatarUrl.trim();
 		if (!value) {
-			toast.error("Informe uma URL ou caminho de imagem");
+			toast.error(t("profileEditor.imageUrlRequired"));
 			return;
 		}
 		setDraftAvatar(value);

@@ -426,7 +426,13 @@ fn install_waluna_api(
     } else {
         install_denied_module_proxy(lua, &waluna, "context")?;
     }
-    if permissions.allows_any(&["profiles:read", "profiles:write", "profiles:avatars"]) {
+    if permissions.allows_any(&[
+        "profiles:read",
+        "profiles:write",
+        "profiles:avatars",
+        "profiles:banners",
+        "profiles:decorations",
+    ]) {
         install_profiles_api(lua, &waluna, &permissions, plugin, services)?;
     } else {
         install_denied_module_proxy(lua, &waluna, "profiles")?;

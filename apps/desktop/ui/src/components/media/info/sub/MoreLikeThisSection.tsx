@@ -12,6 +12,7 @@ import {
 	type MoreLikeThisItem,
 	useMoreLikeThisInfinite,
 } from "@/hooks/useMoreLikeThis";
+import { useI18n } from "@/lib/i18n";
 import { EmptyState } from "./EmptyState";
 import { MoreLikeThisCard } from "./MoreLikeThisCard";
 
@@ -154,6 +155,7 @@ function VirtualizedMoreLikeThisGrid({
 }
 
 export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
+	const { t } = useI18n();
 	const headingId = useId();
 	const sectionRef = useRef<HTMLElement>(null);
 	const sentinelRef = useRef<HTMLDivElement>(null);
@@ -231,20 +233,20 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 				id={headingId}
 				className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-500"
 			>
-				Títulos similares
+				{t("infoPage.similar.heading")}
 			</h4>
 
 			{isError && items.length === 0 ? (
 				<div className="flex flex-col items-center justify-center gap-3.5 rounded-2xl bg-[#111114] px-6 py-10 text-center">
 					<p className="text-sm text-zinc-400">
-						Não foi possível carregar títulos similares agora.
+						{t("infoPage.similar.loadError")}
 					</p>
 					<button
 						type="button"
 						onClick={() => void refetch()}
 						className="rounded-full bg-white/[0.06] px-4 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.97]"
 					>
-						Tentar novamente
+						{t("infoPage.similar.retry")}
 					</button>
 				</div>
 			) : isLoading ? (
@@ -293,7 +295,7 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 				{isFetchingNextPage && (
 					<span className="inline-flex items-center gap-2 text-xs text-zinc-500">
 						<Loader2 className="size-3.5 animate-spin" />
-						Carregando mais...
+						{t("infoPage.similar.loadingMore")}
 					</span>
 				)}
 				{!isLoading && !isFetchingNextPage && hasMore && (
@@ -302,12 +304,12 @@ export function MoreLikeThisSection({ animeId }: { animeId: string | number }) {
 						onClick={() => void fetchNextPage()}
 						className="rounded-full bg-white/[0.06] px-5 py-2 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.11] hover:text-zinc-100 active:scale-[0.97]"
 					>
-						Carregar mais títulos
+						{t("infoPage.similar.loadMore")}
 					</button>
 				)}
 				{!isLoading && !hasMore && items.length > PAGE_SIZE && (
 					<span className="text-[11px] text-zinc-600">
-						Fim das recomendações
+						{t("infoPage.similar.endOfList")}
 					</span>
 				)}
 			</div>

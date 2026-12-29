@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import {
 	type SourceAuthStatus,
 	startSourceBrowserAuthFn,
@@ -88,11 +89,11 @@ export function sourceAuthErrorMessage(
 		.trim();
 
 	if (isSourceAuthRequiredError(raw)) {
-		return `${sourceName} precisa de login neste perfil.`;
+		return t("sourceAuth.requiresLogin", { sourceName });
 	}
 
 	if (firstLine) return firstLine;
-	return `Não foi possível abrir login de ${sourceName}.`;
+	return t("sourceAuth.openLoginFailed", { sourceName });
 }
 
 export function isDiscordSourceAuth(status: SourceAuthStatus): boolean {
@@ -111,7 +112,7 @@ export function formatAuthProviderLabel(status: SourceAuthStatus): string {
 		case "jwt":
 			return "Token JWT";
 		case "custom":
-			return "Sessão";
+			return t("sourceAuth.provider.session");
 		default:
 			return "Login";
 	}
@@ -121,14 +122,26 @@ export function formatRelativeTimePt(timestampMs?: number): string | null {
 	if (!timestampMs || !Number.isFinite(timestampMs)) return null;
 	const diffMs = Date.now() - timestampMs;
 	const absMin = Math.round(Math.abs(diffMs) / 60_000);
-	if (absMin < 1) return diffMs >= 0 ? "agora" : "em instantes";
-	if (absMin < 60) return diffMs >= 0 ? `há ${absMin} min` : `em ${absMin} min`;
+	if (absMin < 1) {
+		return diffMs >= 0
+			? t("sourceAuth.time.now")
+			: t("sourceAuth.time.inMoments");
+	}
+	if (absMin < 60) {
+		return diffMs >= 0
+			? t("sourceAuth.time.minutesAgo", { count: absMin })
+			: t("sourceAuth.time.inMinutes", { count: absMin });
+	}
 	const absHours = Math.round(absMin / 60);
 	if (absHours < 24) {
-		return diffMs >= 0 ? `há ${absHours}h` : `em ${absHours}h`;
+		return diffMs >= 0
+			? t("sourceAuth.time.hoursAgo", { count: absHours })
+			: t("sourceAuth.time.inHours", { count: absHours });
 	}
 	const absDays = Math.round(absHours / 24);
-	return diffMs >= 0 ? `há ${absDays}d` : `em ${absDays}d`;
+	return diffMs >= 0
+		? t("sourceAuth.time.daysAgo", { count: absDays })
+		: t("sourceAuth.time.inDays", { count: absDays });
 }
 
 export async function startSourceConnect({

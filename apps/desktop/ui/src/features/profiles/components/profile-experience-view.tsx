@@ -4,7 +4,9 @@ import {
 	Check,
 	Crop,
 	Edit3,
+	Frame,
 	Image as ImageIcon,
+	Layers,
 	Link2,
 	Loader2,
 	Lock,
@@ -12,6 +14,7 @@ import {
 	RefreshCw,
 	Search,
 	Upload,
+	UserRound,
 	X,
 } from "lucide-react";
 import {
@@ -33,6 +36,7 @@ import {
 	useTriggerProfilePackSync,
 } from "@/hooks/useProfiles";
 import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	searchProfileBannersFn,
@@ -51,11 +55,14 @@ import {
 import { ProfileBannerPickerOverlay } from "./profile-banner-picker-overlay";
 import { ProfileColorPicker } from "./profile-color-picker";
 import { ProfileDashboard } from "./profile-dashboard";
+import { ProfileDecorationsPicker } from "./profile-decorations-picker";
 import { ProfileDisplayName } from "./profile-display-name";
 import {
 	type ProfileImageEditorKind,
 	ProfileImageEditorModal,
 } from "./profile-image-editor-modal";
+import { ProfileNameplate } from "./profile-nameplate";
+import { ProfileNameplatesPicker } from "./profile-nameplates-picker";
 import {
 	getProfileMediaImageStyle,
 	parseProfileMediaFraming,
@@ -75,6 +82,7 @@ const PROFILE_SKELETONS = [
 ];
 
 export function ProfileExperienceView(props: ProfileExperienceViewModel) {
+	const { t } = useI18n();
 	const {
 		isStartup,
 		isFirstEntry,
@@ -165,14 +173,14 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 							className="fixed left-6 top-14 z-30 inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-white/[0.05] px-3.5 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-zinc-100 active:scale-[0.97]"
 						>
 							<ArrowLeft className="size-3.5" />
-							<span>Meu perfil</span>
+							<span>{t("nav.myProfile")}</span>
 						</button>
 					)}
 
 					<div className="relative z-20 mx-auto flex w-full max-w-5xl flex-col items-center">
 						<header className="profile-title-enter w-full text-center">
 							<h1 className="text-3xl font-semibold tracking-tight text-zinc-50 md:text-4xl">
-								{isFirstEntry ? "Crie seu perfil" : "Quem está assistindo?"}
+								{isFirstEntry ? t("profile.createFirst") : t("profile.whosWatching")}
 							</h1>
 						</header>
 
@@ -206,7 +214,7 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 						{profiles.length >= 2 && (
 							<div className="mt-12 flex items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-2.5">
 								<span className="text-xs text-zinc-400">
-									Perguntar ao iniciar
+									{t("profile.askOnStart")}
 								</span>
 								<button
 									type="button"
@@ -281,7 +289,9 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 
 			{avatarPickerSelection && (
 				<AvatarPickerOverlay
-					profileName={draftName || editingProfile?.name || "Novo perfil"}
+					profileName={
+						draftName || editingProfile?.name || t("profile.newProfile")
+					}
 					selection={avatarPickerSelection}
 					onSelect={selectAvatarPicker}
 					onCancel={cancelAvatarPicker}
@@ -295,7 +305,9 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 
 			{bannerPickerOpen && editingId && (
 				<ProfileBannerPickerOverlay
-					profileName={draftName || editingProfile?.name || "Novo perfil"}
+					profileName={
+						draftName || editingProfile?.name || t("profile.newProfile")
+					}
 					avatar={draftAvatar}
 					accentColor={draftAccent}
 					currentBanner={draftBanner}
@@ -326,6 +338,7 @@ function ProfileChoice({
 	onEnter?: () => void;
 	onEdit?: () => void;
 }) {
+	const { t } = useI18n();
 	const customizationsEnabled = useProfileCustomizationsEnabled();
 	if (placeholder || !profile) {
 		return (
@@ -363,7 +376,7 @@ function ProfileChoice({
 					type="button"
 					disabled={busy}
 					onClick={onEnter}
-					aria-label={`Entrar no perfil ${profile.name}`}
+					aria-label={t("profilePage.enterProfileAria", { name: profile.name })}
 					aria-busy={loading}
 					className="profile-avatar-button block transform-gpu rounded-full outline-none transition-transform duration-200 ease-out hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-zinc-300/80 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 active:translate-y-0 disabled:cursor-wait disabled:opacity-70"
 				>
@@ -372,6 +385,7 @@ function ProfileChoice({
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
 						cosmetics={profile.cosmetics}
+						decoration={profile.avatarDecoration}
 						frameVariant="compact"
 						size="xl"
 						selected={active || loading}
@@ -380,7 +394,7 @@ function ProfileChoice({
 				</button>
 				{profile.hasPin && (
 					<span
-						title="Protegido por PIN"
+						title={t("profilePage.pinProtectedTitle")}
 						className="pointer-events-none absolute left-1.5 top-1.5 z-30 flex size-7 items-center justify-center rounded-full bg-zinc-950/90 text-zinc-300 ring-1 ring-white/10"
 					>
 						<Lock className="size-3.5" />
@@ -389,26 +403,25 @@ function ProfileChoice({
 				<button
 					type="button"
 					onClick={onEdit}
-					aria-label={`Editar ${profile.name}`}
+					aria-label={t("profilePage.editProfileAria", { name: profile.name })}
 					className="absolute bottom-1 right-1 z-30 flex size-9 transform-gpu items-center justify-center rounded-full bg-zinc-900/95 text-zinc-300 opacity-100 ring-1 ring-white/10 transition-[opacity,transform,color] duration-150 hover:text-white active:scale-95 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
 				>
 					<Edit3 className="size-4" />
 				</button>
 			</div>
-			<p className="mt-4 max-w-full truncate text-base font-semibold">
-				<ProfileDisplayName
-					name={profile.name}
-					cosmetics={profile.cosmetics}
-				/>
-			</p>
-			{customizationsEnabled &&
-				(profile.cosmetics?.customTitle ||
-					profile.cosmetics?.customBadgeLabel) && (
-					<p className="mt-0.5 max-w-full truncate text-[11px] text-zinc-500">
-						{profile.cosmetics.customTitle ||
-							profile.cosmetics.customBadgeLabel}
-					</p>
+			<ProfileNameplate
+				nameplate={profile.nameplate}
+				className={cn(
+					"mt-3.5 max-w-full",
+					customizationsEnabled && profile.nameplate
+						? "w-full rounded-xl px-3 py-1.5"
+						: "",
 				)}
+			>
+				<p className="max-w-full truncate text-base font-semibold">
+					<ProfileDisplayName name={profile.name} />
+				</p>
+			</ProfileNameplate>
 		</div>
 	);
 }
@@ -420,11 +433,12 @@ function AddProfileChoice({
 	index: number;
 	onClick: () => void;
 }) {
+	const { t } = useI18n();
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			aria-label="Adicionar novo perfil"
+			aria-label={t("profile.newProfile")}
 			className="profile-choice-enter group flex w-32 flex-col items-center text-center text-zinc-500 transition-colors duration-200 hover:text-zinc-100 active:scale-[0.98] sm:w-40"
 			style={
 				{
@@ -435,7 +449,7 @@ function AddProfileChoice({
 			<span className="flex h-28 w-28 transform-gpu items-center justify-center rounded-full border border-dashed border-zinc-800 bg-white/[0.02] transition-[transform,border-color,background-color] duration-200 group-hover:-translate-y-1.5 group-hover:border-zinc-500 group-hover:bg-white/[0.04] sm:h-40 sm:w-40">
 				<Plus className="size-8" />
 			</span>
-			<span className="mt-4 text-base font-semibold">Novo perfil</span>
+			<span className="mt-4 text-base font-semibold">{t("profile.newProfile")}</span>
 		</button>
 	);
 }
@@ -497,6 +511,11 @@ function ProfileEditorModal({
 	saving: boolean;
 	deleting: boolean;
 }) {
+	const { t } = useI18n();
+	const cosmeticsEnabled = useProfileCustomizationsEnabled();
+	const [editorTab, setEditorTab] = useState<
+		"profile" | "decoration" | "nameplate"
+	>("profile");
 	const [customAvatarModalOpen, setCustomAvatarModalOpen] = useState(false);
 	const [imageEditorKind, setImageEditorKind] =
 		useState<ProfileImageEditorKind | null>(null);
@@ -505,6 +524,8 @@ function ProfileEditorModal({
 	const avatarFileRef = useRef<HTMLInputElement>(null);
 	const bannerFileRef = useRef<HTMLInputElement>(null);
 	const isNew = !editingProfile;
+	const showCosmeticsTabs = !isNew && cosmeticsEnabled;
+	const activeEditorTab = showCosmeticsTabs ? editorTab : "profile";
 	const parsedBanner = parseProfileMediaFraming(draftBanner);
 	const resolvedBanner = resolveProfileMediaUrl(parsedBanner.url);
 	const bannerPreviewStyle = getProfileMediaImageStyle(parsedBanner.framing);
@@ -527,40 +548,145 @@ function ProfileEditorModal({
 
 	if (typeof document === "undefined") return null;
 
+	const editorTabs: Array<{
+		id: "profile" | "decoration" | "nameplate";
+		label: string;
+		icon: typeof UserRound;
+	}> = [
+		{ id: "profile", label: t("profile.editor.tabProfile"), icon: UserRound },
+		{ id: "decoration", label: t("profile.editor.tabDecoration"), icon: Frame },
+		{ id: "nameplate", label: t("profile.editor.tabNameplate"), icon: Layers },
+	];
+
 	return createPortal(
 		<div
-			className="waluna-library-backdrop fixed inset-0 z-[220] flex items-center justify-center bg-black/75 px-4 pt-12 pb-6 backdrop-blur-sm"
+			className="waluna-library-backdrop fixed inset-0 z-[220] flex items-center justify-center bg-black/80 px-4 pt-12 pb-6"
 			onClick={onCancel}
 			inert={pickerOpen ? true : undefined}
 			role="dialog"
 			aria-modal="true"
-			aria-label={isNew ? "Criar perfil" : "Editar perfil"}
+			aria-label={isNew ? t("profile.create") : t("profile.edit")}
 		>
 			<section
 				onClick={(e) => e.stopPropagation()}
-				className="waluna-library-modal flex max-h-[calc(100dvh-5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100 shadow-2xl"
+				className={cn(
+					"waluna-library-modal flex max-h-[calc(100dvh-5rem)] w-full flex-col overflow-hidden rounded-2xl bg-[#0d0d10] text-zinc-100 shadow-[0_28px_80px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.08] transition-[max-width] duration-200",
+					activeEditorTab === "profile" ? "max-w-md" : "max-w-2xl",
+				)}
 			>
-				{/* Centered Waluna Modal Header */}
-				<div className="relative flex shrink-0 items-center justify-center px-6 pt-5 pb-3">
-					<h2 className="text-sm font-semibold text-zinc-100">
-						{isNew ? "Criar perfil" : "Editar perfil"}
+				{/* Clean Floating Waluna Modal Header */}
+				<div className="relative flex shrink-0 flex-col items-center gap-3 border-b border-white/[0.06] px-6 pt-5 pb-3.5">
+					<h2 className="text-sm font-semibold tracking-tight text-zinc-100">
+						{isNew ? t("profile.create") : t("profile.edit")}
 					</h2>
 					<button
 						type="button"
 						onClick={onCancel}
-						aria-label="Fechar"
-						className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800/80 hover:text-white"
+						aria-label={t("common.close")}
+						className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-white"
 					>
 						<X className="size-4" />
 					</button>
+
+					{showCosmeticsTabs && (
+						<div className="inline-flex items-center gap-1 rounded-xl bg-white/[0.035] p-1">
+							{editorTabs.map((tab) => {
+								const Icon = tab.icon;
+								const active = activeEditorTab === tab.id;
+								return (
+									<button
+										key={tab.id}
+										type="button"
+										onClick={() => setEditorTab(tab.id)}
+										className={cn(
+											"inline-flex h-8 transform-gpu items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97]",
+											active
+												? "bg-zinc-200 text-zinc-950"
+												: "text-zinc-400 hover:text-zinc-100",
+										)}
+									>
+										<Icon className="size-3.5" />
+										<span>{tab.label}</span>
+									</button>
+								);
+							})}
+						</div>
+					)}
 				</div>
 
-				{/* Scrollable Body with Waluna scrollbar */}
-				<div className="profile-scrollbar flex-1 space-y-4 overflow-y-auto px-6 pb-5">
+				{/* Scrollable Body (Profile tab fits cleanly without scrollbar; cosmetics tabs use sleek scrollbar) */}
+				<div
+					className={cn(
+						"flex-1 overflow-y-auto px-6",
+						activeEditorTab === "profile"
+							? "space-y-3 py-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+							: "profile-scrollbar space-y-4 py-5",
+					)}
+				>
+					{activeEditorTab === "decoration" && editingProfile && (
+						<div className="space-y-4">
+							{/* Compact Live Preview (extra padding so 1.2x decoration never clips) */}
+							<div className="flex items-center gap-4 overflow-visible rounded-xl bg-white/[0.03] px-5 py-4">
+								<ProfileAvatarView
+									name={draftName || editingProfile.name}
+									avatar={draftAvatar}
+									accentColor={draftAccent}
+									decoration={editingProfile.avatarDecoration}
+									size="md"
+								/>
+								<div className="min-w-0 flex-1">
+									<p className="truncate text-sm font-semibold text-zinc-100">
+										{draftName || editingProfile.name}
+									</p>
+									<p className="mt-0.5 text-xs text-zinc-500">
+										{editingProfile.avatarDecoration
+											? editingProfile.avatarDecoration.name
+											: t("profile.editor.noDecoration")}
+									</p>
+								</div>
+							</div>
+							<ProfileDecorationsPicker profile={editingProfile} />
+						</div>
+					)}
+
+					{activeEditorTab === "nameplate" && editingProfile && (
+						<div className="space-y-4">
+							{/* Live Borderless Nameplate Strip Preview */}
+							<ProfileNameplate
+								nameplate={editingProfile.nameplate}
+								alwaysAnimate
+								className="rounded-xl bg-white/[0.03] px-4 py-3"
+							>
+								<div className="flex items-center gap-3">
+									<ProfileAvatarView
+										name={draftName || editingProfile.name}
+										avatar={draftAvatar}
+										accentColor={draftAccent}
+										decoration={editingProfile.avatarDecoration}
+										size="sm"
+									/>
+									<div className="min-w-0 flex-1">
+										<p className="truncate text-sm font-semibold text-zinc-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+											{draftName || editingProfile.name}
+										</p>
+										<p className="truncate text-[11px] text-zinc-300/80">
+											{editingProfile.nameplate
+												? editingProfile.nameplate.name
+												: t("profile.editor.noNameplate")}
+										</p>
+									</div>
+								</div>
+							</ProfileNameplate>
+							<ProfileNameplatesPicker profile={editingProfile} />
+						</div>
+					)}
+
+					{activeEditorTab === "profile" && (
+						<>
 					{/* Banner + Avatar Preview */}
 					<div>
 						<div className="group/banner relative overflow-hidden rounded-xl bg-zinc-900">
-							<div className="h-24 w-full overflow-hidden">
+							<div className="h-20 w-full overflow-hidden">
 								{resolvedBanner ? (
 									<img
 										src={resolvedBanner}
@@ -592,8 +718,8 @@ function ProfileEditorModal({
 								<button
 									type="button"
 									disabled={uploadingMedia}
-									title="Enviar banner"
-									aria-label="Enviar banner"
+									title={t("profileEditor.uploadBanner")}
+									aria-label={t("profileEditor.uploadBanner")}
 									onClick={() => bannerFileRef.current?.click()}
 									className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white disabled:opacity-50"
 								>
@@ -601,8 +727,8 @@ function ProfileEditorModal({
 								</button>
 								<button
 									type="button"
-									title="Buscar banner"
-									aria-label="Buscar banner"
+									title={t("profileEditor.searchBanner")}
+									aria-label={t("profileEditor.searchBanner")}
 									onClick={onOpenBannerPicker}
 									className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white"
 								>
@@ -611,8 +737,8 @@ function ProfileEditorModal({
 								{resolvedBanner && (
 									<button
 										type="button"
-										title="Ajustar banner"
-										aria-label="Ajustar banner"
+										title={t("profileEditor.adjustBanner")}
+										aria-label={t("profileEditor.adjustBanner")}
 										onClick={() => setImageEditorKind("banner")}
 										className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-200 transition hover:bg-black hover:text-white"
 									>
@@ -623,8 +749,8 @@ function ProfileEditorModal({
 									<button
 										type="button"
 										onClick={() => onBannerChange("")}
-										title="Remover banner"
-										aria-label="Remover banner"
+										title={t("profileEditor.removeBanner")}
+										aria-label={t("profileEditor.removeBanner")}
 										className="inline-flex size-7 items-center justify-center rounded-md bg-black/75 text-zinc-300 transition hover:bg-black hover:text-white"
 									>
 										<X className="size-3.5" />
@@ -633,21 +759,26 @@ function ProfileEditorModal({
 							</div>
 						</div>
 
-						<div className="group/avatar relative -mt-11 flex flex-col items-center">
+						<div className="group/avatar relative -mt-9 flex flex-col items-center">
 							<div className="relative z-10 rounded-full">
 								<button
 									type="button"
 									onClick={onOpenAvatarPicker}
-									title="Escolher avatar"
-									aria-label="Escolher avatar"
+									title={t("profileEditor.chooseAvatar")}
+									aria-label={t("profileEditor.chooseAvatar")}
 									className="relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-zinc-100"
 								>
 									<ProfileAvatarView
-										name={draftName || editingProfile?.name || "Novo perfil"}
+										name={
+											draftName ||
+											editingProfile?.name ||
+											t("profile.newProfile")
+										}
 										avatar={draftAvatar}
 										accentColor={draftAccent}
-										size="lg"
-										className="border-0 ring-4 ring-zinc-950"
+										decoration={editingProfile?.avatarDecoration}
+										size="md"
+										className="border-0 ring-4 ring-[#0d0d10]"
 									/>
 								</button>
 								<input
@@ -667,8 +798,8 @@ function ProfileEditorModal({
 								<div className="flex items-center justify-center gap-1 rounded-xl bg-[#141417] p-1 shadow-[0_14px_34px_rgba(0,0,0,0.82)] ring-1 ring-white/[0.08]">
 									<button
 										type="button"
-										title="Avatares"
-										aria-label="Escolher avatar"
+										title={t("profileEditor.avatarsTitle")}
+										aria-label={t("profileEditor.chooseAvatar")}
 										onClick={onOpenAvatarPicker}
 										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
 									>
@@ -676,8 +807,8 @@ function ProfileEditorModal({
 									</button>
 									<button
 										type="button"
-										title="Enviar foto"
-										aria-label="Enviar foto"
+										title={t("profileEditor.uploadPhoto")}
+										aria-label={t("profileEditor.uploadPhoto")}
 										onClick={() => avatarFileRef.current?.click()}
 										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
 									>
@@ -685,8 +816,8 @@ function ProfileEditorModal({
 									</button>
 									<button
 										type="button"
-										title="URL da imagem"
-										aria-label="URL da imagem"
+										title={t("profileEditor.imageUrl")}
+										aria-label={t("profileEditor.imageUrl")}
 										onClick={() => setCustomAvatarModalOpen(true)}
 										className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
 									>
@@ -695,8 +826,8 @@ function ProfileEditorModal({
 									{draftAvatar && !draftAvatar.startsWith("waluna://avatar/") && (
 										<button
 											type="button"
-											title="Ajustar foto"
-											aria-label="Ajustar avatar"
+											title={t("profileEditor.adjustPhoto")}
+											aria-label={t("profileEditor.adjustAvatarAria")}
 											onClick={() => setImageEditorKind("avatar")}
 											className="flex size-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
 										>
@@ -713,16 +844,16 @@ function ProfileEditorModal({
 							value={draftName}
 							onChange={(e) => onNameChange(e.target.value)}
 							maxLength={32}
-							placeholder="Nome do perfil"
-							aria-label="Nome do perfil"
+							placeholder={t("profile.editor.namePlaceholder")}
+							aria-label={t("profile.editor.namePlaceholder")}
 							className="h-10 w-full rounded-lg bg-zinc-900/80 px-3 text-center text-sm font-semibold text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
 						/>
 						<input
 							value={draftBio}
 							onChange={(e) => onBioChange(e.target.value)}
 							maxLength={180}
-							placeholder="Bio curta (opcional)"
-							aria-label="Bio"
+							placeholder={t("profile.editor.bioPlaceholder")}
+							aria-label={t("profileEditor.bioAria")}
 							className="h-9 w-full rounded-lg bg-zinc-900/60 px-3 text-center text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
 						/>
 					</div>
@@ -742,7 +873,7 @@ function ProfileEditorModal({
 											"scale-110 ring-2 ring-zinc-200 ring-offset-2 ring-offset-zinc-950",
 									)}
 									style={{ backgroundColor: color }}
-									aria-label={`Cor ${color}`}
+									aria-label={t("profileEditor.accentColorAria", { color })}
 								/>
 							);
 						})}
@@ -755,14 +886,16 @@ function ProfileEditorModal({
 
 					{/* Compact Optional PIN */}
 					{editingProfile && (
-						<div className="rounded-xl bg-zinc-900/55 p-3">
-							<div className="mb-2 flex items-center justify-between">
+						<div className="rounded-xl bg-zinc-900/55 p-2.5">
+							<div className="mb-1.5 flex items-center justify-between">
 								<span className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
 									<Lock className="size-3.5 text-zinc-500" />
-									PIN
+									{t("profile.editor.pin")}
 								</span>
 								<span className="text-[11px] text-zinc-500">
-									{editingProfile.hasPin ? "Ativo" : "Desativado"}
+									{editingProfile.hasPin
+										? t("common.enabled")
+										: t("common.disabled")}
 								</span>
 							</div>
 							<div className="flex flex-wrap items-center gap-1.5">
@@ -775,7 +908,7 @@ function ProfileEditorModal({
 										onChange={(e) =>
 											setCurrentPinValue(e.target.value.replace(/\D/g, ""))
 										}
-										placeholder="Atual"
+										placeholder={t("profile.editor.pinCurrent")}
 										className="h-8 w-20 rounded-lg bg-zinc-950 px-2.5 text-center text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
 									/>
 								)}
@@ -787,7 +920,7 @@ function ProfileEditorModal({
 									onChange={(e) =>
 										setPinValue(e.target.value.replace(/\D/g, ""))
 									}
-									placeholder="4 dígitos"
+									placeholder={t("profile.editor.pinDigits")}
 									className="h-8 flex-1 rounded-lg bg-zinc-950 px-2.5 text-center text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
 								/>
 								<button
@@ -805,7 +938,9 @@ function ProfileEditorModal({
 									}}
 									className="h-8 rounded-lg bg-zinc-300 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-40"
 								>
-									{editingProfile.hasPin ? "Alterar" : "Definir"}
+									{editingProfile.hasPin
+										? t("profile.editor.pinChange")
+										: t("profile.editor.pinSet")}
 								</button>
 								{editingProfile.hasPin && (
 									<button
@@ -822,42 +957,57 @@ function ProfileEditorModal({
 										}}
 										className="h-8 rounded-lg bg-zinc-800 px-2.5 text-[11px] text-zinc-300 hover:bg-zinc-700"
 									>
-										Remover
+										{t("common.remove")}
 									</button>
 								)}
 							</div>
 						</div>
 					)}
+						</>
+					)}
 				</div>
 
 				{/* Modal Footer */}
 				<div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/[0.06] px-6 py-3.5">
-					{onDelete && (
+					{activeEditorTab === "profile" ? (
+						<>
+							{onDelete && (
+								<button
+									type="button"
+									disabled={deleting}
+									onClick={onDelete}
+									className="mr-auto h-9 rounded-lg px-3 text-xs font-medium text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200 disabled:opacity-40"
+								>
+									{deleting ? t("common.deleting") : t("common.delete")}
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={onCancel}
+								className="h-9 rounded-lg px-3.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+							>
+								{t("common.cancel")}
+							</button>
+							<button
+								type="button"
+								disabled={saving}
+								onClick={onSave}
+								className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 active:scale-[0.97] disabled:opacity-50"
+							>
+								<Check className="size-3.5" />
+								<span>{t("common.save")}</span>
+							</button>
+						</>
+					) : (
 						<button
 							type="button"
-							disabled={deleting}
-							onClick={onDelete}
-							className="mr-auto h-9 rounded-lg px-3 text-xs font-medium text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200 disabled:opacity-40"
+							onClick={onCancel}
+							className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 active:scale-[0.97]"
 						>
-							{deleting ? "Excluindo..." : "Excluir"}
+							<Check className="size-3.5" />
+							<span>{t("common.done")}</span>
 						</button>
 					)}
-					<button
-						type="button"
-						onClick={onCancel}
-						className="h-9 rounded-lg px-3.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
-					>
-						Cancelar
-					</button>
-					<button
-						type="button"
-						disabled={saving}
-						onClick={onSave}
-						className="inline-flex h-9 transform-gpu items-center gap-1.5 rounded-lg bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 active:scale-[0.97] disabled:opacity-50"
-					>
-						<Check className="size-3.5" />
-						<span>Salvar</span>
-					</button>
 				</div>
 			</section>
 
@@ -907,6 +1057,7 @@ function CustomAvatarUrlModal({
 	onCancel: () => void;
 	onApply: () => void;
 }) {
+	const { t } = useI18n();
 	const customAvatarInputId = useId();
 	const canApply = value.trim().length > 0;
 
@@ -924,7 +1075,7 @@ function CustomAvatarUrlModal({
 			>
 				<div className="space-y-3">
 					<h3 className="text-center text-sm font-semibold text-zinc-100">
-						URL da imagem
+						{t("profileEditor.imageUrl")}
 					</h3>
 					<Input
 						id={customAvatarInputId}
@@ -943,7 +1094,7 @@ function CustomAvatarUrlModal({
 						className="h-9 rounded-lg px-3.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={onCancel}
 					>
-						Cancelar
+						{t("common.cancel")}
 					</Button>
 					<Button
 						type="button"
@@ -952,7 +1103,7 @@ function CustomAvatarUrlModal({
 						onClick={onApply}
 					>
 						<Check className="size-3.5" />
-						Usar
+						{t("profileEditor.useUrl")}
 					</Button>
 				</div>
 			</section>
@@ -975,6 +1126,7 @@ function AvatarPickerOverlay({
 	onSave: () => void;
 	onApplyFramedUrl: (nextValue: string) => void;
 }) {
+	const { t, locale } = useI18n();
 	const [tab, setTab] = useState<"packs" | "search">("packs");
 	const [search, setSearch] = useState("");
 	const [submittedQuery, setSubmittedQuery] = useState("");
@@ -1019,10 +1171,15 @@ function AvatarPickerOverlay({
 	}, [search, tab]);
 
 	const animeCoversQuery = useQuery({
-		queryKey: ["profile", "icon-search-covers", submittedQuery.toLowerCase()],
+		queryKey: [
+			"profile",
+			"icon-search-covers",
+			locale,
+			submittedQuery.toLowerCase(),
+		],
 		queryFn: () =>
 			searchAnimeFn({
-				data: { name: submittedQuery, source: "anilist", locale: "pt-BR" },
+				data: { name: submittedQuery, source: "anilist", locale },
 			}),
 		enabled: tab === "search" && submittedQuery.length >= 2,
 		staleTime: 1000 * 60 * 10,
@@ -1091,7 +1248,7 @@ function AvatarPickerOverlay({
 			ref={rootRef}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Escolher avatar"
+			aria-label={t("profilePicker.chooseAvatarAria")}
 			tabIndex={-1}
 			onPointerDown={(e) => e.stopPropagation()}
 			onWheel={(e) => e.stopPropagation()}
@@ -1122,7 +1279,7 @@ function AvatarPickerOverlay({
 									: "text-zinc-400 hover:text-zinc-100",
 							)}
 						>
-							Pacotes
+							{t("profilePicker.tabPacks")}
 						</button>
 						<button
 							type="button"
@@ -1134,7 +1291,7 @@ function AvatarPickerOverlay({
 									: "text-zinc-400 hover:text-zinc-100",
 							)}
 						>
-							Buscar
+							{t("profilePicker.tabSearch")}
 						</button>
 					</div>
 				</div>
@@ -1161,8 +1318,8 @@ function AvatarPickerOverlay({
 						type="text"
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
-						placeholder="Buscar anime..."
-						aria-label="Buscar avatar"
+						placeholder={t("profilePicker.searchAnimePlaceholder")}
+						aria-label={t("profilePicker.searchAvatarAria")}
 						autoFocus
 						className={cn(
 							"h-10 w-full rounded-xl bg-zinc-900 pl-10 pr-9 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none transition-shadow duration-200",
@@ -1179,7 +1336,7 @@ function AvatarPickerOverlay({
 								setSubmittedQuery("");
 								searchInputRef.current?.focus();
 							}}
-							aria-label="Limpar busca"
+							aria-label={t("profilePicker.clearSearchAria")}
 							className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
 						>
 							<X className="size-3.5" />
@@ -1198,8 +1355,8 @@ function AvatarPickerOverlay({
 								})
 							}
 							disabled={triggerSync.isPending}
-							title="Sincronizar pacote de avatares"
-							aria-label="Sincronizar pacote de avatares"
+							title={t("profilePicker.syncAvatarsPack")}
+							aria-label={t("profilePicker.syncAvatarsPack")}
 							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-40"
 						>
 							<RefreshCw
@@ -1214,8 +1371,8 @@ function AvatarPickerOverlay({
 						<button
 							type="button"
 							onClick={() => setEditingUrl(selection.avatar)}
-							title="Ajustar foto"
-							aria-label="Ajustar foto"
+							title={t("profileEditor.adjustPhoto")}
+							aria-label={t("profileEditor.adjustPhoto")}
 							className="flex size-9 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
 						>
 							<Crop className="size-3.5" />
@@ -1227,7 +1384,7 @@ function AvatarPickerOverlay({
 						className="h-9 rounded-lg px-3 text-xs font-semibold text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
 						onClick={onCancel}
 					>
-						Cancelar
+						{t("common.cancel")}
 					</Button>
 					<Button
 						type="button"
@@ -1235,7 +1392,7 @@ function AvatarPickerOverlay({
 						onClick={onSave}
 					>
 						<Check className="size-3.5" />
-						Selecionar
+						{t("profilePicker.select")}
 					</Button>
 				</div>
 			</header>
@@ -1259,21 +1416,21 @@ function AvatarPickerOverlay({
 						{isLoading && avatarGroups.length === 0 && (
 							<div className="flex min-h-[40vh] items-center justify-center gap-3 pr-5 text-sm font-medium text-zinc-500">
 								<Loader2 className="h-4 w-4 animate-spin" />
-								Carregando avatares...
+								{t("profilePicker.loadingAvatars")}
 							</div>
 						)}
 
 						{error && (
 							<div className="pr-5 text-sm text-zinc-400">
-								Falha ao carregar avatares: {String(error)}
+								{t("profilePicker.loadAvatarsError", { error: String(error) })}
 							</div>
 						)}
 
 						{!isLoading && !error && filteredGroups.length === 0 && (
 							<div className="flex min-h-[40vh] items-center justify-center pr-5 text-sm text-zinc-500">
 								{avatarSyncProgress?.status === "running"
-									? "Baixando..."
-									: "Nenhum resultado."}
+									? t("profilePicker.downloading")
+									: t("profilePicker.noResults")}
 							</div>
 						)}
 
@@ -1298,13 +1455,13 @@ function AvatarPickerOverlay({
 						{submittedQuery && isSearchingRemote && searchImages.length === 0 && (
 							<div className="flex min-h-[45vh] items-center justify-center gap-2.5 text-sm font-medium text-zinc-500">
 								<Loader2 className="h-4 w-4 animate-spin" />
-								Buscando...
+								{t("profilePicker.searching")}
 							</div>
 						)}
 
 						{submittedQuery && !isSearchingRemote && searchImages.length === 0 && (
 							<div className="flex min-h-[45vh] items-center justify-center text-sm text-zinc-500">
-								Nenhum resultado.
+								{t("profilePicker.noResults")}
 							</div>
 						)}
 
@@ -1315,7 +1472,7 @@ function AvatarPickerOverlay({
 										<button
 											key={url}
 											type="button"
-											aria-label="Criar ícone com esta foto"
+											aria-label={t("profilePicker.createIconFromPhotoAria")}
 											onClick={() => setEditingUrl(url)}
 											className="group relative aspect-square w-full transform-gpu overflow-hidden rounded-2xl bg-zinc-900 ring-1 ring-white/[0.06] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:ring-white/30 focus-visible:ring-2 focus-visible:ring-zinc-100"
 										>
@@ -1366,6 +1523,7 @@ const AvatarRailRow = memo(function AvatarRailRow({
 	selection: AvatarPickerSelection;
 	onSelect: (selection: AvatarPickerSelection) => void;
 }) {
+	const { t } = useI18n();
 	const [visible, setVisible] = useState(groupIndex < 3);
 	const sentinelRef = useRef<HTMLDivElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -1411,7 +1569,7 @@ const AvatarRailRow = memo(function AvatarRailRow({
 			<ProfileRailArrowButton
 				direction="left"
 				visible={canScrollLeft}
-				ariaLabel="Avatares anteriores"
+				ariaLabel={t("profilePicker.prevAvatarsAria")}
 				onClick={() => scrollRow(-1)}
 			/>
 			<div
@@ -1449,7 +1607,7 @@ const AvatarRailRow = memo(function AvatarRailRow({
 			<ProfileRailArrowButton
 				direction="right"
 				visible={canScrollRight}
-				ariaLabel="Próximos avatares"
+				ariaLabel={t("profilePicker.nextAvatarsAria")}
 				onClick={() => scrollRow(1)}
 			/>
 		</div>

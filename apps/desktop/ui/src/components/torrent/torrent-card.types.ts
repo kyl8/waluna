@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import type { TranslationKey } from "@/lib/i18n";
 import type { TorrentFileInfo, TorrentSeedInfo } from "@/server/torrent";
 
 export interface TorrentCardProps {
@@ -23,7 +24,7 @@ export interface TorrentStateConfig {
 	icon: LucideIcon;
 	color: string;
 	bg: string;
-	label: string;
+	labelKey: TranslationKey;
 	barColor: string;
 	spin?: boolean;
 }

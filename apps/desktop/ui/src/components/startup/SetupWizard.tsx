@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Switch } from "@/components/ui/switch";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { getRandomAnimeBackdrops } from "@/lib/random-backdrops";
 import { cn } from "@/lib/utils";
 import {
@@ -40,12 +41,12 @@ type WizardStep = 0 | 1 | 2;
 
 const STEPS: ReadonlyArray<{
 	id: WizardStep;
-	label: string;
+	labelKey: TranslationKey;
 	icon: typeof HardDrive;
 }> = [
-	{ id: 0, label: "Armazenamento", icon: HardDrive },
-	{ id: 1, label: "Rede", icon: Globe },
-	{ id: 2, label: "Extensões", icon: Package },
+	{ id: 0, labelKey: "startup.step.storage", icon: HardDrive },
+	{ id: 1, labelKey: "startup.step.network", icon: Globe },
+	{ id: 2, labelKey: "startup.step.extensions", icon: Package },
 ];
 
 const DEFAULT_REPO_SHORTCUT = "gh:kyl8/waluna-extensions";
@@ -73,6 +74,7 @@ export function SetupWizard({
 	onComplete,
 	onClose,
 }: SetupWizardProps) {
+	const { t } = useI18n();
 	const [step, setStep] = useState<WizardStep>(0);
 	const [loadingStatus, setLoadingStatus] = useState(true);
 	const [saving, setSaving] = useState(false);
@@ -170,13 +172,13 @@ export function SetupWizard({
 						setDiskError(null);
 					} else {
 						setDiskSpace(null);
-						setDiskError(res.error || "Disco indisponível");
+						setDiskError(res.error || "__unavailable__");
 					}
 				})
 				.catch(() => {
 					if (!active) return;
 					setDiskSpace(null);
-					setDiskError("Disco indisponível");
+					setDiskError("__unavailable__");
 				})
 				.finally(() => {
 					if (active) setDiskLoading(false);
@@ -216,7 +218,7 @@ export function SetupWizard({
 
 	async function pickDirectory() {
 		if (!isDesktopRuntime()) {
-			toast.info("Disponível apenas no aplicativo desktop.");
+			toast.info(t("startup.desktopOnly"));
 			return;
 		}
 		try {
@@ -225,21 +227,21 @@ export function SetupWizard({
 				directory: true,
 				multiple: false,
 				defaultPath: downloadDir || undefined,
-				title: "Selecionar pasta",
+				title: t("startup.selectFolderTitle"),
 			});
 			if (typeof selected === "string" && selected.trim()) {
 				setDownloadDir(selected.trim());
 			}
 		} catch (error) {
 			toast.error(
-				error instanceof Error ? error.message : "Erro ao abrir seletor.",
+				error instanceof Error ? error.message : t("startup.pickerError"),
 			);
 		}
 	}
 
 	async function pickBrowserExecutable() {
 		if (!isDesktopRuntime()) {
-			toast.info("Disponível apenas no aplicativo desktop.");
+			toast.info(t("startup.desktopOnly"));
 			return;
 		}
 		try {
@@ -248,7 +250,7 @@ export function SetupWizard({
 				directory: false,
 				multiple: false,
 				defaultPath: browser.executablePath || undefined,
-				title: "Selecionar navegador",
+				title: t("startup.selectBrowserTitle"),
 			});
 			if (typeof selected === "string" && selected.trim()) {
 				setBrowser((prev) => ({
@@ -259,7 +261,7 @@ export function SetupWizard({
 			}
 		} catch (error) {
 			toast.error(
-				error instanceof Error ? error.message : "Erro ao abrir seletor.",
+				error instanceof Error ? error.message : t("startup.pickerError"),
 			);
 		}
 	}
@@ -271,15 +273,17 @@ export function SetupWizard({
 		try {
 			const res = await addMarketplaceRepo(target);
 			if (!res.ok) {
-				toast.error(res.error || "Não foi possível adicionar.");
+				toast.error(res.error || t("startup.addRepoError"));
 				return;
 			}
-			toast.success(`${res.data?.name || target} adicionado`);
+			toast.success(
+				t("startup.repoAdded", { name: res.data?.name || target }),
+			);
 			setRepoUrlInput("");
 			await loadMarketplaceData();
 		} catch (error) {
 			toast.error(
-				error instanceof Error ? error.message : "Falha ao adicionar.",
+				error instanceof Error ? error.message : t("startup.addRepoFailed"),
 			);
 		} finally {
 			setAddingRepo(false);
@@ -300,17 +304,19 @@ export function SetupWizard({
 				sha256: item.sha256 ?? null,
 			});
 			if (!res.ok) {
-				toast.error(res.error || `Falha ao instalar ${item.name}`);
+				toast.error(
+					res.error || t("startup.installFailed", { name: item.name }),
+				);
 				return;
 			}
-			toast.success(`${item.name} instalado`);
+			toast.success(t("startup.installedToast", { name: item.name }));
 			window.dispatchEvent(new CustomEvent("waluna:extensions-changed"));
 			await loadMarketplaceData();
 		} catch (error) {
 			toast.error(
 				error instanceof Error
 					? error.message
-					: `Falha ao instalar ${item.name}`,
+					: t("startup.installFailed", { name: item.name }),
 			);
 		} finally {
 			setInstallingKey(null);
@@ -325,7 +331,7 @@ export function SetupWizard({
 
 	async function handleFinish() {
 		if (parsedPort == null) {
-			toast.error("Porta inválida (1024–65535).");
+			toast.error(t("startup.invalidPort"));
 			setStep(1);
 			return;
 		}
@@ -344,15 +350,17 @@ export function SetupWizard({
 				},
 			});
 			if (!res.ok) {
-				toast.error(res.error || "Falha ao salvar.");
+				toast.error(res.error || t("startup.saveFailed"));
 				return;
 			}
 			toast.success(
-				mode === "reopen" ? "Configurações salvas" : "Waluna pronto",
+				mode === "reopen" ? t("startup.settingsSaved") : t("startup.ready"),
 			);
 			onComplete();
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : "Falha ao salvar.");
+			toast.error(
+				error instanceof Error ? error.message : t("startup.saveFailed"),
+			);
 		} finally {
 			setSaving(false);
 		}
@@ -379,11 +387,14 @@ export function SetupWizard({
 			? backdropUrls[backdropIndex % backdropUrls.length]
 			: null;
 
+	const resolvedDiskError =
+		diskError === "__unavailable__" ? t("startup.diskUnavailable") : diskError;
+
 	return (
 		<div
 			role="dialog"
 			aria-modal="true"
-			aria-label="Configuração inicial"
+			aria-label={t("startup.dialogAria")}
 			className="fixed inset-0 z-[360] flex items-center justify-center overflow-hidden bg-zinc-950 px-4 py-8 text-zinc-100"
 		>
 			{/* Cinematic GPU-composited anime backdrop (Biblioteca-style) */}
@@ -426,7 +437,7 @@ export function SetupWizard({
 				<button
 					type="button"
 					onClick={onClose}
-					aria-label="Fechar"
+					aria-label={t("common.close")}
 					className="fixed right-6 top-12 z-20 inline-flex size-9 items-center justify-center rounded-xl bg-zinc-950/65 text-zinc-400 backdrop-blur-md transition-colors hover:bg-zinc-900/85 hover:text-zinc-100"
 				>
 					<X className="size-4" />
@@ -470,7 +481,7 @@ export function SetupWizard({
 										) : (
 											<Icon className="size-3.5" />
 										)}
-										<span className="truncate">{item.label}</span>
+										<span className="truncate">{t(item.labelKey)}</span>
 									</button>
 								</li>
 							);
@@ -491,7 +502,7 @@ export function SetupWizard({
 									htmlFor="setup-download-dir"
 									className="text-xs font-medium text-zinc-300"
 								>
-									Downloads
+									{t("startup.downloadsLabel")}
 								</label>
 								<div className="flex gap-2">
 									<input
@@ -499,7 +510,7 @@ export function SetupWizard({
 										type="text"
 										value={downloadDir}
 										onChange={(event) => setDownloadDir(event.target.value)}
-										placeholder="Pasta de downloads"
+										placeholder={t("startup.downloadsPlaceholder")}
 										className="h-10 min-w-0 flex-1 rounded-xl bg-zinc-950/70 px-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 backdrop-blur-md outline-none transition-colors focus:bg-zinc-950/90"
 									/>
 									<button
@@ -508,7 +519,7 @@ export function SetupWizard({
 										className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-zinc-950/70 px-3.5 text-xs font-medium text-zinc-200 backdrop-blur-md transition-colors hover:bg-zinc-900/90 hover:text-white"
 									>
 										<FolderOpen className="size-3.5" />
-										Selecionar
+										{t("startup.select")}
 									</button>
 								</div>
 
@@ -523,13 +534,17 @@ export function SetupWizard({
 										>
 											{lowDisk && <AlertTriangle className="size-3" />}
 											{diskLoading
-												? "Verificando disco..."
-												: diskError
-													? diskError
+												? t("startup.checkingDisk")
+												: resolvedDiskError
+													? resolvedDiskError
 													: diskSpace
 														? lowDisk
-															? `${formatBytes(diskSpace.availableBytes)} livres · recomendado 2 GB+`
-															: `${formatBytes(diskSpace.availableBytes)} livres`
+															? t("startup.diskFreeLow", {
+																	free: formatBytes(diskSpace.availableBytes),
+																})
+															: t("startup.diskFree", {
+																	free: formatBytes(diskSpace.availableBytes),
+																})
 														: ""}
 										</span>
 										{diskSpace && (
@@ -555,14 +570,14 @@ export function SetupWizard({
 							<div className="flex items-center justify-between gap-4 rounded-xl bg-zinc-950/70 px-4 py-3.5 backdrop-blur-md">
 								<div className="min-w-0">
 									<p className="text-[13px] font-medium text-zinc-100">
-										Manter arquivos
+										{t("startup.keepFilesTitle")}
 									</p>
 									<p className="mt-0.5 text-[11px] text-zinc-400">
-										Salva torrents no disco após assistir
+										{t("startup.keepFilesDesc")}
 									</p>
 								</div>
 								<Switch
-									aria-label="Manter arquivos"
+									aria-label={t("startup.keepFilesTitle")}
 									checked={persistTorrentFiles}
 									onCheckedChange={setPersistTorrentFiles}
 								/>
@@ -576,7 +591,7 @@ export function SetupWizard({
 										htmlFor="setup-port"
 										className="text-[13px] font-medium text-zinc-100"
 									>
-										Porta local
+										{t("startup.localPort")}
 									</label>
 									<input
 										id="setup-port"
@@ -600,14 +615,14 @@ export function SetupWizard({
 								<div className="flex items-center justify-between gap-4 py-3">
 									<div className="min-w-0">
 										<p className="text-[13px] font-medium text-zinc-100">
-											Acesso na rede local
+											{t("startup.lanAccessTitle")}
 										</p>
 										<p className="mt-0.5 text-[11px] text-zinc-400">
-											Waluna Mobile e TV
+											{t("startup.lanAccessDesc")}
 										</p>
 									</div>
 									<Switch
-										aria-label="Acesso na rede local"
+										aria-label={t("startup.lanAccessTitle")}
 										checked={lanAccess}
 										onCheckedChange={setLanAccess}
 									/>
@@ -618,14 +633,14 @@ export function SetupWizard({
 								<div className="flex items-center justify-between gap-4">
 									<div className="min-w-0">
 										<p className="text-[13px] font-medium text-zinc-100">
-											Navegador / FlareSolverr
+											{t("startup.browserTitle")}
 										</p>
 										<p className="mt-0.5 text-[11px] text-zinc-400">
-											Opcional · bypass Cloudflare
+											{t("startup.browserDesc")}
 										</p>
 									</div>
 									<Switch
-										aria-label="Navegador / FlareSolverr"
+										aria-label={t("startup.browserTitle")}
 										checked={browser.enabled}
 										onCheckedChange={(enabled) =>
 											setBrowser((prev) => ({ ...prev, enabled }))
@@ -637,7 +652,7 @@ export function SetupWizard({
 									<div className="mt-3.5 space-y-2.5 border-t border-white/[0.06] pt-3.5">
 										<div className="flex gap-2">
 											<input
-												aria-label="Executável do navegador"
+												aria-label={t("startup.browserExeAria")}
 												type="text"
 												value={browser.executablePath}
 												onChange={(event) =>
@@ -646,7 +661,7 @@ export function SetupWizard({
 														executablePath: event.target.value,
 													}))
 												}
-												placeholder="Executável (Chrome, Edge, Brave)"
+												placeholder={t("startup.browserExePlaceholder")}
 												className="h-9 min-w-0 flex-1 rounded-lg bg-black/55 px-3 font-mono text-[11.5px] text-zinc-100 placeholder:text-zinc-500 outline-none focus:bg-black/80"
 											/>
 											<button
@@ -655,13 +670,13 @@ export function SetupWizard({
 												className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.14] hover:text-white"
 											>
 												<FolderOpen className="size-3.5" />
-												Arquivo
+												{t("startup.fileButton")}
 											</button>
 										</div>
 
 										<div className="grid grid-cols-2 gap-2">
 											<input
-												aria-label="CDP URL"
+												aria-label={t("startup.cdpAria")}
 												type="text"
 												value={browser.cdpUrl}
 												onChange={(event) =>
@@ -674,7 +689,7 @@ export function SetupWizard({
 												className="h-9 w-full rounded-lg bg-black/55 px-3 font-mono text-[11.5px] text-zinc-100 placeholder:text-zinc-500 outline-none focus:bg-black/80"
 											/>
 											<input
-												aria-label="FlareSolverr URL"
+												aria-label={t("startup.flaresolverrAria")}
 												type="text"
 												value={browser.flaresolverrUrl}
 												onChange={(event) =>
@@ -695,7 +710,7 @@ export function SetupWizard({
 						<div key="step-2" className="waluna-settings-panel space-y-3">
 							<div className="flex gap-2">
 								<input
-									aria-label="URL ou atalho de repositório"
+									aria-label={t("startup.repoInputAria")}
 									type="text"
 									value={repoUrlInput}
 									onChange={(event) => setRepoUrlInput(event.target.value)}
@@ -719,7 +734,7 @@ export function SetupWizard({
 									) : (
 										<Plus className="size-3.5" />
 									)}
-									Adicionar
+									{t("startup.add")}
 								</button>
 							</div>
 
@@ -738,7 +753,7 @@ export function SetupWizard({
 										type="button"
 										onClick={() => void loadMarketplaceData()}
 										disabled={marketplaceLoading}
-										aria-label="Recarregar"
+										aria-label={t("startup.reload")}
 										className="inline-flex size-6 items-center justify-center rounded-md bg-zinc-950/60 text-zinc-400 backdrop-blur-md transition-colors hover:bg-zinc-900/80 hover:text-zinc-100"
 									>
 										<RefreshCw
@@ -758,7 +773,7 @@ export function SetupWizard({
 									</div>
 								) : catalog.length === 0 ? (
 									<p className="py-9 text-center text-xs text-zinc-500">
-										Nenhuma extensão disponível.
+										{t("startup.noExtensions")}
 									</p>
 								) : (
 									<ul className="player-settings-scrollbar max-h-[210px] divide-y divide-white/[0.04] overflow-y-auto">
@@ -789,7 +804,9 @@ export function SetupWizard({
 															{item.name}
 														</span>
 														<span className="shrink-0 text-[10px] text-zinc-500">
-															{item.kind === "plugin" ? "Plugin" : "Source"}
+															{item.kind === "plugin"
+																? t("startup.kindPlugin")
+																: t("startup.kindSource")}
 														</span>
 													</div>
 													<button
@@ -810,7 +827,9 @@ export function SetupWizard({
 														) : (
 															<Download className="size-3" />
 														)}
-														{installed ? "Instalado" : "Instalar"}
+														{installed
+															? t("startup.installed")
+															: t("startup.install")}
 													</button>
 												</li>
 											);
@@ -833,7 +852,7 @@ export function SetupWizard({
 						className="inline-flex h-9 items-center gap-1 rounded-xl bg-zinc-950/60 px-3 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors hover:bg-zinc-900/85 hover:text-white disabled:pointer-events-none disabled:opacity-0"
 					>
 						<ChevronLeft className="size-3.5" />
-						Anterior
+						{t("common.previous")}
 					</button>
 
 					<div className="flex items-center gap-2">
@@ -844,7 +863,7 @@ export function SetupWizard({
 								onClick={() => void handleFinish()}
 								className="inline-flex h-9 items-center rounded-xl bg-zinc-950/60 px-3 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors hover:bg-zinc-900/85 hover:text-white disabled:opacity-50"
 							>
-								Pular
+								{t("startup.skip")}
 							</button>
 						)}
 
@@ -854,14 +873,14 @@ export function SetupWizard({
 								disabled={loadingStatus}
 								onClick={() => {
 									if (step === 1 && parsedPort == null) {
-										toast.error("Porta inválida (1024–65535).");
+										toast.error(t("startup.invalidPort"));
 										return;
 									}
 									setStep((prev) => Math.min(2, prev + 1) as WizardStep);
 								}}
 								className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 							>
-								Próximo
+								{t("startup.next")}
 								<ChevronRight className="size-3.5" />
 							</button>
 						) : (
@@ -876,7 +895,7 @@ export function SetupWizard({
 								) : (
 									<Check className="size-3.5" />
 								)}
-								Concluir
+								{t("common.done")}
 							</button>
 						)}
 					</div>

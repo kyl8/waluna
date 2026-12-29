@@ -1,9 +1,11 @@
 pub mod anilist;
 pub mod anizip;
+pub mod circuit_breaker;
 pub mod fanarttv;
 pub mod metadata_cache;
 pub mod provider_guard;
 pub mod tmdb;
+pub mod translator;
 pub(crate) mod user_keys;
 
 use crate::domain::models::AnimeSummary;

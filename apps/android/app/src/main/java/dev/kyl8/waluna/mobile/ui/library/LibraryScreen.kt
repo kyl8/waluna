@@ -472,7 +472,7 @@ private fun LibraryTopSection(
                 ) {
                     Text("Biblioteca", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.weight(1f))
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape).walunaPressable(onClick = onProfile),
+                        Modifier.size(40.dp).walunaPressable(onClick = onProfile),
                         contentAlignment = Alignment.Center,
                     ) {
                         ProfileAvatarView(
@@ -481,6 +481,7 @@ private fun LibraryTopSection(
                             accentColor = activeProfileAccent,
                             size = 32.dp,
                             cosmetics = activeProfileCosmetics,
+                            decoration = dev.kyl8.waluna.mobile.ui.components.LocalActiveProfile.current?.avatarDecoration,
                         )
                     }
                 }

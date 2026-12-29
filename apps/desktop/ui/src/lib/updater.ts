@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { t } from "@/lib/i18n";
 import {
 	dismissNotificationsWhere,
 	pushNotification,
@@ -199,7 +200,7 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 function extractErrorMessage(error: unknown): string {
 	if (typeof error === "string" && error.trim()) return error.trim();
 	if (error instanceof Error && error.message.trim()) return error.message.trim();
-	return "Não foi possível verificar atualizações.";
+	return t("updater.toast.checkFailed");
 }
 
 interface GithubReleaseAssetRecord {
@@ -328,15 +329,17 @@ function syncAppUpdateBellNotification(update: AvailableAppUpdate | null) {
 	const manualMode = Boolean(update.isPortable || update.manualDownloadOnly);
 	pushNotification({
 		title: update.mandatory
-			? "Atualização obrigatória"
-			: "Atualização disponível",
+			? t("updater.toast.mandatoryTitle")
+			: t("runtime.updateAvailableTitle"),
 		message: manualMode
-			? `Waluna **v${update.version}** disponível para download manual`
-			: `Waluna **v${update.version}** pronta para instalar`,
+			? t("updater.toast.manualMessage", { version: update.version })
+			: t("updater.toast.readyMessage", { version: update.version }),
 		kind: "release",
 		priority: update.mandatory ? "critical" : "high",
 		route: APP_UPDATE_ACTION_ROUTE,
-		actionLabel: manualMode ? "Baixar versão" : "Atualizar agora",
+		actionLabel: manualMode
+			? t("updater.toast.downloadAction")
+			: t("updater.toast.updateNowAction"),
 		persist: true,
 		silentToast: true,
 		dedupeKey: APP_UPDATE_NOTIFICATION_DEDUPE_KEY,
@@ -433,7 +436,9 @@ export async function checkForAppUpdate(options?: {
 				error: null,
 			});
 			if (manual) {
-				toast.success(`Waluna v${currentVersion} já está atualizado.`);
+				toast.success(
+					t("updater.toast.upToDate", { version: currentVersion }),
+				);
 			}
 			return null;
 		} catch {
@@ -460,7 +465,9 @@ export async function checkForAppUpdate(options?: {
 				error: null,
 			});
 			if (manual) {
-				toast.success(`Waluna v${currentVersion} já está atualizado.`);
+				toast.success(
+					t("updater.toast.upToDate", { version: currentVersion }),
+				);
 			}
 			return null;
 		}
@@ -484,7 +491,7 @@ export async function checkForAppUpdate(options?: {
 			lastCheckedAt: Date.now(),
 		});
 		if (manual) {
-			toast.error(`Erro ao verificar atualizações: ${message}`);
+			toast.error(t("updater.toast.checkError", { message }));
 		}
 		return null;
 	}
@@ -602,9 +609,7 @@ export async function installAvailableUpdate(): Promise<void> {
 		await relaunch();
 	} catch (error) {
 		const message =
-			error instanceof Error
-				? error.message
-				: "Falha ao baixar ou instalar a atualização.";
+			error instanceof Error ? error.message : t("updater.toast.installFailed");
 		emit({
 			status: "error",
 			error: message,
@@ -645,9 +650,7 @@ function runPreviewInstallSimulation(version: string): Promise<void> {
 					promptOpen: false,
 					downloadProgress: { downloaded: 0, total: null, percent: null },
 				});
-				toast.success(
-					`Preview concluído para v${version} (nenhuma instalação real foi executada).`,
-				);
+				toast.success(t("updater.toast.previewDone", { version }));
 				resolve();
 			}, 450);
 		}, 120);

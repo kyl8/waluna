@@ -50,6 +50,17 @@ import dev.kyl8.waluna.mobile.domain.model.TorrentSearchResponse
 import dev.kyl8.waluna.mobile.domain.model.TorrentProviderConfig
 import dev.kyl8.waluna.mobile.domain.model.NekoBtReleasesResponse
 import dev.kyl8.waluna.mobile.domain.model.ReleaseCalendarFilter
+import dev.kyl8.waluna.mobile.domain.model.JoinRoomRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomChatRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomCurrentResponseDto
+import dev.kyl8.waluna.mobile.domain.model.RoomFloatingReactionRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomGifSearchResponseDto
+import dev.kyl8.waluna.mobile.domain.model.RoomModerationRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomMutationResponseDto
+import dev.kyl8.waluna.mobile.domain.model.RoomPlaybackRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomPollRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomQueueRequestDto
+import dev.kyl8.waluna.mobile.domain.model.RoomSnapshotDto
 import dev.kyl8.waluna.mobile.player.PlaybackTicket
 import dev.kyl8.waluna.mobile.core.performance.WalunaPerf
 import io.ktor.client.HttpClient
@@ -788,6 +799,129 @@ class WalunaApiClient(
 
     suspend fun marketplaceRepos(): dev.kyl8.waluna.mobile.domain.model.MarketplaceReposResponse = get("/marketplace/repos")
 
+    // --- Profile Cosmetics & Avatar Decorations ---
+
+    suspend fun cosmeticPacks(includeDisabled: Boolean = false): dev.kyl8.waluna.mobile.domain.model.CosmeticsPacksResponseDto =
+        get("/api/v1/cosmetics/packs") {
+            if (includeDisabled) parameter("include_disabled", "true")
+        }
+
+    suspend fun addCosmeticPack(url: String): dev.kyl8.waluna.mobile.domain.model.CosmeticPackSummaryDto =
+        post<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.CosmeticPackSummaryDto>>(
+            "/api/v1/cosmetics/packs",
+            buildJsonObject { put("url", url.trim()) },
+        ).data
+
+    suspend fun refreshCosmeticPack(packId: String): dev.kyl8.waluna.mobile.domain.model.CosmeticPackRefreshResponseDto =
+        post(
+            "/api/v1/cosmetics/packs/${packId.pathSegment()}/refresh",
+            JsonObject(emptyMap()),
+        )
+
+    suspend fun setCosmeticPackEnabled(packId: String, enabled: Boolean) {
+        val response = request { baseUrl ->
+            client.patch(absolute("/api/v1/cosmetics/packs/${packId.pathSegment()}", baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("enabled", enabled) })
+            }
+        }
+        ensureSuccess(response)
+    }
+
+    suspend fun deleteCosmeticPack(packId: String): dev.kyl8.waluna.mobile.domain.model.CosmeticPackDeleteResponseDto {
+        val response = request { baseUrl ->
+            client.delete(absolute("/api/v1/cosmetics/packs/${packId.pathSegment()}", baseUrl)) {
+                addCommonHeaders()
+            }
+        }
+        ensureSuccess(response)
+        return decode(response)
+    }
+
+    suspend fun equipPackDecoration(
+        profileId: String,
+        packId: String,
+        itemId: String,
+    ): dev.kyl8.waluna.mobile.domain.model.AvatarDecorationDto? =
+        post<dev.kyl8.waluna.mobile.domain.model.DecorationMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/decoration",
+            buildJsonObject {
+                put("packId", packId)
+                put("itemId", itemId)
+            },
+        ).data
+
+    suspend fun uploadCustomDecoration(
+        profileId: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): dev.kyl8.waluna.mobile.domain.model.AvatarDecorationDto? {
+        val resolvedMime = when {
+            mimeType.contains("webp", ignoreCase = true) -> ContentType("image", "webp")
+            mimeType.contains("gif", ignoreCase = true) -> ContentType("image", "gif")
+            else -> ContentType("image", "png")
+        }
+        val response = request { baseUrl ->
+            client.post(absolute("/api/v1/cosmetics/profiles/${profileId.pathSegment()}/decoration", baseUrl)) {
+                addCommonHeaders()
+                contentType(resolvedMime)
+                setBody(bytes)
+            }
+        }
+        ensureSuccess(response)
+        return decode<dev.kyl8.waluna.mobile.domain.model.DecorationMutationResponseDto>(response).data
+    }
+
+    suspend fun unequipDecoration(profileId: String) {
+        post<dev.kyl8.waluna.mobile.domain.model.DecorationMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/decoration",
+            buildJsonObject { put("clear", true) },
+        )
+    }
+
+    suspend fun equipPackNameplate(
+        profileId: String,
+        packId: String,
+        itemId: String,
+    ): dev.kyl8.waluna.mobile.domain.model.NameplateDto? =
+        post<dev.kyl8.waluna.mobile.domain.model.NameplateMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/nameplate",
+            buildJsonObject {
+                put("packId", packId)
+                put("itemId", itemId)
+            },
+        ).data
+
+    suspend fun uploadCustomNameplate(
+        profileId: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): dev.kyl8.waluna.mobile.domain.model.NameplateDto? {
+        val resolvedMime = when {
+            mimeType.contains("webm", ignoreCase = true) -> ContentType("video", "webm")
+            mimeType.contains("webp", ignoreCase = true) -> ContentType("image", "webp")
+            mimeType.contains("gif", ignoreCase = true) -> ContentType("image", "gif")
+            else -> ContentType("image", "png")
+        }
+        val response = request { baseUrl ->
+            client.post(absolute("/api/v1/cosmetics/profiles/${profileId.pathSegment()}/nameplate", baseUrl)) {
+                addCommonHeaders()
+                contentType(resolvedMime)
+                setBody(bytes)
+            }
+        }
+        ensureSuccess(response)
+        return decode<dev.kyl8.waluna.mobile.domain.model.NameplateMutationResponseDto>(response).data
+    }
+
+    suspend fun unequipNameplate(profileId: String) {
+        post<dev.kyl8.waluna.mobile.domain.model.NameplateMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/nameplate",
+            buildJsonObject { put("clear", true) },
+        )
+    }
+
     suspend fun addMarketplaceRepo(url: String, name: String? = null): JsonObject {
         val res = postBody<dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest, JsonObject>(
             "/marketplace/repos",
@@ -867,6 +1001,46 @@ class WalunaApiClient(
 
     suspend fun testSourceAuth(id: String): JsonObject =
         post("/sources/${id.pathSegment()}/auth/test", JsonObject(emptyMap()))
+
+    // --- WatchTogether P2P Rooms ---
+    suspend fun currentRoom(): RoomSnapshotDto? {
+        val response = get<RoomCurrentResponseDto>("/rooms/current")
+        return if (response.ok && response.active) response.data else null
+    }
+
+    suspend fun createRoom(): RoomMutationResponseDto =
+        post("/rooms/create", JsonObject(emptyMap()))
+
+    suspend fun joinRoom(ticket: String): RoomMutationResponseDto =
+        postBody("/rooms/join", JoinRoomRequestDto(ticket = ticket))
+
+    suspend fun leaveRoom(): RoomMutationResponseDto =
+        post("/rooms/leave", JsonObject(emptyMap()))
+
+    suspend fun sendRoomPlayback(req: RoomPlaybackRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/playback", req)
+
+    suspend fun sendRoomChat(req: RoomChatRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/chat", req)
+
+    suspend fun sendRoomModeration(req: RoomModerationRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/moderation", req)
+
+    suspend fun sendRoomQueue(req: RoomQueueRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/queue", req)
+
+    suspend fun sendRoomPoll(req: RoomPollRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/poll", req)
+
+    suspend fun sendRoomFloatingReaction(req: RoomFloatingReactionRequestDto): RoomMutationResponseDto =
+        postBody("/rooms/reaction", req)
+
+    suspend fun searchRoomGifs(query: String, limit: Int = 12): RoomGifSearchResponseDto =
+        get("/rooms/gifs/search") {
+            query.trim().takeIf(String::isNotBlank)?.let { parameter("q", it.take(64)) }
+            parameter("limit", limit.coerceIn(4, 16))
+        }
+
     suspend fun playbackTicket(
         payload: NativePlayerOpenPayload,
     ): PlaybackTicket {

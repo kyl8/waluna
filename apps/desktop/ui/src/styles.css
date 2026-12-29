@@ -456,6 +456,24 @@ html[data-waluna-scrollbars="on"] *::-webkit-scrollbar-thumb:hover {
   background-clip: padding-box;
 }
 
+/* WatchTogether floating/docked chat always hides native OS scrollbars for minimalist framing */
+html [data-watch-together-panel],
+html [data-watch-together-panel] *,
+html[data-waluna-scrollbars="on"] [data-watch-together-panel],
+html[data-waluna-scrollbars="on"] [data-watch-together-panel] * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+html [data-watch-together-panel]::-webkit-scrollbar,
+html [data-watch-together-panel] *::-webkit-scrollbar,
+html[data-waluna-scrollbars="on"] [data-watch-together-panel]::-webkit-scrollbar,
+html[data-waluna-scrollbars="on"] [data-watch-together-panel] *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
 html[data-waluna-window-controls="on"] {
   --waluna-titlebar-height: 2.25rem;
 }
@@ -924,16 +942,20 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
   background-clip: padding-box;
 }
 
-/* Profile surfaces use the same quiet black rail as player/source panels */
+/* Profile surfaces use the same quiet black rail as player/source panels (no Windows arrow buttons) */
 .profile-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: oklch(0.22 0.012 270 / 0.94) transparent;
   color-scheme: dark;
 }
 
 .profile-scrollbar::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
+}
+
+.profile-scrollbar::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .profile-scrollbar::-webkit-scrollbar-track {
@@ -941,15 +963,12 @@ html[data-waluna-window-controls="on"] .waluna-watch-stage {
 }
 
 .profile-scrollbar::-webkit-scrollbar-thumb {
-  background: oklch(0.22 0.012 270 / 0.94);
-  background-clip: padding-box;
-  border: 3px solid transparent;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
 }
 
 .profile-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.34 0.012 270 / 0.98);
-  background-clip: padding-box;
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .profile-screen-enter {
@@ -2181,88 +2200,8 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
 }
 
 /* ============================================================================
-   Profile Cosmetics: Local anime display fonts + GPU frames, names & foil
+   Profile Cosmetics: GPU avatar frames & achievement foil
    ============================================================================ */
-
-@font-face {
-  font-family: "WalunaLainOrbitron";
-  src: url("/profile-fonts/lain-orbitron.woff2") format("woff2");
-  font-weight: 400 800;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaLainTech";
-  src: url("/profile-fonts/lain-tech.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaFrierenCinzel";
-  src: url("/profile-fonts/frieren-cinzel.woff2") format("woff2");
-  font-weight: 400 800;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaShonenBangers";
-  src: url("/profile-fonts/shonen-bangers.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaPirateOne";
-  src: url("/profile-fonts/pirate-one.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaGothicDeath";
-  src: url("/profile-fonts/gothic-death.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaPopFredoka";
-  src: url("/profile-fonts/pop-fredoka.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaMangaMarker";
-  src: url("/profile-fonts/manga-marker.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaScriptKaushan";
-  src: url("/profile-fonts/script-kaushan.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "WalunaPixelSilkscreen";
-  src: url("/profile-fonts/pixel-silkscreen.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
 
 @keyframes waluna-frame-spin {
   from {
@@ -2291,15 +2230,6 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
   50% {
     opacity: 1;
     transform: scale(1.018) translateZ(0);
-  }
-}
-
-@keyframes waluna-name-flow {
-  0% {
-    background-position: 0% 50%;
-  }
-  100% {
-    background-position: 200% 50%;
   }
 }
 
@@ -2394,108 +2324,6 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
   backface-visibility: hidden;
 }
 
-.waluna-name-gradient,
-.waluna-name-silver-shimmer,
-.waluna-name-wired-cyan,
-.waluna-name-sakura,
-.waluna-name-pop-outline,
-.waluna-name-abyss,
-.waluna-name-frieren,
-.waluna-name-tempest,
-.waluna-name-amber,
-.waluna-name-amethyst,
-.waluna-name-aurora,
-.waluna-name-crimson,
-.waluna-name-rainbow,
-.waluna-name-prism {
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  background-size: 200% auto;
-}
-
-.waluna-name-silver-shimmer {
-  background-image: linear-gradient(100deg, #a1a1aa 0%, #ffffff 45%, #e4e4e7 55%, #a1a1aa 100%);
-  animation: waluna-name-flow 5.5s linear infinite;
-}
-
-.waluna-name-wired-cyan {
-  background-image: linear-gradient(100deg, #bae6fd 0%, #38bdf8 40%, #818cf8 75%, #bae6fd 100%);
-  animation: waluna-name-flow 6s linear infinite;
-}
-
-.waluna-name-pop-outline {
-  background-image: linear-gradient(180deg, #ffe4f3 0%, #f472b6 55%, #db2777 100%);
-  background-size: 100% 100%;
-  -webkit-text-stroke: 1px rgba(40, 10, 26, 0.85);
-  paint-order: stroke fill;
-  filter: drop-shadow(0 1px 4px rgba(244, 114, 182, 0.32));
-}
-
-.waluna-name-sakura {
-  background-image: linear-gradient(100deg, #fce7f3 0%, #f9a8d4 45%, #f472b6 75%, #fce7f3 100%);
-  animation: waluna-name-flow 6.5s linear infinite;
-}
-
-.waluna-name-abyss {
-  background-image: linear-gradient(100deg, #99f6e4 0%, #2dd4bf 40%, #fbbf24 75%, #99f6e4 100%);
-  animation: waluna-name-flow 6s linear infinite;
-}
-
-.waluna-name-frieren {
-  background-image: linear-gradient(100deg, #f8fafc 0%, #93c5fd 42%, #c4b5fd 76%, #f8fafc 100%);
-  animation: waluna-name-flow 6.5s linear infinite;
-}
-
-.waluna-name-tempest {
-  background-image: linear-gradient(100deg, #7dd3fc 0%, #38bdf8 42%, #fde047 78%, #7dd3fc 100%);
-  animation: waluna-name-flow 5.5s linear infinite;
-}
-
-.waluna-name-amber {
-  background-image: linear-gradient(100deg, #fef3c7 0%, #fbbf24 45%, #f97316 78%, #fef3c7 100%);
-  animation: waluna-name-flow 6s linear infinite;
-}
-
-.waluna-name-amethyst {
-  background-image: linear-gradient(100deg, #ede9fe 0%, #c084fc 45%, #818cf8 78%, #ede9fe 100%);
-  animation: waluna-name-flow 6.5s linear infinite;
-}
-
-.waluna-name-aurora {
-  background-image: linear-gradient(100deg, #6ee7b7 0%, #38bdf8 40%, #c084fc 75%, #6ee7b7 100%);
-  animation: waluna-name-flow 5.5s linear infinite;
-}
-
-.waluna-name-crimson {
-  background-image: linear-gradient(100deg, #fecdd3 0%, #fb7185 45%, #be123c 78%, #fecdd3 100%);
-  animation: waluna-name-flow 6s linear infinite;
-}
-
-.waluna-name-rainbow {
-  background-image: linear-gradient(
-    90deg,
-    #ff6b9d 0%,
-    #ffd166 20%,
-    #5eead4 40%,
-    #60a5fa 60%,
-    #c084fc 80%,
-    #ff6b9d 100%
-  );
-  background-size: 200% auto;
-  animation: waluna-name-flow 3.6s linear infinite;
-}
-
-.waluna-name-prism {
-  background-image: linear-gradient(100deg, #f9a8d4 0%, #fde68a 28%, #67e8f9 58%, #c4b5fd 82%, #f9a8d4 100%);
-  animation: waluna-name-flow 5s linear infinite;
-}
-
-.waluna-name-custom-animated {
-  animation: waluna-name-flow 5.5s linear infinite;
-}
-
 .waluna-badge-card {
   position: relative;
   overflow: hidden;
@@ -2537,38 +2365,12 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
 }
 
 html[data-waluna-animations="off"] .waluna-avatar-frame,
-html[data-waluna-animations="off"] .waluna-name-silver-shimmer,
-html[data-waluna-animations="off"] .waluna-name-wired-cyan,
-html[data-waluna-animations="off"] .waluna-name-sakura,
-html[data-waluna-animations="off"] .waluna-name-abyss,
-html[data-waluna-animations="off"] .waluna-name-frieren,
-html[data-waluna-animations="off"] .waluna-name-tempest,
-html[data-waluna-animations="off"] .waluna-name-amber,
-html[data-waluna-animations="off"] .waluna-name-amethyst,
-html[data-waluna-animations="off"] .waluna-name-aurora,
-html[data-waluna-animations="off"] .waluna-name-crimson,
-html[data-waluna-animations="off"] .waluna-name-rainbow,
-html[data-waluna-animations="off"] .waluna-name-prism,
-html[data-waluna-animations="off"] .waluna-name-custom-animated,
 html[data-waluna-animations="off"] .waluna-badge-card::after {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .waluna-avatar-frame,
-  .waluna-name-silver-shimmer,
-  .waluna-name-wired-cyan,
-  .waluna-name-sakura,
-  .waluna-name-abyss,
-  .waluna-name-frieren,
-  .waluna-name-tempest,
-  .waluna-name-amber,
-  .waluna-name-amethyst,
-  .waluna-name-aurora,
-  .waluna-name-crimson,
-  .waluna-name-rainbow,
-  .waluna-name-prism,
-  .waluna-name-custom-animated,
   .waluna-badge-card::after {
     animation: none;
   }

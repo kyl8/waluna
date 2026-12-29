@@ -40,6 +40,7 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaTopBar
 import dev.kyl8.waluna.mobile.ui.components.WalunaWordmark
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileAvatarView
+import dev.kyl8.waluna.mobile.ui.profiles.ProfileNameplateSurface
 import org.koin.androidx.compose.koinViewModel
 
 private const val WALUNA_GITHUB_URL = "https://github.com/kyl8/waluna"
@@ -52,6 +53,7 @@ private val groups = listOf(
     ),
     "Biblioteca" to listOf(
         MoreDestination("Biblioteca", "Continuar assistindo, listas e histórico", WalunaIcon.LIBRARY, "library"),
+        MoreDestination("WatchTogether", "Assistir sincronizado com chat e fila", WalunaIcon.PEERS, "watch-together"),
         MoreDestination("Torrents", "Downloads, seeding, magnet e peers", WalunaIcon.DOWNLOAD, "downloads"),
         MoreDestination("Calendário", "Próximos episódios e releases", WalunaIcon.CALENDAR, "calendar"),
     ),
@@ -80,28 +82,35 @@ fun MoreScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {
-                Row(
-                    Modifier
+                ProfileNameplateSurface(
+                    nameplate = profile?.nameplate,
+                    shape = RoundedCornerShape(18.dp),
+                    fallbackBackground = WalunaColors.Surface,
+                    modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(WalunaColors.Surface)
-                        .walunaPressable(pressedScale = .98f, onClick = onProfile)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .walunaPressable(pressedScale = .98f, onClick = onProfile),
                 ) {
-                    ProfileAvatarView(
-                        name = profile?.name ?: "Waluna",
-                        avatar = profile?.avatar,
-                        accentColor = profile?.accentColor,
-                        size = 54.dp,
-                        cosmetics = profile?.cosmetics,
-                    )
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("PERFIL ATIVO", color = WalunaColors.TextFaint, style = WalunaTypography.Micro)
-                        Text(profile?.name ?: "Waluna", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 3.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileAvatarView(
+                            name = profile?.name ?: "Waluna",
+                            avatar = profile?.avatar,
+                            accentColor = profile?.accentColor,
+                            size = 54.dp,
+                            cosmetics = profile?.cosmetics,
+                            decoration = profile?.avatarDecoration,
+                        )
+                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                            Text("PERFIL ATIVO", color = WalunaColors.TextFaint, style = WalunaTypography.Micro)
+                            Text(profile?.name ?: "Waluna", color = WalunaColors.Text, style = WalunaTypography.Title, modifier = Modifier.padding(top = 3.dp))
+                        }
+                        WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(14.dp), WalunaColors.TextFaint)
                     }
-                    WalunaGlyph(WalunaIcon.CHEVRON_RIGHT, Modifier.size(14.dp), WalunaColors.TextFaint)
                 }
             }
             groups.forEach { (title, entries) ->

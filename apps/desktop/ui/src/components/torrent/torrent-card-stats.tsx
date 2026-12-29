@@ -1,9 +1,11 @@
 import { ArrowDown, ArrowUp, Clock, Users } from "lucide-react";
 import { formatMbps } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import { getSeedRatio } from "./torrent-card-state";
 
 export function TorrentCardStats({ torrent }: { torrent: TorrentSeedInfo }) {
+	const { t } = useI18n();
 	const ratio = getSeedRatio(torrent);
 
 	return (
@@ -26,7 +28,10 @@ export function TorrentCardStats({ torrent }: { torrent: TorrentSeedInfo }) {
 			</span>
 			<span
 				className="inline-flex items-center gap-1"
-				title={`${torrent.peers_connected} conectados · ${torrent.peers_seen} vistos`}
+				title={t("torrentUi.card.peersTitle", {
+					connected: torrent.peers_connected,
+					seen: torrent.peers_seen,
+				})}
 			>
 				<Users className="size-3 text-zinc-500" />
 				<span>
@@ -35,7 +40,10 @@ export function TorrentCardStats({ torrent }: { torrent: TorrentSeedInfo }) {
 				</span>
 			</span>
 			{!torrent.finished && ratio > 0 && (
-				<span className="text-zinc-500" title="Proporção de seed">
+				<span
+					className="text-zinc-500"
+					title={t("torrentUi.card.seedRatioTitle")}
+				>
 					{ratio.toFixed(2)}x
 				</span>
 			)}

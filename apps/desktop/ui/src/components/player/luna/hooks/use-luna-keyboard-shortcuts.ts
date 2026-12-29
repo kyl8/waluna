@@ -19,6 +19,7 @@ interface UseLunaKeyboardShortcutsOptions {
 	onToggleMiniplayer?: () => void;
 	onAdjustSubtitleDelay?: (deltaSeconds: number) => void;
 	onResetSubtitleDelay?: () => void;
+	onToggleWatchTogetherChat?: () => void;
 	disabled?: boolean;
 }
 
@@ -38,6 +39,7 @@ export function useLunaKeyboardShortcuts({
 	onToggleMiniplayer,
 	onAdjustSubtitleDelay,
 	onResetSubtitleDelay,
+	onToggleWatchTogetherChat,
 	disabled = false,
 }: UseLunaKeyboardShortcutsOptions) {
 	useEffect(() => {
@@ -98,6 +100,12 @@ export function useLunaKeyboardShortcuts({
 						onToggleMiniplayer();
 					}
 					break;
+				case "t":
+					if (!event.ctrlKey && !event.metaKey && onToggleWatchTogetherChat) {
+						event.preventDefault();
+						onToggleWatchTogetherChat();
+					}
+					break;
 				case "[":
 					if (!event.ctrlKey && !event.metaKey && onAdjustSubtitleDelay) {
 						event.preventDefault();
@@ -136,6 +144,7 @@ export function useLunaKeyboardShortcuts({
 		onToggleFullscreen,
 		onToggleMiniplayer,
 		onTogglePlay,
+		onToggleWatchTogetherChat,
 		setBottomPopup,
 		setMuted,
 		setSettingsPage,

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import type { SourceInfo } from "@/server/sources";
 import type { SourceEpisodeItem } from "@/server/streams";
 import { useStreamingEpisodeListState } from "../hooks/useStreamingEpisodeListState";
@@ -49,6 +50,7 @@ export function StreamingEpisodeList({
 	selectedEpisodeNumber: number;
 	onPlayEpisode: (episodeNumber: number, episode: SourceEpisodeItem) => void;
 }) {
+	const { t } = useI18n();
 	const state = useStreamingEpisodeListState({
 		source,
 		animeTitle,
@@ -128,8 +130,7 @@ export function StreamingEpisodeList({
 				<EpisodeErrorState
 					type="error"
 					message={
-						state.episodesData?.error ||
-						"Nao foi possivel buscar episodios nesta source."
+						state.episodesData?.error || t("streamingModal.error.fetchFailed")
 					}
 				/>
 			</div>
@@ -176,11 +177,11 @@ export function StreamingEpisodeList({
 							className="h-10 w-full gap-2 rounded-lg bg-zinc-300 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.99]"
 						>
 							<Play aria-hidden="true" className="size-3.5 fill-current" />
-							Assistir episódio {selected.number}
+							{t("streamingModal.watchEpisode", { number: selected.number })}
 						</Button>
 					) : (
 						<p className="px-1 py-1.5 text-xs text-zinc-500">
-							Selecione um episódio.
+							{t("streamingModal.selectEpisodeHint")}
 						</p>
 					)}
 				</div>
@@ -277,7 +278,8 @@ function StreamingEpisodeRow({
 	activeEpisodeKey: string;
 	onSelect: (episode: SourceEpisodeItem) => void;
 }) {
-	const copy = episodeRowCopy(episode);
+	const { locale } = useI18n();
+	const copy = episodeRowCopy(episode, locale);
 	return (
 		<EpisodeRow
 			number={episode.number}
@@ -318,6 +320,7 @@ function SourceAuthLoginState({
 	onCapture: () => void;
 	onCancel: () => void;
 }) {
+	const { t } = useI18n();
 	const busy = starting || capturing;
 
 	return (
@@ -338,9 +341,9 @@ function SourceAuthLoginState({
 			<p className="mt-1 max-w-md text-xs text-zinc-600">
 				{started
 					? isDesktop
-						? "Conclua o login na janela integrada. Os episódios carregam automaticamente."
-						: "Conclua o login na aba aberta e clique em verificar se não atualizar."
-					: "Conecte sua conta para liberar os episódios automaticamente."}
+						? t("streamingModal.auth.desktopHint")
+						: t("streamingModal.auth.browserHint")
+					: t("streamingModal.auth.connectHint")}
 			</p>
 
 			<div className="mt-5 flex w-full max-w-md flex-wrap items-center justify-center gap-2">
@@ -351,7 +354,7 @@ function SourceAuthLoginState({
 					onClick={onCancel}
 					disabled={busy}
 				>
-					Cancelar
+					{t("common.cancel")}
 				</Button>
 				{isDesktop && started ? (
 					<Button
@@ -361,7 +364,7 @@ function SourceAuthLoginState({
 						disabled={busy}
 					>
 						<AppWindow className="h-4 w-4" />
-						Focar janela
+						{t("streamingModal.auth.focusWindow")}
 					</Button>
 				) : (
 					<Button
@@ -377,7 +380,9 @@ function SourceAuthLoginState({
 						) : (
 							<ExternalLink className="h-4 w-4" />
 						)}
-						{started ? "Reabrir" : "Conectar"}
+						{started
+							? t("streamingModal.auth.reopen")
+							: t("streamingModal.auth.connect")}
 					</Button>
 				)}
 				{canCapture && (
@@ -392,7 +397,7 @@ function SourceAuthLoginState({
 						) : (
 							<Check className="h-4 w-4" />
 						)}
-						Verificar login
+						{t("streamingModal.auth.verifyLogin")}
 					</Button>
 				)}
 			</div>

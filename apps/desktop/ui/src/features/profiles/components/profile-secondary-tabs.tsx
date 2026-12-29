@@ -9,10 +9,13 @@ import {
 	useProfileStats,
 	useUpdateProfile,
 } from "@/hooks/useProfiles";
-import { translateGenre } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { UserProfile } from "@/server/profiles";
 import {
+	getBadgeRarityLabel,
+	getLocalizedBadgeDescription,
+	getLocalizedBadgeName,
 	normalizeBadgeRarity,
 	RARITY_META,
 } from "../constants/profile-cosmetics";
@@ -24,6 +27,7 @@ import { AnimeBadgeEmblem } from "./profile-badge-emblems";
 // ============================================================================
 
 export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
+	const { t, locale } = useI18n();
 	const statsQuery = useProfileStats(profile.id);
 	const updateProfile = useUpdateProfile();
 	const badges = statsQuery.data?.badges ?? [];
@@ -36,7 +40,7 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 			next = pinned.filter((id) => id !== badgeId);
 		} else {
 			if (pinned.length >= 3) {
-				toast.message("Máximo de 3 conquistas fixadas");
+				toast.message(t("profileBadges.maxPinned"));
 				return;
 			}
 			next = [...pinned, badgeId];
@@ -54,6 +58,9 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 				);
 				const rarity = normalizeBadgeRarity(badge.rarity);
 				const rarityMeta = RARITY_META[rarity];
+				const rarityLabel = getBadgeRarityLabel(rarity, locale);
+				const badgeName = getLocalizedBadgeName(badge, locale);
+				const badgeDescription = getLocalizedBadgeDescription(badge, locale);
 				return (
 					<div
 						key={badge.id}
@@ -74,7 +81,7 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 									/>
 									<div className="min-w-0">
 										<p className="text-[13px] font-semibold leading-snug tracking-tight text-zinc-100">
-											{badge.name}
+											{badgeName}
 										</p>
 										<div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-zinc-500">
 											<span
@@ -88,8 +95,8 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 											/>
 											<span className="truncate">
 												{badge.animeRef
-													? `${badge.animeRef} · ${rarityMeta.label}`
-													: rarityMeta.label}
+													? `${badge.animeRef} · ${rarityLabel}`
+													: rarityLabel}
 											</span>
 										</div>
 									</div>
@@ -99,9 +106,15 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 									<button
 										type="button"
 										onClick={() => togglePin(badge.id)}
-										title={isPinned ? "Remover do perfil" : "Fixar no perfil"}
+										title={
+											isPinned
+												? t("profileBadges.unpinTitle")
+												: t("profileBadges.pinTitle")
+										}
 										aria-label={
-											isPinned ? "Remover do perfil" : "Fixar no perfil"
+											isPinned
+												? t("profileBadges.unpinTitle")
+												: t("profileBadges.pinTitle")
 										}
 										className={cn(
 											"flex size-7 shrink-0 transform-gpu items-center justify-center rounded-lg transition active:scale-[0.94]",
@@ -116,7 +129,7 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 							</div>
 
 							<p className="mt-3 text-xs leading-relaxed text-zinc-400">
-								{badge.description}
+								{badgeDescription}
 							</p>
 						</div>
 
@@ -134,7 +147,7 @@ export function ProfileBadgesTab({ profile }: { profile: UserProfile }) {
 							</div>
 							<span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-500">
 								{badge.unlocked
-									? "Concluída"
+									? t("profileBadges.unlocked")
 									: `${badge.progress}/${badge.target}`}
 							</span>
 						</div>
@@ -156,6 +169,7 @@ export function ProfileCompareTab({
 	profile: UserProfile;
 	profiles: UserProfile[];
 }) {
+	const { t, translateGenre } = useI18n();
 	const others = profiles.filter((p) => p.id !== profile.id);
 	const [otherId, setOtherId] = useState(others[0]?.id ?? "");
 	const compareQuery = useCompareProfiles(profile.id, otherId);
@@ -179,6 +193,7 @@ export function ProfileCompareTab({
 						avatar={profile.avatar}
 						accentColor={profile.accentColor}
 						cosmetics={profile.cosmetics}
+						decoration={profile.avatarDecoration}
 						frameVariant="compact"
 						size="md"
 						className="border-0 ring-2 ring-zinc-900"
@@ -190,6 +205,7 @@ export function ProfileCompareTab({
 							avatar={otherProfile.avatar}
 							accentColor={otherProfile.accentColor}
 							cosmetics={otherProfile.cosmetics}
+							decoration={otherProfile.avatarDecoration}
 							frameVariant="compact"
 							size="md"
 							className="border-0 ring-2 ring-zinc-900"
@@ -227,6 +243,7 @@ export function ProfileCompareTab({
 											name={p.name}
 											avatar={p.avatar}
 											accentColor={p.accentColor}
+											decoration={p.avatarDecoration}
 											size="xs"
 											className="size-6 border-0"
 										/>
@@ -250,8 +267,8 @@ export function ProfileCompareTab({
 						{data?.affinityPercent ?? 0}%
 					</p>
 					<span
-						title="Afinidade"
-						aria-label="Afinidade"
+						title={t("profileCompare.affinity")}
+						aria-label={t("profileCompare.affinity")}
 						className="inline-flex items-center justify-center text-zinc-500"
 					>
 						<Heart
@@ -281,14 +298,16 @@ export function ProfileCompareTab({
 
 			{!hasAnyShared && !compareQuery.isLoading && (
 				<p className="py-4 text-center text-xs text-zinc-500">
-					Nenhum anime em comum.
+					{t("profileCompare.noneShared")}
 				</p>
 			)}
 
 			{hasPlanned && (
 				<section className="waluna-profile-card rounded-2xl bg-white/[0.025] p-5">
 					<h4 className="mb-4 text-center text-xs font-semibold uppercase tracking-wider text-zinc-400">
-						Planejados em comum ({data?.sharedPlanned.length ?? 0})
+						{t("profileCompare.sharedPlanned", {
+							count: data?.sharedPlanned.length ?? 0,
+						})}
 					</h4>
 					<div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
 						{(data?.sharedPlanned ?? []).map((anime) => (
@@ -324,7 +343,9 @@ export function ProfileCompareTab({
 			{hasCompleted && (
 				<section className="waluna-profile-card rounded-2xl bg-white/[0.025] p-5">
 					<h4 className="mb-4 text-center text-xs font-semibold uppercase tracking-wider text-zinc-400">
-						Concluídos em comum ({data?.sharedCompleted.length ?? 0})
+						{t("profileCompare.sharedCompleted", {
+							count: data?.sharedCompleted.length ?? 0,
+						})}
 					</h4>
 					<div className="grid gap-2 sm:grid-cols-2">
 						{(data?.sharedCompleted ?? []).map((anime) => (

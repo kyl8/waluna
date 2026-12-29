@@ -1,4 +1,5 @@
 import { catalogGenresOptions } from "@/hooks/useCatalog";
+import { useI18n } from "@/lib/i18n";
 import { CatalogFilterBar } from "../components/CatalogFilterBar";
 import { CatalogGrid } from "../components/CatalogGrid";
 import {
@@ -123,6 +124,7 @@ export async function loadCatalogRoute({ context: { queryClient } }: any) {
 }
 
 export function CatalogPending() {
+	const { t } = useI18n();
 	return (
 		<output
 			className="block min-h-screen bg-zinc-950 pb-24 text-zinc-100"
@@ -131,7 +133,7 @@ export function CatalogPending() {
 			<div className="mx-auto max-w-[1080px] px-6 pt-12 sm:px-10 sm:pt-16 lg:px-14">
 				<header className="flex flex-col items-center text-center">
 					<h1 className="text-2xl font-semibold tracking-[-0.03em] text-white sm:text-[30px]">
-						O que vamos assistir?
+						{t("catalog.heading")}
 					</h1>
 					<div className="mt-5 w-full">
 						<CatalogFilterBar loading />
@@ -139,7 +141,7 @@ export function CatalogPending() {
 				</header>
 				<section className="mt-10 sm:mt-12">
 					<p className="mb-5 text-center text-xs font-medium tracking-wide text-zinc-500">
-						Em alta agora
+						{t("home.trendingNow")}
 					</p>
 					<CatalogGrid animes={[]} loading />
 				</section>

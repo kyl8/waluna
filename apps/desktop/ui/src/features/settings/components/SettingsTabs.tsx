@@ -9,6 +9,7 @@ import {
 	Shield,
 } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export type SettingsTabId =
@@ -20,14 +21,18 @@ export type SettingsTabId =
 	| "data"
 	| "records";
 
-const tabs: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
-	{ id: "appearance", label: "Aparência", icon: Palette },
-	{ id: "content", label: "Conteúdo", icon: Shield },
-	{ id: "playback", label: "Playback", icon: Play },
-	{ id: "storage", label: "Armazenamento", icon: HardDrive },
-	{ id: "integrations", label: "Integrações", icon: KeyRound },
-	{ id: "data", label: "Dados", icon: Database },
-	{ id: "records", label: "Registros", icon: Activity },
+const tabs: Array<{
+	id: SettingsTabId;
+	labelKey: TranslationKey;
+	icon: LucideIcon;
+}> = [
+	{ id: "appearance", labelKey: "settings.tabs.appearance", icon: Palette },
+	{ id: "content", labelKey: "settings.tabs.content", icon: Shield },
+	{ id: "playback", labelKey: "settings.tabs.playback", icon: Play },
+	{ id: "storage", labelKey: "settings.tabs.storage", icon: HardDrive },
+	{ id: "integrations", labelKey: "settings.tabs.integrations", icon: KeyRound },
+	{ id: "data", labelKey: "settings.tabs.data", icon: Database },
+	{ id: "records", labelKey: "settings.tabs.records", icon: Activity },
 ];
 
 export function SettingsTabs({
@@ -37,6 +42,7 @@ export function SettingsTabs({
 	activeTab: SettingsTabId;
 	onTabChange: (tab: SettingsTabId) => void;
 }) {
+	const { t, locale } = useI18n();
 	const navRef = useRef<HTMLElement>(null);
 	const btnRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>(
 		{},
@@ -62,18 +68,19 @@ export function SettingsTabs({
 	}, [activeTab]);
 
 	useLayoutEffect(() => {
+		void locale;
 		measure();
 		const nav = navRef.current;
 		if (!nav || typeof ResizeObserver === "undefined") return;
 		const ro = new ResizeObserver(() => measure());
 		ro.observe(nav);
 		return () => ro.disconnect();
-	}, [measure]);
+	}, [measure, locale]);
 
 	return (
 		<nav
 			ref={navRef}
-			aria-label="Seções das configurações"
+			aria-label={t("settings.tabsAria")}
 			className="relative mx-auto flex w-fit max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl bg-white/[0.03] p-1 [scrollbar-width:none]"
 		>
 			{indicator.ready && (
@@ -89,6 +96,7 @@ export function SettingsTabs({
 			{tabs.map((tab) => {
 				const Icon = tab.icon;
 				const active = activeTab === tab.id;
+				const label = t(tab.labelKey);
 				return (
 					<button
 						key={tab.id}
@@ -108,7 +116,7 @@ export function SettingsTabs({
 						aria-current={active ? "page" : undefined}
 					>
 						<Icon className="size-3.5" />
-						{tab.label}
+						{label}
 					</button>
 				);
 			})}

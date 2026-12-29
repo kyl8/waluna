@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Home } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n";
 
 export function NotFound() {
+	const { t } = useI18n();
 	const [mascotSrc, setMascotSrc] = useState("/brand/emotes/confused.webp");
 
 	return (
@@ -20,7 +22,7 @@ export function NotFound() {
 				<div className="relative mb-5 flex items-center justify-center">
 					<img
 						src={mascotSrc}
-						alt="Mascote do Waluna"
+						alt={t("layout.error.mascotAlt")}
 						width={168}
 						height={168}
 						draggable={false}
@@ -38,11 +40,11 @@ export function NotFound() {
 				</p>
 
 				<h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-white sm:text-[28px]">
-					Página não encontrada
+					{t("layout.notFound.title")}
 				</h1>
 
 				<p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400 sm:text-sm">
-					Este endereço não existe ou foi movido.
+					{t("layout.notFound.description")}
 				</p>
 
 				<div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
@@ -51,7 +53,7 @@ export function NotFound() {
 						className="inline-flex h-10 items-center gap-2 rounded-xl bg-zinc-300 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 active:scale-[0.98]"
 					>
 						<Home className="size-3.5" />
-						Ir para o início
+						{t("layout.notFound.goHome")}
 					</Link>
 
 					<button
@@ -60,7 +62,7 @@ export function NotFound() {
 						className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
 					>
 						<ArrowLeft className="size-3.5" />
-						Voltar
+						{t("common.back")}
 					</button>
 				</div>
 			</section>

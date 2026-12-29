@@ -1,4 +1,5 @@
 import { Check, Loader2, X, Zap } from "lucide-react";
+import { type TranslationKey, type UiLocale, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { formatBytes, formatTime } from "../luna/luna-player-utils";
 import type { PlayerScrobbleTelemetry } from "../player-contract";
@@ -20,38 +21,48 @@ const size = (value: number | null | undefined, suffix = "") =>
 		: missing;
 const bitrate = (value: number | undefined) =>
 	fixed(value == null ? null : value / 1000, " kb/s");
-const yesNo = (value?: string) =>
-	value === "yes" ? "Sim" : value === "no" ? "Não" : missing;
 const row = (label: string, value?: string | null) => ({
 	label,
 	value: value || missing,
 });
 
-const formatClock = (epochMs: number | null) => {
+type TranslateFn = (
+	key: TranslationKey,
+	vars?: Record<string, string | number>,
+) => string;
+
+const formatClock = (epochMs: number | null, locale: UiLocale) => {
 	if (!epochMs) return null;
 	const date = new Date(epochMs);
 	if (Number.isNaN(date.getTime())) return null;
-	return date.toLocaleTimeString("pt-BR", {
+	return date.toLocaleTimeString(locale, {
 		hour: "2-digit",
 		minute: "2-digit",
 		second: "2-digit",
 	});
 };
 
-const formatLibraryStatus = (status: string | null) => {
+const formatLibraryStatus = (status: string | null, t: TranslateFn) => {
 	const value = String(status ?? "").trim().toLowerCase();
-	if (value === "watching") return "Assistindo";
-	if (value === "completed") return "Completo";
-	if (value === "planned" || value === "planning") return "Planejado";
-	if (value === "paused") return "Pausado";
-	if (value === "dropped") return "Dropado";
+	if (value === "watching") return t("player.scrobble.libStatus.watching");
+	if (value === "completed") return t("player.scrobble.libStatus.completed");
+	if (value === "planned" || value === "planning")
+		return t("player.scrobble.libStatus.planned");
+	if (value === "paused") return t("player.scrobble.libStatus.paused");
+	if (value === "dropped") return t("player.scrobble.libStatus.dropped");
 	return null;
 };
 
 function buildScrobbleSection(
 	state: MpvState,
 	scrobbleTelemetry: PlayerScrobbleTelemetry,
-): { section: PlayerStatsSection; percentNow: number | null; targetPercent: number } {
+	t: TranslateFn,
+	locale: UiLocale,
+): {
+	section: PlayerStatsSection;
+	percentNow: number | null;
+	targetPercent: number;
+} {
 	const duration = state.duration > 0 ? state.duration : 0;
 	const percentNow =
 		duration > 0
@@ -73,71 +84,96 @@ function buildScrobbleSection(
 			: scrobbleTelemetry.thresholdPercent;
 
 	const scrobbleStateLabel = (() => {
-		if (scrobbleTelemetry.state === "scrobbled") return "Scrobble concluído";
-		if (scrobbleTelemetry.state === "saving") return "Salvando…";
-		if (scrobbleTelemetry.state === "unavailable") return "Indisponível";
-		if (scrobbleTelemetry.state === "error") return "Erro ao salvar";
-		return state.paused ? "Monitorando (pausado)" : "Monitorando";
+		if (scrobbleTelemetry.state === "scrobbled")
+			return t("player.scrobble.state.scrobbled");
+		if (scrobbleTelemetry.state === "saving")
+			return t("player.scrobble.state.saving");
+		if (scrobbleTelemetry.state === "unavailable")
+			return t("player.scrobble.state.unavailable");
+		if (scrobbleTelemetry.state === "error")
+			return t("player.scrobble.state.error");
+		return state.paused
+			? t("player.scrobble.state.monitoringPaused")
+			: t("player.more.monitoring");
 	})();
 
 	const epLabel = scrobbleTelemetry.totalEpisodes
-		? `Ep. ${scrobbleTelemetry.episodeNumber} / ${scrobbleTelemetry.totalEpisodes}`
-		: `Ep. ${scrobbleTelemetry.episodeNumber}`;
+		? t("player.scrobble.epOfTotal", {
+				current: scrobbleTelemetry.episodeNumber,
+				total: scrobbleTelemetry.totalEpisodes,
+			})
+		: t("player.episodes.epShort", {
+				number: scrobbleTelemetry.episodeNumber,
+			});
 
 	const triggerLabel = (() => {
 		if (scrobbleTelemetry.state === "unavailable") return missing;
 		const targetText =
 			effectiveTarget !== null
 				? `${effectiveTargetPercent}% (${formatTime(effectiveTarget)})`
-				: `${scrobbleTelemetry.thresholdPercent}% ou <2m`;
+				: t("player.scrobble.triggerFallback", {
+						percent: scrobbleTelemetry.thresholdPercent,
+					});
 		if (scrobbleTelemetry.state === "scrobbled") {
-			return `Atingido · alvo ${targetText}`;
+			return t("player.scrobble.triggerReached", { target: targetText });
 		}
 		return percentNow !== null
-			? `${percentNow}% · dispara em ${targetText}`
-			: `Dispara em ${targetText}`;
+			? t("player.scrobble.triggerProgress", {
+					percent: percentNow,
+					target: targetText,
+				})
+			: t("player.scrobble.triggerAt", { target: targetText });
 	})();
 
-	const lastSyncClock = formatClock(scrobbleTelemetry.lastSavedAt);
+	const lastSyncClock = formatClock(scrobbleTelemetry.lastSavedAt, locale);
 	const lastSyncLabel =
 		scrobbleTelemetry.lastSavedPosition !== null && lastSyncClock
 			? `${formatTime(scrobbleTelemetry.lastSavedPosition)} · ${lastSyncClock}`
-			: "Aguardando reprodução";
+			: t("player.scrobble.waitingPlayback");
 
-	const scrobbledClock = formatClock(scrobbleTelemetry.scrobbledAt);
+	const scrobbledClock = formatClock(scrobbleTelemetry.scrobbledAt, locale);
 	const scrobbledMomentLabel =
 		scrobbleTelemetry.scrobbledPosition !== null && scrobbledClock
 			? `${formatTime(scrobbleTelemetry.scrobbledPosition)}${scrobbleTelemetry.scrobbledPercent !== null ? ` (${scrobbleTelemetry.scrobbledPercent}%)` : ""} · ${scrobbledClock}`
 			: scrobbleTelemetry.state === "scrobbled"
-				? "Concluído nesta sessão"
-				: "Ainda não atingido";
+				? t("player.scrobble.completedThisSession")
+				: t("player.scrobble.notReachedYet");
 
-	const statusText = formatLibraryStatus(scrobbleTelemetry.libraryStatus);
+	const statusText = formatLibraryStatus(scrobbleTelemetry.libraryStatus, t);
 	const watchedText =
 		scrobbleTelemetry.libraryProgress !== null
 			? scrobbleTelemetry.totalEpisodes
-				? `${scrobbleTelemetry.libraryProgress}/${scrobbleTelemetry.totalEpisodes} vistos`
-				: `${scrobbleTelemetry.libraryProgress} vistos`
+				? t("player.scrobble.watchedOfTotal", {
+						watched: scrobbleTelemetry.libraryProgress,
+						total: scrobbleTelemetry.totalEpisodes,
+					})
+				: t("player.scrobble.watchedCount", {
+						watched: scrobbleTelemetry.libraryProgress,
+					})
 			: null;
 	const librarySummary =
 		[statusText, watchedText].filter(Boolean).join(" · ") || missing;
 
 	const scrobbleRows = [
-		row("Estado", scrobbleStateLabel),
-		row("Episódio monitorado", epLabel),
-		row("Gatilho", triggerLabel),
-		row("Último sync de posição", lastSyncLabel),
-		row("Momento do scrobble", scrobbledMomentLabel),
-		row("Biblioteca local", librarySummary),
+		row(t("player.scrobble.row.state"), scrobbleStateLabel),
+		row(t("player.scrobble.row.episode"), epLabel),
+		row(t("player.scrobble.row.trigger"), triggerLabel),
+		row(t("player.scrobble.row.lastSync"), lastSyncLabel),
+		row(t("player.scrobble.row.scrobbledAt"), scrobbledMomentLabel),
+		row(t("player.scrobble.row.localLibrary"), librarySummary),
 	];
 	if (scrobbleTelemetry.lastError) {
-		scrobbleRows.push(row("Erro", scrobbleTelemetry.lastError));
+		scrobbleRows.push(
+			row(t("player.scrobble.row.error"), scrobbleTelemetry.lastError),
+		);
 	} else if (scrobbleTelemetry.reason) {
-		scrobbleRows.push(row("Detalhe", scrobbleTelemetry.reason));
+		scrobbleRows.push(
+			row(t("player.scrobble.row.detail"), scrobbleTelemetry.reason),
+		);
 	}
 
 	return {
-		section: { title: "Scrobbling", rows: scrobbleRows },
+		section: { title: t("player.more.scrobbling"), rows: scrobbleRows },
 		percentNow,
 		targetPercent: effectiveTargetPercent,
 	};
@@ -162,6 +198,7 @@ export function MpvScrobbleOverlay({
 	onForceScrobble?: () => void;
 	onClose: () => void;
 }) {
+	const { t, locale } = useI18n();
 	const {
 		overlayRef,
 		scrollContainerRef,
@@ -179,6 +216,8 @@ export function MpvScrobbleOverlay({
 	const { section, percentNow, targetPercent } = buildScrobbleSection(
 		state,
 		scrobbleTelemetry,
+		t,
+		locale,
 	);
 	const isScrobbled = scrobbleTelemetry.state === "scrobbled";
 	const isSaving = scrobbleTelemetry.state === "saving";
@@ -190,7 +229,7 @@ export function MpvScrobbleOverlay({
 		<div
 			ref={overlayRef}
 			role="dialog"
-			aria-label="Monitor de Scrobbling"
+			aria-label={t("player.scrobble.overlayAria")}
 			data-waluna-no-window-drag
 			onMouseDown={(event) => event.stopPropagation()}
 			onPointerDown={(event) => beginPointerOperation(event, "move")}
@@ -223,7 +262,7 @@ export function MpvScrobbleOverlay({
 						)}
 					/>
 					<h3 className="text-xs font-semibold tracking-tight text-zinc-100">
-						Scrobbling
+						{t("player.more.scrobbling")}
 					</h3>
 				</div>
 				<button
@@ -232,7 +271,7 @@ export function MpvScrobbleOverlay({
 					onClick={onClose}
 					onMouseDown={(event) => event.stopPropagation()}
 					onPointerDown={(event) => event.stopPropagation()}
-					aria-label="Fechar painel de scrobbling"
+					aria-label={t("player.scrobble.closeAria")}
 					className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
 				>
 					<X size={14} />
@@ -254,7 +293,9 @@ export function MpvScrobbleOverlay({
 					<div
 						className="absolute top-0 bottom-0 w-0.5 bg-emerald-300/80"
 						style={{ left: `${Math.max(0, Math.min(100, targetPercent))}%` }}
-						title={`Gatilho em ${targetPercent}%`}
+						title={t("player.scrobble.triggerTitle", {
+							percent: targetPercent,
+						})}
 					/>
 				</div>
 
@@ -292,18 +333,20 @@ export function MpvScrobbleOverlay({
 						{isSaving ? (
 							<>
 								<Loader2 className="size-3.5 animate-spin" />
-								<span>Salvando…</span>
+								<span>{t("player.scrobble.state.saving")}</span>
 							</>
 						) : isScrobbled ? (
 							<>
 								<Check className="size-3.5 text-emerald-400" />
-								<span>Forçar scrobble novamente</span>
+								<span>{t("player.scrobble.forceAgain")}</span>
 							</>
 						) : (
 							<>
 								<Zap className="size-3.5" />
 								<span>
-									Forçar scrobble (Ep. {scrobbleTelemetry.episodeNumber})
+									{t("player.scrobble.forceEpisode", {
+										episode: scrobbleTelemetry.episodeNumber,
+									})}
 								</span>
 							</>
 						)}
@@ -314,7 +357,7 @@ export function MpvScrobbleOverlay({
 			<button
 				type="button"
 				data-no-overlay-drag
-				aria-label="Redimensionar painel de scrobbling"
+				aria-label={t("player.scrobble.resizeAria")}
 				className="absolute bottom-0 right-0 size-5 cursor-se-resize touch-none"
 				onMouseDown={(event) => event.stopPropagation()}
 				onPointerDown={(event) => {
@@ -345,8 +388,15 @@ export function MpvVideoStats({
 	skipStatus: string;
 	onClose: () => void;
 }) {
+	const { t, locale } = useI18n();
 	const stats = state.stats;
 	const isWid = state.renderMode === "wid" || stats?.renderMode === "wid";
+	const yesNo = (value?: string) =>
+		value === "yes"
+			? t("player.stats.yes")
+			: value === "no"
+				? t("player.stats.no")
+				: missing;
 	const detail = (key: string) => stats?.details?.[key];
 	const numeric = (key: string) => {
 		const value = detail(key);
@@ -358,25 +408,28 @@ export function MpvVideoStats({
 		const current = state.tracks.find(
 			(track) => track.kind === kind && track.selected,
 		);
-		if (!current) return state.loaded && kind === "sub" ? "Desligada" : missing;
+		if (!current)
+			return state.loaded && kind === "sub" ? t("player.stats.subOff") : missing;
 		return [`#${current.id}`, current.label, current.language, current.codec]
 			.filter(Boolean)
 			.join(" · ");
 	};
 	const sections: PlayerStatsSection[] = [
 		{
-			title: "Vídeo",
+			title: t("player.stats.section.video"),
 			rows: [
-				row("Resolução do vídeo", stats?.resolution),
+				row(t("player.stats.video.resolution"), stats?.resolution),
 				row(
-					isWid ? "Saída de vídeo" : "Saída para o canvas",
 					isWid
-						? "GPU nativa (D3D11 · wid)"
+						? t("player.stats.video.output")
+						: t("player.stats.video.canvasOutput"),
+					isWid
+						? t("player.stats.video.nativeGpu")
 						: `${FRAME_WIDTH}×${FRAME_HEIGHT} · RGB`,
 				),
-				row("Codec", stats?.videoCodec),
+				row(t("player.stats.video.codec"), stats?.videoCodec),
 				row(
-					"Perfil / decoder",
+					t("player.stats.video.profileDecoder"),
 					[
 						detail("current-tracks/video/codec-profile"),
 						detail("current-tracks/video/decoder"),
@@ -385,17 +438,22 @@ export function MpvVideoStats({
 						.join(" · "),
 				),
 				row(
-					"Decodificação",
-					stats?.hardwareDecoder === "no" ? "Software" : stats?.hardwareDecoder,
+					t("player.stats.video.decoding"),
+					stats?.hardwareDecoder === "no"
+						? t("player.stats.video.software")
+						: stats?.hardwareDecoder,
 				),
-				row("Bitrate de vídeo", bitrate(numeric("video-bitrate"))),
-				row("Formato de pixels", detail("video-params/pixelformat")),
+				row(t("player.stats.video.bitrate"), bitrate(numeric("video-bitrate"))),
 				row(
-					"Proporção / rotação",
+					t("player.stats.video.pixelFormat"),
+					detail("video-params/pixelformat"),
+				),
+				row(
+					t("player.stats.video.aspectRotation"),
 					`${fixed(numeric("video-params/aspect"), ":1", 2)} · ${fixed(numeric("video-params/rotate"), "°")}`,
 				),
 				row(
-					"Matriz / faixa de cor",
+					t("player.stats.video.colorMatrixRange"),
 					[
 						detail("video-params/colormatrix"),
 						detail("video-params/colorlevels"),
@@ -404,45 +462,51 @@ export function MpvVideoStats({
 						.join(" · "),
 				),
 				row(
-					"Primárias / transferência",
+					t("player.stats.video.primariesTransfer"),
 					[detail("video-params/primaries"), detail("video-params/gamma")]
 						.filter(Boolean)
 						.join(" · "),
 				),
-				row("Pico do sinal", fixed(numeric("video-params/sig-peak"), "", 2)),
+				row(
+					t("player.stats.video.sigPeak"),
+					fixed(numeric("video-params/sig-peak"), "", 2),
+				),
 			],
 		},
 		{
-			title: "Reprodução e quadros",
+			title: t("player.stats.section.playback"),
 			rows: [
 				row(
-					"Estado",
+					t("player.stats.playback.state"),
 					state.ended
-						? "Finalizado"
+						? t("player.stats.state.ended")
 						: state.buffering
-							? "Bufferizando"
+							? t("player.stats.state.buffering")
 							: !state.loaded
-								? "Carregando"
+								? t("player.stats.state.loading")
 								: detail("seeking") === "yes"
-									? "Buscando"
+									? t("player.stats.state.seeking")
 									: state.paused
-										? "Pausado"
-										: "Reproduzindo",
+										? t("player.stats.state.paused")
+										: t("player.stats.state.playing"),
 				),
 				row(
-					"Posição / duração",
+					t("player.stats.playback.positionDuration"),
 					`${formatTime(state.time)} / ${state.duration ? formatTime(state.duration) : missing}`,
 				),
-				row("Velocidade", fixed(state.speed, "×", 2)),
-				row("FPS da fonte", fixed(stats?.sourceFps, " fps", 2)),
+				row(t("player.stats.playback.speed"), fixed(state.speed, "×", 2)),
 				row(
-					"FPS da cadeia de vídeo",
+					t("player.stats.playback.sourceFps"),
+					fixed(stats?.sourceFps, " fps", 2),
+				),
+				row(
+					t("player.stats.playback.vfFps"),
 					fixed(numeric("estimated-vf-fps"), " fps", 2),
 				),
 				...(!isWid
 					? [
 							row(
-								"FPS desenhado no WebView",
+								t("player.stats.playback.webviewFps"),
 								fixed(
 									state.paused || state.buffering || state.ended
 										? null
@@ -451,77 +515,112 @@ export function MpvVideoStats({
 									1,
 								),
 							),
-							row("Quadros desenhados", fixed(state.presentedFrames)),
+							row(
+								t("player.stats.playback.presentedFrames"),
+								fixed(state.presentedFrames),
+							),
 						]
 					: []),
-				row("Descartes na saída", fixed(stats?.voDrops)),
-				row("Descartes no decoder", fixed(stats?.decoderDrops)),
+				row(t("player.stats.playback.voDrops"), fixed(stats?.voDrops)),
 				row(
-					"Quadros fora de sincronia / atrasados",
+					t("player.stats.playback.decoderDrops"),
+					fixed(stats?.decoderDrops),
+				),
+				row(
+					t("player.stats.playback.mistimedDelayed"),
 					`${fixed(numeric("mistimed-frame-count"))} / ${fixed(numeric("vo-delayed-frame-count"))}`,
 				),
 				row(
-					"Transporte do quadro",
+					t("player.stats.playback.frameTransport"),
 					isWid || state.frameDelivery === "wid"
-						? "Superfície nativa GPU (wid)"
+						? t("player.stats.transport.wid")
 						: state.frameDelivery === "shared"
-							? "Memória compartilhada"
+							? t("player.stats.transport.shared")
 							: state.frameDelivery === "ipc"
-								? "IPC binário"
+								? t("player.stats.transport.ipc")
 								: missing,
 				),
-				row("Marcadores de abertura e encerramento", skipStatus),
-				row("Capítulos do arquivo", fixed(state.chapters?.length)),
+				row(t("player.stats.playback.skipMarkers"), skipStatus),
+				row(
+					t("player.stats.playback.fileChapters"),
+					fixed(state.chapters?.length),
+				),
 			],
 		},
 		{
-			title: "Áudio e legendas",
+			title: t("player.stats.section.audioSub"),
 			rows: [
-				row("Faixa de áudio", track("audio")),
-				row("Codec de áudio", stats?.audioCodec),
-				row("Bitrate de áudio", bitrate(numeric("audio-bitrate"))),
+				row(t("player.stats.audio.track"), track("audio")),
+				row(t("player.stats.audio.codec"), stats?.audioCodec),
+				row(t("player.stats.audio.bitrate"), bitrate(numeric("audio-bitrate"))),
 				row(
-					"Entrada · frequência / canais",
+					t("player.stats.audio.inputRateChannels"),
 					`${fixed(numeric("audio-params/samplerate"), " Hz")} · ${detail("audio-params/hr-channels") ?? missing}`,
 				),
 				row(
-					"Saída · frequência / canais",
+					t("player.stats.audio.outputRateChannels"),
 					`${fixed(numeric("audio-out-params/samplerate"), " Hz")} · ${detail("audio-out-params/hr-channels") ?? missing}`,
 				),
-				row("Formato de amostra", detail("audio-params/format")),
-				row("Volume", state.muted ? "Mudo" : fixed(state.volume * 100, "%")),
 				row(
-					"Diferença A/V",
+					t("player.stats.audio.sampleFormat"),
+					detail("audio-params/format"),
+				),
+				row(
+					t("player.stats.audio.volume"),
+					state.muted
+						? t("player.stats.audio.muted")
+						: fixed(state.volume * 100, "%"),
+				),
+				row(
+					t("player.stats.audio.avSync"),
 					fixed((numeric("avsync") ?? NaN) * 1000, " ms", 1),
 				),
 				row(
-					"Correção A/V acumulada",
+					t("player.stats.audio.avSyncTotal"),
 					fixed((numeric("total-avsync-change") ?? NaN) * 1000, " ms", 1),
 				),
-				row("Atraso de áudio", fixed(numeric("audio-delay"), " s", 3)),
-				row("Faixa de legenda", track("sub")),
-				row("Atraso da legenda", fixed(numeric("sub-delay"), " s", 3)),
+				row(
+					t("player.stats.audio.delay"),
+					fixed(numeric("audio-delay"), " s", 3),
+				),
+				row(t("player.stats.sub.track"), track("sub")),
+				row(t("player.stats.sub.delay"), fixed(numeric("sub-delay"), " s", 3)),
 			],
 		},
 		{
-			title: "Entrada e buffer",
+			title: t("player.stats.section.inputBuffer"),
 			rows: [
-				row("Contêiner", detail("file-format")),
-				row("Tamanho da mídia", size(numeric("file-size"))),
-				row("Posição de leitura", size(numeric("stream-pos"))),
-				row("Busca disponível", yesNo(detail("seekable"))),
-				row("Taxa de leitura", size(stats?.inputBytesPerSecond, "/s")),
-				row("Duração do buffer", fixed(stats?.bufferSeconds, " s", 1)),
-				row("Tamanho do buffer", size(stats?.bufferBytes)),
-				row("Dados à frente", size(numeric("demuxer-cache-state/fw-bytes"))),
-				row("Buffer até", fixed(numeric("demuxer-cache-time"), " s", 1)),
+				row(t("player.stats.input.container"), detail("file-format")),
+				row(t("player.stats.input.mediaSize"), size(numeric("file-size"))),
+				row(t("player.stats.input.streamPos"), size(numeric("stream-pos"))),
+				row(t("player.stats.input.seekable"), yesNo(detail("seekable"))),
 				row(
-					"Preenchimento para retomar",
+					t("player.stats.input.readRate"),
+					size(stats?.inputBytesPerSecond, "/s"),
+				),
+				row(
+					t("player.stats.input.bufferDuration"),
+					fixed(stats?.bufferSeconds, " s", 1),
+				),
+				row(t("player.stats.input.bufferSize"), size(stats?.bufferBytes)),
+				row(
+					t("player.stats.input.forwardBytes"),
+					size(numeric("demuxer-cache-state/fw-bytes")),
+				),
+				row(
+					t("player.stats.input.bufferUntil"),
+					fixed(numeric("demuxer-cache-time"), " s", 1),
+				),
+				row(
+					t("player.stats.input.resumeFill"),
 					fixed(numeric("cache-buffering-state"), "%"),
 				),
-				row("Leitura em espera", yesNo(detail("demuxer-cache-idle"))),
 				row(
-					"Fim da mídia no cache",
+					t("player.stats.input.cacheIdle"),
+					yesNo(detail("demuxer-cache-idle")),
+				),
+				row(
+					t("player.stats.input.eofCached"),
 					yesNo(detail("demuxer-cache-state/eof-cached")),
 				),
 			],
@@ -529,7 +628,9 @@ export function MpvVideoStats({
 	];
 
 	if (scrobbleTelemetry) {
-		sections.unshift(buildScrobbleSection(state, scrobbleTelemetry).section);
+		sections.unshift(
+			buildScrobbleSection(state, scrobbleTelemetry, t, locale).section,
+		);
 	}
 
 	return <PlayerStatsOverlay nativeSections={sections} onClose={onClose} />;

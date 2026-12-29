@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface HorizontalRailProps {
@@ -23,6 +24,7 @@ export function HorizontalRail({
 	contentClassName,
 	maxVisibleItems,
 }: HorizontalRailProps) {
+	const { t, locale } = useI18n();
 	const outerRef = useRef<HTMLDivElement>(null);
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
@@ -169,7 +171,7 @@ export function HorizontalRail({
 			>
 				<RailArrow
 					direction="left"
-					label={`${ariaLabel} anteriores`}
+					label={t("infoPage.rail.previous", { label: ariaLabel })}
 					visible={scrollState.left}
 					onClick={() => scroll(-1)}
 				/>
@@ -207,7 +209,9 @@ export function HorizontalRail({
 				</section>
 				<RailArrow
 					direction="right"
-					label={`Próximos ${ariaLabel.toLocaleLowerCase("pt-BR")}`}
+					label={t("infoPage.rail.next", {
+						label: ariaLabel.toLocaleLowerCase(locale),
+					})}
 					visible={scrollState.right}
 					onClick={() => scroll(1)}
 				/>

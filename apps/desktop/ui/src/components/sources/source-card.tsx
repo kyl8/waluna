@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { SourceInfo } from "@/server/sources";
 import { SourceIcon } from "./source-icon";
@@ -27,11 +28,11 @@ const statusStyles: Record<string, string> = {
 	maintenance: "border-zinc-800 bg-zinc-900 text-zinc-400",
 };
 
-const statusLabels: Record<string, string> = {
-	active: "Ativo",
-	inactive: "Inativo",
-	error: "Erro",
-	maintenance: "Manut.",
+const statusLabelKeys: Record<string, TranslationKey> = {
+	active: "sources.status.active",
+	inactive: "sources.status.inactive",
+	error: "sources.status.error",
+	maintenance: "sources.status.maintenance",
 };
 
 export function SourceCard({
@@ -41,6 +42,7 @@ export function SourceCard({
 	onClearCache,
 	onClearMatches,
 }: SourceCardProps) {
+	const { t } = useI18n();
 	if (!source) {
 		return (
 			<article
@@ -86,7 +88,9 @@ export function SourceCard({
 						<StatusPill
 							className={statusStyles[source.status] || statusStyles.inactive}
 						>
-							{statusLabels[source.status] || source.status}
+							{statusLabelKeys[source.status]
+								? t(statusLabelKeys[source.status])
+								: source.status}
 						</StatusPill>
 					</div>
 					<p className="mt-1 truncate font-mono text-[11px] text-zinc-600">
@@ -102,10 +106,14 @@ export function SourceCard({
 							) : (
 								<ShieldOff className="h-3 w-3" />
 							)}
-							{source.has_auth ? "Login" : "Public"}
+							{source.has_auth
+								? t("sources.card.authLogin")
+								: t("sources.card.authPublic")}
 						</MetaPill>
 						<MetaPill>{sourceType}</MetaPill>
-						<MetaPill>Prio {source.priority}</MetaPill>
+						<MetaPill>
+							{t("sources.card.priority", { priority: source.priority })}
+						</MetaPill>
 						{source.language.length > 0 && (
 							<MetaPill>{source.language.join(", ")}</MetaPill>
 						)}
@@ -122,7 +130,7 @@ export function SourceCard({
 						onClick={() => onClearCache(source.id)}
 					>
 						<RotateCcw className="h-3.5 w-3.5" />
-						Cache
+						{t("sources.card.cache")}
 					</Button>
 				)}
 				{onClearMatches && (
@@ -133,7 +141,7 @@ export function SourceCard({
 						onClick={() => onClearMatches(source.id)}
 					>
 						<ShieldOff className="h-3.5 w-3.5" />
-						Matches
+						{t("sources.card.matches")}
 					</Button>
 				)}
 				<Button
@@ -148,13 +156,14 @@ export function SourceCard({
 					onClick={() => onToggle?.(source.id, !source.enabled)}
 				>
 					<Power className="h-3.5 w-3.5" />
-					{source.enabled ? "On" : "Off"}
+					{source.enabled ? t("sources.card.on") : t("sources.card.off")}
 				</Button>
 
 				{onDelete && (
 					<Button
 						size="sm"
 						variant="ghost"
+						aria-label={t("sources.card.deleteAria", { name: source.name })}
 						className="h-9 w-full rounded-md p-0 text-zinc-600 hover:bg-red-950/50 hover:text-red-200 sm:w-9"
 						onClick={() => onDelete(source.id)}
 					>

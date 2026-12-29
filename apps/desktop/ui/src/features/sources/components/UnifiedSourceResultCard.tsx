@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Globe } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { UnifiedSearchResponse } from "@/server/sources";
 
@@ -15,6 +16,7 @@ export function UnifiedSourceResultCard({
 	result,
 	sourceId,
 }: UnifiedSourceResultCardProps) {
+	const { t } = useI18n();
 	if (!result) {
 		return (
 			<article className="rounded-xl bg-white/[0.025] p-4" aria-busy="true">
@@ -56,7 +58,11 @@ export function UnifiedSourceResultCard({
 							) : (
 								<AlertCircle className="size-3" />
 							)}
-							{result.status}
+							{result.status === "success"
+								? t("sources.search.statusSuccess")
+								: result.status === "error"
+									? t("sources.search.statusError")
+									: result.status}
 						</span>
 						<span className="font-mono text-[11px] tabular-nums text-zinc-500">
 							{result.latency_ms}ms
@@ -80,6 +86,7 @@ export function UnifiedSourceResultCard({
 }
 
 function UnifiedResultItems({ items }: { items: unknown[] }) {
+	const { t } = useI18n();
 	return (
 		<div className="space-y-1">
 			{items.slice(0, 5).map((item) => (
@@ -94,7 +101,7 @@ function UnifiedResultItems({ items }: { items: unknown[] }) {
 			))}
 			{items.length > 5 && (
 				<p className="pt-1 text-center text-[11px] text-zinc-500">
-					+{items.length - 5} resultados
+					{t("sources.search.moreResults", { count: items.length - 5 })}
 				</p>
 			)}
 		</div>

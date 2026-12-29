@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Episode } from "@/components/player/player-types";
 import { resolveNextEpisode } from "@/components/player/utils/next-episode";
 import { resolveClearLogo } from "@/lib/artwork";
+import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { getSettings } from "@/lib/settings";
 import { usePlayerSession } from "../context/player-session-store";
 import type { WatchSearch } from "../types/watch-types";
@@ -17,6 +18,7 @@ interface UseWatchScreenArgs {
 }
 
 export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
+	const { t } = useI18n();
 	const navigate = useNavigate();
 	const playerSession = usePlayerSession();
 	const [episodePickerTarget, setEpisodePickerTarget] =
@@ -58,7 +60,7 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 		sourceAnimeId: source.sourceAnimeId,
 		sourceAnimeTitle: source.sourceAnimeTitle,
 		sourceId: search.source,
-		sourceEpisode: search.sourceEpisode,
+		sourceEpisode: media.resolvedSourceEpisodeId || search.sourceEpisode,
 	});
 
 	const openEpisodeSource = (episode: Episode) => {
@@ -113,9 +115,12 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 		if (resolved) openEpisodeSource(resolved.episode);
 	};
 	const title = media.isTorrent
-		? source.sourceAnimeTitle || search.name || "Unknown Anime"
-		: media.anime?.title || search.animeTitle || search.name || "Unknown Anime";
-	const subtitle = getWatchSubtitle(search, media);
+		? source.sourceAnimeTitle || search.name || t("watch.unknownAnime")
+		: media.anime?.title ||
+			search.animeTitle ||
+			search.name ||
+			t("watch.unknownAnime");
+	const subtitle = getWatchSubtitle(search, media, t);
 	const logo = resolveClearLogo(media.anime?.artwork?.logo, media.anime?.logo);
 
 	return {
@@ -150,6 +155,7 @@ export function useWatchScreen({ routeId, search }: UseWatchScreenArgs) {
 function getWatchSubtitle(
 	search: WatchSearch,
 	media: ReturnType<typeof useWatchMediaData>,
+	t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
 ) {
 	if (media.isTorrent && media.currentEpData) {
 		const title = getLibraryEpisodeTitle(
@@ -157,8 +163,13 @@ function getWatchSubtitle(
 			media.currentEpData.number,
 		);
 		return title
-			? `Episódio ${media.currentEpData.number} • ${title}`
-			: `Episódio ${media.currentEpData.number}`;
+			? t("watch.subtitleWithTitle", {
+					number: media.currentEpData.number,
+					title,
+				})
+			: t("player.episodes.episodeNumber", {
+					number: media.currentEpData.number,
+				});
 	}
 	if (media.isTorrent) {
 		return media.torrentSeason
@@ -168,6 +179,6 @@ function getWatchSubtitle(
 	const episodeNumber = search.ep || 1;
 	const title = getLibraryEpisodeTitle(media.currentEpTitle, episodeNumber);
 	return title
-		? `Episódio ${episodeNumber} • ${title}`
-		: `Episódio ${episodeNumber}`;
+		? t("watch.subtitleWithTitle", { number: episodeNumber, title })
+		: t("player.episodes.episodeNumber", { number: episodeNumber });
 }

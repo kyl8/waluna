@@ -12,6 +12,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useI18n } from "@/lib/i18n";
 import { isDesktopRuntime } from "@/server/utils";
 import type { WatchSearch } from "../types/watch-types";
 import {
@@ -343,6 +344,39 @@ export function PlayerSessionProvider({ children }: { children: ReactNode }) {
 	);
 }
 
+function WatchHostErrorFallback({
+	onRetry,
+	onClose,
+}: {
+	onRetry: () => void;
+	onClose: () => void;
+}) {
+	const { t } = useI18n();
+	return (
+		<div className="fixed inset-0 z-[205] flex flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-zinc-100">
+			<p className="text-sm font-medium text-zinc-300">
+				{t("watch.host.startError")}
+			</p>
+			<div className="flex items-center gap-2.5">
+				<button
+					type="button"
+					onClick={onRetry}
+					className="rounded-lg bg-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
+				>
+					{t("watch.error.retry")}
+				</button>
+				<button
+					type="button"
+					onClick={onClose}
+					className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+				>
+					{t("player.controls.back")}
+				</button>
+			</div>
+		</div>
+	);
+}
+
 class WatchHostErrorBoundary extends Component<
 	{
 		resetKey: string;
@@ -376,30 +410,13 @@ class WatchHostErrorBoundary extends Component<
 	render() {
 		if (this.state.hasError) {
 			return (
-				<div className="fixed inset-0 z-[205] flex flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-zinc-100">
-					<p className="text-sm font-medium text-zinc-300">
-						Não foi possível iniciar o player.
-					</p>
-					<div className="flex items-center gap-2.5">
-						<button
-							type="button"
-							onClick={() => {
-								this.setState({ hasError: false });
-								this.props.onReset();
-							}}
-							className="rounded-lg bg-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
-						>
-							Tentar novamente
-						</button>
-						<button
-							type="button"
-							onClick={this.props.onClose}
-							className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-						>
-							Voltar
-						</button>
-					</div>
-				</div>
+				<WatchHostErrorFallback
+					onRetry={() => {
+						this.setState({ hasError: false });
+						this.props.onReset();
+					}}
+					onClose={this.props.onClose}
+				/>
 			);
 		}
 		return this.props.children;
@@ -407,11 +424,12 @@ class WatchHostErrorBoundary extends Component<
 }
 
 function WatchHostChunkFallback({ onBack }: { onBack: () => void }) {
+	const { t } = useI18n();
 	return (
 		<div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-3 bg-zinc-950 text-zinc-100">
 			<button
 				type="button"
-				aria-label="Voltar"
+				aria-label={t("player.controls.back")}
 				onClick={onBack}
 				className="fixed left-5 top-[calc(var(--waluna-titlebar-height,0px)+1rem)] inline-flex size-9 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
 			>
@@ -419,7 +437,7 @@ function WatchHostChunkFallback({ onBack }: { onBack: () => void }) {
 			</button>
 			<Loader2 className="size-7 animate-spin text-zinc-400" />
 			<span className="text-sm font-medium text-zinc-200">
-				Carregando vídeo…
+				{t("player.loading.video")}
 			</span>
 		</div>
 	);

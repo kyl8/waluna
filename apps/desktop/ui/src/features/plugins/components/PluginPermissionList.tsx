@@ -1,4 +1,5 @@
 import { PLUGIN_SENSITIVE_PERMISSIONS } from "@/features/plugins/constants";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface PluginPermissionListProps {
@@ -10,8 +11,13 @@ export function PluginPermissionList({
 	permissions,
 	className,
 }: PluginPermissionListProps) {
+	const { t } = useI18n();
 	if (permissions.length === 0) {
-		return <span className="text-xs text-zinc-600">Nenhuma permissão</span>;
+		return (
+			<span className="text-xs text-zinc-600">
+				{t("plugins.permissions.empty")}
+			</span>
+		);
 	}
 	return (
 		<div className={cn("flex flex-wrap gap-1.5", className)}>

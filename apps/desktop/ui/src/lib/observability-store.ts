@@ -1,6 +1,72 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { getUiLocale, t, type TranslationKey, type UiLocale } from "@/lib/i18n";
 import { getApiUrl, rustFetch } from "@/server/utils";
 import { type WalunaSocketMessage, walunaSocket } from "./waluna-socket";
+
+const OBSERVABILITY_TEXT_KEY_MAP: Record<string, TranslationKey> = {
+	"inicializar native core integrado":
+		"settingsRecords.task.startupCoreDesktop",
+	"inicializar native core standalone":
+		"settingsRecords.task.startupCoreStandalone",
+	"preparando servicos essenciais": "settingsRecords.task.startupCoreMsg",
+	"preparar diretorios": "settingsRecords.task.startupCacheDirs",
+	"abrir e migrar sqlite": "settingsRecords.task.startupDatabase",
+	"carregar perfis": "settingsRecords.task.startupProfiles",
+	"carregar sources": "settingsRecords.task.startupSources",
+	"carregar biblioteca": "settingsRecords.task.startupLibrary",
+	"manter cache persistente": "settingsRecords.task.startupCachePrune",
+	"inicializar plugins": "settingsRecords.task.startupPlugins",
+	"carregar manifests de plugins":
+		"settingsRecords.task.startupPluginManifests",
+	"carregar catalogo": "settingsRecords.task.catalogLoad",
+	"carregar calendario": "settingsRecords.task.calendarLoad",
+	"carregar detalhes do anime": "settingsRecords.task.metadataDetails",
+	"buscar torrents": "settingsRecords.task.torrentSearch",
+	"carregar lancamentos": "settingsRecords.task.torrentReleases",
+	"abrindo episodio": "settingsRecords.task.playerOpen",
+	"resolvendo midia": "settingsRecords.task.resolvingMedia",
+	"resolver fonte": "settingsRecords.task.resolveSource",
+	"resolver episodio e fonte": "settingsRecords.task.resolveEpisodeSource",
+	"resolvendo episodio e fonte":
+		"settingsRecords.task.resolvingEpisodeSource",
+	"episodio e fonte resolvidos": "settingsRecords.task.resolvedEpisodeSource",
+	"preparar stream": "settingsRecords.task.prepareStream",
+	"preparar stream local": "settingsRecords.task.prepareLocalStream",
+	"preparando stream local": "settingsRecords.task.preparingLocalStream",
+	"stream local pronto": "settingsRecords.task.localStreamReady",
+	"criar player": "settingsRecords.task.createPlayer",
+	"player criado": "settingsRecords.task.playerCreated",
+	"inspecionar midia": "settingsRecords.task.probeMedia",
+	"inspecionando midia": "settingsRecords.task.probingMedia",
+	"midia inspecionada": "settingsRecords.task.mediaProbed",
+	"iniciar decoder": "settingsRecords.task.startDecoder",
+	"decoder iniciado": "settingsRecords.task.decoderStarted",
+	"preparar audio": "settingsRecords.task.prepareAudio",
+	"audio pronto": "settingsRecords.task.audioReady",
+	"preparar video": "settingsRecords.task.prepareVideo",
+	"video pronto": "settingsRecords.task.videoReady",
+	"preparar buffer inicial": "settingsRecords.task.prepareInitialBuffer",
+	"preparando buffer inicial": "settingsRecords.task.preparingInitialBuffer",
+	"buffer inicial pronto": "settingsRecords.task.initialBufferReady",
+	"apresentar primeiro frame": "settingsRecords.task.presentFirstFrame",
+	"primeiro frame apresentado": "settingsRecords.task.firstFramePresented",
+	"iniciar reproducao": "settingsRecords.task.startPlayback",
+	"reproducao iniciada": "settingsRecords.task.playbackStarted",
+};
+
+export function translateObservabilityText(
+	raw: string,
+	locale: UiLocale = getUiLocale(),
+): string {
+	const trimmed = raw.trim();
+	if (!trimmed) return raw;
+	const normalized = trimmed
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.toLowerCase();
+	const key = OBSERVABILITY_TEXT_KEY_MAP[normalized];
+	return key ? t(key, undefined, locale) : raw;
+}
 
 export type ObservabilityLevel = "off" | "basic" | "detailed";
 export type ObservabilityTaskStatus =
@@ -631,7 +697,7 @@ export function reportPlayerFailure(
 			? error.message
 			: typeof error === "string"
 				? error
-				: "Falha ao abrir o player";
+				: t("runtime.playerOpenFailed");
 	walunaSocket.sendReliable("observability.player.failed", {
 		operation_id: operationId,
 		error: message.slice(0, 1_024),

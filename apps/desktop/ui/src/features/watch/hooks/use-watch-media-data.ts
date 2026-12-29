@@ -11,6 +11,7 @@ import { animeDetailsOptions } from "@/hooks/useAnimeDetails";
 import { animeEpisodesOptions } from "@/hooks/useAnimeEpisodes";
 import { useResolveAnimeStream, useSourceEpisodes } from "@/hooks/useStreams";
 import { useTorrentFiles } from "@/hooks/useTorrent";
+import { t as translateI18n, useI18n } from "@/lib/i18n";
 import { reportPlayerMilestone } from "@/lib/observability-store";
 import type { WalunaSettings } from "@/lib/settings";
 import { getSettings } from "@/lib/settings";
@@ -52,6 +53,7 @@ export function useWatchMediaData({
 	animeId,
 	operationId,
 }: UseWatchMediaDataOptions) {
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const [settings, setSettingsState] = useState<WalunaSettings>(() =>
 		getSettings(),
@@ -301,11 +303,11 @@ export function useWatchMediaData({
 		: null;
 	const torrentTitle = torrentInfo?.title || torrentDisplaySource;
 	const torrentSeason = torrentInfo?.seasonNumber
-		? `Season ${torrentInfo.seasonNumber}`
+		? t("watch.torrent.season", { number: torrentInfo.seasonNumber })
 		: undefined;
 	const torrentEpisodeTitle = torrentInfo?.episodeNumber
-		? `Episode ${torrentInfo.episodeNumber}`
-		: "Episode";
+		? t("player.episodes.episodeNumber", { number: torrentInfo.episodeNumber })
+		: t("watch.torrent.episodeFallback");
 
 	const torrentPlaybackSelection = useMemo(() => {
 		if (!isTorrent) return null;
@@ -390,7 +392,7 @@ export function useWatchMediaData({
 			const isDub = /\bdub(?:lado)?\b/i.test(rawHint);
 			const isLeg = /\bleg(?:endado)?\b/i.test(rawHint);
 			if (!isDub && !isLeg) continue;
-			const label = isDub ? "Dublado" : "Legendado";
+			const label = isDub ? t("watch.audio.dubbed") : t("watch.audio.subbed");
 			const id = isDub ? "dublado" : "legendado";
 			if (!byLabel.has(id)) {
 				byLabel.set(id, {
@@ -402,7 +404,7 @@ export function useWatchMediaData({
 			}
 		}
 		return byLabel.size > 1 ? [...byLabel.values()] : [];
-	}, [streamData?.streams]);
+	}, [streamData?.streams, t]);
 
 	const sourceAudioOptions = useMemo(
 		() =>
@@ -444,7 +446,7 @@ export function useWatchMediaData({
 				// Avoid labeling a single container file (e.g. "MKV" / "MP4") as a video quality.
 				byUrl.set(cleanUrl, {
 					id: cleanUrl,
-					label: "Original",
+					label: t("watch.quality.original"),
 					height: 0,
 					url: cleanUrl,
 					streamType,
@@ -454,7 +456,7 @@ export function useWatchMediaData({
 			const baseLabel =
 				height > 0
 					? formatQualityLabel(height, rawLabel)
-					: rawLabel.trim() || "Auto";
+					: rawLabel.trim() || t("player.settings.auto");
 			let label = baseLabel;
 			let suffix = 2;
 			while (seenLabels.has(label)) {
@@ -490,7 +492,7 @@ export function useWatchMediaData({
 		// exposes all real 240p..4K variants).
 		if (list.length <= 1) return EMPTY_QUALITIES;
 		return list.sort((a, b) => b.height - a.height);
-	}, [streamData?.qualities, streamData?.streams]);
+	}, [streamData?.qualities, streamData?.streams, t]);
 
 	useEffect(() => {
 		setSelectedQuality("auto");
@@ -589,6 +591,7 @@ export function useWatchMediaData({
 		resolvedSourceEpisode,
 		source,
 		sourceEpisodesQuery?.data?.episodes,
+		t,
 	]);
 
 	const playerSubtitles = useMemo((): SubtitleTrack[] => {
@@ -600,7 +603,7 @@ export function useWatchMediaData({
 				const language = String(sub.language || sub.lang || "").trim();
 				const label =
 					String(sub.label || sub.title || language || "").trim() ||
-					`Legenda ${index + 1}`;
+					t("player.tracks.subtitleNumber", { id: index + 1 });
 				return {
 					id: String(sub.id || `sub-${index}`),
 					label,
@@ -609,7 +612,7 @@ export function useWatchMediaData({
 				};
 			})
 			.filter((track): track is SubtitleTrack => track !== null);
-	}, [desktopMpv, isTorrent, streamData?.subtitles]);
+	}, [desktopMpv, isTorrent, streamData?.subtitles, t]);
 
 	const playerEpisodeIndex = useMemo(() => {
 		if (playerEpisodes.length === 0) return 0;
@@ -778,6 +781,16 @@ export function useWatchMediaData({
 		currentEpData,
 		currentEpisodeImage,
 		currentEpTitle,
+		resolvedSourceEpisodeId: (() => {
+			const candidate =
+				matchingSourceEpisode?.path ||
+				matchingSourceEpisode?.id ||
+				resolvedSourceEpisode?.path ||
+				resolvedSourceEpisode?.id;
+			return candidate != null && String(candidate).trim()
+				? String(candidate)
+				: undefined;
+		})(),
 		sourceSkipIntro,
 		torrentTitle,
 		torrentSeason,
@@ -806,7 +819,9 @@ function resolveEpisodeTitle(
 ) {
 	const displayNumber =
 		String(numberDisplay ?? episodeNumber).trim() || String(episodeNumber);
-	const fallback = `Episódio ${displayNumber}`;
+	const fallback = translateI18n("player.episodes.episodeNumber", {
+		number: displayNumber,
+	});
 	for (const candidate of [apiTitle, sourceTitle]) {
 		const cleanTitle = cleanEpisodeTitle(candidate);
 		if (cleanTitle && !isGeneratedEpisodeTitle(cleanTitle, episodeNumber)) {
@@ -947,12 +962,71 @@ function isExternalEmbedStream(url?: string, streamType?: string) {
 
 function parseSourceEpisode(value?: string): SourceEpisodeItem | null {
 	if (!value) return null;
-	try {
-		const parsed = JSON.parse(value) as SourceEpisodeItem;
-		return parsed && typeof parsed === "object" ? parsed : null;
-	} catch {
-		return null;
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith("{")) {
+		try {
+			const parsed = JSON.parse(trimmed) as SourceEpisodeItem;
+			return parsed && typeof parsed === "object" ? parsed : null;
+		} catch {
+			return null;
+		}
 	}
+
+	// Continue Watching / SQLite watch_progress persists plain source paths
+	// (e.g. "Animes/Letra S/Sousou no Frieren/Season 1/[Anitsu] ... S01E01.mkv").
+	// Reconstruct a structured SourceEpisodeItem so both exact-episode reuse
+	// and parent-directory resolution work seamlessly.
+	if (
+		trimmed.includes("/") ||
+		trimmed.includes("\\") ||
+		/^https?:\/\//i.test(trimmed)
+	) {
+		const cleanPath = trimmed.split(/[?#]/)[0] || trimmed;
+		const fileName =
+			cleanPath.split(/[\\/]/).filter(Boolean).pop() || cleanPath;
+		const isMediaFile = /\.(mkv|mp4|webm|avi|mov|m4v|ts|m3u8)$/i.test(fileName);
+		const isDir = !isMediaFile && !/^https?:\/\//i.test(trimmed);
+		const inferredNumber = isDir
+			? 0
+			: inferEpisodeNumberFromFilename(fileName) ?? 0;
+
+		return {
+			id: trimmed,
+			number: inferredNumber,
+			title: fileName,
+			url: trimmed,
+			path: trimmed,
+			isDirectory: isDir,
+		};
+	}
+
+	return null;
+}
+
+function inferEpisodeNumberFromFilename(fileName: string): number | null {
+	const cleaned = fileName
+		.replace(/\.[a-z0-9]{2,5}$/i, "")
+		.replace(/\[[^\]]*\]/g, " ")
+		.replace(/\([^)]*\)/g, " ");
+	const seasonEp = cleaned.match(/\bS\d{1,2}\s*E(\d{1,4}(?:\.\d+)?)\b/i);
+	if (seasonEp) {
+		const num = Number(seasonEp[1]);
+		if (Number.isFinite(num) && num > 0) return num;
+	}
+	const epTagged = cleaned.match(
+		/\b(?:ep(?:isode|is[oó]dio)?\.?\s*|e)(\d{1,4}(?:\.\d+)?)\b/i,
+	);
+	if (epTagged) {
+		const num = Number(epTagged[1]);
+		if (Number.isFinite(num) && num > 0) return num;
+	}
+	const dashed = cleaned.match(/(?:^|\s)[-\u2013]\s*0*(\d{1,4}(?:\.\d+)?)(?:\s|$)/);
+	if (dashed) {
+		const num = Number(dashed[1]);
+		if (Number.isFinite(num) && num > 0) return num;
+	}
+	return null;
 }
 
 function sourceEpisodeDirectoryPayload(

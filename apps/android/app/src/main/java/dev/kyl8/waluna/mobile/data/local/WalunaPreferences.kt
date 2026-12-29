@@ -32,6 +32,8 @@ data class NativePreferences(
     val activeServerPingMs: Int = -1,
     val playerEngine: PlayerEnginePreference = PlayerEnginePreference.LIBMPV,
     val disableProfilePersonalization: Boolean = false,
+    val enableProfileCosmetics: Boolean = true,
+    val animateCosmeticsOnHoverOnly: Boolean = false,
     val autoSkipIntro: Boolean = false,
     val autoSkipOutro: Boolean = false,
     val autoplayNext: Boolean = true,
@@ -49,6 +51,9 @@ class WalunaPreferences(private val context: Context) {
             activeServerPingMs = values[ACTIVE_SERVER_PING_MS] ?: -1,
             playerEngine = PlayerEnginePreference.from(values[PLAYER_ENGINE]),
             disableProfilePersonalization = values[DISABLE_PROFILE_PERSONALIZATION] ?: false,
+            enableProfileCosmetics = values[ENABLE_PROFILE_COSMETICS]
+                ?: !(values[DISABLE_PROFILE_PERSONALIZATION] ?: false),
+            animateCosmeticsOnHoverOnly = values[ANIMATE_COSMETICS_ON_HOVER_ONLY] ?: false,
             autoSkipIntro = values[AUTO_SKIP_INTRO] ?: false,
             autoSkipOutro = values[AUTO_SKIP_OUTRO] ?: false,
             autoplayNext = values[AUTOPLAY_NEXT] ?: true,
@@ -104,7 +109,21 @@ class WalunaPreferences(private val context: Context) {
     }
 
     suspend fun setDisableProfilePersonalization(disabled: Boolean) {
-        context.walunaDataStore.edit { it[DISABLE_PROFILE_PERSONALIZATION] = disabled }
+        context.walunaDataStore.edit {
+            it[DISABLE_PROFILE_PERSONALIZATION] = disabled
+            it[ENABLE_PROFILE_COSMETICS] = !disabled
+        }
+    }
+
+    suspend fun setEnableProfileCosmetics(enabled: Boolean) {
+        context.walunaDataStore.edit {
+            it[ENABLE_PROFILE_COSMETICS] = enabled
+            it[DISABLE_PROFILE_PERSONALIZATION] = !enabled
+        }
+    }
+
+    suspend fun setAnimateCosmeticsOnHoverOnly(enabled: Boolean) {
+        context.walunaDataStore.edit { it[ANIMATE_COSMETICS_ON_HOVER_ONLY] = enabled }
     }
 
     suspend fun setAutoSkipIntro(enabled: Boolean) {
@@ -147,6 +166,8 @@ class WalunaPreferences(private val context: Context) {
         val ACTIVE_SERVER_PING_MS = intPreferencesKey("active_server_ping_ms")
         val PLAYER_ENGINE = stringPreferencesKey("player_engine")
         val DISABLE_PROFILE_PERSONALIZATION = booleanPreferencesKey("disable_profile_personalization")
+        val ENABLE_PROFILE_COSMETICS = booleanPreferencesKey("enable_profile_cosmetics")
+        val ANIMATE_COSMETICS_ON_HOVER_ONLY = booleanPreferencesKey("animate_cosmetics_on_hover_only")
         val AUTO_SKIP_INTRO = booleanPreferencesKey("auto_skip_intro")
         val AUTO_SKIP_OUTRO = booleanPreferencesKey("auto_skip_outro")
         val AUTOPLAY_NEXT = booleanPreferencesKey("autoplay_next")

@@ -26,6 +26,7 @@ import {
 	useUpdateOnlyTorrentFiles,
 } from "@/hooks/useTorrent";
 import { formatBytes, formatMbps } from "@/lib/format-utils";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TorrentSeedInfo } from "@/server/torrent";
 import { getSeedRatio, RECOMMENDED_SEED_RATIO } from "./torrent-card-state";
@@ -44,6 +45,7 @@ export function TorrentWorkspace({
 	onSelectTorrent,
 	onOpenMagnet,
 }: TorrentWorkspaceProps) {
+	const { t } = useI18n();
 	const { data, isLoading, error } = useSeedList();
 	const { mutate: pauseDownload } = usePauseDownload();
 	const { mutate: resumeDownload } = useResumeDownload();
@@ -100,12 +102,12 @@ export function TorrentWorkspace({
 	const executeDelete = useCallback(
 		(id: string) => {
 			deleteDownload(id, {
-				onSuccess: () => toast.success("Torrent e arquivos removidos"),
+				onSuccess: () => toast.success(t("torrentUi.toast.removed")),
 				onError: (err: unknown) =>
-					toast.error(`Erro ao remover: ${String(err)}`),
+					toast.error(t("torrentUi.toast.removeError", { error: String(err) })),
 			});
 		},
-		[deleteDownload],
+		[deleteDownload, t],
 	);
 
 	const handleRequestDelete = useCallback(
@@ -127,7 +129,9 @@ export function TorrentWorkspace({
 				try {
 					await updateOnlyFiles({ id, onlyFiles: [selectedFileIndex] });
 				} catch (err) {
-					toast.error(`Erro ao selecionar arquivo: ${String(err)}`);
+					toast.error(
+						t("torrentUi.toast.selectFileError", { error: String(err) }),
+					);
 					return;
 				}
 			}
@@ -142,7 +146,7 @@ export function TorrentWorkspace({
 				},
 			});
 		},
-		[navigate, updateOnlyFiles],
+		[navigate, t, updateOnlyFiles],
 	);
 
 	if (isLoading) {
@@ -167,10 +171,10 @@ export function TorrentWorkspace({
 			<div className="flex flex-col items-center justify-center rounded-2xl bg-[#101013] px-6 py-20 text-center">
 				<WifiOff className="mb-3 size-8 text-zinc-500" />
 				<p className="text-sm font-semibold text-zinc-100">
-					Sem conexão com o servidor de torrents
+					{t("torrentUi.error.noConnection")}
 				</p>
 				<p className="mt-1 text-xs text-zinc-500">
-					Verifique se o backend está ativo
+					{t("torrentUi.error.checkBackend")}
 				</p>
 			</div>
 		);
@@ -187,27 +191,31 @@ export function TorrentWorkspace({
 			<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
 				<MetricTile
 					icon={Activity}
-					label="Ativos"
+					label={t("torrentUi.metrics.active")}
 					value={String(data?.count ?? torrents.length)}
-					sub={seedingCount > 0 ? `${seedingCount} seedando` : undefined}
+					sub={
+						seedingCount > 0
+							? t("torrentUi.metrics.seedingCount", { count: seedingCount })
+							: undefined
+					}
 				/>
 				<MetricTile
 					icon={ArrowDown}
-					label="Download"
+					label={t("torrentUi.metrics.download")}
 					value={formatMbps(stats?.total_download_speed_mbps || 0)}
 					sub={formatBytes(stats?.total_downloaded_bytes || 0)}
 				/>
 				<MetricTile
 					icon={ArrowUp}
-					label="Upload"
+					label={t("torrentUi.metrics.upload")}
 					value={formatMbps(stats?.total_upload_speed_mbps || 0)}
 					sub={formatBytes(stats?.total_uploaded_bytes || 0)}
 				/>
 				<MetricTile
 					icon={Users}
-					label="Peers"
+					label={t("torrentUi.metrics.peers")}
 					value={String(totalPeersLive)}
-					sub={`${totalPeersSeen} vistos`}
+					sub={t("torrentUi.metrics.seenCount", { count: totalPeersSeen })}
 				/>
 			</div>
 
@@ -233,15 +241,17 @@ export function TorrentWorkspace({
 					active={Boolean(connectivity?.tcp_listen_port)}
 					label={
 						connectivity?.tcp_listen_port
-							? `TCP ${connectivity.tcp_listen_port}`
-							: "Sem TCP"
+							? t("torrentUi.protocol.tcpPort", {
+									port: connectivity.tcp_listen_port,
+								})
+							: t("torrentUi.protocol.noTcp")
 					}
 				/>
 			</div>
 
 			{/* Centered Waluna segmented tabs + discrete magnet trigger */}
 			<nav
-				aria-label="Seções de torrents"
+				aria-label={t("torrentUi.tabsAria")}
 				className="flex items-center justify-center gap-2"
 			>
 				<div className="inline-flex items-center gap-1 rounded-xl bg-white/[0.04] p-1">
@@ -268,7 +278,7 @@ export function TorrentWorkspace({
 								)}
 							>
 								<Icon className="size-3.5" aria-hidden="true" />
-								<span>{item.label}</span>
+								<span>{t(item.labelKey)}</span>
 								{badge !== null && (
 									<span
 										className={cn(
@@ -289,8 +299,8 @@ export function TorrentWorkspace({
 					<button
 						type="button"
 						onClick={onOpenMagnet}
-						title="Adicionar magnet (Ctrl+M)"
-						aria-label="Adicionar magnet"
+						title={t("torrentUi.addMagnetShortcut")}
+						aria-label={t("torrentUi.addMagnet")}
 						className="inline-flex size-10 transform-gpu items-center justify-center rounded-xl bg-white/[0.05] text-zinc-300 transition-[background-color,color,transform] duration-150 ease-out hover:bg-white/[0.1] hover:text-white active:scale-[0.95]"
 					>
 						<Magnet className="size-4" aria-hidden="true" />
@@ -329,11 +339,10 @@ export function TorrentWorkspace({
 						<div className="flex flex-col items-center justify-center rounded-2xl bg-[#101013] px-6 py-20 text-center">
 							<HardDrive className="mb-3 size-8 text-zinc-600" />
 							<p className="text-sm font-semibold text-zinc-100">
-								Nenhum torrent ativo
+								{t("torrentUi.empty.title")}
 							</p>
 							<p className="mt-1 text-xs text-zinc-500">
-								Cole um link magnet ou escolha uma fonte torrent em qualquer
-								anime
+								{t("torrentUi.empty.hint")}
 							</p>
 							{onOpenMagnet && (
 								<button
@@ -342,7 +351,7 @@ export function TorrentWorkspace({
 									className="mt-4 inline-flex h-9 transform-gpu items-center gap-2 rounded-xl bg-white/[0.07] px-4 text-xs font-medium text-zinc-200 transition-[background-color,transform] duration-150 hover:bg-white/[0.12] hover:text-white active:scale-[0.96]"
 								>
 									<Magnet className="size-3.5" />
-									<span>Adicionar magnet</span>
+									<span>{t("torrentUi.addMagnet")}</span>
 								</button>
 							)}
 						</div>
@@ -371,11 +380,15 @@ export function TorrentWorkspace({
 												onSuccess: () =>
 													toast.success(
 														torrent.is_seeding
-															? "Seeding pausado"
-															: "Torrent pausado",
+															? t("torrentUi.toast.seedingPaused")
+															: t("torrentUi.toast.paused"),
 													),
 												onError: (err: unknown) =>
-													toast.error(`Erro ao pausar: ${String(err)}`),
+													toast.error(
+														t("torrentUi.toast.pauseError", {
+															error: String(err),
+														}),
+													),
 											});
 										}}
 										onResume={(id) => {
@@ -383,11 +396,15 @@ export function TorrentWorkspace({
 												onSuccess: () =>
 													toast.success(
 														torrent.finished
-															? "Seeding retomado"
-															: "Torrent retomado",
+															? t("torrentUi.toast.seedingResumed")
+															: t("torrentUi.toast.resumed"),
 													),
 												onError: (err: unknown) =>
-													toast.error(`Erro ao retomar: ${String(err)}`),
+													toast.error(
+														t("torrentUi.toast.resumeError", {
+															error: String(err),
+														}),
+													),
 											});
 										}}
 										onDelete={() => handleRequestDelete(torrent)}
@@ -441,6 +458,7 @@ function SeedingDeleteDialog({
 	onClose: () => void;
 	onConfirmDelete: (torrent: TorrentSeedInfo) => void;
 }) {
+	const { t } = useI18n();
 	if (!torrent) return null;
 	const ratio = getSeedRatio(torrent);
 	const reachedGoal = ratio >= RECOMMENDED_SEED_RATIO;
@@ -459,8 +477,8 @@ function SeedingDeleteDialog({
 						<div className="min-w-0">
 							<DialogTitle className="text-sm font-semibold text-zinc-100">
 								{torrent.is_seeding
-									? "Torrent em seeding"
-									: "Excluir torrent concluído"}
+									? t("torrentUi.deleteDialog.seedingTitle")
+									: t("torrentUi.deleteDialog.finishedTitle")}
 							</DialogTitle>
 							<DialogDescription className="truncate text-[11px] text-zinc-500">
 								{torrent.name}
@@ -473,7 +491,9 @@ function SeedingDeleteDialog({
 					<div className="rounded-xl bg-white/[0.04] p-3.5">
 						<div className="flex items-center justify-between text-[11px] tabular-nums">
 							<span className="font-medium text-zinc-200">
-								Proporção atual: {ratio.toFixed(2)}x
+								{t("torrentUi.deleteDialog.currentRatio", {
+									ratio: ratio.toFixed(2),
+								})}
 								<span className="text-zinc-500">
 									{" "}
 									/ {RECOMMENDED_SEED_RATIO}.0x
@@ -494,8 +514,12 @@ function SeedingDeleteDialog({
 
 					<p className="text-xs leading-relaxed text-zinc-400">
 						{reachedGoal
-							? `Você já seedou ${ratio.toFixed(2)}x do arquivo. Ao excluir, o torrent e os arquivos locais serão removidos.`
-							: `Este torrent ainda está abaixo da meta recomendada de ${RECOMMENDED_SEED_RATIO}x o tamanho baixado. Manter o seeding ajuda a comunidade a baixar mais rápido.`}
+							? t("torrentUi.deleteDialog.reachedGoalDesc", {
+									ratio: ratio.toFixed(2),
+								})
+							: t("torrentUi.deleteDialog.belowGoalDesc", {
+									goal: RECOMMENDED_SEED_RATIO,
+								})}
 					</p>
 				</div>
 
@@ -506,14 +530,14 @@ function SeedingDeleteDialog({
 						className="inline-flex h-9 transform-gpu items-center justify-center gap-1.5 rounded-xl bg-red-500/14 px-3.5 text-xs font-medium text-red-200 transition-[background-color,transform] duration-150 hover:bg-red-500/22 active:scale-[0.96]"
 					>
 						<Trash2 className="size-3.5" />
-						<span>Excluir mesmo assim</span>
+						<span>{t("torrentUi.deleteDialog.confirmDelete")}</span>
 					</button>
 					<button
 						type="button"
 						onClick={onClose}
 						className="inline-flex h-9 transform-gpu items-center justify-center rounded-xl bg-zinc-200 px-4 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.96]"
 					>
-						Continuar seedando
+						{t("torrentUi.deleteDialog.keepSeeding")}
 					</button>
 				</div>
 			</DialogContent>

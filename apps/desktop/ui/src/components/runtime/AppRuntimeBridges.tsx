@@ -13,6 +13,7 @@ import {
 	useWalunaSocket,
 	WalunaSocketStatusBanner,
 } from "@/hooks/useWalunaSocket";
+import { t } from "@/lib/i18n";
 import {
 	clearMarketplacePendingNotifications,
 	dismissNotificationsWhere,
@@ -91,8 +92,11 @@ function useMarketplaceUpdateNotifications() {
 
 			if (autoUpdated > 0 && pending.length === 0) {
 				pushNotification({
-					title: "Extensões atualizadas",
-					message: `**${autoUpdated}** ${autoUpdated === 1 ? "extensão atualizada" : "extensões atualizadas"}`,
+					title: t("runtime.extensionsUpdatedTitle"),
+					message:
+						autoUpdated === 1
+							? t("runtime.extensionsUpdatedSingular", { count: autoUpdated })
+							: t("runtime.extensionsUpdatedPlural", { count: autoUpdated }),
 					kind: "success",
 					priority: "normal",
 					route: "/marketplace",
@@ -119,8 +123,8 @@ function useMarketplaceUpdateNotifications() {
 			pushNotification({
 				title:
 					pending.length === 1
-						? "Atualização disponível"
-						: `${pending.length} atualizações`,
+						? t("runtime.updateAvailableTitle")
+						: t("runtime.updatesAvailableTitle", { count: pending.length }),
 				message: `${summaryList}${extra}`,
 				kind: "update",
 				priority: "high",

@@ -1,5 +1,11 @@
 import { formatAnimeSeason } from "@/lib/anime-season";
 import { resolveClearLogo } from "@/lib/artwork";
+import {
+	getUiLocale,
+	t,
+	translateAnimeFormat,
+	type UiLocale,
+} from "@/lib/i18n";
 import type { UnifiedAnime } from "@/server/anime-adapter";
 import type {
 	AnimeCardData,
@@ -75,6 +81,7 @@ export function mergeAnimeCardEnrichment(
 export function normalizeAnime(
 	anime: AnimeCardData,
 	rank?: number,
+	locale: UiLocale = getUiLocale(),
 ): NormalizedAnimeCardData {
 	const title =
 		anime.titles?.display ||
@@ -82,7 +89,9 @@ export function normalizeAnime(
 		anime.titleRomaji ||
 		anime.titleEnglish ||
 		anime.title ||
-		(rank ? `Título #${rank}` : "Título desconhecido");
+		(rank
+			? t("animeCard.titleRankFallback", { rank }, locale)
+			: t("animeCard.titleFallback", undefined, locale));
 	const cover =
 		anime.artwork?.coverLarge ||
 		anime.artwork?.coverMedium ||
@@ -104,15 +113,18 @@ export function normalizeAnime(
 		anime.coverImage ||
 		anime.image ||
 		"";
-	const formatLabel =
-		anime.formatLabel || normalizeFormat(anime.format || anime.type);
+	const formatLabel = translateAnimeFormat(
+		anime.format || anime.type || anime.formatLabel,
+		locale,
+	);
 	const yearLabel =
 		anime.year !== undefined && anime.year !== null && anime.year !== "?"
 			? String(anime.year)
 			: "";
 	const seasonYearLabel = formatAnimeSeason(
-		anime.seasonLabel || anime.season,
+		anime.season || anime.seasonLabel,
 		yearLabel,
+		locale,
 	);
 
 	return {
@@ -125,7 +137,7 @@ export function normalizeAnime(
 		formatLabel,
 		episodesLabel:
 			typeof anime.episodes === "number" && anime.episodes > 0
-				? `${anime.episodes} episódios`
+				? t("animeCard.episodesCount", { count: anime.episodes }, locale)
 				: "",
 		seasonYearLabel,
 		scoreLabel: normalizeScore(anime.score),
@@ -157,22 +169,4 @@ export function normalizeScore(score?: number) {
 		return "";
 	const normalized = score > 10 ? score : score * 10;
 	return `${Math.max(0, Math.min(100, Math.round(normalized)))}%`;
-}
-
-function normalizeFormat(value?: string) {
-	const raw = value?.trim();
-	if (!raw) return "";
-	const key = raw.toUpperCase().replace(/\s+/g, "_");
-	const formats: Record<string, string> = {
-		TV: "Série",
-		TV_SHORT: "Série",
-		SERIE: "Série",
-		SÉRIE: "Série",
-		MOVIE: "Filme",
-		FILME: "Filme",
-		ONA: "ONA",
-		OVA: "OVA",
-		SPECIAL: "Especial",
-	};
-	return formats[key] || raw;
 }

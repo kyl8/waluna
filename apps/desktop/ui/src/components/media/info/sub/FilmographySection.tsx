@@ -1,5 +1,6 @@
 import { Calendar, ChevronDown, LayoutGrid, Search, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const UNKNOWN_YEAR_KEY = "__unknown__";
@@ -27,6 +28,7 @@ export function FilmographySection<T>({
 	defaultGrouped = true,
 	defaultOpen = false,
 }: FilmographySectionProps<T>) {
+	const { t } = useI18n();
 	const [expanded, setExpanded] = useState(defaultOpen);
 	const [selectedYear, setSelectedYear] = useState<string>("all");
 	const [query, setQuery] = useState("");
@@ -90,7 +92,8 @@ export function FilmographySection<T>({
 			let bucket = map.get(key);
 			if (!bucket) {
 				bucket = {
-					label: key === UNKNOWN_YEAR_KEY ? "Sem data" : key,
+					label:
+						key === UNKNOWN_YEAR_KEY ? t("infoPage.filmography.noDate") : key,
 					sortKey: typeof y === "number" && y > 0 ? y : -1,
 					items: [],
 				};
@@ -99,7 +102,14 @@ export function FilmographySection<T>({
 			bucket.items.push(item);
 		}
 		return Array.from(map.values()).sort((a, b) => b.sortKey - a.sortKey);
-	}, [effectiveYear, filteredItems, getYear, groupByYear, hasMultipleBuckets]);
+	}, [
+		effectiveYear,
+		filteredItems,
+		getYear,
+		groupByYear,
+		hasMultipleBuckets,
+		t,
+	]);
 
 	if (items.length === 0) return null;
 
@@ -136,8 +146,13 @@ export function FilmographySection<T>({
 					{(showSearch || hasMultipleBuckets) && (
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
-								{filteredItems.length}{" "}
-								{filteredItems.length === 1 ? "item" : "itens"}
+								{filteredItems.length === 1
+									? t("infoPage.filmography.itemCountOne", {
+											count: filteredItems.length,
+										})
+									: t("infoPage.filmography.itemCountOther", {
+											count: filteredItems.length,
+										})}
 							</span>
 							<div className="flex items-center gap-1.5">
 								{showSearch && (
@@ -147,15 +162,15 @@ export function FilmographySection<T>({
 											type="text"
 											value={query}
 											onChange={(e) => setQuery(e.target.value)}
-											placeholder="Filtrar..."
-											aria-label="Filtrar lista"
+											placeholder={t("infoPage.filmography.filterPlaceholder")}
+											aria-label={t("infoPage.filmography.filterAria")}
 											className="w-20 bg-transparent text-[11px] text-zinc-100 placeholder:text-zinc-500 outline-none transition-[width] duration-150 focus:w-28"
 										/>
 										{query && (
 											<button
 												type="button"
 												onClick={() => setQuery("")}
-												aria-label="Limpar filtro"
+												aria-label={t("infoPage.filmography.clearFilter")}
 												className="ml-1 text-zinc-500 hover:text-zinc-200"
 											>
 												<X className="size-3" />
@@ -169,7 +184,9 @@ export function FilmographySection<T>({
 										type="button"
 										onClick={() => setGroupByYear((v) => !v)}
 										title={
-											groupByYear ? "Ver em grade única" : "Agrupar por ano"
+											groupByYear
+												? t("infoPage.filmography.viewSingleGrid")
+												: t("infoPage.filmography.groupByYear")
 										}
 										className={cn(
 											"inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors",
@@ -181,12 +198,12 @@ export function FilmographySection<T>({
 										{groupByYear ? (
 											<>
 												<Calendar className="size-3" />
-												<span>Por ano</span>
+												<span>{t("infoPage.filmography.byYear")}</span>
 											</>
 										) : (
 											<>
 												<LayoutGrid className="size-3" />
-												<span>Grade</span>
+												<span>{t("infoPage.filmography.grid")}</span>
 											</>
 										)}
 									</button>
@@ -198,7 +215,7 @@ export function FilmographySection<T>({
 					{hasMultipleBuckets && (
 						<div
 							role="tablist"
-							aria-label="Filtrar por ano"
+							aria-label={t("infoPage.filmography.filterByYearAria")}
 							className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5"
 						>
 							<button
@@ -213,7 +230,7 @@ export function FilmographySection<T>({
 										: "bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200",
 								)}
 							>
-								Todos
+								{t("infoPage.filmography.all")}
 							</button>
 							{years.map((year) => {
 								const key = String(year);
@@ -249,7 +266,7 @@ export function FilmographySection<T>({
 											: "bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200",
 									)}
 								>
-									Sem data
+									{t("infoPage.filmography.noDate")}
 								</button>
 							)}
 						</div>
@@ -257,7 +274,7 @@ export function FilmographySection<T>({
 
 					{filteredItems.length === 0 ? (
 						<p className="py-5 text-center text-xs text-zinc-500">
-							Nenhum resultado para esse filtro.
+							{t("infoPage.filmography.noResults")}
 						</p>
 					) : groupedBuckets ? (
 						<div className="space-y-4">

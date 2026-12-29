@@ -115,6 +115,8 @@ pub struct CacheConfig {
     pub negative_ttl_seconds: u64,
     #[serde(default = "default_stale_ttl_seconds")]
     pub stale_ttl_seconds: u64,
+    #[serde(default = "default_image_cache_max_mb")]
+    pub image_cache_max_mb: u64,
 }
 
 const fn default_anilist_ttl_seconds() -> u64 {
@@ -143,6 +145,10 @@ const fn default_negative_ttl_seconds() -> u64 {
 
 const fn default_stale_ttl_seconds() -> u64 {
     30 * 24 * 60 * 60
+}
+
+const fn default_image_cache_max_mb() -> u64 {
+    500
 }
 
 /// Configuracao do Discord Rich Presence.
@@ -196,6 +202,7 @@ impl Default for CacheConfig {
             merged_anime_ttl_seconds: default_merged_anime_ttl_seconds(),
             negative_ttl_seconds: default_negative_ttl_seconds(),
             stale_ttl_seconds: default_stale_ttl_seconds(),
+            image_cache_max_mb: default_image_cache_max_mb(),
         }
     }
 }
@@ -263,6 +270,7 @@ impl AppConfig {
             "mergedAnimeTtlSeconds": self.cache.merged_anime_ttl_seconds,
             "negativeTtlSeconds": self.cache.negative_ttl_seconds,
             "staleTtlSeconds": self.cache.stale_ttl_seconds,
+            "imageCacheMaxMb": self.cache.image_cache_max_mb,
         })
     }
 

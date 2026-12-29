@@ -3,6 +3,7 @@ import { Check, Play, Trash2 } from "lucide-react";
 import { memo } from "react";
 import { OptimizedImage } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n";
 import type { LibraryHistoryEntry } from "@/server/library";
 import {
 	buildWatchSearch,
@@ -23,6 +24,7 @@ export const HistoryCard = memo(function HistoryCard({
 	index = 0,
 	onRemove,
 }: HistoryCardProps) {
+	const { t, locale } = useI18n();
 	if (!item) {
 		return (
 			<article
@@ -55,10 +57,10 @@ export const HistoryCard = memo(function HistoryCard({
 			};
 	const isCompleted = Boolean(item.completed || item.progressPercent >= 85);
 	const progressLabel = isCompleted
-		? "Concluído"
+		? t("library.status.completedPast")
 		: `${Math.round(item.progressPercent)}%`;
-	const episodeLabel = historyEpisodeLine(item);
-	const timeLabel = formatTime(item.watchedAt);
+	const episodeLabel = historyEpisodeLine(item, locale);
+	const timeLabel = formatTime(item.watchedAt, locale);
 
 	return (
 		<article
@@ -90,7 +92,9 @@ export const HistoryCard = memo(function HistoryCard({
 						{item.title}
 					</h4>
 					<span className="shrink-0 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-300">
-						EP {formatEpisodeNumber(item.episodeNumber)}
+						{t("library.progress.epBadge", {
+							ep: formatEpisodeNumber(item.episodeNumber),
+						})}
 					</span>
 				</div>
 				<div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
@@ -114,8 +118,8 @@ export const HistoryCard = memo(function HistoryCard({
 						type="button"
 						onClick={() => onRemove(item)}
 						className="inline-flex size-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
-						aria-label="Remover item do histórico"
-						title="Remover do histórico"
+						aria-label={t("library.history.removeAria")}
+						title={t("library.history.removeTitle")}
 					>
 						<Trash2 className="size-3.5" />
 					</button>

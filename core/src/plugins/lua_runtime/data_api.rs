@@ -670,6 +670,7 @@ pub(super) fn install_profiles_api(
     let can_write = permissions.allows("profiles:write");
     let can_avatar = permissions.allows("profiles:avatars");
     let can_banner = permissions.allows("profiles:banners");
+    let can_decorations = permissions.allows("profiles:decorations");
 
     let manager_for_list = services.profiles.clone();
     let list = lua
@@ -890,6 +891,71 @@ pub(super) fn install_profiles_api(
         .map_err(|err| err.to_string())?;
     profiles
         .set("list_banner_groups", list_banner_groups)
+        .map_err(|err| err.to_string())?;
+
+    let cosmetics_for_manifest = services.cosmetics.clone();
+    let plugin_id_dec = plugin.manifest.id.clone();
+    let plugin_dir_dec = plugin.plugin_dir.clone();
+    let register_decoration_manifest = lua
+        .create_function(move |_, manifest_file: Option<String>| {
+            require_permission(can_decorations, "profiles:decorations")?;
+            let cosmetics = cosmetics_for_manifest.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("cosmetics service unavailable".to_string())
+            })?;
+            let manifest_file = manifest_file.unwrap_or_else(|| "pack.json".to_string());
+            block_on_async(cosmetics.register_plugin_manifest_file(
+                &plugin_id_dec,
+                &plugin_dir_dec,
+                &manifest_file,
+            ))
+            .map_err(mlua::Error::RuntimeError)?
+            .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set(
+            "register_decoration_manifest",
+            register_decoration_manifest.clone(),
+        )
+        .map_err(|err| err.to_string())?;
+
+    let cosmetics_for_pack = services.cosmetics.clone();
+    let plugin_id_pack = plugin.manifest.id.clone();
+    let register_decoration_pack = lua
+        .create_function(move |lua, payload: LuaValue| {
+            require_permission(can_decorations, "profiles:decorations")?;
+            let cosmetics = cosmetics_for_pack.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("cosmetics service unavailable".to_string())
+            })?;
+            let raw = lua_value_to_json(lua, payload, "decoration pack")?;
+            let manifest: crate::infra::cosmetics::CosmeticPackManifest =
+                serde_json::from_value(raw).map_err(|err| {
+                    mlua::Error::RuntimeError(format!("invalid decoration pack payload: {err}"))
+                })?;
+            block_on_async(cosmetics.register_plugin_pack(&plugin_id_pack, manifest, None))
+                .map_err(mlua::Error::RuntimeError)?
+                .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("register_decoration_pack", register_decoration_pack)
+        .map_err(|err| err.to_string())?;
+
+    let cosmetics_for_url = services.cosmetics.clone();
+    let plugin_id_url = plugin.manifest.id.clone();
+    let register_decoration_url = lua
+        .create_function(move |_, url: String| {
+            require_permission(can_decorations, "profiles:decorations")?;
+            let cosmetics = cosmetics_for_url.as_ref().ok_or_else(|| {
+                mlua::Error::RuntimeError("cosmetics service unavailable".to_string())
+            })?;
+            block_on_async(cosmetics.register_plugin_pack_url(&plugin_id_url, &url))
+                .map_err(mlua::Error::RuntimeError)?
+                .map_err(|err| mlua::Error::RuntimeError(err.to_string()))
+        })
+        .map_err(|err| err.to_string())?;
+    profiles
+        .set("register_decoration_url", register_decoration_url)
         .map_err(|err| err.to_string())?;
 
     waluna

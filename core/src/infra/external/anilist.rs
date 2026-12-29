@@ -10,6 +10,7 @@ use crate::domain::models::AnimeSummary;
 use crate::error::{AppError, AppResult};
 use crate::infra::SharedHttpClient;
 
+use super::circuit_breaker::{circuit_breakers, PROVIDER_REQUEST_TIMEOUT};
 use super::metadata_cache::{self, CachePolicy};
 use super::provider_guard::{
     acquire_permit, backoff_remaining, default_backoff_for_status, log_cache, mark_backoff,
@@ -87,7 +88,24 @@ impl AnilistClient {
             }
         }
 
+        let cb_permit = match circuit_breakers().anilist.try_acquire() {
+            Ok(permit) => permit,
+            Err(retry_in) => {
+                if let Some(stale) = stale_anilist_media(&cache_key, ttls.stale).await {
+                    log_cache(ANILIST_PROVIDER, &cache_key, "stale_circuit_open");
+                    return Ok(Some(stale));
+                }
+                warn!(
+                    id,
+                    retry_in_sec = retry_in,
+                    "AniList circuit breaker open and no stale full media cache available"
+                );
+                return Ok(None);
+            }
+        };
+
         if let Some(remaining) = backoff_remaining(ANILIST_PROVIDER).await {
+            drop(cb_permit);
             if let Some(stale) = stale_anilist_media(&cache_key, ttls.stale).await {
                 log_cache(ANILIST_PROVIDER, &cache_key, "stale_backoff");
                 return Ok(Some(stale));
@@ -234,6 +252,7 @@ impl AnilistClient {
         let response = match self
             .http
             .post(ENDPOINT)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
             .json(&json!({
                 "query": gql,
                 "variables": {
@@ -249,6 +268,7 @@ impl AnilistClient {
         {
             Ok(response) => response,
             Err(error) => {
+                cb_permit.record_failure(error.to_string(), None);
                 warn!(id, %error, "provider_error");
                 request_tracker.fail(error.to_string());
                 return Ok(stale_anilist_media(&cache_key, ttls.stale).await);
@@ -257,6 +277,12 @@ impl AnilistClient {
 
         if !response.status().is_success() {
             let status = response.status();
+            let retry_hint = if status.as_u16() == 429 {
+                retry_after(response.headers())
+            } else {
+                None
+            };
+            cb_permit.record_status(status, response.headers());
             if status == reqwest::StatusCode::NOT_FOUND {
                 metadata_cache::set(&cache_key, &CachedAnilistMedia::NotFound, ttls.negative).await;
                 request_tracker.finish(
@@ -269,8 +295,7 @@ impl AnilistClient {
                 return Ok(None);
             }
             if status.as_u16() == 429 || status.is_server_error() {
-                let delay = retry_after(response.headers())
-                    .unwrap_or_else(|| default_backoff_for_status(status));
+                let delay = retry_hint.unwrap_or_else(|| default_backoff_for_status(status));
                 mark_backoff(ANILIST_PROVIDER, delay, "full_media_http_error").await;
                 warn!(id, %status, ?delay, "AniList full media fetch failed");
             } else {
@@ -291,6 +316,7 @@ impl AnilistClient {
             match read_json_limited(response).await {
                 Ok(payload) => payload,
                 Err(error) => {
+                    cb_permit.record_failure(error.to_string(), None);
                     warn!(id, %error, "provider_error");
                     request_tracker.finish(
                         status.as_u16(),
@@ -302,6 +328,7 @@ impl AnilistClient {
                     return Ok(stale_anilist_media(&cache_key, ttls.stale).await);
                 }
             };
+        cb_permit.record_success();
         request_tracker.finish(status.as_u16(), Some(response_bytes), Some("miss"), 0, None);
         let media = json
             .get("data")
@@ -553,13 +580,40 @@ impl AnilistClient {
     async fn request_catalog(
         &self, gql: String, variables: serde_json::Value, listing: &str,
     ) -> AppResult<Vec<AnimeSummary>> {
-        let response = self.http.post(ENDPOINT)
+        let cb_permit = circuit_breakers().anilist.try_acquire().map_err(|retry_in| {
+            AppError::ExternalApi(format!(
+                "AniList circuit breaker open (retry in {retry_in}s)"
+            ))
+        })?;
+        let response = match self
+            .http
+            .post(ENDPOINT)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
             .json(&json!({ "query": gql, "variables": variables }))
-            .send().await?;
+            .send()
+            .await
+        {
+            Ok(resp) => resp,
+            Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
+                return Err(err.into());
+            }
+        };
         if !response.status().is_success() {
-            return Err(AppError::ExternalApi(format!("AniList {listing} fetch failed")));
+            let status = response.status();
+            cb_permit.record_status(status, response.headers());
+            return Err(AppError::ExternalApi(format!(
+                "AniList {listing} fetch failed (HTTP {status})"
+            )));
         }
-        let json: AnilistResponse = response.json().await?;
+        let json: AnilistResponse = match response.json().await {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
+                return Err(err.into());
+            }
+        };
+        cb_permit.record_success();
         let media = json.data.and_then(|d| d.page).and_then(|p| p.media).unwrap_or_default();
         info!(listing, count = media.len(), "AniList catalog results");
         Ok(media.into_iter().map(to_anime_summary).collect())

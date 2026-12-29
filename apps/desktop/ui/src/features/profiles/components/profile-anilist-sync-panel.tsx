@@ -26,6 +26,13 @@ import {
 	useRunProfileAnilistSync,
 	useUpsertProfileAnilistSync,
 } from "@/hooks/useProfiles";
+import {
+	getUiLocale,
+	t as translate,
+	type TranslationKey,
+	type UiLocale,
+	useI18n,
+} from "@/lib/i18n";
 import { isDesktopRuntime } from "@/server/utils";
 import { cn } from "@/lib/utils";
 import type {
@@ -43,25 +50,48 @@ const INTERVAL_OPTIONS = [
 
 export const DIRECTION_OPTIONS: Array<{
 	id: AnilistSyncDirection;
-	label: string;
+	labelKey: TranslationKey;
 	shortSymbol: string;
 	requiresAuth: boolean;
 }> = [
-	{ id: "none", label: "Desligado", shortSymbol: "—", requiresAuth: false },
-	{ id: "pull", label: "AniList → Waluna", shortSymbol: "↓", requiresAuth: false },
-	{ id: "push", label: "Waluna → AniList", shortSymbol: "↑", requiresAuth: true },
-	{ id: "both", label: "Waluna ↔ AniList", shortSymbol: "⇄", requiresAuth: true },
+	{
+		id: "none",
+		labelKey: "profileAnilist.dir.none",
+		shortSymbol: "—",
+		requiresAuth: false,
+	},
+	{
+		id: "pull",
+		labelKey: "profileAnilist.dir.pull",
+		shortSymbol: "↓",
+		requiresAuth: false,
+	},
+	{
+		id: "push",
+		labelKey: "profileAnilist.dir.push",
+		shortSymbol: "↑",
+		requiresAuth: true,
+	},
+	{
+		id: "both",
+		labelKey: "profileAnilist.dir.both",
+		shortSymbol: "⇄",
+		requiresAuth: true,
+	},
 ];
 
 export const CONFLICT_POLICY_OPTIONS: Array<{
 	id: AnilistConflictPolicy;
-	label: string;
+	labelKey: TranslationKey;
 }> = [
-	{ id: "ask", label: "Perguntar antes (manual)" },
-	{ id: "newest_wins", label: "Mais recente vence" },
-	{ id: "highest_progress", label: "Maior progresso vence" },
-	{ id: "waluna_wins", label: "Waluna sempre vence" },
-	{ id: "anilist_wins", label: "AniList sempre vence" },
+	{ id: "ask", labelKey: "profileAnilist.policy.ask" },
+	{ id: "newest_wins", labelKey: "profileAnilist.policy.newest_wins" },
+	{
+		id: "highest_progress",
+		labelKey: "profileAnilist.policy.highest_progress",
+	},
+	{ id: "waluna_wins", labelKey: "profileAnilist.policy.waluna_wins" },
+	{ id: "anilist_wins", labelKey: "profileAnilist.policy.anilist_wins" },
 ];
 
 export function directionSymbol(direction?: string): string {
@@ -77,42 +107,64 @@ export function directionSymbol(direction?: string): string {
 	}
 }
 
-export function formatRelativeSyncTime(timestampMs?: number | null): string {
-	if (!timestampMs) return "nunca";
+export function formatRelativeSyncTime(
+	timestampMs?: number | null,
+	locale: UiLocale = getUiLocale(),
+): string {
+	if (!timestampMs) return translate("profileAnilist.relNever", undefined, locale);
 	const diffMs = Date.now() - timestampMs;
 	if (diffMs < 0) {
 		const mins = Math.max(1, Math.round(Math.abs(diffMs) / 60_000));
-		if (mins < 60) return `em ${mins}min`;
+		if (mins < 60) {
+			return translate("profileAnilist.relInMins", { count: mins }, locale);
+		}
 		const hours = Math.round(mins / 60);
-		if (hours < 24) return `em ${hours}h`;
-		return `em ${Math.round(hours / 24)}d`;
+		if (hours < 24) {
+			return translate("profileAnilist.relInHours", { count: hours }, locale);
+		}
+		return translate(
+			"profileAnilist.relInDays",
+			{ count: Math.round(hours / 24) },
+			locale,
+		);
 	}
 	const mins = Math.floor(diffMs / 60_000);
-	if (mins < 1) return "agora";
-	if (mins < 60) return `há ${mins}min`;
+	if (mins < 1) {
+		return translate("profileAnilist.relJustNow", undefined, locale);
+	}
+	if (mins < 60) {
+		return translate("profileAnilist.relAgoMins", { count: mins }, locale);
+	}
 	const hours = Math.floor(mins / 60);
-	if (hours < 24) return `há ${hours}h`;
+	if (hours < 24) {
+		return translate("profileAnilist.relAgoHours", { count: hours }, locale);
+	}
 	const days = Math.floor(hours / 24);
-	return `há ${days}d`;
+	return translate("profileAnilist.relAgoDays", { count: days }, locale);
 }
 
 export function formatSyncStatusLabel(
 	status?: string,
 	enabled?: boolean,
 	direction?: string,
+	locale: UiLocale = getUiLocale(),
 ): string {
-	if (direction === "none") return "Sincronização desligada";
+	if (direction === "none") {
+		return translate("profileAnilist.statusOff", undefined, locale);
+	}
 	switch (status) {
 		case "syncing":
-			return "Sincronizando...";
+			return translate("profileAnilist.statusSyncing", undefined, locale);
 		case "rate_limited":
-			return "Aguardando limite da API";
+			return translate("profileAnilist.statusRateLimited", undefined, locale);
 		case "auth_expired":
-			return "Token expirado — reconecte";
+			return translate("profileAnilist.statusAuthExpired", undefined, locale);
 		case "error":
-			return "Erro na última sincronização";
+			return translate("profileAnilist.statusError", undefined, locale);
 		default:
-			return enabled ? "Sincronização ativa" : "Pausado";
+			return enabled
+				? translate("profileAnilist.statusActive", undefined, locale)
+				: translate("profileAnilist.statusPaused", undefined, locale);
 	}
 }
 
@@ -128,6 +180,7 @@ export function ProfileAnilistSyncPanel({
 }: {
 	profileId: string;
 }) {
+	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
 	const syncQuery = useProfileAnilistSync(profileId);
 	const upsertSync = useUpsertProfileAnilistSync();
@@ -171,11 +224,11 @@ export function ProfileAnilistSyncPanel({
 							void queryClient.invalidateQueries({
 								queryKey: profileKeys.anilistSync(profileId),
 							});
-							toast.success("Conta AniList conectada");
+							toast.success(t("profileAnilist.connectedToast"));
 						} else if (payload.error) {
 							toast.error(payload.error);
 						} else if (payload.cancelled) {
-							toast.message("Login cancelado");
+							toast.message(t("profileAnilist.loginCancelled"));
 						}
 					},
 				),
@@ -193,7 +246,7 @@ export function ProfileAnilistSyncPanel({
 			active = false;
 			unlisten?.();
 		};
-	}, [profileId, queryClient]);
+	}, [profileId, queryClient, t]);
 
 	const launchMiniBrowserAuth = useCallback(
 		async (
@@ -221,7 +274,7 @@ export function ProfileAnilistSyncPanel({
 					toast.error(
 						err instanceof Error
 							? err.message
-							: "Não foi possível abrir a janela de login do AniList",
+							: t("profileAnilist.openAuthWindowError"),
 					);
 				}
 				return;
@@ -229,7 +282,7 @@ export function ProfileAnilistSyncPanel({
 
 			window.open(authorizeUrl, "_blank", "noopener,noreferrer");
 		},
-		[pendingAuthDirection, profileId, sync?.conflictPolicy],
+		[pendingAuthDirection, profileId, sync?.conflictPolicy, t],
 	);
 
 	const handleCancelMiniBrowser = async () => {
@@ -247,7 +300,7 @@ export function ProfileAnilistSyncPanel({
 		e.preventDefault();
 		const trimmed = usernameInput.trim();
 		if (!trimmed) {
-			toast.error("Informe um usuário do AniList");
+			toast.error(t("profileAnilist.usernameRequired"));
 			return;
 		}
 		upsertSync.mutate(
@@ -262,11 +315,11 @@ export function ProfileAnilistSyncPanel({
 			{
 				onSuccess: () => {
 					setUsernameInput("");
-					toast.success("Conta AniList vinculada");
+					toast.success(t("profileAnilist.linkedToast"));
 				},
 				onError: (err) =>
 					toast.error(
-						err instanceof Error ? err.message : "Erro ao vincular AniList",
+						err instanceof Error ? err.message : t("profileAnilist.linkError"),
 					),
 			},
 		);
@@ -276,7 +329,7 @@ export function ProfileAnilistSyncPanel({
 		e.preventDefault();
 		const token = tokenInput.trim();
 		if (!token) {
-			toast.error("Cole o token OAuth do AniList");
+			toast.error(t("profileAnilist.tokenRequired"));
 			return;
 		}
 		connectAuth.mutate(
@@ -291,11 +344,13 @@ export function ProfileAnilistSyncPanel({
 					setShowAuthCard(false);
 					setShowManualToken(false);
 					setPendingAuthDirection(null);
-					toast.success("Conta AniList conectada para escrita");
+					toast.success(t("profileAnilist.writeConnectedToast"));
 				},
 				onError: (err) =>
 					toast.error(
-						err instanceof Error ? err.message : "Token inválido do AniList",
+						err instanceof Error
+							? err.message
+							: t("profileAnilist.invalidToken"),
 					),
 			},
 		);
@@ -305,30 +360,46 @@ export function ProfileAnilistSyncPanel({
 		runSync.mutate(profileId, {
 			onSuccess: (res) => {
 				if (res.rateLimited) {
-					toast.error("Limite do AniList atingido. Aguarde alguns minutos.");
+					toast.error(t("profileAnilist.rateLimitedToast"));
 				} else if (res.summary) {
 					const parts: string[] = [];
 					if ((res.summary.pulled ?? 0) > 0) {
-						parts.push(`↓ ${res.summary.pulled} recebidos`);
+						parts.push(
+							t("profileAnilist.summaryPulled", {
+								count: res.summary.pulled ?? 0,
+							}),
+						);
 					}
 					if ((res.summary.pushed ?? 0) > 0) {
-						parts.push(`↑ ${res.summary.pushed} enviados`);
+						parts.push(
+							t("profileAnilist.summaryPushed", {
+								count: res.summary.pushed ?? 0,
+							}),
+						);
 					}
 					if ((res.summary.conflicts ?? 0) > 0) {
-						parts.push(`${res.summary.conflicts} conflitos`);
+						parts.push(
+							res.summary.conflicts === 1
+								? t("profileAnilist.summaryConflictsOne")
+								: t("profileAnilist.summaryConflictsMany", {
+										count: res.summary.conflicts ?? 0,
+									}),
+						);
 					}
 					toast.success(
 						parts.length > 0
-							? `Sincronizado: ${parts.join(" · ")}`
-							: "Tudo sincronizado",
+							? t("profileAnilist.syncedSummary", {
+									summary: parts.join(" · "),
+								})
+							: t("profileAnilist.allSynced"),
 					);
 				} else {
-					toast.success("Sincronização concluída");
+					toast.success(t("profileAnilist.syncComplete"));
 				}
 			},
 			onError: (err) =>
 				toast.error(
-					err instanceof Error ? err.message : "Erro ao sincronizar AniList",
+					err instanceof Error ? err.message : t("profileAnilist.syncError"),
 				),
 		});
 	};
@@ -381,7 +452,7 @@ export function ProfileAnilistSyncPanel({
 					toast.error(
 						err instanceof Error
 							? err.message
-							: "Falha ao atualizar sincronização",
+							: t("profileAnilist.updateError"),
 					),
 			},
 		);
@@ -406,7 +477,9 @@ export function ProfileAnilistSyncPanel({
 						onClick={() => setShowManualToken((v) => !v)}
 						className="text-[11px] text-zinc-500 transition hover:text-zinc-300"
 					>
-						{showManualToken ? "Voltar ao login" : "Colar token manual"}
+						{showManualToken
+							? t("profileAnilist.backToLogin")
+							: t("profileAnilist.pasteManualToken")}
 					</button>
 				)}
 			</div>
@@ -415,14 +488,14 @@ export function ProfileAnilistSyncPanel({
 				<div className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.04] px-3.5 py-2.5">
 					<div className="flex items-center gap-2 text-xs text-zinc-200">
 						<Loader2 className="size-3.5 animate-spin text-zinc-400" />
-						<span>Conclua o login na janela do AniList...</span>
+						<span>{t("profileAnilist.completeLoginWindow")}</span>
 					</div>
 					<button
 						type="button"
 						onClick={() => void handleCancelMiniBrowser()}
 						className="h-7 rounded-md bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.12] hover:text-white"
 					>
-						Cancelar
+						{t("common.cancel")}
 					</button>
 				</div>
 			) : showManualToken ? (
@@ -431,7 +504,7 @@ export function ProfileAnilistSyncPanel({
 						type="password"
 						value={tokenInput}
 						onChange={(e) => setTokenInput(e.target.value)}
-						placeholder="Cole o token OAuth do AniList"
+						placeholder={t("profileAnilist.pasteTokenPlaceholder")}
 						className="h-9 flex-1 rounded-lg bg-zinc-900 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
 					/>
 					<button
@@ -442,7 +515,7 @@ export function ProfileAnilistSyncPanel({
 						{connectAuth.isPending && (
 							<Loader2 className="size-3.5 animate-spin" />
 						)}
-						<span>Conectar</span>
+						<span>{t("profileAnilist.connect")}</span>
 					</button>
 				</form>
 			) : (
@@ -452,7 +525,7 @@ export function ProfileAnilistSyncPanel({
 					className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-zinc-200 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-100 active:scale-[0.99]"
 				>
 					<LogIn className="size-3.5" />
-					<span>Entrar com AniList</span>
+					<span>{t("profileAnilist.signInWithAnilist")}</span>
 				</button>
 			)}
 			<span className="sr-only">{callbackUrl}</span>
@@ -463,7 +536,7 @@ export function ProfileAnilistSyncPanel({
 		return (
 			<div className="flex items-center justify-center py-12 text-xs text-zinc-500">
 				<Loader2 className="mr-2 size-4 animate-spin" />
-				Carregando sincronização...
+				{t("profileAnilist.loadingSync")}
 			</div>
 		);
 	}
@@ -473,20 +546,19 @@ export function ProfileAnilistSyncPanel({
 			<div className="mx-auto max-w-xl space-y-4 rounded-2xl bg-[#101013] p-6">
 				<div>
 					<h3 className="text-sm font-semibold text-zinc-100">
-						Conectar conta do AniList
+						{t("profileAnilist.connectTitle")}
 					</h3>
 					<p className="mt-1 text-xs text-zinc-500">
-						Entre direto pela janela integrada para sincronizar nos dois
-						sentidos, ou vincule apenas por nome de usuário para importar.
+						{t("profileAnilist.connectDescription")}
 					</p>
 				</div>
 
-				{renderOAuthBlock("Login integrado (recomendado)")}
+				{renderOAuthBlock(t("profileAnilist.integratedLoginTitle"))}
 
 				<div className="relative py-1">
 					<div className="h-px bg-white/[0.06]" />
 					<span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#101013] px-2.5 text-[10.5px] text-zinc-500">
-						ou apenas importar por usuário público
+						{t("profileAnilist.orPublicUsername")}
 					</span>
 				</div>
 
@@ -495,14 +567,14 @@ export function ProfileAnilistSyncPanel({
 						type="text"
 						value={usernameInput}
 						onChange={(e) => setUsernameInput(e.target.value)}
-						placeholder="Nome de usuário no AniList"
+						placeholder={t("profileAnilist.usernamePlaceholder")}
 						className="h-10 w-full rounded-lg bg-zinc-900 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-zinc-700"
 					/>
 
 					<div className="grid grid-cols-2 gap-3">
 						<div className="space-y-1.5">
 							<span className="text-[11px] font-medium text-zinc-400">
-								Intervalo
+								{t("profileAnilist.interval")}
 							</span>
 							<div className="flex flex-wrap gap-1.5">
 								{INTERVAL_OPTIONS.map((opt) => (
@@ -525,13 +597,16 @@ export function ProfileAnilistSyncPanel({
 
 						<div className="space-y-1.5">
 							<span className="text-[11px] font-medium text-zinc-400">
-								Importação
+								{t("profileAnilist.importMode")}
 							</span>
 							<div className="flex gap-1.5">
 								{(
 									[
-										{ id: "merge", label: "Mesclar" },
-										{ id: "overwrite", label: "Sobrescrever" },
+										{ id: "merge", label: t("profileAnilist.modeMerge") },
+										{
+											id: "overwrite",
+											label: t("profileAnilist.modeOverwrite"),
+										},
 									] as const
 								).map((opt) => (
 									<button
@@ -560,7 +635,7 @@ export function ProfileAnilistSyncPanel({
 						{upsertSync.isPending && (
 							<Loader2 className="size-3.5 animate-spin" />
 						)}
-						<span>Vincular (AniList → Waluna)</span>
+						<span>{t("profileAnilist.linkPullOnly")}</span>
 					</button>
 				</form>
 			</div>
@@ -586,8 +661,8 @@ export function ProfileAnilistSyncPanel({
 								{sync.pendingConflictCount}
 							</strong>{" "}
 							{sync.pendingConflictCount === 1
-								? "conflito pendente"
-								: "conflitos pendentes"}
+								? t("profileAnilist.pendingConflictOneWord")
+								: t("profileAnilist.pendingConflictManyWord")}
 						</span>
 					</div>
 					<button
@@ -595,7 +670,7 @@ export function ProfileAnilistSyncPanel({
 						onClick={() => setConflictsOpen(true)}
 						className="h-8 rounded-lg bg-amber-400/90 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-amber-300"
 					>
-						Resolver conflitos
+						{t("profileAnilist.resolveConflicts")}
 					</button>
 				</div>
 			)}
@@ -605,9 +680,7 @@ export function ProfileAnilistSyncPanel({
 				<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-4 py-3 ring-1 ring-amber-400/25">
 					<div className="flex items-center gap-2 text-xs text-amber-200">
 						<AlertCircle className="size-4 shrink-0 text-amber-400" />
-						<span>
-							Sessão do AniList expirada. O envio está pausado até reconectar.
-						</span>
+						<span>{t("profileAnilist.sessionExpiredNotice")}</span>
 					</div>
 					<button
 						type="button"
@@ -619,7 +692,7 @@ export function ProfileAnilistSyncPanel({
 						}}
 						className="h-8 rounded-lg bg-zinc-200 px-3 text-[11px] font-semibold text-zinc-950 transition hover:bg-zinc-100"
 					>
-						Reconectar
+						{t("profileAnilist.reconnect")}
 					</button>
 				</div>
 			)}
@@ -651,7 +724,7 @@ export function ProfileAnilistSyncPanel({
 							{sync.hasAuthToken && !isAuthExpired && (
 								<span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
 									<Check className="size-2.5 text-zinc-200" />
-									Conectado para escrita
+									{t("profileAnilist.writeEnabledBadge")}
 								</span>
 							)}
 							{sync.anilistSiteUrl && (
@@ -660,7 +733,7 @@ export function ProfileAnilistSyncPanel({
 									target="_blank"
 									rel="noreferrer"
 									className="text-zinc-500 transition hover:text-zinc-200"
-									aria-label="Abrir perfil no AniList"
+									aria-label={t("profileAnilist.openAnilistProfileAria")}
 								>
 									<ExternalLink className="size-3.5" />
 								</a>
@@ -685,11 +758,14 @@ export function ProfileAnilistSyncPanel({
 									sync.lastStatus,
 									sync.enabled,
 									activeDirection,
+									locale,
 								)}
 							</span>
 							<span className="inline-flex items-center gap-1 text-zinc-500">
 								<Clock className="size-3" />
-								Último: {formatRelativeSyncTime(sync.lastSyncedAt)}
+								{t("profileAnilist.lastSync", {
+									time: formatRelativeSyncTime(sync.lastSyncedAt, locale),
+								})}
 							</span>
 						</div>
 					</div>
@@ -703,14 +779,14 @@ export function ProfileAnilistSyncPanel({
 						className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-200 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-100 disabled:opacity-40"
 					>
 						<RefreshCw className={cn("size-3.5", isBusy && "animate-spin")} />
-						<span>Sincronizar</span>
+						<span>{t("profileAnilist.syncNow")}</span>
 					</button>
 					{!confirmUnlink ? (
 						<button
 							type="button"
 							onClick={() => setConfirmUnlink(true)}
-							title="Desvincular AniList"
-							aria-label="Desvincular AniList"
+							title={t("profileAnilist.unlinkAnilist")}
+							aria-label={t("profileAnilist.unlinkAnilist")}
 							className="inline-flex size-9 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100"
 						>
 							<Unlink className="size-3.5" />
@@ -723,13 +799,13 @@ export function ProfileAnilistSyncPanel({
 								deleteSync.mutate(profileId, {
 									onSuccess: () => {
 										setConfirmUnlink(false);
-										toast.success("AniList desvinculado");
+										toast.success(t("profileAnilist.unlinkedToast"));
 									},
 								})
 							}
 							className="h-9 rounded-lg bg-white/[0.08] px-3 text-xs font-semibold text-zinc-100 transition hover:bg-white/[0.14]"
 						>
-							Confirmar
+							{t("common.confirm")}
 						</button>
 					)}
 				</div>
@@ -739,7 +815,7 @@ export function ProfileAnilistSyncPanel({
 			<div className="space-y-3 rounded-2xl bg-[#101013] p-5">
 				<div className="space-y-2">
 					<span className="text-[11px] font-medium text-zinc-400">
-						Direção da sincronização
+						{t("profileAnilist.syncDirection")}
 					</span>
 					<div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
 						{DIRECTION_OPTIONS.map((opt) => {
@@ -769,7 +845,7 @@ export function ProfileAnilistSyncPanel({
 								>
 									<Icon className="size-3.5" />
 									<span className="text-[11px] font-semibold leading-tight">
-										{opt.label}
+										{t(opt.labelKey)}
 									</span>
 								</button>
 							);
@@ -781,8 +857,8 @@ export function ProfileAnilistSyncPanel({
 				{(showAuthCard || !sync.hasAuthToken || isAuthExpired) &&
 					renderOAuthBlock(
 						sync.hasAuthToken
-							? "Reconectar conta AniList"
-							: "Conectar conta para envio",
+							? t("profileAnilist.reconnectAccountTitle")
+							: t("profileAnilist.connectWriteTitle"),
 					)}
 
 				{sync.hasAuthToken && !showAuthCard && !isAuthExpired && (
@@ -792,19 +868,20 @@ export function ProfileAnilistSyncPanel({
 							disabled={disconnectAuth.isPending}
 							onClick={() =>
 								disconnectAuth.mutate(profileId, {
-									onSuccess: () => toast.success("Token desconectado"),
+									onSuccess: () =>
+										toast.success(t("profileAnilist.tokenDisconnectedToast")),
 									onError: (err) =>
 										toast.error(
 											err instanceof Error
 												? err.message
-												: "Falha ao desconectar token",
+												: t("profileAnilist.tokenDisconnectError"),
 										),
 								})
 							}
 							className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-3 text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100 disabled:opacity-50"
 						>
 							<KeyRound className="size-3.5 text-zinc-400" />
-							<span>Desconectar token</span>
+							<span>{t("profileAnilist.disconnectToken")}</span>
 						</button>
 					</div>
 				)}
@@ -813,7 +890,7 @@ export function ProfileAnilistSyncPanel({
 				{activeDirection === "both" && (
 					<div className="space-y-2 pt-1">
 						<span className="text-[11px] font-medium text-zinc-400">
-							Regra de conflito
+							{t("profileAnilist.conflictPolicy")}
 						</span>
 						<div className="flex flex-wrap gap-1.5">
 							{CONFLICT_POLICY_OPTIONS.map((opt) => (
@@ -831,7 +908,7 @@ export function ProfileAnilistSyncPanel({
 											: "bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100",
 									)}
 								>
-									{opt.label}
+									{t(opt.labelKey)}
 								</button>
 							))}
 						</div>
@@ -842,7 +919,9 @@ export function ProfileAnilistSyncPanel({
 				{activeDirection !== "none" && (
 					<div className="flex flex-wrap items-center justify-between gap-3 pt-1">
 						<div className="flex flex-wrap items-center gap-1.5">
-							<span className="mr-1 text-[11px] text-zinc-500">Intervalo</span>
+							<span className="mr-1 text-[11px] text-zinc-500">
+								{t("profileAnilist.interval")}
+							</span>
 							{INTERVAL_OPTIONS.map((opt) => {
 								const currentMinutes =
 									sync.intervalMinutes ?? sync.intervalHours * 60;
@@ -871,8 +950,11 @@ export function ProfileAnilistSyncPanel({
 							<div className="flex items-center gap-1.5">
 								{(
 									[
-										{ id: "merge", label: "Mesclar" },
-										{ id: "overwrite", label: "Sobrescrever" },
+										{ id: "merge", label: t("profileAnilist.modeMerge") },
+										{
+											id: "overwrite",
+											label: t("profileAnilist.modeOverwrite"),
+										},
 									] as const
 								).map((opt) => (
 									<button
@@ -901,19 +983,19 @@ export function ProfileAnilistSyncPanel({
 			{/* Telemetry Counters */}
 			<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
 				<MetricPill
-					label="↓ Recebidos"
+					label={t("profileAnilist.metricPulled")}
 					value={String(sync.lastSummary?.pulled ?? sync.lastSummary?.added ?? 0)}
 				/>
 				<MetricPill
-					label="↑ Enviados"
+					label={t("profileAnilist.metricPushed")}
 					value={String(sync.lastSummary?.pushed ?? 0)}
 				/>
 				<MetricPill
-					label="Pendentes na fila"
+					label={t("profileAnilist.metricQueued")}
 					value={String(sync.pendingPushCount ?? 0)}
 				/>
 				<MetricPill
-					label="Conflitos"
+					label={t("profileAnilist.metricConflicts")}
 					value={String(sync.pendingConflictCount ?? 0)}
 					highlight={sync.pendingConflictCount > 0}
 					onClick={
@@ -928,7 +1010,7 @@ export function ProfileAnilistSyncPanel({
 			{sync.logs.length > 0 && (
 				<div className="rounded-2xl bg-[#101013] p-4">
 					<p className="mb-2.5 text-[11px] font-medium text-zinc-500">
-						Histórico recente
+						{t("profileAnilist.recentLogs")}
 					</p>
 					<div className="space-y-1.5">
 						{sync.logs.slice(0, 5).map((log) => (
@@ -937,7 +1019,7 @@ export function ProfileAnilistSyncPanel({
 								className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.02] px-3 py-2 text-[11px] tabular-nums"
 							>
 								<span className="text-zinc-400">
-									{formatRelativeSyncTime(log.syncedAt)}
+									{formatRelativeSyncTime(log.syncedAt, locale)}
 								</span>
 								<span className="text-zinc-300">
 									{log.error

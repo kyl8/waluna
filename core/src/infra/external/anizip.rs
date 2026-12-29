@@ -12,6 +12,7 @@ use crate::domain::{
 use crate::error::{AppError, AppResult};
 use crate::infra::SharedHttpClient;
 
+use super::circuit_breaker::{circuit_breakers, PROVIDER_REQUEST_TIMEOUT};
 use super::metadata_cache::{self, CachePolicy};
 use super::provider_guard::{
     acquire_permit, backoff_remaining, default_backoff_for_status, mark_backoff, request_lock,
@@ -91,29 +92,54 @@ impl AnizipClient {
             return Ok(cached.mapping().cloned());
         }
 
+        let cb_permit = circuit_breakers()
+            .id_mapping
+            .try_acquire()
+            .map_err(|retry_in| {
+                AppError::ExternalApi(format!(
+                    "Ani.zip id_mapping circuit open (retry in {retry_in}s)"
+                ))
+            })?;
         let Some(_permit) = acquire_permit(ANIZIP_PROVIDER, ANIZIP_MAX_CONCURRENT).await else {
             return Err(AppError::ExternalApi(
                 "Ani.zip concurrency limiter closed".into(),
             ));
         };
-        let response = self
+        let response = match self
             .http
             .get(MAPPINGS_V1_ENDPOINT)
+            .timeout(PROVIDER_REQUEST_TIMEOUT)
             .query(&[("themoviedb_id", tmdb_id)])
             .send()
-            .await?;
+            .await
+        {
+            Ok(resp) => resp,
+            Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
+                return Err(err.into());
+            }
+        };
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
+            cb_permit.record_success();
             metadata_cache::set(&key, &MappingResolution::NotFound(None), ttls.negative).await;
             return Ok(None);
         }
         if !status.is_success() {
+            cb_permit.record_status(status, response.headers());
             return Err(AppError::ExternalApi(format!(
                 "Ani.zip TMDB mapping returned HTTP {status}"
             )));
         }
 
-        let raw = read_json_limited::<ZipMappings>(response).await?;
+        let raw = match read_json_limited::<ZipMappings>(response).await {
+            Ok(raw) => raw,
+            Err(err) => {
+                cb_permit.record_failure(err.to_string(), None);
+                return Err(err);
+            }
+        };
+        cb_permit.record_success();
         let resolution = mapping_resolution(Some(&raw));
         let ttl = if resolution
             .mapping()
@@ -206,7 +232,23 @@ impl AnizipClient {
                 }
             }
 
+            let cb_permit = match circuit_breakers().id_mapping.try_acquire() {
+                Ok(permit) => permit,
+                Err(_) => {
+                    if let Some(CachedAnizipPayload::Found(stale)) =
+                        metadata_cache::get_stale(&key, ttls.stale).await
+                    {
+                        return Ok(Some(*stale));
+                    }
+                    last_error = Some(AppError::ExternalApi(
+                        "Ani.zip circuit breaker open".into(),
+                    ));
+                    continue;
+                }
+            };
+
             if backoff_remaining(ANIZIP_PROVIDER).await.is_some() {
+                drop(cb_permit);
                 if let Some(CachedAnizipPayload::Found(stale)) =
                     metadata_cache::get_stale(&key, ttls.stale).await
                 {
@@ -230,12 +272,14 @@ impl AnizipClient {
             let response = match self
                 .http
                 .get(ENDPOINT)
+                .timeout(PROVIDER_REQUEST_TIMEOUT)
                 .query(&[(param_name, id_value)])
                 .send()
                 .await
             {
                 Ok(response) => response,
                 Err(error) => {
+                    cb_permit.record_failure(error.to_string(), None);
                     warn!(param_name, id_value, %error, "provider_error");
                     request_tracker.fail(error.to_string());
                     if let Some(CachedAnizipPayload::Found(stale)) =
@@ -251,11 +295,13 @@ impl AnizipClient {
             let status = response.status();
             let response_bytes = response.content_length();
             if status == reqwest::StatusCode::NOT_FOUND {
+                cb_permit.record_success();
                 request_tracker.finish(status.as_u16(), response_bytes, Some("miss"), 0, None);
                 metadata_cache::set(&key, &CachedAnizipPayload::NotFound, ttls.negative).await;
                 return Ok(None);
             }
             if !status.is_success() {
+                cb_permit.record_status(status, response.headers());
                 if status.as_u16() == 429 || status.is_server_error() {
                     let delay = retry_after(response.headers())
                         .unwrap_or_else(|| default_backoff_for_status(status));
@@ -279,6 +325,7 @@ impl AnizipClient {
                 )));
                 continue;
             }
+            cb_permit.record_success();
 
             let payload = match read_json_limited::<AnizipResponse>(response).await {
                 Ok(payload) => {

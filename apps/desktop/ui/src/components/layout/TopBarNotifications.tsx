@@ -1,6 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowUpRight, Bell, Download, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import {
 	clearAllNotifications,
 	dismissNotification,
@@ -41,6 +42,7 @@ export function TopBarNotifications({
 	slot,
 	suppressClickRef,
 }: TopBarNotificationsProps) {
+	const { t, locale } = useI18n();
 	const { items, unreadCount } = useNotifications();
 	const { availableUpdate, status: updaterStatus } = useAppUpdater();
 	const [open, setOpen] = useState(false);
@@ -126,11 +128,13 @@ export function TopBarNotifications({
 					});
 				}}
 				aria-label={
-					hasNotifications ? `Notificações (${totalCount})` : "Notificações"
+					hasNotifications
+						? t("topbar.notificationsCountAria", { count: totalCount })
+						: t("settings.topBar.notifications")
 				}
 				aria-expanded={open}
 				aria-haspopup="dialog"
-				title="Notificações"
+				title={t("settings.topBar.notifications")}
 				className={cn(
 					"relative inline-flex size-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
 					open
@@ -163,7 +167,7 @@ export function TopBarNotifications({
 				>
 					<div
 						role="dialog"
-						aria-label="Notificações"
+						aria-label={t("settings.topBar.notifications")}
 						style={{
 							transformOrigin:
 								slot === "left"
@@ -176,7 +180,7 @@ export function TopBarNotifications({
 					>
 						<div className="mb-2 flex items-center justify-between gap-2 px-1">
 							<h2 className="text-[13px] font-semibold text-zinc-100">
-								Notificações
+								{t("settings.topBar.notifications")}
 							</h2>
 							{visibleItems.length > 0 && (
 								<button
@@ -185,14 +189,14 @@ export function TopBarNotifications({
 									className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 								>
 									<Trash2 className="size-3" />
-									Limpar
+									{t("common.clear")}
 								</button>
 							)}
 						</div>
 
 						{!hasNotifications ? (
 							<p className="py-7 text-center text-xs text-zinc-500">
-								Nenhuma notificação.
+								{t("topbar.noNotifications")}
 							</p>
 						) : (
 							<ul className="player-settings-scrollbar max-h-[340px] space-y-1 overflow-y-auto">
@@ -212,15 +216,17 @@ export function TopBarNotifications({
 													<div className="flex items-center justify-between gap-2">
 														<span className="truncate text-xs font-semibold text-white">
 															{availableUpdate.mandatory
-																? "Atualização obrigatória"
-																: "Atualização disponível"}
+																? t("topbar.updateMandatory")
+																: t("topbar.updateAvailable")}
 														</span>
 														<span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
 															v{availableUpdate.version}
 														</span>
 													</div>
 													<p className="mt-0.5 text-[11.5px] leading-snug text-zinc-400">
-														Waluna v{availableUpdate.version} pronta para instalar.
+														{t("topbar.updateReadyBody", {
+															version: availableUpdate.version,
+														})}
 													</p>
 												</button>
 												<div className="mt-2 flex items-center gap-2">
@@ -233,7 +239,9 @@ export function TopBarNotifications({
 														}}
 														className="inline-flex h-6 items-center rounded-md bg-zinc-300 px-2.5 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:opacity-50"
 													>
-														{updaterBusy ? "Atualizando..." : "Atualizar agora"}
+														{updaterBusy
+															? t("updater.updating")
+															: t("topbar.updateNow")}
 													</button>
 													<button
 														type="button"
@@ -243,7 +251,7 @@ export function TopBarNotifications({
 														}}
 														className="inline-flex h-6 items-center rounded-md px-2 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 													>
-														Detalhes
+														{t("topbar.details")}
 													</button>
 												</div>
 											</div>
@@ -279,7 +287,10 @@ export function TopBarNotifications({
 																<RichNotificationText text={item.title} />
 															</span>
 															<span className="shrink-0 text-[10px] tabular-nums text-zinc-600">
-																{formatRelativeNotificationTime(item.createdAt)}
+																{formatRelativeNotificationTime(
+																	item.createdAt,
+																	locale,
+																)}
 															</span>
 														</div>
 													)}
@@ -302,7 +313,7 @@ export function TopBarNotifications({
 													e.stopPropagation();
 													dismissNotification(item.id);
 												}}
-												aria-label="Remover"
+												aria-label={t("common.remove")}
 												className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-md text-zinc-600 opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
 											>
 												<X className="size-3" />

@@ -25,6 +25,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { OptimizedImage } from "@/components/ui/optimized-image";
+import { useI18n } from "@/lib/i18n";
 import {
 	type CharacterMentionRef,
 	getCharacterDetailsFn,
@@ -80,6 +81,7 @@ export function CharacterModal({
 	onSelectStudio,
 	onClose,
 }: CharacterModalProps) {
+	const { t, locale } = useI18n();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [current, setCurrent] = useState<SelectedCharacterSeed | null>(
@@ -205,26 +207,30 @@ export function CharacterModal({
 	const displayImage = detail?.image || current?.image;
 
 	const genderInfo = useMemo(
-		() => normalizeGender(detail?.gender),
-		[detail?.gender],
+		() => normalizeGender(detail?.gender, locale),
+		[detail?.gender, locale],
 	);
 
 	const birthdayTooltip = useMemo(() => {
 		const parts: string[] = [];
 		const cleanAge = detail?.age?.trim();
 		if (cleanAge) {
-			parts.push(/\banos?\b/i.test(cleanAge) ? cleanAge : `${cleanAge} anos`);
+			parts.push(
+				/\b(?:anos?|years?(?:\s+old)?)\b/i.test(cleanAge)
+					? cleanAge
+					: t("infoPage.ageYears", { age: cleanAge }),
+			);
 		}
 		if (detail?.birthday?.trim()) {
 			parts.push(detail.birthday.trim());
 		}
 		return parts.length > 0 ? parts.join(" · ") : null;
-	}, [detail?.age, detail?.birthday]);
+	}, [detail?.age, detail?.birthday, t]);
 
 	const bloodTypeTooltip = useMemo(() => {
 		const bt = detail?.bloodType?.trim();
-		return bt ? `Tipo ${bt}` : null;
-	}, [detail?.bloodType]);
+		return bt ? t("infoPage.bloodType", { type: bt }) : null;
+	}, [detail?.bloodType, t]);
 
 	const favouritesCount =
 		typeof detail?.favourites === "number" && detail.favourites > 0
@@ -270,7 +276,9 @@ export function CharacterModal({
 					className="max-w-xl overflow-hidden rounded-2xl border-0 bg-[#0b0b0d] p-0 text-zinc-100 shadow-[0_28px_80px_rgba(0,0,0,0.88)]"
 				>
 					<DialogHeader className="sr-only">
-						<DialogTitle>{displayName || "Personagem"}</DialogTitle>
+						<DialogTitle>
+							{displayName || t("infoPage.character.fallbackTitle")}
+						</DialogTitle>
 					</DialogHeader>
 
 					<div
@@ -301,7 +309,7 @@ export function CharacterModal({
 										className="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
 									>
 										<ArrowLeft className="size-3" />
-										<span>Voltar</span>
+										<span>{t("infoPage.back")}</span>
 									</button>
 								)}
 								<div className="flex items-center gap-2">
@@ -313,8 +321,8 @@ export function CharacterModal({
 											href={detail.siteUrl}
 											target="_blank"
 											rel="noreferrer"
-											title="Ver no AniList"
-											aria-label="Ver no AniList"
+											title={t("infoPage.viewOnAnilist")}
+											aria-label={t("infoPage.viewOnAnilist")}
 											className="shrink-0 text-zinc-500 transition-colors hover:text-zinc-200"
 										>
 											<ExternalLink className="size-3.5" />
@@ -347,13 +355,15 @@ export function CharacterModal({
 											<MetaIconBadge
 												label={
 													favouritesCount === 1
-														? "1 favorito"
-														: `${favouritesCount.toLocaleString("pt-BR")} favoritos`
+														? t("infoPage.favourites.one")
+														: t("infoPage.favourites.other", {
+																count: favouritesCount.toLocaleString(locale),
+															})
 												}
 											>
 												<Heart className="size-3.5" aria-hidden="true" />
 												<span className="tabular-nums">
-													{favouritesCount.toLocaleString("pt-BR")}
+													{favouritesCount.toLocaleString(locale)}
 												</span>
 											</MetaIconBadge>
 										)}
@@ -404,14 +414,14 @@ export function CharacterModal({
 										</p>
 									) : appearances.length === 0 ? (
 										<p className="py-4 text-center text-xs text-zinc-500">
-											Sem descrição disponível.
+											{t("infoPage.noDescription")}
 										</p>
 									) : null}
 
 									{appearances.length > 1 && (
 										<FilmographySection
 											key={`appearances-${current?.id ?? 0}`}
-											title="Aparições"
+											title={t("infoPage.character.appearances")}
 											items={appearances}
 											getKey={(item) => item.id}
 											getYear={(item) => item.year}
@@ -500,7 +510,7 @@ export function CharacterModal({
 										</p>
 									</div>
 									<span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-zinc-500 transition-colors group-hover/va:text-zinc-300">
-										<span>Voz original</span>
+										<span>{t("infoPage.character.originalVoice")}</span>
 										<ChevronRight className="size-3 transition-transform duration-150 group-hover/va:translate-x-0.5" />
 									</span>
 								</button>
@@ -531,7 +541,7 @@ export function CharacterModal({
 										</p>
 									</div>
 									<span className="shrink-0 text-[10.5px] text-zinc-500">
-										Voz original
+										{t("infoPage.character.originalVoice")}
 									</span>
 								</div>
 							))}
@@ -643,6 +653,7 @@ function SpoilerSpan({
 		label: string,
 	) => void;
 }) {
+	const { t } = useI18n();
 	const [revealed, setRevealed] = useState(false);
 	if (!revealed) {
 		return (
@@ -651,7 +662,7 @@ function SpoilerSpan({
 				onClick={() => setRevealed(true)}
 				className="mx-0.5 inline rounded bg-white/[0.09] px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.15] hover:text-zinc-200"
 			>
-				Spoiler
+				{t("infoPage.spoiler")}
 			</button>
 		);
 	}

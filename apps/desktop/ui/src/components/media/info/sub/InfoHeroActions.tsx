@@ -62,15 +62,15 @@ export function InfoHeroActions(props: InfoHeroActionsProps) {
 			</Button>
 			<fieldset
 				className="flex items-center gap-2"
-				aria-label="Ações do título"
+				aria-label={t("infoPage.actions.groupAria")}
 			>
 				<Button
 					onClick={onOpenSynopsis}
 					variant="ghost"
 					size="icon"
 					className={secondaryActionClass}
-					aria-label="Ver sinopse"
-					title="Ver sinopse"
+					aria-label={t("infoPage.actions.viewSynopsis")}
+					title={t("infoPage.actions.viewSynopsis")}
 				>
 					<Info className="size-5" aria-hidden="true" />
 				</Button>
@@ -81,11 +81,15 @@ export function InfoHeroActions(props: InfoHeroActionsProps) {
 					onClick={onToggleFavorite}
 					disabled={libraryPending}
 					aria-label={
-						isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
+						isFavorite
+							? t("infoPage.actions.removeFavorite")
+							: t("infoPage.actions.addFavorite")
 					}
 					aria-pressed={isFavorite}
 					title={
-						isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
+						isFavorite
+							? t("infoPage.actions.removeFavorite")
+							: t("infoPage.actions.addFavorite")
 					}
 				>
 					<Heart
@@ -99,9 +103,17 @@ export function InfoHeroActions(props: InfoHeroActionsProps) {
 					className={`${secondaryActionClass} ${isPlanned ? "text-white" : ""}`}
 					onClick={onAddToPlanned}
 					disabled={libraryPending}
-					aria-label={isPlanned ? "Remover da lista" : "Adicionar à lista"}
+					aria-label={
+						isPlanned
+							? t("infoPage.actions.removeFromList")
+							: t("infoPage.actions.addToList")
+					}
 					aria-pressed={isPlanned}
-					title={isPlanned ? "Remover da lista" : "Adicionar à lista"}
+					title={
+						isPlanned
+							? t("infoPage.actions.removeFromList")
+							: t("infoPage.actions.addToList")
+					}
 				>
 					{isPlanned ? (
 						<Check className="size-5" aria-hidden="true" />

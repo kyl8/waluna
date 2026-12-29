@@ -34,6 +34,7 @@ import dev.kyl8.waluna.mobile.ui.more.MoreViewModel
 import dev.kyl8.waluna.mobile.ui.notifications.MobileNotificationsHub
 import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceViewModel
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsViewModel
+import dev.kyl8.waluna.mobile.ui.rooms.WatchTogetherViewModel
 import dev.kyl8.waluna.mobile.ui.settings.SettingsViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -110,6 +111,7 @@ private val viewModelModule = module {
     viewModel { SourcesViewModel(get()) }
     viewModel { MarketplaceViewModel(get()) }
     viewModel { MoreViewModel(get()) }
+    viewModel { WatchTogetherViewModel(get()) }
     viewModel { PluginsViewModel(get()) }
     viewModel { SettingsViewModel(get(), get(), get()) }
 }

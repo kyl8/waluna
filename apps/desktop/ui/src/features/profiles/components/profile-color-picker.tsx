@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface Rgb {
@@ -138,6 +139,7 @@ export function ProfileColorPicker({
 	isCustomActive,
 	onChange,
 }: ProfileColorPickerProps) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [mode, setMode] = useState<"hex" | "rgb">("hex");
 	const [hsv, setHsv] = useState<Hsv>(() => rgbToHsv(parseColorToRgb(value)));
@@ -274,8 +276,8 @@ export function ProfileColorPicker({
 			<Popover.Trigger asChild>
 				<button
 					type="button"
-					aria-label="Escolher cor personalizada"
-					title="Cor personalizada (HEX / RGB)"
+					aria-label={t("profileEditor.customColorAria")}
+					title={t("profileEditor.customColorTitle")}
 					style={isCustomActive ? { backgroundColor: value } : undefined}
 					className={cn(
 						"flex size-6 transform-gpu items-center justify-center rounded-full transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-200",
@@ -300,7 +302,7 @@ export function ProfileColorPicker({
 						ref={svRef}
 						role="slider"
 						tabIndex={0}
-						aria-label="Saturação e brilho"
+						aria-label={t("profileEditor.saturationBrightnessAria")}
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-valuenow={Math.round(hsv.s * 100)}
@@ -335,7 +337,7 @@ export function ProfileColorPicker({
 						ref={hueRef}
 						role="slider"
 						tabIndex={0}
-						aria-label="Matiz"
+						aria-label={t("profileEditor.hueAria")}
 						aria-valuemin={0}
 						aria-valuemax={360}
 						aria-valuenow={Math.round(hsv.h)}
@@ -378,7 +380,7 @@ export function ProfileColorPicker({
 								onChange={(e) => handleHexInput(e.target.value)}
 								onFocus={(e) => e.currentTarget.select()}
 								onBlur={() => setHexDraft(currentHex)}
-								aria-label="Cor em HEX"
+								aria-label={t("profileEditor.colorHexAria")}
 								placeholder="#38bdf8"
 								spellCheck={false}
 								className="h-8 min-w-0 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-xs uppercase text-zinc-100 placeholder:text-zinc-600 outline-none transition-colors focus:bg-white/[0.08]"
@@ -390,7 +392,7 @@ export function ProfileColorPicker({
 								onChange={(e) => handleRgbTextInput(e.target.value)}
 								onFocus={(e) => e.currentTarget.select()}
 								onBlur={() => setRgbText(formatRgb(rgbDraft))}
-								aria-label="Cor em RGB"
+								aria-label={t("profileEditor.colorRgbAria")}
 								placeholder="56, 189, 248"
 								spellCheck={false}
 								className="h-8 min-w-0 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-xs tabular-nums text-zinc-100 placeholder:text-zinc-600 outline-none transition-colors focus:bg-white/[0.08]"
@@ -400,8 +402,8 @@ export function ProfileColorPicker({
 						<button
 							type="button"
 							onClick={() => setMode((m) => (m === "hex" ? "rgb" : "hex"))}
-							aria-label="Alternar entre HEX e RGB"
-							title="Alternar entre HEX e RGB"
+							aria-label={t("profileEditor.toggleHexRgbAria")}
+							title={t("profileEditor.toggleHexRgbAria")}
 							className="h-8 shrink-0 rounded-lg bg-white/[0.05] px-2.5 font-mono text-[10.5px] font-semibold uppercase text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
 						>
 							{mode}
