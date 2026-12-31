@@ -3,7 +3,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::{
     error::{AppError, AppResult},
     infra::{
-        cosmetics::CosmeticsManager,
+        cosmetics::{CosmeticsManager, NameStyleConfig, ProfileThemeConfig},
         external::{fanarttv::FanartTvClient, tmdb::TmdbClient},
         library::anilist_sync::{
             self, ConnectAnilistAuthRequest, ResolveConflictsRequest, SaveAnilistClientIdRequest,
@@ -117,6 +117,8 @@ pub fn profiles_router(
                 .delete(delete_profile),
         )
         .route("/:id/activate", post(activate_profile))
+        .route("/:id/theme", patch(update_profile_theme))
+        .route("/:id/name-style", patch(update_profile_name_style))
         // PIN
         .route("/:id/pin", post(set_profile_pin).delete(clear_profile_pin))
         .route("/:id/verify-pin", post(verify_profile_pin))
@@ -202,18 +204,59 @@ async fn attach_profile_cosmetics(
     if let Ok(st) = cosmetics.get_profile_cosmetics_state(&profile.id).await {
         profile.avatar_decoration = st.avatar_decoration;
         profile.nameplate = st.nameplate;
+        profile.profile_effect = st.profile_effect;
+        profile.profile_theme = st.profile_theme;
         profile.name_style = st.name_style;
     }
 }
 
+async fn update_profile_theme(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+    Json(payload): Json<Option<ProfileThemeConfig>>,
+) -> AppResult<impl IntoResponse> {
+    let saved = state
+        .cosmetics
+        .set_profile_theme(&id, payload)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "profileId": id,
+        "profileTheme": saved,
+    })))
+}
+
+async fn update_profile_name_style(
+    State(state): State<ProfilesApiState>,
+    Path(id): Path<String>,
+    Json(payload): Json<Option<NameStyleConfig>>,
+) -> AppResult<impl IntoResponse> {
+    let saved = state
+        .cosmetics
+        .set_profile_name_style(&id, payload)
+        .await
+        .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "profileId": id,
+        "nameStyle": saved,
+    })))
+}
+
 async fn list_profiles(State(state): State<ProfilesApiState>) -> impl IntoResponse {
     let active_profile_id = state.manager.active_profile_id().await;
+    if !active_profile_id.is_empty() {
+        let _ = analytics::record_daily_checkin(state.manager.pool(), &active_profile_id).await;
+    }
     let mut profiles = state.manager.list_profiles().await;
     if let Ok(states) = state.cosmetics.get_all_profile_cosmetics_states().await {
         for profile in &mut profiles {
             if let Some(st) = states.get(&profile.id) {
                 profile.avatar_decoration = st.avatar_decoration.clone();
                 profile.nameplate = st.nameplate.clone();
+                profile.profile_effect = st.profile_effect.clone();
+                profile.profile_theme = st.profile_theme.clone();
                 profile.name_style = st.name_style.clone();
             }
         }
@@ -233,6 +276,7 @@ async fn get_active_profile(State(state): State<ProfilesApiState>) -> AppResult<
         .active_profile()
         .await
         .ok_or_else(|| AppError::NotFound("Perfil ativo não encontrado".to_string()))?;
+    let _ = analytics::record_daily_checkin(state.manager.pool(), &profile.id).await;
     attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
@@ -462,6 +506,7 @@ async fn activate_profile(
         .set_active_profile(&id)
         .await
         .map_err(|err| AppError::Internal(err.to_string()))?;
+    let _ = analytics::record_daily_checkin(state.manager.pool(), &profile.id).await;
     attach_profile_cosmetics(&state.cosmetics, &mut profile).await;
 
     Ok(Json(json!({
@@ -714,6 +759,10 @@ async fn get_profile_stats(
     State(state): State<ProfilesApiState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
+    let active_id = state.manager.active_profile_id().await;
+    if id == active_id {
+        let _ = analytics::record_daily_checkin(state.manager.pool(), &id).await;
+    }
     let stats = analytics::compute_profile_stats(state.manager.pool(), &id)
         .await
         .map_err(|err| AppError::Internal(err.to_string()))?;

@@ -97,9 +97,38 @@ pub(crate) async fn run_migrations(pool: &SqlitePool) -> Result<()> {
         "ALTER TABLE profile_cosmetics ADD COLUMN nameplate_item_id TEXT",
         "ALTER TABLE profile_cosmetics ADD COLUMN custom_nameplate_path TEXT",
         "ALTER TABLE profile_cosmetics ADD COLUMN name_style_json TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN profile_effect_pack_id TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN profile_effect_item_id TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN custom_profile_effect_path TEXT",
+        "ALTER TABLE profile_cosmetics ADD COLUMN profile_theme_json TEXT",
     ] {
         let _ = sqlx::query(alter_cosmetic).execute(pool).await;
     }
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS cosmetic_custom_fonts (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            format TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::raw_sql(include_str!("../../migrations/012_ost_cache.sql"))
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS profile_daily_checkins (
+            profile_id TEXT NOT NULL,
+            day TEXT NOT NULL,
+            checked_in_at INTEGER NOT NULL,
+            PRIMARY KEY (profile_id, day)
+        )",
+    )
+    .execute(pool)
+    .await?;
     migrate_global_trackers_to_default_profile(pool).await?;
     migrate_legacy_library_to_v2(pool).await?;
     Ok(())

@@ -32,25 +32,28 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 	const hasSource = Boolean(item.sourceId?.trim());
 	const cardContent = (
 		<>
-			<div className="relative aspect-video overflow-hidden rounded-lg bg-zinc-900 shadow-lg ring-1 ring-white/[0.06]">
+			<div className="relative aspect-video overflow-hidden rounded-xl bg-[#0d0d10] shadow-[0_10px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.07] transition-[box-shadow,ring-color] duration-200 group-hover:ring-white/[0.16]">
 				<OptimizedImage
 					src={item.banner || item.poster}
 					alt={item.title}
 					variant="backdrop"
 					sizes="520px"
 					className="absolute inset-0 size-full"
-					imgClassName="opacity-95 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+					imgClassName="opacity-95 transition-[transform,opacity,filter] duration-300 ease-out group-hover:scale-[1.035] group-hover:opacity-100 group-hover:brightness-[0.82]"
 				/>
-				<div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-					<Play className="size-6 fill-current text-zinc-100" />
+
+				{/* Minimalist frosted Play icon centered on hover */}
+				<div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+					<span className="inline-flex size-10 scale-90 items-center justify-center rounded-full bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-md transition-transform duration-200 ease-out group-hover:scale-100">
+						<Play className="size-4 translate-x-[0.5px] fill-current" />
+					</span>
 				</div>
-				<div className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-100">
-					{episodeNumberLabel}
-				</div>
+
+				{/* Thin white progress hairline along bottom edge */}
 				{progress > 0 && (
-					<div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
+					<div className="absolute inset-x-0 bottom-0 h-[2.5px] bg-white/15">
 						<div
-							className="h-full w-full origin-left bg-white/55 transition-transform duration-500"
+							className="h-full w-full origin-left bg-white/85 transition-transform duration-500"
 							style={{
 								transform: `scaleX(${Math.min(100, Math.max(0, progress)) / 100})`,
 							}}
@@ -58,17 +61,24 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 					</div>
 				)}
 			</div>
+
 			<div className="px-0.5 pt-2">
-				<h4 className="truncate text-[13px] font-semibold text-zinc-100 transition-colors group-hover:text-white">
+				<h4 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-100 transition-colors group-hover:text-white">
 					{item.title}
 				</h4>
-				<p
-					className="mt-0.5 truncate text-[11px] text-zinc-500"
-					title={episodeLabel}
-				>
-					{episodeLabel}
-					{progress > 0 ? ` · ${Math.round(progress)}%` : ""}
-				</p>
+				<div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+					<p className="min-w-0 truncate" title={episodeLabel}>
+						<span className="font-medium text-zinc-400">
+							{episodeTitle ? episodeNumberLabel : episodeLabel}
+						</span>
+						{episodeTitle && <span> · {episodeTitle}</span>}
+					</p>
+					{progress > 0 && (
+						<span className="shrink-0 font-sans text-[10.5px] font-medium tabular-nums text-zinc-500">
+							{Math.round(progress)}%
+						</span>
+					)}
+				</div>
 			</div>
 		</>
 	);
@@ -78,7 +88,7 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 			<Link
 				to="/info/$id"
 				params={{ id: String(item.anilistId) }}
-				className="group block w-full cursor-pointer outline-none transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-zinc-100/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-lg"
+				className="group block w-full cursor-pointer rounded-xl outline-none transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-zinc-100/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 			>
 				{cardContent}
 			</Link>
@@ -97,7 +107,7 @@ export function ContinueWatchingCard({ item }: ContinueWatchingCardProps) {
 				sourceEpisode: item.progress.sourceEpisode,
 				ep: episode,
 			}}
-			className="group block w-full cursor-pointer outline-none transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-zinc-100/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-lg"
+			className="group block w-full cursor-pointer rounded-xl outline-none transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-zinc-100/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 		>
 			{cardContent}
 		</Link>

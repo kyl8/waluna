@@ -10,9 +10,13 @@ import {
 	Link2,
 	Loader2,
 	Lock,
+	Palette,
 	Plus,
 	RefreshCw,
+	RotateCcw,
 	Search,
+	Sparkles,
+	Type,
 	Upload,
 	UserRound,
 	X,
@@ -23,16 +27,19 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toWalunaImageUrl } from "@/components/ui/optimized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
 	useProfileAvatars,
 	useProfilePackSyncStatus,
+	useProfileStats,
 	useTriggerProfilePackSync,
 } from "@/hooks/useProfiles";
 import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
@@ -42,8 +49,14 @@ import {
 	searchProfileBannersFn,
 	type UserProfile,
 } from "@/server/profiles";
+import type { NameStyleConfig, ProfileTheme } from "@/server/cosmetics";
 import { searchAnimeFn } from "@/server/search";
 import { PROFILE_ACCENTS } from "../constants/profile-avatars";
+import {
+	getLocalizedBadgeName,
+	normalizeBadgeRarity,
+} from "../constants/profile-cosmetics";
+import { useResolvedProfileFavorites } from "../hooks/use-profile-favorites";
 import type {
 	AvatarPickerSelection,
 	ProfileExperienceViewModel,
@@ -52,17 +65,29 @@ import {
 	ProfileAvatarView,
 	resolveProfileMediaUrl,
 } from "./profile-avatar-view";
+import { AnimeBadgeEmblem } from "./profile-badge-emblems";
 import { ProfileBannerPickerOverlay } from "./profile-banner-picker-overlay";
 import { ProfileColorPicker } from "./profile-color-picker";
 import { ProfileDashboard } from "./profile-dashboard";
 import { ProfileDecorationsPicker } from "./profile-decorations-picker";
 import { ProfileDisplayName } from "./profile-display-name";
+import { NameStylePicker } from "./name-style-picker";
+import { StyledUsername } from "./styled-username";
+import { isNameStyleActive } from "../utils/name-style";
+import { ProfileEffectOverlay } from "./profile-effect-overlay";
+import { ProfileEffectsPicker } from "./profile-effects-picker";
 import {
 	type ProfileImageEditorKind,
 	ProfileImageEditorModal,
 } from "./profile-image-editor-modal";
 import { ProfileNameplate } from "./profile-nameplate";
 import { ProfileNameplatesPicker } from "./profile-nameplates-picker";
+import { ProfileThemePicker } from "./profile-theme-picker";
+import { ThemedProfileCard } from "./themed-profile-card";
+import {
+	DEFAULT_PROFILE_THEME,
+	computeProfileThemeTokens,
+} from "../utils/profile-theme";
 import {
 	getProfileMediaImageStyle,
 	parseProfileMediaFraming,
@@ -150,6 +175,7 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 					profile={activeProfile}
 					profiles={profiles}
 					initialTab={initialTab}
+					suspended={Boolean(editingId)}
 					onEdit={() => beginEdit(activeProfile)}
 					onSwitchProfile={() => setViewMode("switch")}
 				/>
@@ -319,6 +345,96 @@ export function ProfileExperienceView(props: ProfileExperienceViewModel) {
 	);
 }
 
+const EMPTY_PROFILE_FAVORITES: string[] = [];
+
+function ProfileCardFooterShowcase({
+	profile,
+}: {
+	profile: UserProfile;
+}) {
+	const { locale } = useI18n();
+	const statsQuery = useProfileStats(profile.id);
+	const favoriteIds = profile.topFavorites ?? EMPTY_PROFILE_FAVORITES;
+	const { items: resolvedFavorites } = useResolvedProfileFavorites(favoriteIds);
+
+	const visibleBadges = useMemo(() => {
+		const allUnlocked = (statsQuery.data?.badges ?? []).filter(
+			(b) => b.unlocked,
+		);
+		const pinnedSet = new Set(profile.pinnedBadges ?? []);
+		const pinned = allUnlocked.filter((b) => pinnedSet.has(b.id));
+		return (pinned.length > 0 ? pinned : allUnlocked).slice(0, 2);
+	}, [profile.pinnedBadges, statsQuery.data?.badges]);
+
+	const visibleFavorites = useMemo(
+		() => resolvedFavorites.slice(0, 5),
+		[resolvedFavorites],
+	);
+
+	if (visibleBadges.length === 0 && visibleFavorites.length === 0) {
+		return null;
+	}
+
+	return (
+		<>
+			{visibleBadges.length > 0 && (
+				<div className="mt-2.5 flex max-w-full flex-wrap items-center justify-center gap-1">
+					{visibleBadges.map((badge) => {
+						const name = getLocalizedBadgeName(badge, locale);
+						return (
+							<span
+								key={badge.id}
+								title={name}
+								style={{
+									backgroundColor:
+										"var(--profile-pill-bg, rgba(255, 255, 255, 0.05))",
+									borderColor: "var(--profile-pill-border, transparent)",
+								}}
+								className="inline-flex h-5 max-w-full items-center gap-1 rounded-full border px-2.5 text-[10px] font-medium text-zinc-200"
+							>
+								<AnimeBadgeEmblem
+									badgeId={badge.id}
+									rarity={normalizeBadgeRarity(badge.rarity)}
+									size="sm"
+								/>
+								<span className="truncate">{name}</span>
+							</span>
+						);
+					})}
+				</div>
+			)}
+
+			{visibleFavorites.length > 0 && (
+				<div className="mt-auto grid w-full grid-cols-5 gap-1.5 pt-3">
+					{visibleFavorites.map((fav) => {
+						const cover = fav.coverUrl
+							? toWalunaImageUrl(fav.coverUrl)
+							: undefined;
+						return (
+							<div
+								key={fav.id}
+								title={fav.title}
+								className="aspect-[2/3] overflow-hidden rounded-md bg-white/[0.04] transition-transform duration-150 ease-out group-hover:scale-[1.02]"
+							>
+								{cover && (
+									<img
+										src={cover}
+										alt=""
+										loading="lazy"
+										decoding="async"
+										draggable={false}
+										className="size-full object-cover"
+									/>
+								)}
+							</div>
+						);
+					})}
+				</div>
+			)}
+		</>
+	);
+}
+
 function ProfileChoice({
 	profile,
 	index = 0,
@@ -340,30 +456,45 @@ function ProfileChoice({
 }) {
 	const { t } = useI18n();
 	const customizationsEnabled = useProfileCustomizationsEnabled();
+	const themeTokens = useMemo(
+		() => computeProfileThemeTokens(profile?.profileTheme, customizationsEnabled),
+		[profile?.profileTheme, customizationsEnabled],
+	);
+
 	if (placeholder || !profile) {
 		return (
 			<div
-				className="profile-choice-enter flex w-32 flex-col items-center sm:w-40"
+				className="profile-choice-enter flex h-[348px] w-[224px] flex-col items-center justify-center rounded-2xl bg-white/[0.02] p-5 sm:h-[372px] sm:w-[248px]"
 				aria-busy="true"
 			>
 				<Skeleton
 					circle
-					width="100%"
-					containerClassName="aspect-square w-full leading-none"
+					width={96}
+					height={96}
+					containerClassName="leading-none"
 				/>
 				<p className="mt-4 w-full text-center text-base font-semibold">
-					<Skeleton width="70%" />
+					<Skeleton width="60%" />
 				</p>
 			</div>
 		);
 	}
 
+	const parsedBanner = parseProfileMediaFraming(profile.banner);
+	const resolvedBanner = resolveProfileMediaUrl(parsedBanner.url);
+	const bannerStyle = getProfileMediaImageStyle(parsedBanner.framing);
+	const accent = themeTokens.isThemed
+		? themeTokens.primaryColor
+		: profile.accentColor || "#a1a1aa";
+	const hasProfileEffect =
+		customizationsEnabled && Boolean(profile.profileEffect);
+
 	return (
 		<div
 			className={cn(
-				"profile-choice-enter group flex w-32 flex-col items-center text-center transition duration-300 sm:w-40",
+				"profile-choice-enter group relative h-[348px] w-[224px] transform-gpu transition-[transform,opacity] duration-200 ease-out [contain:layout_paint_style] hover:-translate-y-1.5 active:scale-[0.985] sm:h-[372px] sm:w-[248px]",
 				busy && !loading && "scale-95 opacity-20",
-				loading && "z-40 scale-[1.06]",
+				loading && "z-40 scale-[1.04]",
 			)}
 			style={
 				{
@@ -371,57 +502,134 @@ function ProfileChoice({
 				} as CSSProperties
 			}
 		>
-			<div className="relative">
+			<ThemedProfileCard
+				theme={profile.profileTheme}
+				rimWidth={1.5}
+				className="size-full text-center"
+				innerClassName={cn(
+					!themeTokens.isThemed &&
+						((active || loading)
+							? "bg-[#15151b] hover:bg-[#18181f]"
+							: "bg-[#111115] hover:bg-[#16161c]"),
+				)}
+			>
+				{/* Main clickable card surface */}
 				<button
 					type="button"
 					disabled={busy}
 					onClick={onEnter}
 					aria-label={t("profilePage.enterProfileAria", { name: profile.name })}
 					aria-busy={loading}
-					className="profile-avatar-button block transform-gpu rounded-full outline-none transition-transform duration-200 ease-out hover:-translate-y-1.5 focus-visible:ring-2 focus-visible:ring-zinc-300/80 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 active:translate-y-0 disabled:cursor-wait disabled:opacity-70"
+					className="flex w-full flex-1 flex-col items-center text-center outline-none disabled:cursor-wait disabled:opacity-70"
 				>
-					<ProfileAvatarView
-						name={profile.name}
-						avatar={profile.avatar}
-						accentColor={profile.accentColor}
-						cosmetics={profile.cosmetics}
-						decoration={profile.avatarDecoration}
-						frameVariant="compact"
-						size="xl"
-						selected={active || loading}
-						className="group-hover:border-zinc-300"
-					/>
+					{/* Clean Ambient Banner Top (true alpha mask fade into card surface — zero 1px seam) */}
+					<div
+						className="relative h-24 w-full shrink-0 overflow-hidden sm:h-28"
+						style={{
+							maskImage:
+								"linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.72) 62%, transparent 98%)",
+							WebkitMaskImage:
+								"linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.72) 62%, transparent 98%)",
+						}}
+					>
+						{resolvedBanner ? (
+							<img
+								src={resolvedBanner}
+								alt=""
+								loading="eager"
+								decoding="async"
+								style={bannerStyle}
+								className="size-full transform-gpu object-cover opacity-80 transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+							/>
+						) : (
+							<div
+								className="size-full"
+								style={{
+									background: themeTokens.isThemed
+										? `linear-gradient(180deg, ${themeTokens.primaryColor} 0%, transparent 100%)`
+										: `radial-gradient(ellipse 80% 90% at 50% 10%, ${accent}, transparent 75%)`,
+									opacity: themeTokens.isThemed ? 0.75 : 0.35,
+								}}
+							/>
+						)}
+					</div>
+
+					{/* Centered Waluna Identity + Achievements + Top Favorites */}
+					<div className="relative z-10 -mt-12 flex w-full flex-1 flex-col items-center px-4 pb-4">
+						<div className="transform-gpu transition-transform duration-200 ease-out group-hover:scale-[1.04]">
+							<ProfileAvatarView
+								name={profile.name}
+								avatar={profile.avatar}
+								accentColor={profile.accentColor}
+								cosmetics={profile.cosmetics}
+								decoration={profile.avatarDecoration}
+								frameVariant="compact"
+								size="lg"
+								className="border-0 shadow-[0_10px_28px_rgba(0,0,0,0.55)]"
+							/>
+						</div>
+
+						<ProfileNameplate
+							nameplate={profile.nameplate}
+							alwaysAnimate
+							className={cn(
+								"mt-3.5 max-w-full",
+								customizationsEnabled && profile.nameplate
+									? "w-full rounded-xl px-3 py-1.5"
+									: "",
+							)}
+						>
+							<p className="max-w-full truncate text-base font-semibold text-white">
+								<ProfileDisplayName
+									name={profile.name}
+									nameStyle={profile.nameStyle}
+								/>
+							</p>
+						</ProfileNameplate>
+
+						{profile.bio && (
+							<p
+								style={{
+									color: "var(--profile-text-muted, rgb(161 161 170))",
+								}}
+								className="mt-1.5 line-clamp-2 max-w-full text-[11px] leading-relaxed"
+							>
+								{profile.bio}
+							</p>
+						)}
+
+						<ProfileCardFooterShowcase profile={profile} />
+					</div>
 				</button>
+
+				{/* Auto-playing Discord-timed Profile Effect overlay */}
+				{hasProfileEffect && (
+					<ProfileEffectOverlay
+						effect={profile.profileEffect}
+						active
+						alwaysAnimate
+						className="z-20"
+					/>
+				)}
+
 				{profile.hasPin && (
 					<span
 						title={t("profilePage.pinProtectedTitle")}
-						className="pointer-events-none absolute left-1.5 top-1.5 z-30 flex size-7 items-center justify-center rounded-full bg-zinc-950/90 text-zinc-300 ring-1 ring-white/10"
+						className="pointer-events-none absolute left-2.5 top-2.5 z-30 flex size-7 items-center justify-center rounded-full bg-black/60 text-zinc-300"
 					>
 						<Lock className="size-3.5" />
 					</span>
 				)}
+
 				<button
 					type="button"
 					onClick={onEdit}
 					aria-label={t("profilePage.editProfileAria", { name: profile.name })}
-					className="absolute bottom-1 right-1 z-30 flex size-9 transform-gpu items-center justify-center rounded-full bg-zinc-900/95 text-zinc-300 opacity-100 ring-1 ring-white/10 transition-[opacity,transform,color] duration-150 hover:text-white active:scale-95 sm:translate-y-1 sm:scale-95 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:scale-100 sm:group-hover:opacity-100"
+					className="absolute right-2.5 top-2.5 z-30 flex size-8 transform-gpu items-center justify-center rounded-full bg-black/60 text-zinc-300 opacity-100 transition-[opacity,transform,color] duration-150 hover:bg-black/80 hover:text-white active:scale-95 sm:opacity-0 sm:group-hover:opacity-100"
 				>
-					<Edit3 className="size-4" />
+					<Edit3 className="size-3.5" />
 				</button>
-			</div>
-			<ProfileNameplate
-				nameplate={profile.nameplate}
-				className={cn(
-					"mt-3.5 max-w-full",
-					customizationsEnabled && profile.nameplate
-						? "w-full rounded-xl px-3 py-1.5"
-						: "",
-				)}
-			>
-				<p className="max-w-full truncate text-base font-semibold">
-					<ProfileDisplayName name={profile.name} />
-				</p>
-			</ProfileNameplate>
+			</ThemedProfileCard>
 		</div>
 	);
 }
@@ -439,17 +647,17 @@ function AddProfileChoice({
 			type="button"
 			onClick={onClick}
 			aria-label={t("profile.newProfile")}
-			className="profile-choice-enter group flex w-32 flex-col items-center text-center text-zinc-500 transition-colors duration-200 hover:text-zinc-100 active:scale-[0.98] sm:w-40"
+			className="profile-choice-enter group flex h-[348px] w-[224px] flex-col items-center justify-center gap-3 rounded-2xl bg-white/[0.018] text-center text-zinc-500 transition-[transform,background-color,color] duration-200 hover:-translate-y-1.5 hover:bg-white/[0.04] hover:text-zinc-100 active:scale-[0.98] sm:h-[372px] sm:w-[248px]"
 			style={
 				{
 					"--profile-choice-delay": `${index * 55}ms`,
 				} as CSSProperties
 			}
 		>
-			<span className="flex h-28 w-28 transform-gpu items-center justify-center rounded-full border border-dashed border-zinc-800 bg-white/[0.02] transition-[transform,border-color,background-color] duration-200 group-hover:-translate-y-1.5 group-hover:border-zinc-500 group-hover:bg-white/[0.04] sm:h-40 sm:w-40">
-				<Plus className="size-8" />
+			<span className="flex size-14 items-center justify-center rounded-full bg-white/[0.04] transition-colors group-hover:bg-white/[0.08]">
+				<Plus className="size-6" />
 			</span>
-			<span className="mt-4 text-base font-semibold">{t("profile.newProfile")}</span>
+			<span className="text-sm font-semibold">{t("profile.newProfile")}</span>
 		</button>
 	);
 }
@@ -514,8 +722,25 @@ function ProfileEditorModal({
 	const { t } = useI18n();
 	const cosmeticsEnabled = useProfileCustomizationsEnabled();
 	const [editorTab, setEditorTab] = useState<
-		"profile" | "decoration" | "nameplate"
+		"profile" | "decoration" | "nameplate" | "effect" | "theme"
 	>("profile");
+	const [effectReplayKey, setEffectReplayKey] = useState(0);
+	const [nameStylePanelOpen, setNameStylePanelOpen] = useState(false);
+	const [draftTheme, setDraftTheme] = useState<ProfileTheme>(
+		() => editingProfile?.profileTheme ?? DEFAULT_PROFILE_THEME,
+	);
+	const [draftNameStyle, setDraftNameStyle] = useState<NameStyleConfig | null>(
+		() => editingProfile?.nameStyle ?? null,
+	);
+	useEffect(() => {
+		setDraftTheme(editingProfile?.profileTheme ?? DEFAULT_PROFILE_THEME);
+	}, [editingProfile?.id, editingProfile?.profileTheme]);
+	useEffect(() => {
+		setDraftNameStyle(editingProfile?.nameStyle ?? null);
+	}, [editingProfile?.id, editingProfile?.nameStyle]);
+	useEffect(() => {
+		if (editorTab !== "profile") setNameStylePanelOpen(false);
+	}, [editorTab]);
 	const [customAvatarModalOpen, setCustomAvatarModalOpen] = useState(false);
 	const [imageEditorKind, setImageEditorKind] =
 		useState<ProfileImageEditorKind | null>(null);
@@ -549,18 +774,25 @@ function ProfileEditorModal({
 	if (typeof document === "undefined") return null;
 
 	const editorTabs: Array<{
-		id: "profile" | "decoration" | "nameplate";
+		id: "profile" | "decoration" | "nameplate" | "effect" | "theme";
 		label: string;
 		icon: typeof UserRound;
 	}> = [
 		{ id: "profile", label: t("profile.editor.tabProfile"), icon: UserRound },
 		{ id: "decoration", label: t("profile.editor.tabDecoration"), icon: Frame },
 		{ id: "nameplate", label: t("profile.editor.tabNameplate"), icon: Layers },
+		{ id: "effect", label: t("profile.editor.tabEffect"), icon: Sparkles },
+		{ id: "theme", label: t("profile.editor.tabTheme"), icon: Palette },
 	];
+
+	const previewThemeTokens = useMemo(
+		() => computeProfileThemeTokens(draftTheme, cosmeticsEnabled),
+		[draftTheme, cosmeticsEnabled],
+	);
 
 	return createPortal(
 		<div
-			className="waluna-library-backdrop fixed inset-0 z-[220] flex items-center justify-center bg-black/80 px-4 pt-12 pb-6"
+			className="fixed inset-0 z-[220] flex items-center justify-center bg-black/82 px-4 pt-12 pb-6"
 			onClick={onCancel}
 			inert={pickerOpen ? true : undefined}
 			role="dialog"
@@ -569,11 +801,47 @@ function ProfileEditorModal({
 		>
 			<section
 				onClick={(e) => e.stopPropagation()}
+				style={
+					previewThemeTokens.isThemed
+						? {
+								...previewThemeTokens.cssVars,
+								padding: "1.5px",
+								backgroundImage: previewThemeTokens.rimGradient,
+							}
+						: undefined
+				}
 				className={cn(
-					"waluna-library-modal flex max-h-[calc(100dvh-5rem)] w-full flex-col overflow-hidden rounded-2xl bg-[#0d0d10] text-zinc-100 shadow-[0_28px_80px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.08] transition-[max-width] duration-200",
-					activeEditorTab === "profile" ? "max-w-md" : "max-w-2xl",
+					"relative flex max-h-[calc(100dvh-5rem)] w-full transform-gpu flex-col overflow-hidden rounded-2xl text-zinc-100 shadow-[0_24px_64px_rgba(0,0,0,0.88)] [contain:layout_style]",
+					!previewThemeTokens.isThemed && "bg-[#0d0d10]",
+					activeEditorTab === "profile" && !nameStylePanelOpen
+						? "max-w-[490px]"
+						: activeEditorTab === "effect" || activeEditorTab === "theme"
+							? "max-w-4xl"
+							: "max-w-2xl",
 				)}
 			>
+				<div
+					style={
+						previewThemeTokens.isThemed
+							? {
+									backgroundImage: previewThemeTokens.bodyGradient,
+									borderRadius: "calc(1rem - 1.5px)",
+								}
+							: undefined
+					}
+					className="relative flex max-h-[calc(100dvh-5rem-3px)] w-full flex-col overflow-hidden"
+				>
+				{/* Profile Effect overlay directly on the Editar Perfil card (auto-playing Discord timing) */}
+				{activeEditorTab === "profile" &&
+					!nameStylePanelOpen &&
+					editingProfile?.profileEffect && (
+						<ProfileEffectOverlay
+							effect={editingProfile.profileEffect}
+							active
+							alwaysAnimate
+							className="z-30"
+						/>
+					)}
 				{/* Clean Floating Waluna Modal Header */}
 				<div className="relative flex shrink-0 flex-col items-center gap-3 border-b border-white/[0.06] px-6 pt-5 pb-3.5">
 					<h2 className="text-sm font-semibold tracking-tight text-zinc-100">
@@ -597,15 +865,18 @@ function ProfileEditorModal({
 									<button
 										key={tab.id}
 										type="button"
-										onClick={() => setEditorTab(tab.id)}
+										onClick={() => {
+											setEditorTab(tab.id);
+											if (tab.id === "profile") setNameStylePanelOpen(false);
+										}}
 										className={cn(
-											"inline-flex h-8 transform-gpu items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97]",
+											"inline-flex h-8 shrink-0 transform-gpu items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96]",
 											active
 												? "bg-zinc-200 text-zinc-950"
-												: "text-zinc-400 hover:text-zinc-100",
+												: "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100",
 										)}
 									>
-										<Icon className="size-3.5" />
+										<Icon className="size-3.5 shrink-0" />
 										<span>{tab.label}</span>
 									</button>
 								);
@@ -616,9 +887,10 @@ function ProfileEditorModal({
 
 				{/* Scrollable Body (Profile tab fits cleanly without scrollbar; cosmetics tabs use sleek scrollbar) */}
 				<div
+					key={`${activeEditorTab}-${nameStylePanelOpen ? "ns" : "base"}`}
 					className={cn(
-						"flex-1 overflow-y-auto px-6",
-						activeEditorTab === "profile"
+						"waluna-profile-tab-panel flex-1 overflow-y-auto px-6",
+						activeEditorTab === "profile" && !nameStylePanelOpen
 							? "space-y-3 py-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
 							: "profile-scrollbar space-y-4 py-5",
 					)}
@@ -636,7 +908,11 @@ function ProfileEditorModal({
 								/>
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-sm font-semibold text-zinc-100">
-										{draftName || editingProfile.name}
+										<StyledUsername
+											name={draftName || editingProfile.name}
+											style={draftNameStyle}
+											forceAnimate
+										/>
 									</p>
 									<p className="mt-0.5 text-xs text-zinc-500">
 										{editingProfile.avatarDecoration
@@ -666,8 +942,12 @@ function ProfileEditorModal({
 										size="sm"
 									/>
 									<div className="min-w-0 flex-1">
-										<p className="truncate text-sm font-semibold text-zinc-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-											{draftName || editingProfile.name}
+										<p className="truncate text-sm font-semibold text-zinc-50 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
+											<StyledUsername
+												name={draftName || editingProfile.name}
+												style={draftNameStyle}
+												forceAnimate
+											/>
 										</p>
 										<p className="truncate text-[11px] text-zinc-300/80">
 											{editingProfile.nameplate
@@ -681,7 +961,170 @@ function ProfileEditorModal({
 						</div>
 					)}
 
-					{activeEditorTab === "profile" && (
+					{(activeEditorTab === "effect" || activeEditorTab === "theme") &&
+						editingProfile && (
+							<div className="flex flex-col gap-5 md:flex-row md:items-start">
+								{/* Left: Minimalist Themed Waluna Profile Card live preview */}
+								<div className="mx-auto w-full max-w-[264px] shrink-0 md:sticky md:top-0">
+									<ThemedProfileCard
+										theme={draftTheme}
+										rimWidth={1.5}
+										className="w-full"
+									>
+										<div
+											className="relative h-28 w-full shrink-0 overflow-hidden"
+											style={{
+												maskImage:
+													"linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.72) 62%, transparent 98%)",
+												WebkitMaskImage:
+													"linear-gradient(to bottom, #000 30%, rgba(0, 0, 0, 0.72) 62%, transparent 98%)",
+											}}
+										>
+											{resolvedBanner ? (
+												<img
+													src={resolvedBanner}
+													alt=""
+													style={bannerPreviewStyle}
+													className="size-full transform-gpu object-cover opacity-80"
+												/>
+											) : (
+												<div
+													className="size-full"
+													style={{
+														background: previewThemeTokens.isThemed
+															? `linear-gradient(180deg, ${previewThemeTokens.primaryColor} 0%, transparent 100%)`
+															: `radial-gradient(ellipse 80% 90% at 50% 10%, ${draftAccent}, transparent 75%)`,
+														opacity: previewThemeTokens.isThemed ? 0.75 : 0.35,
+													}}
+												/>
+											)}
+										</div>
+
+										<div className="relative z-10 -mt-12 flex flex-col items-center px-4 pb-5 text-center">
+											<ProfileAvatarView
+												name={draftName || editingProfile.name}
+												avatar={draftAvatar}
+												accentColor={draftAccent}
+												decoration={editingProfile.avatarDecoration}
+												size="lg"
+												className="border-0 shadow-[0_10px_28px_rgba(0,0,0,0.55)]"
+											/>
+
+											<ProfileNameplate
+												nameplate={editingProfile.nameplate}
+												alwaysAnimate
+												className={cn(
+													"mt-3.5 max-w-full",
+													editingProfile.nameplate
+														? "w-full rounded-xl px-3 py-1.5"
+														: "",
+												)}
+											>
+												<p className="truncate text-base font-semibold text-white">
+													<StyledUsername
+														name={draftName || editingProfile.name}
+														style={draftNameStyle}
+														forceAnimate
+													/>
+												</p>
+											</ProfileNameplate>
+
+											{(draftBio || editingProfile.bio) && (
+												<p
+													style={{
+														color:
+															"var(--profile-text-muted, rgb(161 161 170))",
+													}}
+													className="mt-1.5 line-clamp-2 text-xs leading-relaxed"
+												>
+													{draftBio || editingProfile.bio}
+												</p>
+											)}
+
+											<ProfileCardFooterShowcase profile={editingProfile} />
+
+											{activeEditorTab === "effect" && (
+												<div className="mt-3 w-full">
+													<div className="flex items-center justify-between gap-2 rounded-xl bg-black/35 px-3 py-2">
+														<span className="truncate text-[11px] text-zinc-300">
+															{editingProfile.profileEffect
+																? editingProfile.profileEffect.name
+																: t("profile.editor.noEffect")}
+														</span>
+														{editingProfile.profileEffect && (
+															<button
+																type="button"
+																onClick={() =>
+																	setEffectReplayKey((k) => k + 1)
+																}
+																title={t("cosmetics.effects.replayIntro")}
+																className="relative z-30 inline-flex h-7 shrink-0 transform-gpu items-center gap-1 rounded-lg bg-white/[0.08] px-2 text-[10.5px] font-medium text-zinc-200 transition-[background-color,color,transform] duration-150 hover:bg-white/[0.15] hover:text-white active:scale-[0.95]"
+															>
+																<RotateCcw className="size-3" />
+																<span>
+																	{t("cosmetics.effects.replayIntro")}
+																</span>
+															</button>
+														)}
+													</div>
+												</div>
+											)}
+										</div>
+
+										<ProfileEffectOverlay
+											effect={editingProfile.profileEffect}
+											active
+											alwaysAnimate
+											replayKey={effectReplayKey}
+											className="z-20"
+										/>
+									</ThemedProfileCard>
+								</div>
+
+								{/* Right: Effects or Theme Picker */}
+								<div className="min-w-0 flex-1">
+									{activeEditorTab === "effect" ? (
+										<ProfileEffectsPicker profile={editingProfile} />
+									) : (
+										<ProfileThemePicker
+											profile={editingProfile}
+											draftBanner={draftBanner}
+											draftAvatar={draftAvatar}
+											draftTheme={draftTheme}
+											onDraftThemeChange={setDraftTheme}
+										/>
+									)}
+								</div>
+							</div>
+						)}
+
+					{activeEditorTab === "profile" &&
+						nameStylePanelOpen &&
+						editingProfile && (
+							<div className="space-y-4">
+								<div className="flex items-center justify-between">
+									<button
+										type="button"
+										onClick={() => setNameStylePanelOpen(false)}
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.12] hover:text-white"
+									>
+										<ArrowLeft className="size-3.5" />
+										<span>{t("cosmetics.nameStyle.backToProfile")}</span>
+									</button>
+									<span className="text-xs font-medium text-zinc-400">
+										{t("cosmetics.nameStyle.title")}
+									</span>
+								</div>
+								<NameStylePicker
+									profile={editingProfile}
+									previewName={draftName || editingProfile.name}
+									draftStyle={draftNameStyle}
+									onDraftStyleChange={setDraftNameStyle}
+								/>
+							</div>
+						)}
+
+					{activeEditorTab === "profile" && !nameStylePanelOpen && (
 						<>
 					{/* Banner + Avatar Preview */}
 					<div>
@@ -840,21 +1283,65 @@ function ProfileEditorModal({
 					</div>
 
 					<div className="space-y-2.5">
-						<input
-							value={draftName}
-							onChange={(e) => onNameChange(e.target.value)}
-							maxLength={32}
-							placeholder={t("profile.editor.namePlaceholder")}
-							aria-label={t("profile.editor.namePlaceholder")}
-							className="h-10 w-full rounded-lg bg-zinc-900/80 px-3 text-center text-sm font-semibold text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
-						/>
+						<div className="relative flex items-center gap-1.5">
+							<input
+								value={draftName}
+								onChange={(e) => onNameChange(e.target.value)}
+								maxLength={32}
+								placeholder={t("profile.editor.namePlaceholder")}
+								aria-label={t("profile.editor.namePlaceholder")}
+								className={cn(
+									"h-10 w-full rounded-lg bg-black/35 px-3 text-center text-sm font-semibold text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:bg-black/50",
+									showCosmeticsTabs && "pl-11 pr-11",
+								)}
+							/>
+							{showCosmeticsTabs && (
+								<button
+									type="button"
+									onClick={() => setNameStylePanelOpen(true)}
+									title={t("cosmetics.nameStyle.title")}
+									aria-label={t("cosmetics.nameStyle.title")}
+									className={cn(
+										"absolute right-1.5 inline-flex h-7 transform-gpu items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-[background-color,color,transform] duration-150 active:scale-95",
+										isNameStyleActive(draftNameStyle)
+											? "bg-white/[0.14] text-white"
+											: "bg-white/[0.05] text-zinc-400 hover:bg-white/[0.11] hover:text-zinc-100",
+									)}
+								>
+									<Type className="size-3.5" />
+									{isNameStyleActive(draftNameStyle) && (
+										<span
+											className="size-1.5 rounded-full"
+											style={{
+												backgroundColor:
+													draftNameStyle?.colors?.[0] || "#ffffff",
+											}}
+										/>
+									)}
+								</button>
+							)}
+						</div>
+						{showCosmeticsTabs && isNameStyleActive(draftNameStyle) && (
+							<button
+								type="button"
+								onClick={() => setNameStylePanelOpen(true)}
+								className="flex w-full items-center justify-center gap-2 rounded-lg bg-black/25 px-3 py-1.5 transition-colors hover:bg-black/40"
+							>
+								<StyledUsername
+									name={draftName || editingProfile?.name || ""}
+									style={draftNameStyle}
+									forceAnimate
+									className="text-sm font-semibold"
+								/>
+							</button>
+						)}
 						<input
 							value={draftBio}
 							onChange={(e) => onBioChange(e.target.value)}
 							maxLength={180}
 							placeholder={t("profile.editor.bioPlaceholder")}
 							aria-label={t("profileEditor.bioAria")}
-							className="h-9 w-full rounded-lg bg-zinc-900/60 px-3 text-center text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:bg-zinc-900"
+							className="h-9 w-full rounded-lg bg-black/30 px-3 text-center text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:bg-black/45"
 						/>
 					</div>
 
@@ -1008,6 +1495,7 @@ function ProfileEditorModal({
 							<span>{t("common.done")}</span>
 						</button>
 					)}
+				</div>
 				</div>
 			</section>
 

@@ -64,7 +64,19 @@ export const profileKeys = {
 	anilistSync: (id: string) => ["profiles", id, "anilist-sync"] as const,
 };
 
-let lastActiveProfile: UserProfile | undefined;
+type GlobalWithActiveProfile = typeof globalThis & {
+	__WALUNA_LAST_ACTIVE_PROFILE__?: UserProfile;
+};
+
+const globalProfileStore = globalThis as GlobalWithActiveProfile;
+
+function getLastActiveProfile(): UserProfile | undefined {
+	return globalProfileStore.__WALUNA_LAST_ACTIVE_PROFILE__;
+}
+
+function setLastActiveProfile(profile: UserProfile | undefined) {
+	globalProfileStore.__WALUNA_LAST_ACTIVE_PROFILE__ = profile;
+}
 
 function invalidateProfileScopedData(
 	queryClient: ReturnType<typeof useQueryClient>,
@@ -82,7 +94,10 @@ export const profilesQueryOptions = () => ({
 });
 
 export function useProfiles() {
-	return useQuery(profilesQueryOptions());
+	return useQuery({
+		...profilesQueryOptions(),
+		placeholderData: (previousData) => previousData,
+	});
 }
 
 export function useActiveProfile() {
@@ -92,14 +107,14 @@ export function useActiveProfile() {
 		queryFn: () => getActiveProfileFn(),
 		initialData: () =>
 			queryClient.getQueryData<UserProfile>(profileKeys.active) ??
-			lastActiveProfile,
-		placeholderData: (previousData) => previousData ?? lastActiveProfile,
+			getLastActiveProfile(),
+		placeholderData: (previousData) => previousData ?? getLastActiveProfile(),
 		staleTime: 1000 * 60 * 10,
 		gcTime: 1000 * 60 * 60,
 	});
 
 	useEffect(() => {
-		if (query.data) lastActiveProfile = query.data;
+		if (query.data) setLastActiveProfile(query.data);
 	}, [query.data]);
 
 	return query;
@@ -213,7 +228,7 @@ export function useActivateProfile() {
 	return useMutation({
 		mutationFn: (id: string) => activateProfileFn({ data: id }),
 		onSuccess: (activated) => {
-			lastActiveProfile = activated;
+			setLastActiveProfile(activated);
 			queryClient.setQueryData(profileKeys.active, activated);
 			invalidateProfileScopedData(queryClient);
 		},

@@ -41,10 +41,12 @@ pub struct WatchedEpisodeRow {
 }
 
 pub const DEDUPE_WINDOW_MS: i64 = 30 * 60 * 1000;
+const SESSION_PROMOTE_WINDOW_MS: i64 = 12 * 60 * 60 * 1000;
 
-/// Append a completed history row, deduplicating only if the same
-/// `(entry_id, episode, completed = 1)` was logged within the last 30 minutes.
-/// Returns `Ok(true)` if a new row was inserted.
+/// Append a completed history row, promoting an in-progress row for the same
+/// `(entry_id, episode)` if one was logged recently, or deduplicating if a
+/// completed row already exists within the last 30 minutes.
+/// Returns `Ok(true)` if a new completion was recorded.
 pub async fn append_completed_history_tx(
     tx: &mut Transaction<'_, Sqlite>,
     profile_id: &str,
@@ -56,7 +58,7 @@ pub async fn append_completed_history_tx(
     watched_at: i64,
 ) -> Result<bool> {
     let cutoff = watched_at.saturating_sub(DEDUPE_WINDOW_MS);
-    let existing: Option<i64> = sqlx::query_scalar(
+    let existing_completed: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM watch_history
          WHERE profile_id = ? AND entry_id = ? AND episode = ? AND completed = 1 AND watched_at >= ?
          LIMIT 1",
@@ -68,8 +70,43 @@ pub async fn append_completed_history_tx(
     .fetch_optional(&mut **tx)
     .await?;
 
-    if existing.is_some() {
+    if existing_completed.is_some() {
         return Ok(false);
+    }
+
+    let promote_cutoff = watched_at.saturating_sub(SESSION_PROMOTE_WINDOW_MS);
+    let existing_partial: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM watch_history
+         WHERE profile_id = ? AND entry_id = ? AND episode = ? AND completed = 0 AND watched_at >= ?
+         ORDER BY watched_at DESC
+         LIMIT 1",
+    )
+    .bind(profile_id)
+    .bind(entry_id)
+    .bind(episode)
+    .bind(promote_cutoff)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(row_id) = existing_partial {
+        sqlx::query(
+            "UPDATE watch_history
+             SET completed = 1,
+                 episode_title = COALESCE(?, episode_title),
+                 position_ms = ?,
+                 duration_ms = CASE WHEN ? > 0 THEN ? ELSE duration_ms END,
+                 watched_at = ?
+             WHERE id = ?",
+        )
+        .bind(episode_title)
+        .bind(position_ms)
+        .bind(duration_ms)
+        .bind(duration_ms)
+        .bind(watched_at)
+        .bind(row_id)
+        .execute(&mut **tx)
+        .await?;
+        return Ok(true);
     }
 
     sqlx::query(
@@ -88,6 +125,79 @@ pub async fn append_completed_history_tx(
     .await?;
 
     Ok(true)
+}
+
+/// Records or updates an in-progress (`completed = 0`) watch activity row for the
+/// current session so profile Activity Heatmap, Timeline, and Streaks immediately
+/// reflect real watching even before the 85% scrobble threshold is reached.
+/// Deduplicated per `(profile_id, entry_id, episode)` within the last 12 hours, and
+/// upgraded in-place to `completed = 1` when `append_completed_history_tx` runs.
+pub async fn upsert_active_watch_history_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile_id: &str,
+    entry_id: i64,
+    episode: i64,
+    episode_title: Option<&str>,
+    position_ms: i64,
+    duration_ms: i64,
+    watched_at: i64,
+) -> Result<()> {
+    let cutoff = watched_at.saturating_sub(SESSION_PROMOTE_WINDOW_MS);
+    let existing: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT id, completed FROM watch_history
+         WHERE profile_id = ? AND entry_id = ? AND episode = ? AND watched_at >= ?
+         ORDER BY watched_at DESC
+         LIMIT 1",
+    )
+    .bind(profile_id)
+    .bind(entry_id)
+    .bind(episode)
+    .bind(cutoff)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    match existing {
+        Some((_, 1)) => {
+            // Already marked completed in this window; never downgrade or duplicate.
+            Ok(())
+        }
+        Some((row_id, _)) => {
+            sqlx::query(
+                "UPDATE watch_history
+                 SET episode_title = COALESCE(?, episode_title),
+                     position_ms = MAX(position_ms, ?),
+                     duration_ms = CASE WHEN ? > 0 THEN ? ELSE duration_ms END,
+                     watched_at = ?
+                 WHERE id = ?",
+            )
+            .bind(episode_title)
+            .bind(position_ms)
+            .bind(duration_ms)
+            .bind(duration_ms)
+            .bind(watched_at)
+            .bind(row_id)
+            .execute(&mut **tx)
+            .await?;
+            Ok(())
+        }
+        None => {
+            sqlx::query(
+                "INSERT INTO watch_history
+                 (profile_id, entry_id, episode, episode_title, position_ms, duration_ms, completed, watched_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+            )
+            .bind(profile_id)
+            .bind(entry_id)
+            .bind(episode)
+            .bind(episode_title)
+            .bind(position_ms)
+            .bind(duration_ms)
+            .bind(watched_at)
+            .execute(&mut **tx)
+            .await?;
+            Ok(())
+        }
+    }
 }
 
 pub async fn insert_raw_history_tx(

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Tag da release existente no GitHub (ex: v0.1.17-beta)"
+        description: "Tag da release existente no GitHub (ex: v0.1.18-beta)"
         required: true
         type: string
 

@@ -279,6 +279,19 @@ fun ProfileManagementScreen(onBack: () -> Unit, viewModel: ProfileManagementView
                     viewModel.uploadCustomNameplate(activeProfile.id, bytes, mime)
                 },
                 onUnequipNameplate = { viewModel.unequipNameplate(activeProfile.id) },
+                onEquipProfileEffect = { packId, itemId ->
+                    viewModel.equipPackProfileEffect(activeProfile.id, packId, itemId)
+                },
+                onUploadCustomProfileEffect = { bytes, mime ->
+                    viewModel.uploadCustomProfileEffect(activeProfile.id, bytes, mime)
+                },
+                onUnequipProfileEffect = { viewModel.unequipProfileEffect(activeProfile.id) },
+                onUpdateProfileTheme = { theme ->
+                    viewModel.updateProfileTheme(activeProfile.id, theme)
+                },
+                onUpdateNameStyle = { style ->
+                    viewModel.updateProfileNameStyle(activeProfile.id, style)
+                },
                 onDismiss = { showDecorationsSheet = false },
             )
         }
@@ -310,46 +323,54 @@ private fun ActiveProfileBannerCard(
     onOpenSync: () -> Unit,
     onOpenDecorations: (() -> Unit)? = null,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(WalunaColors.Surface),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(112.dp)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            parseProfileAccent(profile.accentColor).copy(alpha = 0.25f),
-                            WalunaColors.SurfaceRaised,
-                            WalunaColors.Surface,
-                        ),
-                    ),
-                ),
-        ) {
-            profile.banner?.takeIf(String::isNotBlank)?.let { bannerUrl ->
-                ProfileFramedImage(
-                    rawUrl = bannerUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    proxyRemote = true,
-                )
-            }
+    ThemedProfileCard(
+        theme = profile.profileTheme,
+        cornerRadius = 20.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) { themeVisuals ->
+        Column(Modifier.fillMaxWidth()) {
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(112.dp)
                     .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, WalunaColors.Surface.copy(alpha = 0.72f), WalunaColors.Surface),
-                        ),
+                        if (themeVisuals.isThemed) {
+                            Brush.verticalGradient(listOf(themeVisuals.primary, themeVisuals.surfaceTop))
+                        } else {
+                            Brush.linearGradient(
+                                listOf(
+                                    parseProfileAccent(profile.accentColor).copy(alpha = 0.25f),
+                                    WalunaColors.SurfaceRaised,
+                                    WalunaColors.Surface,
+                                ),
+                            )
+                        },
                     ),
-            )
-        }
+            ) {
+                profile.banner?.takeIf(String::isNotBlank)?.let { bannerUrl ->
+                    ProfileFramedImage(
+                        rawUrl = bannerUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        proxyRemote = true,
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    themeVisuals.surfaceTop.copy(alpha = 0.72f),
+                                    themeVisuals.surfaceTop,
+                                ),
+                            ),
+                        ),
+                )
+            }
 
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             ProfileNameplateSurface(
                 nameplate = profile.nameplate,
                 shape = RoundedCornerShape(14.dp),
@@ -375,12 +396,11 @@ private fun ActiveProfileBannerCard(
                         decoration = profile.avatarDecoration,
                     )
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            profile.name,
-                            color = WalunaColors.Text,
+                        StyledUsername(
+                            name = profile.name,
+                            nameStyle = profile.nameStyle,
                             style = WalunaTypography.Title,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         sync?.takeIf { it.linked && !it.anilistUsername.isNullOrBlank() }?.let { linked ->
                             Row(
@@ -431,7 +451,14 @@ private fun ActiveProfileBannerCard(
                     WalunaSecondaryPill("Sincronização", icon = WalunaIcon.SYNC, modifier = Modifier.weight(1f), onClick = onOpenSync)
                 }
             }
+            }
         }
+        ProfileEffectOverlay(
+            effect = profile.profileEffect,
+            active = true,
+            alwaysAnimate = true,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 

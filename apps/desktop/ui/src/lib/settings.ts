@@ -10,7 +10,12 @@ import {
 	normalizeUiFontId,
 	resolveUiFontStack,
 } from "@/lib/ui-fonts";
-import { getWalunaSettingsFn, updateWalunaSettingsFn } from "@/server/settings";
+import {
+	getAppearancePreferencesFn,
+	getWalunaSettingsFn,
+	saveAppearancePreferencesFn,
+	updateWalunaSettingsFn,
+} from "@/server/settings";
 
 const LEGACY_SETTINGS_STORAGE_KEY = "waluna-settings";
 const LEGACY_THEME_STORAGE_KEY = "waluna-theme";
@@ -18,6 +23,7 @@ export const UI_PREFERENCES_STORAGE_KEY = "waluna-ui-preferences-v1";
 const BACKDROP_EFFECTS_STORAGE_KEY = "waluna-backdrop-effects";
 
 export type ThemePreference = "system" | "light" | "dark";
+export type OstPlayerStyle = "thin" | "compact" | "card" | "bar";
 export type TopBarSlot = "left" | "center" | "right";
 export const TOP_BAR_METRIC_ITEM_IDS = [
 	"ram",
@@ -83,6 +89,7 @@ export interface AppearancePreferences {
 	fontFamily: string;
 	fontScale: number;
 	showScrollbars: boolean;
+	ostPlayerStyle: OstPlayerStyle;
 	topBar: TopBarPreferences;
 }
 
@@ -120,10 +127,15 @@ export interface WalunaSettings {
 		preferredAudioLang: string;
 		preferredSubtitleLang: string;
 		subtitleDelayEnabled: boolean;
+		screenShareMode: boolean;
 	};
 	cosmetics: {
 		enableProfileCosmetics: boolean;
 		animateCosmeticsOnHoverOnly: boolean;
+	};
+	ost: {
+		enableOstPlayer: boolean;
+		ostCacheMaxMb: number;
 	};
 }
 
@@ -159,10 +171,15 @@ const SETTINGS_DEFAULTS: WalunaSettings = {
 		preferredAudioLang: "",
 		preferredSubtitleLang: "",
 		subtitleDelayEnabled: true,
+		screenShareMode: false,
 	},
 	cosmetics: {
 		enableProfileCosmetics: true,
 		animateCosmeticsOnHoverOnly: false,
+	},
+	ost: {
+		enableOstPlayer: true,
+		ostCacheMaxMb: 500,
 	},
 };
 
@@ -196,6 +213,7 @@ const APPEARANCE_DEFAULTS: AppearancePreferences = {
 	fontFamily: DEFAULT_UI_FONT_ID,
 	fontScale: 1,
 	showScrollbars: true,
+	ostPlayerStyle: "compact",
 	topBar: TOP_BAR_DEFAULTS,
 };
 
@@ -291,7 +309,49 @@ export function updateAppearancePreferences(
 	window.dispatchEvent(
 		new CustomEvent("waluna-appearance-changed", { detail: next }),
 	);
+	if (typeof saveAppearancePreferencesFn === "function") {
+		void Promise.resolve(saveAppearancePreferencesFn({ data: next })).catch(
+			() => undefined,
+		);
+	}
 	return next;
+}
+
+/**
+ * Syncs UI appearance preferences (theme, language, font, topBar, ostPlayerStyle)
+ * with the Rust backend so Desktop and Browser (`localhost:3000`) always match.
+ */
+export async function syncAppearancePreferences(): Promise<AppearancePreferences> {
+	const local = getAppearancePreferences();
+	if (
+		typeof window === "undefined" ||
+		typeof getAppearancePreferencesFn !== "function"
+	) {
+		return local;
+	}
+	try {
+		const payload = await getAppearancePreferencesFn();
+		if (payload?.ok && payload.data && typeof payload.data === "object") {
+			const remote = normalizeAppearancePreferences(payload.data);
+			writeAppearancePreferences(remote);
+			applyAppearancePreferencesToDocument(remote);
+			window.dispatchEvent(
+				new CustomEvent("waluna-appearance-changed", { detail: remote }),
+			);
+			return remote;
+		}
+		if (
+			typeof saveAppearancePreferencesFn === "function" &&
+			window.localStorage.getItem(UI_PREFERENCES_STORAGE_KEY)
+		) {
+			void Promise.resolve(saveAppearancePreferencesFn({ data: local })).catch(
+				() => undefined,
+			);
+		}
+	} catch {
+		// Backend unavailable or older server; keep local preferences.
+	}
+	return local;
 }
 
 export function resetAppearancePreferences(): AppearancePreferences {
@@ -334,6 +394,14 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 	const content = objectRecord(source.content);
 	const playback = objectRecord(source.playback);
 	const cosmetics = objectRecord(source.cosmetics);
+	const ost = objectRecord(source.ost);
+	const rawOstMaxMb = numberValue(
+		ost.ostCacheMaxMb ?? ost.ost_cache_max_mb ?? source.ost_cache_max_mb,
+		500,
+	);
+	const ostCacheMaxMb = [0, 250, 500, 1024, 2048].includes(rawOstMaxMb)
+		? rawOstMaxMb
+		: 500;
 	return {
 		content: {
 			hideAdultContent: booleanValue(
@@ -374,6 +442,7 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 			preferredAudioLang: stringValue(playback.preferredAudioLang, 32),
 			preferredSubtitleLang: stringValue(playback.preferredSubtitleLang, 32),
 			subtitleDelayEnabled: booleanValue(playback.subtitleDelayEnabled, true),
+			screenShareMode: booleanValue(playback.screenShareMode, false),
 		},
 		cosmetics: {
 			enableProfileCosmetics: booleanValue(
@@ -388,6 +457,15 @@ export function normalizeSettings(input: unknown): WalunaSettings {
 					source.animate_cosmetics_on_hover_only,
 				false,
 			),
+		},
+		ost: {
+			enableOstPlayer: booleanValue(
+				ost.enableOstPlayer ??
+					ost.enable_ost_player ??
+					source.enable_ost_player,
+				true,
+			),
+			ostCacheMaxMb,
 		},
 	};
 }
@@ -404,6 +482,7 @@ function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
 		fontFamily: normalizeUiFontId(source.fontFamily),
 		fontScale: clamp(numberValue(source.fontScale, 1), 0.95, 1.1),
 		showScrollbars: booleanValue(source.showScrollbars, true),
+		ostPlayerStyle: ostPlayerStyleValue(source.ostPlayerStyle),
 		topBar: normalizeTopBarPreferences(source.topBar),
 	};
 }
@@ -735,6 +814,15 @@ function clamp(value: number, min: number, max: number) {
 
 function themeValue(value: unknown): ThemePreference {
 	return value === "light" || value === "dark" ? value : "system";
+}
+
+function ostPlayerStyleValue(value: unknown): OstPlayerStyle {
+	return value === "thin" ||
+		value === "compact" ||
+		value === "card" ||
+		value === "bar"
+		? value
+		: "compact";
 }
 
 function topBarSlotValue(value: unknown, fallback: TopBarSlot): TopBarSlot {

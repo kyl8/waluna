@@ -2,9 +2,12 @@ package dev.kyl8.waluna.mobile.ui.details
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.kyl8.waluna.mobile.core.network.WalunaApiClient
 import dev.kyl8.waluna.mobile.core.prefetch.PrefetchManager
+import dev.kyl8.waluna.mobile.data.settings.WalunaSettingsStore
 import dev.kyl8.waluna.mobile.domain.model.AnimeDetailsBundle
 import dev.kyl8.waluna.mobile.domain.model.FullLibraryPatchRequest
+import dev.kyl8.waluna.mobile.domain.model.OstAnimeDataDto
 import dev.kyl8.waluna.mobile.domain.repository.WalunaRepository
 import dev.kyl8.waluna.mobile.ui.common.UiState
 import dev.kyl8.waluna.mobile.ui.common.userMessage
@@ -13,14 +16,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DetailsViewModel(
     private val id: Int,
     private val repository: WalunaRepository,
     private val prefetch: PrefetchManager,
+    private val api: WalunaApiClient,
+    private val settingsStore: WalunaSettingsStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow<UiState<AnimeDetailsBundle>>(UiState.Loading)
     val state: StateFlow<UiState<AnimeDetailsBundle>> = _state.asStateFlow()
+    private val _ostData = MutableStateFlow<OstAnimeDataDto?>(null)
+    val ostData: StateFlow<OstAnimeDataDto?> = _ostData.asStateFlow()
+    private var ostLoadedForId: Int? = null
     private val _actionPending = MutableStateFlow(false)
     val actionPending: StateFlow<Boolean> = _actionPending.asStateFlow()
     private val _actionError = MutableStateFlow<String?>(null)
@@ -32,6 +41,8 @@ class DetailsViewModel(
         viewModelScope.launch {
             val cached = repository.cachedDetails(id)
             if (cached != null) {
+                val ost = fetchSoundtracksBeforeRender(cached)
+                _ostData.value = ost
                 _state.value = UiState.Content(cached)
                 prefetch.detailsReady(cached)
             } else {
@@ -51,12 +62,33 @@ class DetailsViewModel(
         if (showLoading) _state.value = UiState.Loading
         runCatching { repository.details(id, forceRefresh = false) }
             .onSuccess {
+                val ost = fetchSoundtracksBeforeRender(it)
+                _ostData.value = ost
                 _state.value = UiState.Content(it)
                 prefetch.detailsReady(it)
             }
             .onFailure {
                 _state.value = previous?.let { value -> UiState.Content(value) } ?: UiState.Error(it.userMessage())
             }
+    }
+
+    private suspend fun fetchSoundtracksBeforeRender(bundle: AnimeDetailsBundle): OstAnimeDataDto? {
+        val animeId = bundle.anime.anilistId
+        if (animeId <= 0) return null
+        if (ostLoadedForId == animeId) return _ostData.value
+        ostLoadedForId = animeId
+        val enabled = runCatching { settingsStore.get().ost.enableOstPlayer }.getOrDefault(true)
+        if (!enabled) return null
+        return withTimeoutOrNull(2200L) {
+            runCatching {
+                api.animeSoundtracks(
+                    animeId = animeId,
+                    romaji = bundle.anime.titles?.romaji ?: bundle.anime.displayTitle,
+                    english = bundle.anime.titles?.english,
+                    nativeTitle = bundle.anime.titles?.native,
+                )
+            }.getOrNull()?.takeIf { it.enabled && it.totalTracks > 0 }
+        }
     }
 
     fun toggleFavorite() = mutateLibrary { bundle ->

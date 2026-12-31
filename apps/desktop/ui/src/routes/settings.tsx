@@ -8,6 +8,7 @@ import {
 	FolderOpen,
 	HardDrive,
 	MemoryStick,
+	Music,
 	Palette,
 	PanelTop,
 	Play,
@@ -48,6 +49,7 @@ import {
 	prefetchSettingsData,
 	settingsQueryKeys,
 } from "@/hooks/usePreloadSettings";
+import { ostCacheStatsQueryOptions, ostQueryKeys } from "@/hooks/useOst";
 import { t as translate, useI18n } from "@/lib/i18n";
 import {
 	type AppearancePreferences,
@@ -55,6 +57,7 @@ import {
 	getAppearancePreferences,
 	getSettings,
 	loadSettings,
+	type OstPlayerStyle,
 	resetAppearancePreferences,
 	resetTopBarPreferences,
 	type ThemePreference,
@@ -65,6 +68,7 @@ import {
 	type WalunaSettingsPatch,
 } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { clearOstCacheFn } from "@/server/ost";
 import {
 	clearCacheFn,
 	clearLocalDataFn,
@@ -92,6 +96,8 @@ export function Settings() {
 
 	const cacheInfoQuery = useQuery(cacheInfoQueryOptions());
 	const cacheInfo = cacheInfoQuery.data ?? null;
+	const ostStatsQuery = useQuery(ostCacheStatsQueryOptions());
+	const ostStats = ostStatsQuery.data ?? null;
 
 	useEffect(() => {
 		let mounted = true;
@@ -651,10 +657,20 @@ export function Settings() {
 									void patch({ playback: { subtitleDelayEnabled } })
 								}
 							/>
+							<SwitchRow
+								label={t("settings.playback.screenShareMode")}
+								description={t("settings.playback.screenShareModeDesc")}
+								checked={settings.playback.screenShareMode}
+								disabled={busy === "setting"}
+								onChange={(screenShareMode) =>
+									void patch({ playback: { screenShareMode } })
+								}
+							/>
 						</SettingsSection>
 					)}
 
 					{activeTab === "storage" && (
+						<div className="grid min-w-0 grid-cols-1 gap-4">
 						<SettingsSection
 							icon={HardDrive}
 							title={t("settings.storage.title")}
@@ -867,6 +883,90 @@ export function Settings() {
 								}
 							/>
 						</SettingsSection>
+
+						<SettingsSection
+							icon={Music}
+							title={t("settings.ost.title")}
+							description={t("settings.ost.description")}
+						>
+							<SwitchRow
+								label={t("settings.ost.enableLabel")}
+								description={t("settings.ost.enableDesc")}
+								checked={settings.ost.enableOstPlayer}
+								disabled={busy === "setting"}
+								onChange={(enableOstPlayer) =>
+									void patch({ ost: { enableOstPlayer } }).then(() => {
+										void queryClient.invalidateQueries({
+											queryKey: ["ost"],
+										});
+									})
+								}
+							/>
+							{settings.ost.enableOstPlayer && (
+								<>
+									<SelectRow
+										label={t("settings.ost.playerStyleLabel")}
+										description={t("settings.ost.playerStyleDesc")}
+										value={appearance.ostPlayerStyle}
+										onChange={(value) =>
+											patchAppearance({
+												ostPlayerStyle: value as OstPlayerStyle,
+											})
+										}
+										options={[
+											["thin", t("settings.ost.style.thin")],
+											["compact", t("settings.ost.style.compact")],
+											["card", t("settings.ost.style.card")],
+											["bar", t("settings.ost.style.bar")],
+										]}
+									/>
+									<SelectRow
+										label={t("settings.ost.cacheLimitLabel")}
+										description={t("settings.ost.cacheLimitDesc")}
+										value={String(settings.ost.ostCacheMaxMb)}
+										disabled={busy === "setting"}
+										onChange={(value) =>
+											void patch({
+												ost: { ostCacheMaxMb: Number(value) || 0 },
+											}).then(() => {
+												void queryClient.invalidateQueries({
+													queryKey: ostQueryKeys.cacheStats,
+												});
+											})
+										}
+										options={[
+											["0", t("settings.ost.limitStreamOnly")],
+											["250", "250 MB"],
+											["500", "500 MB"],
+											["1024", "1 GB"],
+											["2048", "2 GB"],
+										]}
+									/>
+								</>
+							)}
+							<ActionRow
+								label={t("settings.ost.clearCacheLabel")}
+								description={t("settings.ost.clearCacheDesc", {
+									size: formatBytes(ostStats?.totalBytes ?? 0),
+									count: ostStats?.trackCount ?? 0,
+								})}
+								actionLabel={t("settings.ost.clearCacheAction")}
+								disabled={busy === "clear-ost-cache"}
+								onClick={() =>
+									void runAction(
+										"clear-ost-cache",
+										async () => {
+											await clearOstCacheFn();
+											await queryClient.invalidateQueries({
+												queryKey: ["ost"],
+											});
+										},
+										t("settings.ost.clearCacheDone"),
+									)
+								}
+							/>
+						</SettingsSection>
+						</div>
 					)}
 
 					{activeTab === "integrations" && (

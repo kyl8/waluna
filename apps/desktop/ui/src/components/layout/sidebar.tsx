@@ -21,11 +21,14 @@ import {
 	X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { ProfileAvatarView } from "@/features/profiles/components/profile-avatar-view";
 import { ProfileDisplayName } from "@/features/profiles/components/profile-display-name";
+import { ProfileEffectOverlay } from "@/features/profiles/components/profile-effect-overlay";
 import { ProfileNameplate } from "@/features/profiles/components/profile-nameplate";
+import { computeProfileThemeTokens } from "@/features/profiles/utils/profile-theme";
+import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import {
 	prefetchProfileChunk,
 	preloadProfilePrimaryMedia,
@@ -92,7 +95,14 @@ export function BottomBar() {
 	const navigate = useNavigate();
 	const [openSearch, setOpenSearch] = useState(false);
 	const [openMagnet, setOpenMagnet] = useState(false);
+	const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 	const { data: activeProfile } = useActiveProfile();
+	const cosmeticsEnabled = useProfileCustomizationsEnabled();
+	const sidebarThemeTokens = useMemo(
+		() =>
+			computeProfileThemeTokens(activeProfile?.profileTheme, cosmeticsEnabled),
+		[activeProfile?.profileTheme, cosmeticsEnabled],
+	);
 	const pluginUiReady = useIdleReady();
 	const { data: anilistSync } = useProfileAnilistSync(
 		activeProfile?.id,
@@ -200,7 +210,11 @@ export function BottomBar() {
 						/>
 						<DockTooltip label={t("nav.search")} />
 					</button>
-					<DropdownMenu.Root modal={false}>
+					<DropdownMenu.Root
+						modal={false}
+						open={moreMenuOpen}
+						onOpenChange={setMoreMenuOpen}
+					>
 						<DropdownMenu.Trigger
 							className={dockItemClass(moreActive)}
 							aria-label={t("nav.more")}
@@ -222,8 +236,41 @@ export function BottomBar() {
 							side="top"
 							align="end"
 							sideOffset={14}
-							className="waluna-dock-menu w-64 rounded-xl border-0 bg-[#09090b] p-2 text-zinc-100 shadow-[0_24px_56px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.07]"
+							style={
+								sidebarThemeTokens.isThemed
+									? {
+											...sidebarThemeTokens.cssVars,
+											backgroundImage: sidebarThemeTokens.rimGradient,
+											padding: "1.5px",
+										}
+									: undefined
+							}
+							className={cn(
+								"waluna-dock-menu relative w-64 overflow-hidden rounded-xl border-0 text-zinc-100 shadow-[0_24px_56px_rgba(0,0,0,0.92)]",
+								!sidebarThemeTokens.isThemed &&
+									"bg-[#09090b] p-2 ring-1 ring-white/[0.07]",
+							)}
 						>
+							<div
+								style={
+									sidebarThemeTokens.isThemed
+										? {
+												backgroundImage: sidebarThemeTokens.bodyGradient,
+												borderRadius: "calc(0.75rem - 1.5px)",
+											}
+										: undefined
+								}
+								className={cn(
+									"relative overflow-hidden",
+									sidebarThemeTokens.isThemed && "p-2",
+								)}
+							>
+							<ProfileEffectOverlay
+								effect={activeProfile?.profileEffect}
+								active={moreMenuOpen}
+								alwaysAnimate
+								className="z-20"
+							/>
 							<ProfileNameplate
 								nameplate={activeProfile?.nameplate}
 								className="rounded-lg bg-white/[0.03] p-1"
@@ -268,6 +315,7 @@ export function BottomBar() {
 												<p className="truncate text-xs font-semibold">
 													<ProfileDisplayName
 														name={activeProfile?.name || t("nav.profiles")}
+														nameStyle={activeProfile?.nameStyle}
 													/>
 												</p>
 												<p className="mt-0.5 truncate text-[10.5px] text-zinc-400">
@@ -436,6 +484,7 @@ export function BottomBar() {
 										<span className="truncate">{t("nav.settings")}</span>
 									</Link>
 								</DropdownMenu.Item>
+							</div>
 							</div>
 						</DropdownMenuContent>
 					</DropdownMenu.Root>

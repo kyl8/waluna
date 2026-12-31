@@ -11,13 +11,17 @@ import {
 	resolveExternalDetails,
 	resolveExternalEpisodes,
 } from "@/content-sources/resolve";
+import { animeSoundtracksQueryOptions } from "@/hooks/useOst";
 import { t, useI18n } from "@/lib/i18n";
 import { parseOptionalStringWithFallback } from "@/lib/search-params";
+import { getSettings } from "@/lib/settings";
 import {
 	type AnimeDetailsResponse,
 	type AnimeEpisodesResponse,
 	getAnimeDetailsFn,
 } from "@/server/anime";
+import { normalizeAnimeData } from "@/server/anime-adapter";
+import type { OstAnimeData } from "@/server/ost";
 
 const AnimeDetails = lazy(() =>
 	import("@/components/media/info").then((module) => ({
@@ -37,10 +41,12 @@ export const Route = createFileRoute("/info/$id")({
 	validateSearch: validateAnimeSearch,
 
 	loaderDeps: ({ search }) => ({ source: search.source }),
-	loader: async ({ params, deps }) => {
+	loader: async ({ params, deps, context }) => {
 		const source = deps.source || "anilist";
-		if (source !== "anilist" && (await getContentSource(source)))
-			return resolveExternalDetails(source, params.id);
+		if (source !== "anilist" && (await getContentSource(source))) {
+			const external = await resolveExternalDetails(source, params.id);
+			return { ...external, ostData: null as OstAnimeData | null };
+		}
 
 		const response = await fetchAnimeDetailsWithRetry(params.id, source);
 		const typedResponse = response as AnimeDetailsResponse | null;
@@ -48,10 +54,37 @@ export const Route = createFileRoute("/info/$id")({
 		if (!typedResponse?.data) {
 			throw new Error(t("infoPage.loadError", { id: params.id }));
 		}
+
+		let ostData: OstAnimeData | null = null;
+		if (getSettings().ost.enableOstPlayer) {
+			const normalized = normalizeAnimeData(typedResponse);
+			const ostAnimeId = normalized.ids?.anilist || Number(normalized.id) || 0;
+			const romaji =
+				normalized.titles?.romaji || normalized.romajiTitle || normalized.title;
+			const english = normalized.titles?.english;
+			const native = normalized.titles?.native;
+			if (ostAnimeId > 0 && (romaji || english || native)) {
+				ostData = await Promise.race<OstAnimeData | null>([
+					context.queryClient
+						.ensureQueryData(
+							animeSoundtracksQueryOptions(
+								{ animeId: ostAnimeId, romaji, english, native },
+								true,
+							),
+						)
+						.catch(() => null),
+					new Promise<null>((resolve) => {
+						setTimeout(() => resolve(null), 2500);
+					}),
+				]);
+			}
+		}
+
 		return {
 			details: typedResponse,
 			episodes: undefined,
 			contentInfo: undefined,
+			ostData,
 		};
 	},
 	staleTime: 1000 * 60 * 15,
@@ -107,6 +140,7 @@ function InfoPage() {
 				apiResponse={apiResponse}
 				apiEpisodes={apiEpisodes}
 				apiEpisodesLoading={apiEpisodesLoading}
+				initialOstData={loaderData.ostData}
 			/>
 		</Suspense>
 	);

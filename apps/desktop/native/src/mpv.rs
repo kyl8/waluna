@@ -265,6 +265,10 @@ impl Player {
         for (key, value) in [
             ("config", "no"),
             ("vo", "libmpv"),
+            ("hwdec", "auto-copy"),
+            ("keepaspect", "yes"),
+            ("alang", "jpn,ja,por,pt-BR,pt,eng,en"),
+            ("slang", "por,pt-BR,pt,pob,eng,en"),
             ("osc", "no"),
             ("load-scripts", "no"),
             ("ytdl", "no"),
@@ -962,11 +966,13 @@ pub(crate) async fn waluna_mpv_open<R: Runtime>(
     url: String,
     start: f64,
     autoplay: bool,
+    prefer_shared: Option<bool>,
 ) -> Result<OpenResult, String> {
     assert_main(&window)?;
     let url = local_media_url(&api_url(&app)?, &url)?;
     let paths = library_paths(&app);
     let document = app.state::<DesktopMpv>().document.load(Ordering::Acquire);
+    let prefer_shared = prefer_shared.unwrap_or(false);
 
     // Initialize the standby thumbnail libmpv instance in parallel right away,
     // holding `loadfile` until the main player caches the header/Cues (or user hovers).
@@ -984,7 +990,12 @@ pub(crate) async fn waluna_mpv_open<R: Runtime>(
     }
 
     #[cfg(windows)]
-    if !force_software_render() {
+    if prefer_shared || force_software_render() {
+        // Screen-share / software mode renders frames directly inside the main
+        // WebView2 HWND via shared memory so Chrome / Google Meet / Discord
+        // capture video + subtitles without the black-screen Win32 overlay gap.
+        hide_surface(&app);
+    } else {
         match ensure_win_surface(&window, &app).await {
             Ok((wid, _width, _height)) => {
                 if let Ok(guard) = app.state::<DesktopMpv>().surface.lock() {

@@ -31,8 +31,8 @@ android {
         applicationId = "dev.kyl8.waluna.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.17"
+        versionCode = 10
+        versionName = "0.1.18"
         ndk {
             if (walunaTargetAbi != "universal") {
                 abiFilters += walunaTargetAbi

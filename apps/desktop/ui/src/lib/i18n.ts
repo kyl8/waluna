@@ -281,6 +281,7 @@ export function translateInfoTab(
 	locale: UiLocale = getUiLocale(),
 ): string {
 	if (tab === "Episodes") return t("info.tabs.episodes", undefined, locale);
+	if (tab === "Soundtrack") return t("info.tabs.soundtrack", undefined, locale);
 	if (tab === "Relations") return t("info.tabs.details", undefined, locale);
 	if (tab === "Recommendations") return t("info.tabs.similar", undefined, locale);
 	return tab;

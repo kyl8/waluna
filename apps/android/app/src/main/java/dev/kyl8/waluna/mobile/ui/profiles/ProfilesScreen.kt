@@ -122,29 +122,70 @@ fun ProfilesScreen(
 
 @Composable
 private fun AnimatedProfileChoice(profile: UserProfile, index: Int, active: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(132.dp)
-            .walunaPressable(pressedScale = .95f, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        ProfileAvatarView(
-            profile.name,
-            profile.avatar,
-            profile.accentColor,
-            118.dp,
-            selected = active,
-            cosmetics = profile.cosmetics,
-            decoration = profile.avatarDecoration,
-        )
-        Text(
-            profile.name,
-            color = WalunaColors.Text,
-            style = WalunaTypography.Section,
-            modifier = Modifier.padding(top = 12.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val visuals = rememberProfileThemeVisuals(profile.profileTheme)
+    if (visuals.isThemed) {
+        ThemedProfileCard(
+            theme = profile.profileTheme,
+            cornerRadius = 20.dp,
+            modifier = Modifier
+                .width(148.dp)
+                .walunaPressable(pressedScale = .95f, onClick = onClick),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ProfileAvatarView(
+                    profile.name,
+                    profile.avatar,
+                    profile.accentColor,
+                    96.dp,
+                    selected = active,
+                    cosmetics = profile.cosmetics,
+                    decoration = profile.avatarDecoration,
+                )
+                StyledUsername(
+                    name = profile.name,
+                    nameStyle = profile.nameStyle,
+                    style = WalunaTypography.Section,
+                    modifier = Modifier.padding(top = 12.dp),
+                    maxLines = 1,
+                )
+            }
+            if (profile.profileEffect != null) {
+                ProfileEffectOverlay(
+                    effect = profile.profileEffect,
+                    active = true,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+    } else {
+        Column(
+            Modifier
+                .width(132.dp)
+                .walunaPressable(pressedScale = .95f, onClick = onClick),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ProfileAvatarView(
+                profile.name,
+                profile.avatar,
+                profile.accentColor,
+                118.dp,
+                selected = active,
+                cosmetics = profile.cosmetics,
+                decoration = profile.avatarDecoration,
+            )
+            StyledUsername(
+                name = profile.name,
+                nameStyle = profile.nameStyle,
+                style = WalunaTypography.Section,
+                modifier = Modifier.padding(top = 12.dp),
+                maxLines = 1,
+            )
+        }
     }
 }
 

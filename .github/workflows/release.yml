@@ -83,20 +83,30 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Waluna ${{ github.ref_name }}"
           releaseBody: |
-            ## Novidades do Waluna ${{ github.ref_name }}
+            ## Waluna ${{ github.ref_name }}
 
-            - **Waluna Server (`arm64-v8a` APK)**: novo ícone dedicado e tela única centralizada com mascote, botão Iniciar/Parar e logs coloridos.
-            - **Waluna Android (`arm64-v8a` APK)**: descoberta multi-servidor automática por menor latência, preload fluido e autenticação de sources.
-            - **Modal de atualização reformulado**: logo embutida, layout compacto e parser inteligente com ícones limpos sem emojis.
-            - **Tipografia & Fontes no Desktop**: Poppins padrão, instalador de fontes próprias e notificações compactas na identidade Waluna.
+            ### Perfil e Cosméticos
+            - **Temas de Perfil (Desktop e Android)**: fundo em gradiente com borda sutil, contraste automático e extração de cores direto do banner.
+            - **Estilos de Nome e Fontes**: efeitos nativos (`Solid`, `Gradient`, `Neon`, `Toon`, `Pop`, `Gummy`, `Prism`, `Glow`, `Rainbow`, `Aurora`, `Shiny`, `Sparkles`, `Glitch`), fontes OFL embutidas e upload de fontes próprias.
+            - **Efeitos de Perfil, Molduras e Nameplates**: overlays multicamadas, pré-visualização ao vivo, cache local offline e controle mestre nos Ajustes.
+
+            ### Música e Player
+            - **Trilhas Sonoras (`kara.moe`, Desktop e Android)**: aba condicional *Música* com aberturas, encerramentos e inserts, cache LRU sob demanda, mini-player flutuante arrastável (4 modos) e karaokê sincronizado.
+            - **Modo Compartilhar Tela (Desktop)**: opção direta no menu `...` do player e em Ajustes → Reprodução para transmitir sem tela preta no Meet, Discord ou OBS.
+            - **AniSkip + Chapters**: fallback ampliado para capítulos do próprio arquivo (incluindo padrões MKV e japonês).
+
+            ### Experiência e Correções
+            - **Streak e Atividade**: ofensiva contabilizada por abertura diária do Waluna, separada do mapa de atividade de episódios assistidos.
+            - **Sincronização Desktop / Navegador**: perfil ativo, plugins, pacotes e aparência compartilhados automaticamente sem reconfiguração.
+            - **Polimento geral**: correção de alinhamento em cartões de perfil sem tema, melhorias de performance e tradução completa em PT-BR e EN-US.
 
             ---
 
             ### Downloads
-            - **Windows x64 (Instalador `.exe`)**: instalação rápida com auto-updater integrado (`latest.json`).
-            - **Windows x64 (Portable `.zip`)**: extraia e execute `Waluna.exe` (já acompanha `libmpv` e aviso de atualização manual).
-            - **Android (`Waluna-0.1.17-Android-arm64.apk`)**: app cliente nativo.
-            - **Android (`Waluna-Server-0.1.17-Android-arm64.apk`)**: servidor local standalone para rodar direto no celular.
+            - **Windows x64 (Instalador `.exe`)**: instalação rápida com auto-updater integrado.
+            - **Windows x64 (Portable `.zip`)**: extraia e execute `Waluna.exe` (inclui `libmpv`).
+            - **Android (`Waluna-0.1.18-Android-arm64.apk`)**: cliente nativo `arm64-v8a`.
+            - **Android (`Waluna-Server-0.1.18-Android-arm64.apk`)**: servidor local standalone para Android.
           releaseDraft: false
           prerelease: true
           args: --bundles nsis --config target/ci-tauri.conf.json

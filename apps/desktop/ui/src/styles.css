@@ -2365,13 +2365,589 @@ html[data-waluna-animations="off"] .waluna-wizard-card {
 }
 
 html[data-waluna-animations="off"] .waluna-avatar-frame,
-html[data-waluna-animations="off"] .waluna-badge-card::after {
+html[data-waluna-animations="off"] .waluna-badge-card::after,
+html[data-waluna-animations="off"] .waluna-ost-eq-bar,
+html[data-waluna-animations="off"] .waluna-fairy-wing-front,
+html[data-waluna-animations="off"] .waluna-fairy-wing-back,
+html[data-waluna-animations="off"] .waluna-fairy-spark,
+html[data-waluna-animations="off"] .waluna-fairy-dust {
   animation: none !important;
+}
+
+@keyframes waluna-ost-eq {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.waluna-ost-eq-bar {
+  transform-origin: bottom center;
+  animation: waluna-ost-eq 0.85s ease-in-out infinite;
+}
+
+.waluna-ost-eq-bar-2 {
+  animation-delay: 0.22s;
+  animation-duration: 0.72s;
+}
+
+.waluna-ost-eq-bar-3 {
+  animation-delay: 0.44s;
+  animation-duration: 0.95s;
+}
+
+@keyframes waluna-fairy-wing-front {
+  0%, 100% {
+    transform: rotate(-5deg) scale(1, 1);
+  }
+  50% {
+    transform: rotate(15deg) scale(0.84, 0.74);
+  }
+}
+
+@keyframes waluna-fairy-wing-back {
+  0%, 100% {
+    transform: rotate(2deg) scale(0.95, 0.95);
+  }
+  50% {
+    transform: rotate(-13deg) scale(0.8, 0.72);
+  }
+}
+
+@keyframes waluna-fairy-spark {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes waluna-fairy-dust {
+  0%, 100% {
+    opacity: 0.18;
+    transform: translate3d(0, 0, 0) scale(0.65) rotate(0deg);
+  }
+  50% {
+    opacity: 0.92;
+    transform: translate3d(-2.5px, 2px, 0) scale(1.1) rotate(22deg);
+  }
+}
+
+.waluna-fairy-wing-front {
+  transform-origin: 17.5px 14.5px;
+  animation: waluna-fairy-wing-front 0.34s ease-in-out infinite;
+}
+
+.waluna-fairy-wing-back {
+  transform-origin: 17.5px 14.5px;
+  animation: waluna-fairy-wing-back 0.34s ease-in-out infinite;
+}
+
+.waluna-fairy-spark {
+  transform-origin: 31px 10.2px;
+  animation: waluna-fairy-spark 0.75s ease-in-out infinite;
+}
+
+.waluna-fairy-dust {
+  animation: waluna-fairy-dust 0.95s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .waluna-avatar-frame,
-  .waluna-badge-card::after {
-    animation: none;
+  .waluna-badge-card::after,
+  .waluna-ost-eq-bar,
+  .waluna-fairy-wing-front,
+  .waluna-fairy-wing-back,
+  .waluna-fairy-spark,
+  .waluna-fairy-dust,
+  .waluna-ns-anim,
+  .waluna-ns-anim::before,
+  .waluna-ns-anim::after,
+  .waluna-ns-gummy-letter,
+  .waluna-ns-sparkle {
+    animation: none !important;
   }
+}
+
+/* ==========================================================================
+   Profile Name Styles — Local Offline OFL Fonts & 1:1 Discord + Custom Effects
+   Reference: 3limssmile/Discord-Profile-Editor (editor/discord.css)
+   ========================================================================== */
+
+@font-face {
+  font-family: "WalunaNS_ZillaSlab";
+  src: url("/profile-fonts/zilla-slab.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_CherryBombOne";
+  src: url("/profile-fonts/cherry-bomb-one.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_Chicle";
+  src: url("/profile-fonts/chicle.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_MuseoModerno";
+  src: url("/profile-fonts/museo-moderno.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_CinzelDecorative";
+  src: url("/profile-fonts/cinzel-decorative.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_PixelifySans";
+  src: url("/profile-fonts/pixelify-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_UnifrakturMaguntia";
+  src: url("/profile-fonts/gothic-death.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_Bangers";
+  src: url("/profile-fonts/shonen-bangers.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_Orbitron";
+  src: url("/profile-fonts/lain-orbitron.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_MetalMania";
+  src: url("/profile-fonts/metal-mania.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_PermanentMarker";
+  src: url("/profile-fonts/manga-marker.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_BioRhyme";
+  src: url("/profile-fonts/biorhyme.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_CormorantGaramond";
+  src: url("/profile-fonts/cormorant-garamond.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_SpecialElite";
+  src: url("/profile-fonts/special-elite.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_CourierPrime";
+  src: url("/profile-fonts/courier-prime.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_VT323";
+  src: url("/profile-fonts/vt323.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WalunaNS_ShareTechMono";
+  src: url("/profile-fonts/lain-tech.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+.waluna-ns-root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  z-index: 0;
+  isolation: isolate;
+}
+
+.waluna-ns-stack {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Dual-layer outer outline back clone — never eats inward on small chat letters */
+.waluna-ns-outline-back {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  color: var(--wns-outline-color, #000000);
+  -webkit-text-stroke: var(--wns-outline-width, 3px) var(--wns-outline-color, #000000);
+  paint-order: stroke fill;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: inherit;
+}
+
+/* 1. Solid */
+.waluna-ns-solid {
+  color: var(--wns-main, #ffffff);
+}
+
+/* 2. Gradient (1:1 Discord linear-gradient to bottom right) */
+.waluna-ns-gradient {
+  background-image: linear-gradient(125deg, var(--wns-gradient-stops, #ff5ca8 10%, #5c7cff 90%));
+  background-size: 200% 200%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* 3. Neon (1:1 Discord white core + colored stroke + realistic tube flicker) */
+.waluna-ns-neon {
+  color: #ffffff;
+  paint-order: stroke fill;
+  -webkit-text-stroke-width: calc(0.9px + 0.035em);
+  -webkit-text-stroke-color: var(--wns-neon-stroke, var(--wns-main, #38bdf8));
+  text-shadow:
+    0 0 calc((4px + 0.12em) * var(--wns-glow, 1)) var(--wns-main, #38bdf8),
+    0 0 calc((10px + 0.22em) * var(--wns-glow, 1)) var(--wns-main, #38bdf8);
+}
+
+@keyframes waluna-ns-neon-flicker {
+  0%, 15%, 18%, 20%, 23%, 25%, 50%, 51%, 100% {
+    color: #ffffff;
+    opacity: 1;
+  }
+  16%, 22%, 28% {
+    color: var(--wns-light2, #e0f2fe);
+    opacity: 0.78;
+  }
+}
+
+.waluna-ns-anim.waluna-ns-neon {
+  animation: waluna-ns-neon-flicker calc(4s / var(--wns-speed, 1)) cubic-bezier(0.24, 0.31, 0.36, 0.93) infinite;
+}
+
+/* 4. Toon (1:1 Discord glossy highlight gradient foreground + dark cartoon stroke + gloss sweep) */
+.waluna-ns-toon-back {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  color: var(--wns-toon-stroke, #4a0428);
+  -webkit-text-stroke: calc(3px + 0.08em) var(--wns-toon-stroke, #4a0428);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, 0.45));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: inherit;
+}
+
+.waluna-ns-toon {
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    var(--wns-light2, #fbcfe8) 10%,
+    var(--wns-light1, #f472b6) 22%,
+    var(--wns-main, #ec4899) 34%,
+    var(--wns-light2, #fbcfe8) 50%,
+    var(--wns-main, #ec4899) 64%,
+    #ffffff 78%,
+    var(--wns-light2, #fbcfe8) 88%,
+    var(--wns-main, #ec4899) 100%
+  );
+  background-size: 100% 400%;
+  background-position: 50% 0%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@keyframes waluna-ns-toon-gloss {
+  0%, 8% { background-position: 50% 0%; }
+  55%, 100% { background-position: 50% 100%; }
+}
+
+.waluna-ns-anim.waluna-ns-toon {
+  animation: waluna-ns-toon-gloss calc(4s / var(--wns-speed, 1)) cubic-bezier(0.44, 0.29, 0.48, 1) infinite;
+}
+
+/* 5. Pop (1:1 Discord crisp white foreground + bold offset colored shadow + bounce) */
+.waluna-ns-pop-shadow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  color: var(--wns-main, #a855f7);
+  -webkit-text-stroke: calc(1.4px + 0.04em) var(--wns-main, #a855f7);
+  paint-order: stroke fill;
+  transform: translate3d(0, 0.1em, 0);
+  text-shadow:
+    0 1px 0 var(--wns-main, #a855f7),
+    0 2px 0 var(--wns-dark1, #6b21a8),
+    0 3px 0 var(--wns-dark2, #3b0764);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: inherit;
+}
+
+.waluna-ns-pop {
+  color: #ffffff;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(1.2px + 0.035em) var(--wns-dark2, #2e1065);
+  display: inline-block;
+}
+
+@keyframes waluna-ns-pop-main {
+  0%, 50%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(0, -0.055em, 0); }
+  35% { transform: translate3d(0, 0.07em, 0); }
+}
+
+@keyframes waluna-ns-pop-shadow {
+  0%, 50%, 100% { transform: translate3d(0, 0.1em, 0); }
+  18% { transform: translate3d(0, 0.145em, 0); }
+  35% { transform: translate3d(0, 0.02em, 0); }
+}
+
+.waluna-ns-anim.waluna-ns-pop {
+  animation: waluna-ns-pop-main calc(4s / var(--wns-speed, 1)) cubic-bezier(0.44, 0.29, 0.48, 1) infinite;
+}
+
+.waluna-ns-anim-shadow.waluna-ns-pop-shadow {
+  animation: waluna-ns-pop-shadow calc(4s / var(--wns-speed, 1)) cubic-bezier(0.44, 0.29, 0.48, 1) infinite;
+}
+
+/* 6. Gummy (1:1 Discord per-letter candy squash & stretch) */
+.waluna-ns-gummy {
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
+.waluna-ns-gummy-letter {
+  display: inline-block;
+  white-space: pre;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+@keyframes waluna-ns-gummy-squish {
+  0%, 35%, 100% { transform: scaleX(1) scaleY(1); }
+  7% { transform: scaleX(1.28) scaleY(0.72); }
+  14% { transform: scaleX(0.82) scaleY(1.18) translateY(-0.04em); }
+  21% { transform: scaleX(1.1) scaleY(0.9); }
+  28% { transform: scaleX(0.96) scaleY(1.04); }
+}
+
+.waluna-ns-anim .waluna-ns-gummy-letter {
+  animation: waluna-ns-gummy-squish calc(4s / var(--wns-speed, 1)) cubic-bezier(0.44, 0.29, 0.48, 1) infinite;
+  animation-delay: calc(var(--wns-char-i, 0) * 50ms);
+}
+
+/* 7. Prism (1:1 Discord up to 5 colors scrolling seamlessly) */
+.waluna-ns-prism {
+  background-image: linear-gradient(90deg, var(--wns-prism-stops, #ff5f6d 0%, #ffc371 25%, #47e891 50%, #4facfe 75%, #ff5f6d 100%));
+  background-size: 300% 100%;
+  background-position: 0% 50%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@keyframes waluna-ns-prism-scroll {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+
+.waluna-ns-anim.waluna-ns-prism {
+  animation: waluna-ns-prism-scroll calc(2.4s / var(--wns-speed, 1)) linear infinite;
+}
+
+/* 8. Glow (Colored text + 3-layer soft bloom) */
+.waluna-ns-glow {
+  color: var(--wns-main, #ff6ec7);
+  text-shadow:
+    0 0 calc(6px * var(--wns-glow, 1)) var(--wns-main, #ff6ec7),
+    0 0 calc(14px * var(--wns-glow, 1)) color-mix(in srgb, var(--wns-main, #ff6ec7) 85%, transparent),
+    0 0 calc(26px * var(--wns-glow, 1)) color-mix(in srgb, var(--wns-main, #ff6ec7) 60%, transparent);
+}
+
+/* 9. Rainbow (Full-spectrum smooth animated scroll) */
+.waluna-ns-rainbow {
+  background-image: linear-gradient(
+    90deg,
+    #ff4d6d 0%,
+    #ff9f1c 16%,
+    #ffe66d 33%,
+    #4ade80 50%,
+    #38bdf8 66%,
+    #a855f7 83%,
+    #ff4d6d 100%
+  );
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.waluna-ns-anim.waluna-ns-rainbow {
+  animation: waluna-ns-prism-scroll calc(3.2s / var(--wns-speed, 1)) linear infinite;
+}
+
+/* 10. Hue-Cycle (RGB 360° color wheel shift) */
+.waluna-ns-hue-cycle {
+  color: var(--wns-main, #ff5ca8);
+  text-shadow: 0 0 calc(10px * var(--wns-glow, 1)) color-mix(in srgb, var(--wns-main, #ff5ca8) 70%, transparent);
+  will-change: filter;
+}
+
+@keyframes waluna-ns-hue-spin {
+  0% { filter: hue-rotate(0deg); }
+  100% { filter: hue-rotate(360deg); }
+}
+
+.waluna-ns-anim.waluna-ns-hue-cycle {
+  animation: waluna-ns-hue-spin calc(4.5s / var(--wns-speed, 1)) linear infinite;
+}
+
+/* 11. Aurora (Flowing multi-color aurora drift) */
+.waluna-ns-aurora {
+  background-image: linear-gradient(
+    115deg,
+    var(--wns-aurora-stops, #38bdf8 0%, #818cf8 33%, #f472b6 66%, #38bdf8 100%)
+  );
+  background-size: 260% 260%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@keyframes waluna-ns-aurora-flow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.waluna-ns-anim.waluna-ns-aurora {
+  animation: waluna-ns-aurora-flow calc(5s / var(--wns-speed, 1)) ease-in-out infinite;
+}
+
+/* 12. Shiny (Base color + diagonal specular light shimmer) */
+.waluna-ns-shiny {
+  background-image: linear-gradient(
+    110deg,
+    var(--wns-main, #e4e4e7) 0%,
+    var(--wns-main, #e4e4e7) 40%,
+    #ffffff 50%,
+    var(--wns-main, #e4e4e7) 60%,
+    var(--wns-main, #e4e4e7) 100%
+  );
+  background-size: 250% 100%;
+  background-position: 120% 0%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@keyframes waluna-ns-shiny-sweep {
+  0%, 25% { background-position: 130% 0%; }
+  75%, 100% { background-position: -30% 0%; }
+}
+
+.waluna-ns-anim.waluna-ns-shiny {
+  animation: waluna-ns-shiny-sweep calc(3.4s / var(--wns-speed, 1)) ease-in-out infinite;
+}
+
+/* 13. Sparkles (Colored text + subtle animated SVG stars) */
+.waluna-ns-sparkles {
+  color: var(--wns-main, #f472b6);
+}
+
+@keyframes waluna-ns-sparkle-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.45) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.1) rotate(90deg); }
+}
+
+.waluna-ns-sparkle {
+  position: absolute;
+  pointer-events: none;
+  animation: waluna-ns-sparkle-twinkle calc(2.1s / var(--wns-speed, 1)) ease-in-out infinite;
+}
+
+/* 14. Glitch (Subtle chromatic cyan/magenta Wired micro-glitch) */
+.waluna-ns-glitch {
+  color: var(--wns-main, #e4e4e7);
+  position: relative;
+}
+
+@keyframes waluna-ns-glitch-pulse {
+  0%, 86%, 100% {
+    text-shadow: 0 0 0 transparent;
+    transform: translate3d(0, 0, 0);
+  }
+  88% {
+    text-shadow: -1.5px 0 #22d3ee, 1.5px 0 #f43f5e;
+    transform: translate3d(0.5px, 0, 0);
+  }
+  91% {
+    text-shadow: 1.5px 0 #22d3ee, -1.5px 0 #f43f5e;
+    transform: translate3d(-0.5px, 0, 0);
+  }
+  94% {
+    text-shadow: -1px 0 #22d3ee, 1px 0 #f43f5e;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.waluna-ns-anim.waluna-ns-glitch {
+  animation: waluna-ns-glitch-pulse calc(3.8s / var(--wns-speed, 1)) steps(1, end) infinite;
+}
+
+/* Hover-only motion pause: keeps colors/font/outline intact, pauses animations until hover */
+.waluna-ns-root[data-hover-only="true"]:not(:hover) .waluna-ns-anim,
+.waluna-ns-root[data-hover-only="true"]:not(:hover) .waluna-ns-anim-shadow,
+.waluna-ns-root[data-hover-only="true"]:not(:hover) .waluna-ns-gummy-letter,
+.waluna-ns-root[data-hover-only="true"]:not(:hover) .waluna-ns-sparkle {
+  animation-play-state: paused !important;
+}
+
+html[data-waluna-animations="off"] .waluna-ns-anim,
+html[data-waluna-animations="off"] .waluna-ns-anim-shadow,
+html[data-waluna-animations="off"] .waluna-ns-gummy-letter,
+html[data-waluna-animations="off"] .waluna-ns-sparkle {
+  animation: none !important;
 }

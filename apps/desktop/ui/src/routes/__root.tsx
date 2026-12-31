@@ -36,15 +36,20 @@ import {
 import { WatchTogetherModal } from "@/features/rooms/components/WatchTogetherModal";
 import { WatchTogetherSidePanel } from "@/features/rooms/components/WatchTogetherSidePanel";
 import { WatchTogetherProvider } from "@/features/rooms/context/watch-together-context";
+import { OstMiniPlayer } from "@/features/ost/components/OstMiniPlayer";
+import { OstPlayerProvider } from "@/features/ost/context/ost-player-context";
 import { useIdleReady } from "@/hooks/useIdleReady";
-import { useAppPerformanceLifecycle } from "@/lib/app-performance-lifecycle";
-import { loadSettings } from "@/lib/settings";
+import {
+	useAppFullscreen,
+	useAppUiActive,
+} from "@/lib/app-performance-lifecycle";
+import { loadSettings, syncAppearancePreferences } from "@/lib/settings";
 import {
 	closeSetupWizard,
 	getSetupStatus,
 	useManualSetupWizardOpen,
 } from "@/server/setup";
-import { ensureDevApiPort } from "@/server/utils";
+import { ensureDevApiPort, isDesktopRuntime } from "@/server/utils";
 import { ThemeProvider } from "../components/theme-provider";
 
 import "react-loading-skeleton/dist/skeleton.css";
@@ -105,11 +110,12 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
 function RootComponent() {
 	const { queryClient } = Route.useRouteContext();
-	const performanceLifecycle = useAppPerformanceLifecycle();
+	const uiActive = useAppUiActive();
+	const appFullscreen = useAppFullscreen();
 	useEffect(() => {
-		focusManager.setFocused(performanceLifecycle.uiActive);
+		focusManager.setFocused(uiActive);
 		return () => focusManager.setFocused(undefined);
-	}, [performanceLifecycle.uiActive]);
+	}, [uiActive]);
 	const [mounted, setMounted] = useState(false);
 	const [profileGateChecked, setProfileGateChecked] = useState(
 		() => typeof window !== "undefined",
@@ -158,11 +164,17 @@ function RootComponent() {
 		deleteLegacyApiKeyStorage();
 		void Promise.allSettled([
 			loadSettings(),
+			syncAppearancePreferences(),
 			getSetupStatus()
 				.then((res) => {
 					if (!active) return;
 					if (res.ok && res.data) {
-						setFirstRunSetupComplete(Boolean(res.data.setupCompleted));
+						const done = Boolean(res.data.setupCompleted);
+						setFirstRunSetupComplete(done);
+						if (done) {
+							setApiSetupCompleted(true);
+							setApiSetupComplete(true);
+						}
 					} else {
 						setFirstRunSetupComplete(true);
 					}
@@ -203,14 +215,35 @@ function RootComponent() {
 			void Promise.all([
 				import("@/hooks/useProfiles"),
 				import("@/features/profiles/hooks/usePreloadProfile"),
-			]).then(([{ profilesQueryOptions }, { preloadProfilePrimaryMedia }]) =>
+			]).then(([{ profileKeys, profilesQueryOptions }, { preloadProfilePrimaryMedia }]) =>
 				queryClient
 					.ensureQueryData(profilesQueryOptions())
 					.then((res) => {
+						if (!active) return;
 						const list = res?.data ?? [];
 						const current =
 							list.find((p) => p.id === res?.activeProfileId) ?? list[0];
-						if (current) void preloadProfilePrimaryMedia(current);
+						if (!current) return;
+						void preloadProfilePrimaryMedia(current);
+						// In browser mode (e.g. localhost:3000), sync directly into the
+						// backend's active profile when it has no PIN lock so the user
+						// doesn't have to reconfigure or re-select everything.
+						if (!isDesktopRuntime() && !getAskProfileOnStart() && !current.hasPin) {
+							try {
+								window.sessionStorage.setItem(
+									PROFILE_SELECTION_SESSION_KEY,
+									current.id,
+								);
+								window.localStorage.setItem(
+									PROFILE_SELECTION_PERSIST_KEY,
+									current.id,
+								);
+							} catch {
+								// ignore storage failures
+							}
+							queryClient.setQueryData(profileKeys.active, current);
+							setProfileReady(true);
+						}
 					})
 					.catch(() => undefined),
 			);
@@ -412,7 +445,7 @@ function RootComponent() {
 		mounted &&
 		import.meta.env.DEV &&
 		import.meta.env.VITE_WALUNA_DEVTOOLS === "1";
-	const immersivePlayer = isWatchRoute && performanceLifecycle.fullscreen;
+	const immersivePlayer = isWatchRoute && appFullscreen;
 
 	return (
 		<html lang="pt-BR" suppressHydrationWarning>
@@ -486,27 +519,29 @@ function RootComponent() {
 						>
 							<PlayerSessionProvider>
 								<WatchTogetherProvider>
-									<RootShellChrome
-										immersivePlayer={immersivePlayer}
-										isWatchRoute={isWatchRoute}
-										mounted={mounted}
-										startupRevealed={startupRevealed}
-										isDesktopTauri={isDesktopTauri}
-										startupExiting={startupExiting}
-										firstRunSetupComplete={firstRunSetupComplete}
-										onFirstRunSetupComplete={() => {
-											setFirstRunSetupComplete(true);
-											setApiSetupCompleted(true);
-											setApiSetupComplete(true);
-										}}
-										apiSetupComplete={apiSetupComplete}
-										setApiSetupComplete={setApiSetupComplete}
-										profileGateChecked={profileGateChecked}
-										showProfileGate={showProfileGate}
-										handleProfileEnter={handleProfileEnter}
-										devtoolsEnabled={devtoolsEnabled}
-										runtimeReady={runtimeReady}
-									/>
+									<OstPlayerProvider>
+										<RootShellChrome
+											immersivePlayer={immersivePlayer}
+											isWatchRoute={isWatchRoute}
+											mounted={mounted}
+											startupRevealed={startupRevealed}
+											isDesktopTauri={isDesktopTauri}
+											startupExiting={startupExiting}
+											firstRunSetupComplete={firstRunSetupComplete}
+											onFirstRunSetupComplete={() => {
+												setFirstRunSetupComplete(true);
+												setApiSetupCompleted(true);
+												setApiSetupComplete(true);
+											}}
+											apiSetupComplete={apiSetupComplete}
+											setApiSetupComplete={setApiSetupComplete}
+											profileGateChecked={profileGateChecked}
+											showProfileGate={showProfileGate}
+											handleProfileEnter={handleProfileEnter}
+											devtoolsEnabled={devtoolsEnabled}
+											runtimeReady={runtimeReady}
+										/>
+									</OstPlayerProvider>
 								</WatchTogetherProvider>
 							</PlayerSessionProvider>
 						</SkeletonTheme>
@@ -629,6 +664,7 @@ function RootShellChrome({
 
 			<UpdatePromptOverlay />
 			<AnilistOutageBanner />
+			<OstMiniPlayer />
 			<WatchTogetherModal />
 			<WatchTogetherSidePanel />
 

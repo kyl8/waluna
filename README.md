@@ -85,5 +85,5 @@
 <div align="center">
   <sub>O Waluna não hospeda nem distribui conteúdo. Use apenas fontes que você tem direito de acessar.</sub>
   <br />
-  <sub><a href="https://waluna.kyl8.dev">waluna.kyl8.dev</a> &middot; <a href="https://waluna.kyl8.dev/llms.txt">llms.txt</a></sub>
+  <sub><a href="https://waluna.kyl8.dev">waluna.kyl8.dev</a> &middot; <a href="https://waluna.kyl8.dev/llms.txt">llms.txt</a> &middot; <a href="CREDITS.md">Créditos</a></sub>
 </div>

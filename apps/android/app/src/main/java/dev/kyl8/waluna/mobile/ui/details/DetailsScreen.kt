@@ -73,6 +73,8 @@ import dev.kyl8.waluna.mobile.domain.model.AnimeRelationItem
 import dev.kyl8.waluna.mobile.domain.model.EpisodeDto
 import dev.kyl8.waluna.mobile.domain.model.LibraryAnime
 import dev.kyl8.waluna.mobile.domain.model.LibraryProgress
+import dev.kyl8.waluna.mobile.domain.model.OstAnimeDataDto
+import dev.kyl8.waluna.mobile.player.OstPlayerController
 import dev.kyl8.waluna.mobile.player.resolveEpisodeTitle
 import dev.kyl8.waluna.mobile.ui.common.UiState
 import dev.kyl8.waluna.mobile.ui.components.MessageState
@@ -83,6 +85,7 @@ import dev.kyl8.waluna.mobile.ui.components.WalunaIconButton
 import dev.kyl8.waluna.mobile.ui.components.WalunaImage
 import dev.kyl8.waluna.mobile.ui.components.WalunaSkeleton
 import dev.kyl8.waluna.mobile.ui.components.walunaPressable
+import dev.kyl8.waluna.mobile.ui.ost.OstTracklistContent
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -91,10 +94,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
 private enum class DetailsTab(val label: String) {
     EPISODES("Episódios"),
+    SOUNDTRACK("Música"),
     DETAILS("Detalhes"),
     SIMILAR("Similares"),
 }
@@ -110,8 +115,10 @@ fun DetailsScreen(
     onAnime: (Int) -> Unit,
     onEpisode: (animeId: Int, episode: Double) -> Unit,
     viewModel: DetailsViewModel = koinViewModel(),
+    ostController: OstPlayerController = koinInject(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val ostData by viewModel.ostData.collectAsStateWithLifecycle()
     val actionPending by viewModel.actionPending.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
     val entitySheet by viewModel.entitySheet.collectAsStateWithLifecycle()
@@ -125,9 +132,14 @@ fun DetailsScreen(
             is UiState.Content -> {
                 DetailsContent(
                     bundle = value.value,
+                    ostData = ostData,
+                    ostController = ostController,
                     onBack = onBack,
                     onAnime = onAnime,
-                    onEpisode = { episode -> onEpisode(value.value.anime.anilistId, episode) },
+                    onEpisode = { episode ->
+                        ostController.pause()
+                        onEpisode(value.value.anime.anilistId, episode)
+                    },
                     actionPending = actionPending,
                     onFavorite = viewModel::toggleFavorite,
                     onPlanned = { showLibraryEditor = true },
@@ -215,6 +227,8 @@ fun ExternalDetailsScreen(
 @Composable
 internal fun DetailsContent(
     bundle: AnimeDetailsBundle,
+    ostData: OstAnimeDataDto? = null,
+    ostController: OstPlayerController? = null,
     onBack: () -> Unit,
     onAnime: (Int) -> Unit,
     onEpisode: (Double) -> Unit,
@@ -225,7 +239,20 @@ internal fun DetailsContent(
     onStaff: ((Int) -> Unit)? = null,
     onStudio: ((Int) -> Unit)? = null,
 ) {
+    val hasSoundtrack = ostData != null && ostData.enabled && ostData.totalTracks > 0 && ostController != null
+    val visibleTabs = remember(hasSoundtrack) {
+        if (hasSoundtrack) {
+            listOf(DetailsTab.EPISODES, DetailsTab.SOUNDTRACK, DetailsTab.DETAILS, DetailsTab.SIMILAR)
+        } else {
+            listOf(DetailsTab.EPISODES, DetailsTab.DETAILS, DetailsTab.SIMILAR)
+        }
+    }
     var tab by remember(bundle.anime.anilistId) { mutableStateOf(DetailsTab.EPISODES) }
+    LaunchedEffect(hasSoundtrack) {
+        if (!hasSoundtrack && tab == DetailsTab.SOUNDTRACK) {
+            tab = DetailsTab.EPISODES
+        }
+    }
     var synopsisExpanded by remember(bundle.anime.anilistId) { mutableStateOf(false) }
     var order by remember(bundle.anime.anilistId) { mutableStateOf(EpisodeOrder.OLDEST) }
     val seasons = remember(bundle.episodes) {
@@ -280,7 +307,7 @@ internal fun DetailsContent(
             )
         }
         stickyHeader(key = "tabs") {
-            DetailsTabs(tab) { tab = it }
+            DetailsTabs(visibleTabs, tab) { tab = it }
         }
 
         when (tab) {
@@ -305,6 +332,18 @@ internal fun DetailsContent(
                     itemsIndexed(episodes, key = { index, ep -> "${ep.uid.ifBlank { "${ep.seasonNumber ?: ep.season}-${ep.number}" }}:$index" }) { _, episode ->
                         EpisodeRow(episode, bundle.libraryItem) { onEpisode(episode.number) }
                     }
+                }
+            }
+
+            DetailsTab.SOUNDTRACK -> if (ostData != null && ostController != null) {
+                item(key = "soundtrack-content") {
+                    OstTracklistContent(
+                        data = ostData,
+                        animeId = bundle.anime.anilistId,
+                        animeTitle = bundle.anime.displayTitle,
+                        fallbackImage = bundle.anime.backdropUrl ?: bundle.anime.posterUrl,
+                        controller = ostController,
+                    )
                 }
             }
 
@@ -676,8 +715,12 @@ private fun UpcomingReleaseCard(info: UpcomingReleaseMobile) {
 }
 
 @Composable
-private fun DetailsTabs(selected: DetailsTab, onSelect: (DetailsTab) -> Unit) {
-    val selectedIndex = DetailsTab.entries.indexOf(selected).coerceAtLeast(0)
+private fun DetailsTabs(
+    tabs: List<DetailsTab>,
+    selected: DetailsTab,
+    onSelect: (DetailsTab) -> Unit,
+) {
+    val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
     val indicatorFraction by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = WalunaMotion.snappySpring(),
@@ -685,7 +728,7 @@ private fun DetailsTabs(selected: DetailsTab, onSelect: (DetailsTab) -> Unit) {
     )
     Box(Modifier.fillMaxWidth().height(54.dp).background(WalunaColors.Background.copy(alpha = .98f))) {
         Row(Modifier.fillMaxSize()) {
-            DetailsTab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 val active = selected == tab
                 val textColor by animateColorAsState(
                     targetValue = if (active) WalunaColors.Text else WalunaColors.TextFaint,
@@ -704,7 +747,7 @@ private fun DetailsTabs(selected: DetailsTab, onSelect: (DetailsTab) -> Unit) {
         Box(
             Modifier
                 .align(Alignment.BottomStart)
-                .fillMaxWidth(1f / DetailsTab.entries.size.toFloat())
+                .fillMaxWidth(1f / tabs.size.coerceAtLeast(1).toFloat())
                 .height(2.dp)
                 .graphicsLayer {
                     translationX = size.width * indicatorFraction

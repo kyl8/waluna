@@ -1,8 +1,10 @@
 import { createServerFn } from "./client-fn";
 import type {
 	NameStyleConfig,
+	ProfileTheme,
 	ResolvedAvatarDecoration,
 	ResolvedNameplate,
+	ResolvedProfileEffect,
 } from "./cosmetics";
 import type { JsonObject } from "./json";
 import { rustFetch as fetch, getApiUrl } from "./utils";
@@ -62,6 +64,8 @@ export interface UserProfile {
 	cosmetics?: ProfileCosmetics;
 	avatarDecoration?: ResolvedAvatarDecoration | null;
 	nameplate?: ResolvedNameplate | null;
+	profileEffect?: ResolvedProfileEffect | null;
+	profileTheme?: ProfileTheme | null;
 	nameStyle?: NameStyleConfig | null;
 	createdAt: number;
 	updatedAt: number;

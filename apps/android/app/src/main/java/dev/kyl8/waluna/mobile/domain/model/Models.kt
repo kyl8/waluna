@@ -205,10 +205,17 @@ data class CosmeticsSettings(
 )
 
 @Serializable
+data class OstSettings(
+    val enableOstPlayer: Boolean = true,
+    val ostCacheMaxMb: Int = 500,
+)
+
+@Serializable
 data class WalunaSettings(
     val content: ContentSettings = ContentSettings(),
     val playback: PlaybackSettings = PlaybackSettings(),
     val cosmetics: CosmeticsSettings = CosmeticsSettings(),
+    val ost: OstSettings = OstSettings(),
 )
 
 @Serializable
@@ -221,6 +228,61 @@ data class SettingsPatch(
     val content: ContentSettingsPatch? = null,
     val playback: PlaybackSettingsPatch? = null,
     val cosmetics: CosmeticsSettingsPatch? = null,
+    val ost: OstSettingsPatch? = null,
+)
+
+@Serializable
+data class OstSettingsPatch(
+    val enableOstPlayer: Boolean? = null,
+    val ostCacheMaxMb: Int? = null,
+)
+
+@Serializable
+data class OstTrackDto(
+    val kid: String = "",
+    val title: String = "",
+    val singers: List<String> = emptyList(),
+    val artistDisplay: String = "",
+    val songType: String = "IN",
+    val songOrder: Int? = null,
+    val badge: String = "IN",
+    val durationSec: Int = 0,
+    val mediafile: String = "",
+    val hardsubFile: String? = null,
+    val hasVideo: Boolean = false,
+    val mediaIsVideo: Boolean = false,
+    val previewUrl: String? = null,
+    val version: String? = null,
+    val cached: Boolean = false,
+    val streamUrl: String = "",
+)
+
+@Serializable
+data class OstAnimeDataDto(
+    val animeId: Int = 0,
+    val source: String = "kara.moe",
+    val enabled: Boolean = true,
+    val stale: Boolean = false,
+    val openings: List<OstTrackDto> = emptyList(),
+    val endings: List<OstTrackDto> = emptyList(),
+    val inserts: List<OstTrackDto> = emptyList(),
+    val totalTracks: Int = 0,
+) {
+    val allTracks: List<OstTrackDto>
+        get() = openings + endings + inserts
+}
+
+@Serializable
+data class OstCacheStatsDto(
+    val totalBytes: Long = 0,
+    val trackCount: Long = 0,
+    val maxMb: Long = 500,
+)
+
+@Serializable
+data class OstClearCacheDto(
+    val removedTracks: Long = 0,
+    val freedBytes: Long = 0,
 )
 
 @Serializable
@@ -447,11 +509,68 @@ data class NameplateDto(
 )
 
 @Serializable
+data class NameStyleOutlineDto(
+    val enabled: Boolean = false,
+    val color: String = "#141418",
+    val width: Float = 2.0f,
+)
+
+@Serializable
 data class NameStyleDto(
     val effect: String = "none",
     val colors: List<String> = emptyList(),
+    val outline: NameStyleOutlineDto? = null,
     val font: String = "default",
+    val glowIntensity: Float = 1.0f,
     val speed: Float = 1.0f,
+    val presetId: String? = null,
+)
+
+@Serializable
+data class NameStyleMutationResponseDto(
+    val ok: Boolean = true,
+    val nameStyle: NameStyleDto? = null,
+)
+
+@Serializable
+data class CosmeticFontInfoDto(
+    val id: String = "",
+    val name: String = "",
+    val family: String = "",
+    val category: String = "discord",
+    val isCustom: Boolean = false,
+    val url: String? = null,
+    val format: String? = null,
+)
+
+@Serializable
+data class CosmeticPackCreditDto(
+    val name: String = "",
+    val url: String? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class ProfileEffectLayerDto(
+    val url: String = "",
+    val zOrder: Int = 1,
+    val startMs: Int = 0,
+    val durationMs: Int = 3000,
+    val loop: Boolean = false,
+    val loopDelayMs: Int = 0,
+    val position: String? = null,
+)
+
+@Serializable
+data class ProfileEffectDto(
+    val id: String = "",
+    val name: String = "",
+    val packId: String? = null,
+    val staticUrl: String? = null,
+    val reducedMotionUrl: String? = null,
+    val layers: List<ProfileEffectLayerDto> = emptyList(),
+    val animated: Boolean = false,
+    val isCustom: Boolean = false,
 )
 
 @Serializable
@@ -464,6 +583,7 @@ data class CosmeticPackSummaryDto(
     val enabled: Boolean = true,
     val lastSyncedAt: Long? = null,
     val itemCount: Int = 0,
+    val credits: List<CosmeticPackCreditDto> = emptyList(),
 )
 
 @Serializable
@@ -479,6 +599,8 @@ data class CosmeticPackItemDto(
     val isVideo: Boolean = false,
     val url: String = "",
     val staticUrl: String? = null,
+    val reducedMotionUrl: String? = null,
+    val layers: List<ProfileEffectLayerDto> = emptyList(),
     val scale: Float = 1.2f,
     val paletteColor: String? = null,
     val sha256: String? = null,
@@ -526,6 +648,30 @@ data class NameplateMutationResponseDto(
 )
 
 @Serializable
+data class ProfileEffectMutationResponseDto(
+    val ok: Boolean = false,
+    val data: ProfileEffectDto? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class ProfileThemeDto(
+    val enabled: Boolean = false,
+    val primaryColor: String = "#7f1d1d",
+    val accentColor: String = "#1e3a8a",
+    val intensity: Float = 0.85f,
+    val presetId: String? = null,
+)
+
+@Serializable
+data class ProfileThemeMutationResponseDto(
+    val ok: Boolean = false,
+    val profileId: String = "",
+    val profileTheme: ProfileThemeDto? = null,
+    val error: String? = null,
+)
+
+@Serializable
 data class UserProfile(
     val id: String,
     val name: String,
@@ -539,6 +685,8 @@ data class UserProfile(
     val cosmetics: ProfileCosmetics? = null,
     val avatarDecoration: AvatarDecorationDto? = null,
     val nameplate: NameplateDto? = null,
+    val profileEffect: ProfileEffectDto? = null,
+    val profileTheme: ProfileThemeDto? = null,
     val nameStyle: NameStyleDto? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,

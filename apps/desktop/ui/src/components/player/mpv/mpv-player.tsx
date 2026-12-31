@@ -149,7 +149,13 @@ export function MpvPlayer(props: PlayerProps) {
 		takeScreenshot,
 		requestThumbnail,
 		getCachedThumbnail,
-	} = useMpvPlayback(canvas, primarySrc, props, showStats);
+	} = useMpvPlayback(
+		canvas,
+		primarySrc,
+		props,
+		showStats,
+		playback.screenShareMode,
+	);
 	const stateRef = useRef(state);
 	stateRef.current = state;
 	const isWidMode = state.renderMode === "wid";
@@ -792,7 +798,7 @@ export function MpvPlayer(props: PlayerProps) {
 	// Win32 WM_ACTIVATE-backed events (with transition guard & click-vs-Alt+Tab detection)
 	// so PiP never steals focus or pops back to fullscreen while interacting with PiP controls.
 	useEffect(() => {
-		if (playback.onWindowBlurAction === "none") {
+		if (playback.onWindowBlurAction === "none" || playback.screenShareMode) {
 			if (isPipMode && windowFocusRef.current.pipByBlur) {
 				playerSession?.exitPip();
 			}
@@ -901,6 +907,7 @@ export function MpvPlayer(props: PlayerProps) {
 		isTauriDesktop,
 		playback.autoResumeOnFocus,
 		playback.onWindowBlurAction,
+		playback.screenShareMode,
 		playerSession,
 	]);
 
@@ -1495,6 +1502,7 @@ export function MpvPlayer(props: PlayerProps) {
 						showStats={showStats}
 						showScrobble={showScrobble}
 						scrobbleState={props.scrobbleTelemetry?.state}
+						screenShareMode={playback.screenShareMode}
 						isFullscreen={fullscreen}
 						selectedQuality={selectedQuality}
 						qualities={qualities}
@@ -1594,6 +1602,20 @@ export function MpvPlayer(props: PlayerProps) {
 							props.scrobbleTelemetry
 								? () => {
 										setShowScrobble((prev) => !prev);
+										setPopup(null);
+									}
+								: undefined
+						}
+						onToggleScreenShare={
+							isTauriDesktop
+								? () => {
+										const next = !playback.screenShareMode;
+										patchPlayback({ screenShareMode: next });
+										showHud(
+											next
+												? t("player.hud.screenShareOn")
+												: t("player.hud.screenShareOff"),
+										);
 										setPopup(null);
 									}
 								: undefined

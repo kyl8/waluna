@@ -302,6 +302,69 @@ fun SettingsScreen(
             }
 
             item {
+                SettingsGroup("Trilhas sonoras (kara.moe)") {
+                    val ostEnabled = state.settings?.ost?.enableOstPlayer ?: true
+                    val ostLimitMb = state.settings?.ost?.ostCacheMaxMb ?: 500
+                    val ostStats = state.ostCacheStats
+                    val usedMb = (ostStats.totalBytes.toDouble() / (1024.0 * 1024.0))
+                    val usedLabel = if (usedMb >= 1.0) String.format("%.1f MB", usedMb) else "${(ostStats.totalBytes / 1024L).coerceAtLeast(0L)} KB"
+
+                    SettingsToggle(
+                        title = "Ativar aba Música",
+                        description = "Exibe aberturas, encerramentos e faixas via kara.moe com reprodução sob demanda.",
+                        checked = ostEnabled,
+                        enabled = !state.saving,
+                        onChange = viewModel::setEnableOstPlayer,
+                    )
+                    if (ostEnabled) {
+                        SettingsDivider()
+                        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Limite do cache em disco", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                            Text("Faixas reproduzidas são salvas localmente (LRU).", color = WalunaColors.TextFaint, style = WalunaTypography.Micro)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    0 to "Stream",
+                                    250 to "250M",
+                                    500 to "500M",
+                                    1024 to "1G",
+                                    2048 to "2G",
+                                ).forEach { (mb, label) ->
+                                    SettingsChoice(
+                                        label = label,
+                                        selected = ostLimitMb == mb,
+                                        enabled = !state.saving,
+                                        modifier = Modifier.weight(1f),
+                                    ) { viewModel.setOstCacheMaxMb(mb) }
+                                }
+                            }
+                        }
+                    }
+                    SettingsDivider()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Cache de trilhas", color = WalunaColors.Text, style = WalunaTypography.CardTitle)
+                            Text(
+                                "$usedLabel em cache · ${ostStats.trackCount} faixas",
+                                color = WalunaColors.TextFaint,
+                                style = WalunaTypography.Micro,
+                            )
+                        }
+                        WalunaSecondaryPill(
+                            label = if (state.clearingOstCache) "Limpando..." else "Limpar",
+                            enabled = !state.clearingOstCache,
+                            onClick = viewModel::clearOstCache,
+                        )
+                    }
+                }
+            }
+
+            item {
                 SettingsGroup("Aparência") {
                     SettingsToggle(
                         title = "Modo Debug (FPS)",

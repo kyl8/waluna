@@ -66,7 +66,10 @@ function getBrowserApiUrl(): string | null {
 	if (isRemoteBrowserHost()) return getSameOriginApiUrl();
 	const protocol = window.location.protocol || "http:";
 	if (protocol !== "http:" && protocol !== "https:") return DEFAULT_API_URL;
-	const hostname = window.location.hostname || "127.0.0.1";
+	// Prefer explicit IPv4 loopback on Windows so Chrome never stalls on IPv6 [::1]
+	// while the integrated Waluna Rust backend binds 127.0.0.1.
+	const rawHost = window.location.hostname || "127.0.0.1";
+	const hostname = rawHost === "localhost" ? "127.0.0.1" : rawHost;
 	return `${protocol}//${hostname}:${getCachedDevApiPort()}`;
 }
 
@@ -82,7 +85,8 @@ export async function ensureDevApiPort(): Promise<void> {
 	if (isRemoteBrowserHost()) return;
 
 	const protocol = window.location.protocol === "https:" ? "https:" : "http:";
-	const hostname = window.location.hostname || "127.0.0.1";
+	const rawHost = window.location.hostname || "127.0.0.1";
+	const hostname = rawHost === "localhost" ? "127.0.0.1" : rawHost;
 
 	// If the cached port still answers, keep it.
 	const cached = getCachedDevApiPort();
@@ -133,9 +137,7 @@ function normalizeBrowserClientApiUrl(raw: string | undefined): string | null {
 		const browserIsLoopback = isLoopbackHost(browserHost);
 
 		if (parsedIsLoopback && browserIsLoopback) {
-			// Keep API port, but always align hostname/protocol with the current page
-			// so HLS/media requests are same-origin (localhost vs 127.0.0.1 mismatch).
-			parsed.hostname = browserHost;
+			parsed.hostname = browserHost === "localhost" ? "127.0.0.1" : browserHost;
 			parsed.protocol = window.location.protocol || parsed.protocol;
 			if (!parsed.port) parsed.port = getCachedDevApiPort();
 		}

@@ -15,6 +15,7 @@ import dev.kyl8.waluna.mobile.domain.repository.WalunaRepositoryImpl
 import dev.kyl8.waluna.mobile.player.EpisodeSkipsFetcher
 import dev.kyl8.waluna.mobile.player.LibVlcPlaybackEngine
 import dev.kyl8.waluna.mobile.player.MpvPlaybackEngine
+import dev.kyl8.waluna.mobile.player.OstPlayerController
 import dev.kyl8.waluna.mobile.player.PlayerManager
 import dev.kyl8.waluna.mobile.player.PlayerViewModel
 import dev.kyl8.waluna.mobile.ui.app.AppViewModel
@@ -92,6 +93,7 @@ private val coreModule = module {
     factory { MpvPlaybackEngine(androidContext()) }
     factory { PlayerManager(get(), get()) }
     single { EpisodeSkipsFetcher(get(), get()) }
+    single { OstPlayerController(get(), get()) }
 }
 
 private val viewModelModule = module {
@@ -101,7 +103,7 @@ private val viewModelModule = module {
     viewModel { LibraryViewModel(get()) }
     viewModel { CalendarViewModel(get()) }
     viewModel { ReleaseCalendarViewModel(get(), get(), get()) }
-    viewModel { parameters -> DetailsViewModel(parameters.get(), get(), get()) }
+    viewModel { parameters -> DetailsViewModel(parameters.get(), get(), get(), get(), get()) }
     viewModel { parameters -> ExternalDetailsViewModel(parameters.get(), get(), get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { parameters -> WatchViewModel(parameters.get(), parameters.get(), get(), get(), get(), get()) }
@@ -113,7 +115,7 @@ private val viewModelModule = module {
     viewModel { MoreViewModel(get()) }
     viewModel { WatchTogetherViewModel(get()) }
     viewModel { PluginsViewModel(get()) }
-    viewModel { SettingsViewModel(get(), get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), get(), get()) }
 }
 
 val walunaModules = listOf(coreModule, viewModelModule)

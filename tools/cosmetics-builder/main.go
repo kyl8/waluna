@@ -27,6 +27,11 @@ func main() {
 		baseURL         = flag.String("base-url", "", "Optional baseUrl written into pack.json (e.g. CDN / jsDelivr / R2)")
 		fallbackBaseURL = flag.String("fallback-base-url", "", "Optional fallbackBaseUrl written into pack.json (e.g. GitHub raw URL for /assets fallback)")
 		preferUpstream  = flag.Bool("prefer-upstream", false, "Use upstream source URL as primary item url and place local assets/ copy in fallbackUrl")
+		mirror          = flag.Bool("mirror", true, "Download and mirror 100% of referenced media files locally under <output>/assets/ with relative pack.json paths")
+		backupDir       = flag.String("backup-dir", "./backup", "Directory for dated upstream catalog snapshots and checksums.json resume index")
+		resume          = flag.Bool("resume", true, "Skip re-downloading unchanged files whose SHA-256 matches backup/checksums.json")
+		verifyBackup    = flag.Bool("verify-backup", false, "Validate all local asset files in <output>/assets/ against <output>/pack.json SHA-256 hashes")
+		catalogInput    = flag.String("catalog-input", "", "Optional path to a Discord collectibles-categories/v2 JSON or _capture/capture.json file")
 		noAssets        = flag.Bool("no-assets", false, "Do not write assets/ files; emit catalog pack.json pointing only to upstream URLs")
 		fastCatalog     = flag.Bool("fast-catalog", false, "Index full upstream catalogs into pack.json without downloading raw image bytes")
 		maxSize         = flag.Int("max-size", 288, "Target square max dimension for decorations in pixels")
@@ -40,13 +45,26 @@ func main() {
 		packVersion     = flag.String("pack-version", "", "Override pack version written into pack.json")
 		adHocSources    stringList
 	)
-	flag.Var(&adHocSources, "source", "Repeatable ad-hoc source override/addition (e.g. custom:./my-frames, decor, https://.../effects.json)")
+	flag.Var(&adHocSources, "source", "Repeatable ad-hoc source override/addition (e.g. custom:./my-frames, decor, 3limssmile, discord-capture:./capture.json)")
 	flag.Parse()
+
+	if *verifyBackup {
+		rep, err := pipeline.RunVerifyBackup(*outputDir, os.Stdout)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "verify-backup failed: %v\n", err)
+			os.Exit(1)
+		}
+		if !rep.OK() {
+			os.Exit(1)
+		}
+		return
+	}
 
 	effectiveMaxSize := *maxSize
 	if *maxDecSize > 0 {
 		effectiveMaxSize = *maxDecSize
 	}
+	effectiveNoAssets := *noAssets || !*mirror
 
 	opts := pipeline.Options{
 		PackID:          "waluna-cosmetics",
@@ -56,7 +74,10 @@ func main() {
 		BaseURL:         *baseURL,
 		FallbackBaseURL: *fallbackBaseURL,
 		PreferUpstream:  *preferUpstream,
-		NoAssets:        *noAssets,
+		Mirror:          *mirror,
+		BackupDir:       *backupDir,
+		Resume:          *resume,
+		NoAssets:        effectiveNoAssets,
 		FastCatalog:     *fastCatalog,
 		MaxSize:         effectiveMaxSize,
 		MaxPerSource:    *maxPerSource,
@@ -66,7 +87,10 @@ func main() {
 		Out:             os.Stdout,
 	}
 
-	if len(adHocSources) > 0 {
+	if len(adHocSources) > 0 || *catalogInput != "" {
+		if *catalogInput != "" {
+			opts.Sources = append(opts.Sources, sources.ParseAdHocSource("discord-capture:"+*catalogInput))
+		}
 		for _, spec := range adHocSources {
 			opts.Sources = append(opts.Sources, sources.ParseAdHocSource(spec))
 		}

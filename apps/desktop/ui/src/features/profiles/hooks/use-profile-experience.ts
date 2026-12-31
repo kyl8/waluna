@@ -182,6 +182,13 @@ export function useProfileExperience({
 
 	const profiles = profilesData?.data || [];
 	const activeProfileId = profilesData?.activeProfileId || activeProfile?.id;
+	const resolvedActiveProfile = useMemo(
+		() =>
+			activeProfile ??
+			profiles.find((p) => p.id === activeProfileId) ??
+			profiles[0],
+		[activeProfile, activeProfileId, profiles],
+	);
 	const isFirstEntry = profilesData?.isFirstEntry ?? false;
 	const editingProfile = useMemo(
 		() => profiles.find((profile) => profile.id === editingId),
@@ -571,7 +578,7 @@ export function useProfileExperience({
 		viewMode,
 		initialTab,
 		profiles,
-		activeProfile,
+		activeProfile: resolvedActiveProfile,
 		activeProfileId,
 		editingId,
 		editingProfile,

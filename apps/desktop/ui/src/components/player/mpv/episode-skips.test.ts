@@ -142,6 +142,34 @@ it("uses explicitly labeled chapters without guessing an end for an unbounded op
 	expect(chapterSkipIntervals([{ time: 30, title: "Opening" }], 1460)).toEqual(
 		[],
 	);
+	expect(
+		chapterSkipIntervals(
+			[
+				{ time: 0, title: "Prologue" },
+				{ time: 92, title: "OP 1 - Idol" },
+				{ time: 182, title: "Part A" },
+				{ time: 1310, title: "Ending Theme" },
+				{ time: 1400, title: "Preview" },
+			],
+			1440,
+		),
+	).toEqual([
+		{ kind: "op", start: 92, end: 182 },
+		{ kind: "ed", start: 1310, end: 1400 },
+	]);
+	expect(
+		chapterSkipIntervals(
+			[
+				{ time: 60, title: "オープニング" },
+				{ time: 150, title: "本編" },
+				{ time: 1320, title: "エンディング" },
+			],
+			1410,
+		),
+	).toEqual([
+		{ kind: "op", start: 60, end: 150 },
+		{ kind: "ed", start: 1320, end: 1410 },
+	]);
 });
 
 it("resolves AniList and MAL IDs by title when catalog metadata is from TMDB", async () => {

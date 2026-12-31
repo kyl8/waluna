@@ -75,6 +75,9 @@ export function deleteLegacyApiKeyStorage(): void {
 
 export function hasCompletedApiSetup(): boolean {
 	if (typeof window === "undefined") return true;
+	// Browser mode (e.g. http://localhost:3000) shares the already-configured
+	// Waluna Rust backend and cannot save native desktop API keys.
+	if (!isDesktopRuntime()) return true;
 	if (
 		(window as Window & { __WALUNA_DESKTOP_SETUP_DONE__?: boolean })
 			.__WALUNA_DESKTOP_SETUP_DONE__ === true

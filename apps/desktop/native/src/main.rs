@@ -1455,8 +1455,9 @@ unsafe fn set_windows_borderless_fullscreen(
             SetWindowPlacement, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOP, SWP_FRAMECHANGED,
             SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
             SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
-            WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
-            WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+            WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE,
+            WS_EX_WINDOWEDGE, WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+            WS_SYSMENU, WS_THICKFRAME,
         },
     };
 
@@ -1525,7 +1526,9 @@ unsafe fn set_windows_borderless_fullscreen(
             let ex_mask =
                 (WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)
                     as isize;
-            let fs_ex_style = ex_style & !ex_mask;
+            // Preserve WS_EX_APPWINDOW so Chrome / Google Meet window pickers
+            // keep listing "Waluna Desktop" while in borderless fullscreen.
+            let fs_ex_style = (ex_style & !ex_mask) | (WS_EX_APPWINDOW as isize);
             if fs_ex_style != ex_style {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, fs_ex_style);
             }

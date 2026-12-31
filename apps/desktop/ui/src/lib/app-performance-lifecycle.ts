@@ -145,3 +145,29 @@ export function useAppPerformanceLifecycle() {
 		() => SERVER_SNAPSHOT,
 	);
 }
+
+/**
+ * Granular subscriptions so shell components like RootComponent only re-render
+ * when visibility or fullscreen actually changes — never on Alt+Tab blur/focus.
+ */
+export function useAppUiActive(): boolean {
+	useEffect(() => {
+		startAppPerformanceLifecycle();
+	}, []);
+	return useSyncExternalStore(
+		subscribeAppPerformanceLifecycle,
+		() => snapshot.uiActive,
+		() => SERVER_SNAPSHOT.uiActive,
+	);
+}
+
+export function useAppFullscreen(): boolean {
+	useEffect(() => {
+		startAppPerformanceLifecycle();
+	}, []);
+	return useSyncExternalStore(
+		subscribeAppPerformanceLifecycle,
+		() => snapshot.fullscreen,
+		() => SERVER_SNAPSHOT.fullscreen,
+	);
+}

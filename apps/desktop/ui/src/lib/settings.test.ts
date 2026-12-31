@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const backend = vi.hoisted(() => ({
 	get: vi.fn(),
 	update: vi.fn(),
+	getAppearance: vi.fn(),
+	saveAppearance: vi.fn(),
 }));
 
 vi.mock("@/server/settings", () => ({
 	getWalunaSettingsFn: backend.get,
 	updateWalunaSettingsFn: backend.update,
+	getAppearancePreferencesFn: backend.getAppearance,
+	saveAppearancePreferencesFn: backend.saveAppearance,
 }));
 
 import {
@@ -83,10 +87,15 @@ describe("settings audit contracts", () => {
 				preferredAudioLang: "",
 				preferredSubtitleLang: "",
 				subtitleDelayEnabled: true,
+				screenShareMode: false,
 			},
 			cosmetics: {
 				enableProfileCosmetics: true,
 				animateCosmeticsOnHoverOnly: false,
+			},
+			ost: {
+				enableOstPlayer: true,
+				ostCacheMaxMb: 500,
 			},
 		});
 	});

@@ -1,5 +1,5 @@
 import { UserRound } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { toWalunaImageUrl } from "@/components/ui/optimized-image";
 import { useProfileCosmeticsSettings } from "@/hooks/useProfileCustomizations";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,7 @@ export function markProfileAvatarLoaded(src?: string | null) {
 	}
 }
 
-export function ProfileAvatarView({
+export const ProfileAvatarView = memo(function ProfileAvatarView({
 	avatar,
 	decoration,
 	animateOnHoverOnly = false,
@@ -196,7 +196,7 @@ export function ProfileAvatarView({
 			)}
 		</span>
 	);
-}
+});
 
 function isRemotePublicHttpUrl(raw: string): boolean {
 	if (!/^https?:\/\//i.test(raw)) return false;

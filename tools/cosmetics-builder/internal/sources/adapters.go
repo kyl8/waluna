@@ -46,6 +46,10 @@ func (c *Client) Discover(ctx context.Context, sc SourceConfig, maxSize int) ([]
 		return c.discoverLocalFolder(sc, false)
 	case "decor":
 		return c.discoverDecor(ctx, sc)
+	case "3limssmile":
+		return c.discoverThreeLimsSmile(ctx, sc, maxSize)
+	case "discord-capture":
+		return c.discoverDiscordCapture(ctx, sc, maxSize)
 	case "itspi3141":
 		return c.discoverItsPi3141(ctx, sc, maxSize)
 	case "juleszytb":
@@ -92,6 +96,8 @@ func (c *Client) discoverLocalFolder(sc SourceConfig, prioritizeAnimatedDir bool
 		itemType := pack.TypeDecoration
 		if strings.Contains(lowerRel, "nameplates/") || strings.HasPrefix(lowerRel, "nameplates/") || strings.Contains(lowerRel, "nameplate/") {
 			itemType = pack.TypeNameplate
+		} else if strings.Contains(lowerRel, "profile_effects/") || strings.HasPrefix(lowerRel, "profile_effects/") || strings.Contains(lowerRel, "effects/") {
+			itemType = pack.TypeProfileEffect
 		}
 		if itemType == pack.TypeNameplate {
 			if !allowedNameplateExts[ext] {
@@ -128,9 +134,12 @@ func (c *Client) discoverLocalFolder(sc SourceConfig, prioritizeAnimatedDir bool
 	rep.Status = "ok"
 	rep.ItemCount = len(items)
 	for _, it := range items {
-		if it.Type == pack.TypeNameplate {
+		switch it.Type {
+		case pack.TypeNameplate:
 			rep.NameplateCount++
-		} else {
+		case pack.TypeProfileEffect:
+			rep.ProfileEffectCount++
+		default:
 			rep.DecorationCount++
 		}
 		if it.LikelyAnimated {
@@ -165,14 +174,20 @@ func (c *Client) discoverDecor(ctx context.Context, sc SourceConfig) ([]Discover
 	}
 
 	data, status, err := c.FetchBytes(ctx, apiURL, 8*1024*1024)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("HTTP %d", status)
+	}
+	if err != nil && c.FallbackSnapshot != nil {
+		if snap, _, ok := c.FallbackSnapshot(sc.ID); ok {
+			data = snap
+			err = nil
+		}
+	} else if err == nil && c.OnSnapshot != nil {
+		c.OnSnapshot(sc.ID, data)
+	}
 	if err != nil {
 		rep.Status = "failed"
 		rep.Note = err.Error()
-		return nil, rep
-	}
-	if status != http.StatusOK {
-		rep.Status = "failed"
-		rep.Note = fmt.Sprintf("HTTP %d", status)
 		return nil, rep
 	}
 
@@ -680,6 +695,14 @@ func (c *Client) discoverWickStudio(ctx context.Context, sc SourceConfig, maxSiz
 		data, status, err = c.FetchBytes(ctx, manifestURL, 4*1024*1024)
 		if err == nil && status != http.StatusOK {
 			err = fmt.Errorf("HTTP %d", status)
+		}
+		if err != nil && c.FallbackSnapshot != nil {
+			if snap, _, ok := c.FallbackSnapshot(sc.ID); ok {
+				data = snap
+				err = nil
+			}
+		} else if err == nil && c.OnSnapshot != nil {
+			c.OnSnapshot(sc.ID, data)
 		}
 	}
 	if err != nil {

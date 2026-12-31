@@ -4,6 +4,10 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
+use crate::infra::cosmetics::{
+    sanitize_name_style, sanitize_profile_theme, NameStyleConfig, ProfileThemeConfig,
+};
+
 use super::protocol::{
     decode_and_verify_inline_media, sanitize_accent_color, sanitize_avatar_url,
     sanitize_decoration_scale, sanitize_decoration_url, sanitize_floating_reaction,
@@ -34,6 +38,10 @@ pub struct RoomPeer {
     pub nameplate_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nameplate_palette_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_theme: Option<ProfileThemeConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_style: Option<NameStyleConfig>,
     pub accent_color: String,
     pub is_host: bool,
     pub player_status: PlayerSyncStatus,
@@ -404,6 +412,8 @@ impl RoomStateMachine {
                 avatar_decoration_scale,
                 nameplate_url,
                 nameplate_palette_color,
+                profile_theme,
+                name_style,
                 accent_color,
                 is_host: _,
                 player_status,
@@ -431,6 +441,17 @@ impl RoomStateMachine {
                     nameplate_palette_color: sanitize_optional_hex_color(
                         nameplate_palette_color.as_deref(),
                     ),
+                    profile_theme: profile_theme
+                        .and_then(|t| sanitize_profile_theme(t).ok())
+                        .filter(|t| t.enabled),
+                    name_style: name_style.and_then(sanitize_name_style).map(|mut st| {
+                        // Remote peers cannot load another user's local uploaded custom font file;
+                        // fall back cleanly to built-in default font while preserving colors/effects.
+                        if sender_peer_id != self.local_peer_id && st.font.starts_with("custom:") {
+                            st.font = "default".to_string();
+                        }
+                        st
+                    }),
                     accent_color: sanitize_accent_color(&accent_color),
                     // Authoritative host check: never trust remote peer's `is_host` claim!
                     is_host: sender_peer_id == self.host_peer_id,
@@ -963,6 +984,8 @@ mod tests {
             avatar_decoration_scale: None,
             nameplate_url: None,
             nameplate_palette_color: None,
+            profile_theme: None,
+            name_style: None,
             accent_color: "#f4f4f5".to_string(),
             is_host,
             player_status: PlayerSyncStatus::Ready,
@@ -993,6 +1016,8 @@ mod tests {
                 avatar_decoration_scale: None,
                 nameplate_url: None,
                 nameplate_palette_color: None,
+                profile_theme: None,
+                name_style: None,
                 accent_color: "#112233".into(),
                 is_host: true, // Spoofing attempt must be ignored!
                 player_status: PlayerSyncStatus::Ready,
@@ -1110,6 +1135,8 @@ mod tests {
                 avatar_decoration_scale: None,
                 nameplate_url: None,
                 nameplate_palette_color: None,
+                profile_theme: None,
+                name_style: None,
                 accent_color: "#38bdf8".into(),
                 is_host: false,
                 player_status: PlayerSyncStatus::Ready,
@@ -1141,6 +1168,8 @@ mod tests {
                     avatar_decoration_scale: None,
                     nameplate_url: None,
                     nameplate_palette_color: None,
+                    profile_theme: None,
+                    name_style: None,
                     accent_color: "#ffffff".into(),
                     is_host: false,
                     player_status: PlayerSyncStatus::Ready,

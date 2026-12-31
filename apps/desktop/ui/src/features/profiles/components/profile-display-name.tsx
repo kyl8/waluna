@@ -1,17 +1,30 @@
 import { useProfileCustomizationsEnabled } from "@/hooks/useProfileCustomizations";
 import { cn } from "@/lib/utils";
+import type { NameStyleConfig } from "@/server/cosmetics";
 import type { ProfileCosmetics } from "@/server/profiles";
+import { StyledUsername } from "./styled-username";
 
 interface ProfileDisplayNameProps {
 	name: string;
+	nameStyle?: NameStyleConfig | null;
+	interactive?: boolean;
 	className?: string;
 }
 
 export function ProfileDisplayName({
 	name,
+	nameStyle,
+	interactive = true,
 	className,
 }: ProfileDisplayNameProps) {
-	return <span className={cn("text-zinc-50", className)}>{name}</span>;
+	return (
+		<StyledUsername
+			name={name}
+			style={nameStyle}
+			interactive={interactive}
+			className={className}
+		/>
+	);
 }
 
 interface ProfileOwnerBadgeProps {

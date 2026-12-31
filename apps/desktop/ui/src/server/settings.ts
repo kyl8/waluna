@@ -1,4 +1,8 @@
-import type { WalunaSettings, WalunaSettingsPatch } from "@/lib/settings";
+import type {
+	AppearancePreferences,
+	WalunaSettings,
+	WalunaSettingsPatch,
+} from "@/lib/settings";
 import { createServerFn } from "./client-fn";
 import { rustFetch as fetch, getApiUrl } from "./utils";
 
@@ -64,6 +68,35 @@ export const updateWalunaSettingsFn = createServerFn({ method: "POST" })
 		}
 		return payload;
 	});
+
+export const getAppearancePreferencesFn = createServerFn({
+	method: "GET",
+}).handler(
+	async (): Promise<{ ok: boolean; data: AppearancePreferences | null }> => {
+		const res = await fetch(`${getApiUrl()}/app/settings/appearance`);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return await res.json();
+	},
+);
+
+export const saveAppearancePreferencesFn = createServerFn({ method: "POST" })
+	.inputValidator((appearance: AppearancePreferences) => appearance)
+	.handler(
+		async ({
+			data,
+		}): Promise<{ ok: boolean; data: AppearancePreferences }> => {
+			const res = await fetch(`${getApiUrl()}/app/settings/appearance`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ appearance: data }),
+			});
+			const payload = await res.json();
+			if (!res.ok || payload?.ok === false) {
+				throw new Error(payload?.error || `HTTP ${res.status}`);
+			}
+			return payload;
+		},
+	);
 
 export const resetWalunaSettingsFn = createServerFn({ method: "POST" }).handler(
 	async (): Promise<{ ok: boolean; data: WalunaSettings }> => {

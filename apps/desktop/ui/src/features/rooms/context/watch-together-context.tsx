@@ -190,9 +190,19 @@ export interface WatchTogetherContextValue {
 	registerPlayerAdapter: (adapter: PlayerSyncAdapter | null) => void;
 }
 
-const WatchTogetherContext = createContext<WatchTogetherContextValue | null>(
-	null,
-);
+type GlobalWithWatchTogether = typeof globalThis & {
+	__WALUNA_WATCH_TOGETHER_CTX__?: React.Context<WatchTogetherContextValue | null>;
+};
+
+const globalWatchTogetherStore = globalThis as GlobalWithWatchTogether;
+
+const WatchTogetherContext =
+	globalWatchTogetherStore.__WALUNA_WATCH_TOGETHER_CTX__ ??
+	createContext<WatchTogetherContextValue | null>(null);
+
+if (import.meta.env.DEV) {
+	globalWatchTogetherStore.__WALUNA_WATCH_TOGETHER_CTX__ = WatchTogetherContext;
+}
 
 export function useWatchTogether() {
 	return useContext(WatchTogetherContext);

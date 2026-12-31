@@ -29,6 +29,7 @@ interface LunaActionControlsProps {
 	showStats: boolean;
 	showScrobble?: boolean;
 	scrobbleState?: "monitoring" | "scrobbled" | "saving" | "unavailable" | "error";
+	screenShareMode?: boolean;
 	isFullscreen: boolean;
 	selectedQuality: string;
 	qualities: QualityLevel[];
@@ -55,6 +56,7 @@ interface LunaActionControlsProps {
 	onAudio: (id: string) => void;
 	onToggleStats: () => void;
 	onToggleScrobble?: () => void;
+	onToggleScreenShare?: () => void;
 	onScreenshot: () => void;
 	onPictureInPicture?: () => void;
 	onToggleFullscreen: () => void;
@@ -172,7 +174,7 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 					aria-label={t("player.controls.moreOptions")}
 					onClick={() => props.onTogglePopup("more")}
 					className={cn(
-						"rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
+						"relative rounded-full p-2 transition-[color,background-color,transform] duration-200 active:scale-90",
 						props.bottomPopup === "more"
 							? "bg-white/15 text-white"
 							: "text-white/80 hover:bg-white/10 hover:text-white",
@@ -185,14 +187,22 @@ export function LunaActionControls(props: LunaActionControlsProps) {
 							props.bottomPopup === "more" && "rotate-90",
 						)}
 					/>
+					{props.screenShareMode && (
+						<span
+							aria-hidden="true"
+							className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-white"
+						/>
+					)}
 				</button>
 				<LunaMoreMenu
 					open={props.bottomPopup === "more"}
 					showStats={props.showStats}
 					showScrobble={props.showScrobble}
 					scrobbleState={props.scrobbleState}
+					screenShareMode={props.screenShareMode}
 					onToggleStats={props.onToggleStats}
 					onToggleScrobble={props.onToggleScrobble}
+					onToggleScreenShare={props.onToggleScreenShare}
 					onScreenshot={props.onScreenshot}
 					onPictureInPicture={props.onPictureInPicture}
 				/>

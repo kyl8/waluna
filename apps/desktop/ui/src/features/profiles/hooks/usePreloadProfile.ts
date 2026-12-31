@@ -112,7 +112,7 @@ export function preloadRawImage(
 export function preloadProfilePrimaryMedia(
 	profile?: Pick<
 		UserProfile,
-		"avatar" | "banner" | "avatarDecoration" | "nameplate"
+		"avatar" | "banner" | "avatarDecoration" | "nameplate" | "profileEffect"
 	> | null,
 ): Promise<void[]> {
 	if (!profile) return Promise.resolve([]);
@@ -135,6 +135,16 @@ export function preloadProfilePrimaryMedia(
 	}
 	if (npUrl) {
 		tasks.push(preloadRawImage(npUrl, undefined, "auto"));
+	}
+	if (profile.profileEffect) {
+		const effStatic = resolveCosmeticAssetUrl(
+			profile.profileEffect.staticUrl || profile.profileEffect.reducedMotionUrl,
+		);
+		if (effStatic) tasks.push(preloadRawImage(effStatic, undefined, "auto"));
+		for (const layer of profile.profileEffect.layers ?? []) {
+			const layerUrl = resolveCosmeticAssetUrl(layer.url);
+			if (layerUrl) tasks.push(preloadRawImage(layerUrl, undefined, "auto"));
+		}
 	}
 	return Promise.all(tasks);
 }

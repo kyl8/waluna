@@ -170,10 +170,13 @@ export function useMpvPlayback(
 		durationSecondsOverride,
 	}: PlayerProps,
 	showStats = false,
+	screenShareMode = false,
 ) {
 	const [state, setState] = useState(initialState);
 	const stateRef = useRef(state);
 	stateRef.current = state;
+	const prevUrlRef = useRef(url);
+	const prevScreenShareRef = useRef(screenShareMode);
 	const active = useRef(0);
 	const statsVisible = useRef(showStats);
 	statsVisible.current = showStats;
@@ -404,6 +407,18 @@ export function useMpvPlayback(
 				FRAME_HEIGHT,
 			);
 		};
+		const isHotSwap =
+			prevUrlRef.current === url &&
+			prevScreenShareRef.current !== screenShareMode &&
+			stateRef.current.loaded;
+		const resumeStart = isHotSwap
+			? stateRef.current.time
+			: (options.current.initialTimeSeconds ?? 0);
+		const resumeAutoplay = isHotSwap
+			? !stateRef.current.paused
+			: options.current.autoPlay !== false;
+		prevUrlRef.current = url;
+		prevScreenShareRef.current = screenShareMode;
 		webview?.addEventListener("sharedbufferreceived", receiveShared);
 		thumbCache.current.clear();
 		setState(initialState);
@@ -624,10 +639,11 @@ export function useMpvPlayback(
 				>("waluna_mpv_open", {
 					id,
 					url,
-					start: options.current.initialTimeSeconds ?? 0,
+					start: resumeStart,
 					autoplay:
-						options.current.autoPlay !== false &&
+						resumeAutoplay &&
 						!document.documentElement.hasAttribute("data-waluna-window-hidden"),
+					preferShared: screenShareMode,
 				});
 				if (cancelled) {
 					void invoke("waluna_mpv_close", { id }).catch(() => {});
@@ -646,6 +662,12 @@ export function useMpvPlayback(
 						frameDelivery: "wid",
 					}));
 				} else {
+					if (!canvasRef.current) {
+						await new Promise<void>((resolve) =>
+							window.requestAnimationFrame(() => resolve()),
+						);
+						if (cancelled) return;
+					}
 					ctx = canvasRef.current?.getContext("2d", { alpha: false }) ?? null;
 					if (!ctx) {
 						fail(t("player.error.openMedia"));
@@ -701,7 +723,7 @@ export function useMpvPlayback(
 				}
 			});
 		};
-	}, [canvasRef, url, operationId]);
+	}, [canvasRef, url, operationId, screenShareMode]);
 
 	return {
 		state:

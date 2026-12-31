@@ -922,6 +922,32 @@ impl LibraryManager {
             )
             .await?;
             scrobbled = inserted_history || new_progress > existing_progress;
+        } else {
+            if new_progress > existing_progress {
+                record_progress_delta_history_tx(
+                    &mut tx,
+                    &profile_id,
+                    saved.id,
+                    existing_progress,
+                    new_progress,
+                    duration_ms,
+                    now,
+                )
+                .await?;
+            }
+            if position_ms >= 30_000 {
+                prog_repo::upsert_active_watch_history_tx(
+                    &mut tx,
+                    &profile_id,
+                    saved.id,
+                    episode,
+                    req.episode_title.as_deref(),
+                    position_ms,
+                    duration_ms,
+                    now,
+                )
+                .await?;
+            }
         }
 
         tx.commit().await?;
@@ -1812,5 +1838,70 @@ mod tests {
         assert_eq!(stats.current_streak_days, 1);
         assert_eq!(stats.longest_streak_days, 1);
         assert_eq!(stats.heatmap.last().unwrap().count, 4);
+    }
+
+    #[tokio::test]
+    async fn partial_watch_records_activity_and_streak_then_promotes_without_duplication() {
+        let mgr = setup_manager().await;
+        let partial = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 951,
+                mal_id: None,
+                title: "Apothecary Diaries".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(24),
+                source_id: Some("local".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: Some("Maomao".to_string()),
+                current_time: None,
+                duration: None,
+                position_ms: Some(45_000),
+                duration_ms: Some(1_440_000),
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(!partial.scrobbled);
+        assert_eq!(partial.progress, 0);
+
+        let stats_partial =
+            crate::infra::profiles::analytics::compute_profile_stats(&mgr.pool, "default")
+                .await
+                .unwrap();
+        assert_eq!(stats_partial.current_streak_days, 1);
+        assert_eq!(stats_partial.longest_streak_days, 1);
+        assert_eq!(stats_partial.heatmap.last().unwrap().count, 1);
+
+        let completed = mgr
+            .scrobble_progress(LibraryProgressRequest {
+                anilist_id: 951,
+                mal_id: None,
+                title: "Apothecary Diaries".to_string(),
+                poster: "poster.jpg".to_string(),
+                banner: None,
+                total_episodes: Some(24),
+                source_id: Some("local".to_string()),
+                source_episode: None,
+                episode_number: 1.0,
+                episode_title: Some("Maomao".to_string()),
+                current_time: None,
+                duration: None,
+                position_ms: Some(1_260_000),
+                duration_ms: Some(1_440_000),
+                completed: None,
+            })
+            .await
+            .unwrap();
+        assert!(completed.scrobbled);
+        assert_eq!(completed.progress, 1);
+
+        let stats_completed =
+            crate::infra::profiles::analytics::compute_profile_stats(&mgr.pool, "default")
+                .await
+                .unwrap();
+        assert_eq!(stats_completed.current_streak_days, 1);
+        assert_eq!(stats_completed.heatmap.last().unwrap().count, 1);
     }
 }

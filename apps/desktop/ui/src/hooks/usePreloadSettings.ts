@@ -3,6 +3,7 @@ import {
 	type ApiKeyStatus,
 	getPersistedApiKeyStatus,
 } from "@/config/apiKeys";
+import { ostCacheStatsQueryOptions } from "@/hooks/useOst";
 import { torrentProviderConfigKey } from "@/hooks/useTorrentProviderConfig";
 import { getAppearancePreferences, loadSettings } from "@/lib/settings";
 import { resolveCurrentAppVersion } from "@/lib/updater";
@@ -102,6 +103,7 @@ export function prefetchSettingsData(queryClient: QueryClient) {
 		loadSettings(),
 		resolveCurrentAppVersion(),
 		queryClient.prefetchQuery(cacheInfoQueryOptions()),
+		queryClient.prefetchQuery(ostCacheStatsQueryOptions()),
 		queryClient.prefetchQuery(marketplaceSettingsQueryOptions()),
 		queryClient.prefetchQuery(marketplaceReposQueryOptions()),
 		queryClient.prefetchQuery({

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { requestPauseOstPlayer } from "@/features/ost/context/ost-player-context";
 import { useAnimeDetails } from "@/hooks/useAnimeDetails";
 import { useAnimeEpisodes } from "@/hooks/useAnimeEpisodes";
+import { useAnimeSoundtracks } from "@/hooks/useOst";
 import { useActiveProfile } from "@/hooks/useProfiles";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -26,6 +28,7 @@ export function AnimeDetails({
 	apiResponse,
 	apiEpisodes,
 	apiEpisodesLoading = false,
+	initialOstData = null,
 }: AnimeDetailsProps) {
 	const { source } = useMemo(
 		() => ({ source: apiResponse?.source?.primary || "anilist" }),
@@ -60,8 +63,30 @@ export function AnimeDetails({
 	const episodes = normalizeEpisodes(apiEpisodes || episodesData);
 	const episodesLoading = isExternal ? apiEpisodesLoading : loadingEpisodes;
 	const settings = useInfoSettings();
+	const ostAnimeId = anime.ids?.anilist || Number(anime.id) || 0;
+	const { data: queriedOstData } = useAnimeSoundtracks(
+		{
+			animeId: ostAnimeId,
+			romaji: anime.titles?.romaji || anime.romajiTitle || anime.title,
+			english: anime.titles?.english,
+			native: anime.titles?.native,
+		},
+		settings.ost.enableOstPlayer && ostAnimeId > 0,
+	);
+	const ostData = queriedOstData ?? initialOstData;
+	const showSoundtrackTab = Boolean(
+		settings.ost.enableOstPlayer &&
+			ostData?.enabled &&
+			(ostData.totalTracks ?? 0) > 0,
+	);
 	const library = useInfoLibraryActions(anime, episodes.length);
 	const [activeTab, setActiveTab] = useState<InfoTab>("Episodes");
+
+	useEffect(() => {
+		if (activeTab === "Soundtrack" && !showSoundtrackTab) {
+			setActiveTab("Episodes");
+		}
+	}, [activeTab, showSoundtrackTab]);
 	const [selectedEpisode, setSelectedEpisode] = useState<InfoEpisode | null>(
 		null,
 	);
@@ -201,6 +226,7 @@ export function AnimeDetails({
 
 	const itemsPerPage = "24";
 	const openEpisode = (episode: InfoEpisode) => {
+		requestPauseOstPlayer();
 		if (settings.content.enableStreaming) setStreamingEpisode(episode);
 		else setSelectedEpisode(episode);
 	};
@@ -233,6 +259,7 @@ export function AnimeDetails({
 				<div className="waluna-page-gutter relative z-20 mx-auto mt-4 w-full max-w-[1800px]">
 					<InfoTabs
 						activeTab={activeTab}
+						showSoundtrack={showSoundtrackTab}
 						episodeCount={episodes.length}
 						loadingEpisodes={episodesLoading}
 						seasonOptions={seasonOptions}
@@ -254,6 +281,7 @@ export function AnimeDetails({
 						itemsPerPage={itemsPerPage}
 						libraryEntry={library.libraryEntry}
 						loadingEpisodes={episodesLoading}
+						ostData={ostData}
 						selectedSeason={selectedSeason}
 						sortOrder={sortOrder}
 						onPlay={openEpisode}

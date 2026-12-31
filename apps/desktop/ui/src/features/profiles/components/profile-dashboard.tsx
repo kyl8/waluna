@@ -39,6 +39,7 @@ import {
 import { AnimeBadgeEmblem } from "./profile-badge-emblems";
 import { ProfileDisplayName } from "./profile-display-name";
 import { ProfileNameplate } from "./profile-nameplate";
+import { computeProfileThemeTokens, rgbaFromHex } from "../utils/profile-theme";
 import { ProfileOverviewTab } from "./profile-overview-tab";
 import {
 	ProfileBadgesTab,
@@ -53,6 +54,7 @@ interface ProfileDashboardProps {
 	profile: UserProfile;
 	profiles: UserProfile[];
 	initialTab?: ProfilePageTab;
+	suspended?: boolean;
 	onEdit: () => void;
 	onSwitchProfile?: () => void;
 }
@@ -76,6 +78,7 @@ export function ProfileDashboard({
 	profile,
 	profiles,
 	initialTab,
+	suspended = false,
 	onEdit,
 }: ProfileDashboardProps) {
 	const { t, locale } = useI18n();
@@ -133,6 +136,10 @@ export function ProfileDashboard({
 		setBannerLoaded(false);
 	}, [bannerUrl]);
 	const customizationsEnabled = useProfileCustomizationsEnabled();
+	const themeTokens = useMemo(
+		() => computeProfileThemeTokens(profile.profileTheme, customizationsEnabled),
+		[profile.profileTheme, customizationsEnabled],
+	);
 	const anilistSync = anilistSyncQuery.data;
 
 	const pinnedBadgeObjects = useMemo(() => {
@@ -175,12 +182,23 @@ export function ProfileDashboard({
 	const effectiveActiveTab: ProfilePageTab = activeTab;
 
 	return (
-		<div className="waluna-profile-enter relative min-h-dvh bg-zinc-950 pb-28 text-zinc-100 [scrollbar-gutter:stable_both-edges]">
-			{/* Ambient Banner (seamless CSS alpha mask, zero bottom-edge hairline) */}
+		<div
+			style={themeTokens.isThemed ? themeTokens.cssVars : undefined}
+			className="waluna-profile-enter relative min-h-dvh bg-zinc-950 pb-28 text-zinc-100 [scrollbar-gutter:stable_both-edges]"
+		>
+			{/* Ambient Banner (seamless CSS alpha mask + optional Profile Theme tint) */}
 			<div
 				aria-hidden="true"
 				className="pointer-events-none absolute inset-x-0 top-0 h-80 overflow-hidden bg-zinc-950 sm:h-96"
 			>
+				{themeTokens.isThemed && (
+					<div
+						className="absolute inset-0"
+						style={{
+							background: `linear-gradient(180deg, ${rgbaFromHex(themeTokens.primaryColor, 0.34)} 0%, ${rgbaFromHex(themeTokens.accentColor, 0.22)} 58%, transparent 100%)`,
+						}}
+					/>
+				)}
 				{bannerUrl ? (
 					<img
 						ref={bannerImgRef}
@@ -248,9 +266,10 @@ export function ProfileDashboard({
 					{/* Row 1: Display Name + AniList Status (seamless borderless Nameplate strip) */}
 					<ProfileNameplate
 						nameplate={profile.nameplate}
-						alwaysAnimate
+						alwaysAnimate={!suspended}
+						animateOnHoverOnly={suspended}
 						className={cn(
-							"mt-4",
+							"relative z-10 mt-4",
 							customizationsEnabled && profile.nameplate
 								? "min-w-[240px] max-w-md rounded-2xl px-6 py-2"
 								: "",
@@ -258,7 +277,10 @@ export function ProfileDashboard({
 					>
 						<div className="flex flex-wrap items-center justify-center gap-2">
 							<h1 className="text-lg font-semibold leading-tight tracking-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)] sm:text-xl">
-								<ProfileDisplayName name={profile.name} />
+								<ProfileDisplayName
+									name={profile.name}
+									nameStyle={profile.nameStyle}
+								/>
 							</h1>
 
 							{/* AniList Sync Indicator */}
@@ -339,7 +361,7 @@ export function ProfileDashboard({
 									<span
 										key={badge.id}
 										title={`${badgeName}${badge.animeRef ? ` · ${badge.animeRef}` : ""} — ${badgeDescription}`}
-										className="inline-flex h-6 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.06]"
+										className="inline-flex h-6 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300"
 									>
 										<AnimeBadgeEmblem
 											badgeId={badge.id}

@@ -83,6 +83,8 @@ import dev.kyl8.waluna.mobile.ui.home.HomeScreen
 import dev.kyl8.waluna.mobile.ui.library.LibraryScreen
 import dev.kyl8.waluna.mobile.ui.marketplace.MarketplaceScreen
 import dev.kyl8.waluna.mobile.ui.more.MoreScreen
+import dev.kyl8.waluna.mobile.player.OstPlayerController
+import dev.kyl8.waluna.mobile.ui.ost.OstFloatingMiniPlayer
 import dev.kyl8.waluna.mobile.ui.plugins.PluginsScreen
 import dev.kyl8.waluna.mobile.ui.rooms.WatchTogetherScreen
 import dev.kyl8.waluna.mobile.ui.profiles.ProfileManagementScreen
@@ -182,6 +184,7 @@ private fun NativeNavigation(
     onDisconnect: () -> Unit,
     onProfilesChanged: () -> Unit,
     notificationsHub: MobileNotificationsHub = koinInject(),
+    ostController: OstPlayerController = koinInject(),
 ) {
     val navController = rememberNavController()
     val notifState by notificationsHub.state.collectAsStateWithLifecycle()
@@ -396,6 +399,12 @@ private fun NativeNavigation(
             }
         }
         // Isolate backstack observation so tab transitions never recompose the NavHost container.
+        OstMiniPlayerOverlay(
+            navController = navController,
+            bottomRoutes = bottomRoutes,
+            ostController = ostController,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
         BottomBarOverlay(
             navController = navController,
             bottomRoutes = bottomRoutes,
@@ -414,6 +423,33 @@ private fun NativeNavigation(
         }
     }
     }
+}
+
+@Composable
+private fun OstMiniPlayerOverlay(
+    navController: androidx.navigation.NavHostController,
+    bottomRoutes: Set<String>,
+    ostController: OstPlayerController,
+    modifier: Modifier = Modifier,
+) {
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route.orEmpty()
+    val isWatch = route.contains("WatchRoute") || route == "watch-together"
+    val showBottomBar = route in bottomRoutes
+
+    LaunchedEffect(isWatch) {
+        if (isWatch) {
+            ostController.pause()
+        }
+    }
+
+    OstFloatingMiniPlayer(
+        controller = ostController,
+        hidden = isWatch,
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(bottom = if (showBottomBar) 72.dp else 12.dp),
+    )
 }
 
 @Composable

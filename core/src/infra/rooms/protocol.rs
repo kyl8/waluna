@@ -6,6 +6,7 @@ use iroh_gossip::TopicId;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::infra::cosmetics::{NameStyleConfig, ProfileThemeConfig};
 use crate::infra::image_cache::is_forbidden_image_ip;
 use super::media::sniff_strict_raster_image;
 
@@ -146,6 +147,10 @@ pub enum RoomEvent {
         nameplate_url: Option<String>,
         #[serde(rename = "nameplatePaletteColor", default)]
         nameplate_palette_color: Option<String>,
+        #[serde(rename = "profileTheme", default)]
+        profile_theme: Option<ProfileThemeConfig>,
+        #[serde(rename = "nameStyle", default)]
+        name_style: Option<NameStyleConfig>,
         #[serde(rename = "accentColor")]
         accent_color: String,
         #[serde(rename = "isHost")]

@@ -1,4 +1,6 @@
+import { AnimeOstTab } from "@/features/ost/components/AnimeOstTab";
 import type { LibraryAnime } from "@/server/library";
+import type { OstAnimeData } from "@/server/ost";
 import type { InfoAnime, InfoEpisode, InfoTab } from "../types/info.types";
 import { EpisodesTab } from "./EpisodesTab";
 import { MoreLikeThisSection } from "./MoreLikeThisSection";
@@ -13,6 +15,7 @@ interface InfoTabPanelProps {
 	itemsPerPage: string;
 	libraryEntry?: LibraryAnime | null;
 	loadingEpisodes: boolean;
+	ostData?: OstAnimeData | null;
 	selectedSeason: number;
 	sortOrder: "oldest" | "newest";
 	onPlay: (episode: InfoEpisode) => void;
@@ -28,11 +31,29 @@ export function InfoTabPanel({
 	itemsPerPage,
 	libraryEntry,
 	loadingEpisodes,
+	ostData,
 	selectedSeason,
 	sortOrder,
 	onPlay,
 	setCurrentPage,
 }: InfoTabPanelProps) {
+	if (activeTab === "Soundtrack" && ostData && ostData.totalTracks > 0) {
+		const fallbackImage =
+			anime.artwork?.banner ||
+			anime.bannerImage ||
+			anime.artwork?.poster ||
+			anime.artwork?.coverLarge ||
+			anime.coverImage ||
+			undefined;
+		return (
+			<AnimeOstTab
+				animeId={anime.ids?.anilist || Number(anime.id) || 0}
+				animeTitle={anime.titles?.display || anime.title}
+				fallbackImage={fallbackImage}
+				data={ostData}
+			/>
+		);
+	}
 	if (activeTab === "Relations") return <RelationsTab anime={anime} />;
 	if (activeTab === "Recommendations")
 		return <MoreLikeThisSection animeId={anime.id} />;

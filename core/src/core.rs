@@ -24,7 +24,7 @@ use crate::api::handlers;
 use crate::config::AppConfig;
 use crate::db;
 use crate::infra::sources::SourceBrowserInspector;
-use crate::infra::{self, CosmeticsManager, LibraryManager, ProfileManager, RoomManager, SourceManager};
+use crate::infra::{self, CosmeticsManager, LibraryManager, OstManager, ProfileManager, RoomManager, SourceManager};
 use crate::network::{bind_first_free, is_private_ip, spawn_lan_discovery_responder};
 use crate::plugins::{
     resolve_bundled_plugins_dir, DiscordRpcService, HookBus, PlayerStateProvider, PluginConfig,
@@ -168,6 +168,7 @@ pub struct CoreState {
     pub db_pool: db::DbPool,
     pub profile_manager: ProfileManager,
     pub cosmetics_manager: CosmeticsManager,
+    pub ost_manager: OstManager,
     pub room_manager: RoomManager,
     pub source_manager: SourceManager,
     pub library_manager: LibraryManager,
@@ -497,6 +498,8 @@ fn is_native_control_route(path: &str, _method: &Method) -> bool {
     [
         "/health",
         "/api/v1/cosmetics",
+        "/api/v1/ost",
+        "/api/v1/profiles",
         "/anime/",
         "/anime",
         "/torrent/",
@@ -815,6 +818,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         profile_manager.clone(),
         cosmetics_manager.clone(),
     );
+    let ost_manager = OstManager::new(db_pool.clone(), options.paths.cache_dir.clone());
 
     Ok(CoreState {
         config: options.config,
@@ -822,6 +826,7 @@ async fn initialize_core(options: CoreOptions) -> anyhow::Result<CoreState> {
         db_pool,
         profile_manager,
         cosmetics_manager,
+        ost_manager,
         room_manager,
         source_manager,
         library_manager,
@@ -1126,16 +1131,19 @@ async fn build_router(state: CoreState) -> Router {
         handlers::cosmetics::cosmetics_router(cosmetics_manager.clone()),
     );
     app = app.nest(
-        "/profiles",
-        handlers::profiles::profiles_router(
-            profile_manager,
-            cosmetics_manager,
-            profile_avatar_registry,
-            profile_banner_registry,
-            profile_pack_sync,
-            plugin_manager.clone(),
-        ),
+        "/api/v1/ost",
+        handlers::ost::ost_router(state.ost_manager.clone()),
     );
+    let profiles_routes = handlers::profiles::profiles_router(
+        profile_manager,
+        cosmetics_manager,
+        profile_avatar_registry,
+        profile_banner_registry,
+        profile_pack_sync,
+        plugin_manager.clone(),
+    );
+    app = app.nest("/profiles", profiles_routes.clone());
+    app = app.nest("/api/v1/profiles", profiles_routes);
     app = app.nest("/rooms", handlers::rooms::rooms_router(state.room_manager.clone()));
     app = app.nest(
         "/library",
@@ -1375,6 +1383,7 @@ fn is_high_frequency_data_path(path: &str) -> bool {
         || path.starts_with("/api/images/")
         || path.starts_with("/api/v1/cosmetics/assets/")
         || path.starts_with("/api/v1/cosmetics/custom/")
+        || path.starts_with("/api/v1/ost/stream/")
         || path.starts_with("/rooms/media/")
         || path.starts_with("/api/rooms/media/")
         || (path.starts_with("/torrents/") && path.contains("/stream/"))

@@ -16,6 +16,8 @@ type Candidate struct {
 	Source         string
 	SourcePriority int // Lower number = higher priority (1 = custom)
 	RemoteURL      string
+	StaticURL      string
+	PaletteColor   string
 	Animated       bool
 	Width          int
 	Height         int

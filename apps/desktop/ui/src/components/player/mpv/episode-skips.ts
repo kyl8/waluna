@@ -32,6 +32,11 @@ const PUBLIC_CLIENT = "ZGfO0sMF3eCwLYf8yMSCJjlynwNGRXWE";
 const validId = (id: number | undefined): id is number =>
 	id !== undefined && Number.isSafeInteger(id) && id > 0;
 
+const OPENING_CHAPTER_RE =
+	/^(?:(?:op|opening|intro|introdu[cç][aã]o|abertura|tema\s+de\s+abertura|オープニング)(?:\s*\d+)?(?:\s*(?:theme|song|credits?|sequence|title|[-–—:/(].*))?|(?:theme\s+song|opening\s+theme|opening\s+credits))$/i;
+const ENDING_CHAPTER_RE =
+	/^(?:(?:ed|ending|outro|end\s+credits?|credits?|cr[eé]ditos|encerramento|tema\s+de\s+encerramento|エンディング)(?:\s*\d+)?(?:\s*(?:theme|song|credits?|sequence|roll|[-–—:/(].*))?|(?:ending\s+theme|ending\s+credits))$/i;
+
 export function chapterSkipIntervals(
 	chapters: MediaChapter[],
 	duration: number,
@@ -41,19 +46,18 @@ export function chapterSkipIntervals(
 		.sort((a, b) => a.time - b.time);
 	return points.flatMap(({ time, title }, index) => {
 		const label = title?.trim() ?? "";
-		const opening = /^(?:op|opening|intro|abertura)(?:\s*\d+)?$/i.test(label);
-		const ending =
-			/^(?:ed|ending|outro|credits|encerramento)(?:\s*\d+)?$/i.test(label);
+		const opening = OPENING_CHAPTER_RE.test(label);
+		const ending = !opening && ENDING_CHAPTER_RE.test(label);
 		const end =
 			points[index + 1]?.time ??
 			(ending && time >= duration / 2 ? duration : NaN);
-		if ((!opening && !ending) || !(end - time >= 10 && end - time <= 180))
+		if ((!opening && !ending) || !(end - time >= 10 && end - time <= 210))
 			return [];
 		return [{ kind: opening ? "op" : "ed", start: time, end }];
 	});
 }
 
-const OPENING_LABEL_RE = /^(?:op|opening|intro|abertura)(?:\s*\d+)?$/i;
+const OPENING_LABEL_RE = OPENING_CHAPTER_RE;
 
 export function sourceStreamSkipInterval(
 	streams?: Array<{

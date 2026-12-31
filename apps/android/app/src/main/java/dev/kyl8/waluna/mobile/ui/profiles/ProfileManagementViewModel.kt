@@ -308,6 +308,34 @@ class ProfileManagementViewModel(
         reloadCosmeticsAndProfiles()
     }
 
+    fun equipPackProfileEffect(profileId: String, packId: String, itemId: String) = runCosmeticAction(null) {
+        api.equipPackProfileEffect(profileId, packId, itemId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    fun uploadCustomProfileEffect(profileId: String, bytes: ByteArray, mimeType: String) =
+        runCosmeticAction("Efeito de perfil personalizado aplicado.") {
+            api.uploadCustomProfileEffect(profileId, bytes, mimeType)
+            reloadCosmeticsAndProfiles()
+        }
+
+    fun unequipProfileEffect(profileId: String) = runCosmeticAction(null) {
+        api.unequipProfileEffect(profileId)
+        reloadCosmeticsAndProfiles()
+    }
+
+    fun updateProfileTheme(profileId: String, theme: dev.kyl8.waluna.mobile.domain.model.ProfileThemeDto?) =
+        runCosmeticAction(null) {
+            api.updateProfileTheme(profileId, theme)
+            reloadCosmeticsAndProfiles()
+        }
+
+    fun updateProfileNameStyle(profileId: String, style: dev.kyl8.waluna.mobile.domain.model.NameStyleDto?) =
+        runCosmeticAction(null) {
+            api.updateProfileNameStyle(profileId, style)
+            reloadCosmeticsAndProfiles()
+        }
+
     private suspend fun reloadCosmeticsAndProfiles(): String? {
         val packsRes = runCatching { api.cosmeticPacks(includeDisabled = false) }.getOrNull()
         val profilesRes = runCatching { repository.profiles() }.getOrNull()

@@ -8,6 +8,7 @@ pub mod library;
 pub mod marketplace;
 pub mod native;
 pub mod observability;
+pub mod ost;
 pub mod playground;
 pub mod plugins;
 pub mod profiles;

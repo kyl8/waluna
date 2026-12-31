@@ -11,36 +11,61 @@ import (
 )
 
 const (
-	DefaultScale   = 1.2
-	TypeDecoration = "decoration"
-	TypeNameplate  = "nameplate"
+	DefaultScale      = 1.2
+	TypeDecoration    = "decoration"
+	TypeNameplate     = "nameplate"
+	TypeProfileEffect = "profile_effect"
 )
 
-// Pack matches Waluna's unified pack.json schema (decorations + nameplates).
-type Pack struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Version         string `json:"version"`
-	BaseURL         string `json:"baseUrl,omitempty"`
-	FallbackBaseURL string `json:"fallbackBaseUrl,omitempty"`
-	Items           []Item `json:"items"`
+// Credit records upstream project attribution written into pack.json.
+type Credit struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Note string `json:"note,omitempty"`
 }
 
-// Item describes one deduplicated, normalized avatar decoration or nameplate entry.
+// EffectLayer describes one timed animation layer in a multi-layer profile effect.
+type EffectLayer struct {
+	URL         string `json:"url"`
+	FallbackURL string `json:"fallbackUrl,omitempty"`
+	ZOrder      int    `json:"zOrder"`
+	StartMs     int    `json:"startMs"`
+	DurationMs  int    `json:"durationMs"`
+	Loop        bool   `json:"loop"`
+	LoopDelayMs int    `json:"loopDelayMs"`
+	Position    string `json:"position,omitempty"` // "intro" | "loop"
+	SHA256      string `json:"sha256,omitempty"`
+}
+
+// Pack matches Waluna's unified pack.json schema (decorations + nameplates + profile effects).
+type Pack struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Version         string   `json:"version"`
+	BaseURL         string   `json:"baseUrl,omitempty"`
+	FallbackBaseURL string   `json:"fallbackBaseUrl,omitempty"`
+	Credits         []Credit `json:"credits,omitempty"`
+	Items           []Item   `json:"items"`
+}
+
+// Item describes one deduplicated, normalized avatar decoration, nameplate, or profile effect entry.
 type Item struct {
-	ID                string  `json:"id"`
-	Type              string  `json:"type"`
-	Name              string  `json:"name"`
-	Category          string  `json:"category"`
-	Source            string  `json:"source"`
-	Animated          bool    `json:"animated"`
-	URL               string  `json:"url"`
-	FallbackURL       string  `json:"fallbackUrl,omitempty"`
-	StaticURL         string  `json:"staticUrl,omitempty"`
-	FallbackStaticURL string  `json:"fallbackStaticUrl,omitempty"`
-	Scale             float64 `json:"scale,omitempty"`
-	PaletteColor      string  `json:"paletteColor,omitempty"`
-	SHA256            string  `json:"sha256"`
+	ID                       string        `json:"id"`
+	Type                     string        `json:"type"`
+	Name                     string        `json:"name"`
+	Category                 string        `json:"category"`
+	Source                   string        `json:"source"`
+	Animated                 bool          `json:"animated"`
+	URL                      string        `json:"url,omitempty"`
+	FallbackURL              string        `json:"fallbackUrl,omitempty"`
+	StaticURL                string        `json:"staticUrl,omitempty"`
+	FallbackStaticURL        string        `json:"fallbackStaticUrl,omitempty"`
+	ReducedMotionURL         string        `json:"reducedMotionUrl,omitempty"`
+	FallbackReducedMotionURL string        `json:"fallbackReducedMotionUrl,omitempty"`
+	Scale                    float64       `json:"scale,omitempty"`
+	PaletteColor             string        `json:"paletteColor,omitempty"`
+	Layers                   []EffectLayer `json:"layers,omitempty"`
+	SHA256                   string        `json:"sha256"`
 }
 
 // SortDeterministic orders pack items reproducibly across runs.

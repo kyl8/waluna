@@ -1,3 +1,4 @@
+import type { NameStyleConfig, ProfileTheme } from "./cosmetics";
 import { getApiUrl, rustFetch } from "./utils";
 
 export type PlayerSyncStatus = "loading" | "ready" | "playing" | "paused";
@@ -83,6 +84,8 @@ export interface RoomPeer {
 	avatarDecorationScale?: number | null;
 	nameplateUrl?: string | null;
 	nameplatePaletteColor?: string | null;
+	profileTheme?: ProfileTheme | null;
+	nameStyle?: NameStyleConfig | null;
 	accentColor: string;
 	isHost: boolean;
 	playerStatus: PlayerSyncStatus;

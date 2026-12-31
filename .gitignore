@@ -140,6 +140,8 @@ userkeys.json
 
 # Separate extensions scaffold repo
 /waluna-extensions/
+/tools/cosmetics-builder/backup/
+/tools/cosmetics-builder/out/
 
 # System & IDE
 .DS_Store

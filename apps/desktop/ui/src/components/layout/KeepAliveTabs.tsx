@@ -80,7 +80,19 @@ export function isKeepAliveRoute(pathname: string): pathname is KeepAliveKey {
 	return (KEEP_ALIVE_KEYS as readonly string[]).includes(pathname);
 }
 
-const RouteActiveContext = createContext<boolean>(true);
+type GlobalWithRouteActive = typeof globalThis & {
+	__WALUNA_ROUTE_ACTIVE_CTX__?: React.Context<boolean>;
+};
+
+const globalRouteActiveStore = globalThis as GlobalWithRouteActive;
+
+const RouteActiveContext =
+	globalRouteActiveStore.__WALUNA_ROUTE_ACTIVE_CTX__ ??
+	createContext<boolean>(true);
+
+if (import.meta.env.DEV) {
+	globalRouteActiveStore.__WALUNA_ROUTE_ACTIVE_CTX__ = RouteActiveContext;
+}
 
 export function useIsRouteActive(): boolean {
 	return useContext(RouteActiveContext);
@@ -250,6 +262,7 @@ export function KeepAliveTabs() {
 	const [visited, setVisited] = useState<KeepAliveKey[]>(() =>
 		activeKey ? [activeKey] : [],
 	);
+	const recentOrderRef = useRef<KeepAliveKey[]>(activeKey ? [activeKey] : []);
 
 	// Freeze each tab's last-seen search object while it's hidden so inactive
 	// memoized panels never re-render when navigating elsewhere.
@@ -271,15 +284,23 @@ export function KeepAliveTabs() {
 		// During active video playback (/watch/*), release hidden keep-alive tabs
 		// so WebView2 + libmpv don't compete for GPU memory / Windows commit.
 		if (isWatchRoute) {
+			recentOrderRef.current = [];
 			setVisited((prev) => (prev.length === 0 ? prev : []));
 			return;
 		}
 		if (!activeKey) return;
+		recentOrderRef.current = [
+			...recentOrderRef.current.filter((k) => k !== activeKey),
+			activeKey,
+		];
 		setVisited((prev) => {
-			const next = [...prev.filter((k) => k !== activeKey), activeKey];
-			return next.length > MAX_KEEP_ALIVE_TABS
-				? next.slice(next.length - MAX_KEEP_ALIVE_TABS)
-				: next;
+			// Preserve existing DOM order when the tab is already mounted so Blink
+			// never relocates the subtree (which resets CSS animations & <video>).
+			if (prev.includes(activeKey)) return prev;
+			const next = [...prev, activeKey];
+			if (next.length <= MAX_KEEP_ALIVE_TABS) return next;
+			const keepSet = new Set(recentOrderRef.current.slice(-MAX_KEEP_ALIVE_TABS));
+			return next.filter((k) => keepSet.has(k));
 		});
 		const normalized = normalizeSearchRecord(search);
 		setTabSearch((prev) =>

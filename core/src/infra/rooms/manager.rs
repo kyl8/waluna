@@ -97,6 +97,8 @@ impl RoomManager {
                 avatar_decoration_scale: None,
                 nameplate_url: None,
                 nameplate_palette_color: None,
+                profile_theme: None,
+                name_style: None,
                 accent_color: sanitize_accent_color(accent),
                 is_host,
                 player_status: PlayerSyncStatus::Ready,
@@ -142,6 +144,10 @@ impl RoomManager {
             .nameplate
             .as_ref()
             .and_then(|n| n.palette_color.clone());
+        let profile_theme = cosmetic_state
+            .profile_theme
+            .filter(|theme| theme.enabled);
+        let name_style = cosmetic_state.name_style;
 
         RoomPeer {
             peer_id,
@@ -151,6 +157,8 @@ impl RoomManager {
             avatar_decoration_scale,
             nameplate_url,
             nameplate_palette_color,
+            profile_theme,
+            name_style,
             accent_color,
             is_host,
             player_status: PlayerSyncStatus::Ready,
@@ -303,6 +311,8 @@ impl RoomManager {
             avatar_decoration_scale: local_peer.avatar_decoration_scale,
             nameplate_url: local_peer.nameplate_url.clone(),
             nameplate_palette_color: local_peer.nameplate_palette_color.clone(),
+            profile_theme: local_peer.profile_theme.clone(),
+            name_style: local_peer.name_style.clone(),
             accent_color: local_peer.accent_color.clone(),
             is_host,
             player_status: local_peer.player_status,
@@ -499,6 +509,8 @@ impl RoomManager {
                         avatar_decoration_scale: me.avatar_decoration_scale,
                         nameplate_url: me.nameplate_url,
                         nameplate_palette_color: me.nameplate_palette_color,
+                        profile_theme: me.profile_theme,
+                        name_style: me.name_style,
                         accent_color: me.accent_color,
                         is_host: sm.is_local_host(),
                         player_status: next_status,
@@ -958,6 +970,8 @@ fn spawn_room_tasks(
                                         avatar_decoration_scale: me.avatar_decoration_scale,
                                         nameplate_url: me.nameplate_url.clone(),
                                         nameplate_palette_color: me.nameplate_palette_color.clone(),
+                                        profile_theme: me.profile_theme.clone(),
+                                        name_style: me.name_style.clone(),
                                         accent_color: me.accent_color.clone(),
                                         is_host: sm.is_local_host(),
                                         player_status: me.player_status,
@@ -1080,6 +1094,8 @@ fn spawn_room_tasks(
                             avatar_decoration_scale: me.avatar_decoration_scale,
                             nameplate_url: me.nameplate_url.clone(),
                             nameplate_palette_color: me.nameplate_palette_color.clone(),
+                            profile_theme: me.profile_theme.clone(),
+                            name_style: me.name_style.clone(),
                             accent_color: me.accent_color.clone(),
                             is_host: sm.is_local_host(),
                             player_status: me.player_status,
@@ -1153,6 +1169,8 @@ fn spawn_room_tasks(
                         avatar_decoration_scale: me.avatar_decoration_scale,
                         nameplate_url: me.nameplate_url.clone(),
                         nameplate_palette_color: me.nameplate_palette_color.clone(),
+                        profile_theme: me.profile_theme.clone(),
+                        name_style: me.name_style.clone(),
                         accent_color: me.accent_color.clone(),
                         is_host: is_local_host,
                         player_status: me.player_status,

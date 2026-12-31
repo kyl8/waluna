@@ -229,7 +229,7 @@ export function ProfileNameplatesPicker({
 			</div>
 
 			{categories.length > 2 && (
-				<div className="flex flex-wrap items-center gap-1.5">
+				<div className="flex flex-wrap items-center justify-center gap-1.5">
 					{categories.map((cat) => {
 						const active = selectedCategory === cat;
 						return (
@@ -238,7 +238,7 @@ export function ProfileNameplatesPicker({
 								type="button"
 								onClick={() => setSelectedCategory(cat)}
 								className={cn(
-									"h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+									"h-7 transform-gpu rounded-lg px-2.5 text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95]",
 									active
 										? "bg-zinc-200 text-zinc-950"
 										: "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200",
@@ -260,10 +260,10 @@ export function ProfileNameplatesPicker({
 					disabled={busy}
 					onClick={() => unequipMutation.mutate()}
 					className={cn(
-						"relative flex h-16 items-center gap-3 rounded-xl px-3 text-left transition-colors",
+						"relative flex h-16 transform-gpu items-center gap-3 rounded-xl px-3 text-left transition-[transform,background-color] duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.98]",
 						!currentNameplate
-							? "bg-white/[0.08]"
-							: "bg-white/[0.025] hover:bg-white/[0.05]",
+							? "bg-white/[0.09]"
+							: "bg-white/[0.025] hover:bg-white/[0.06]",
 					)}
 				>
 					<span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-zinc-500">
@@ -345,10 +345,10 @@ export function ProfileNameplatesPicker({
 							disabled={busy}
 							onClick={() => equipMutation.mutate(item)}
 							className={cn(
-								"group relative overflow-hidden rounded-xl text-left transition-colors [contain:layout_style] [content-visibility:auto] [contain-intrinsic-size:64px]",
+								"group relative transform-gpu overflow-hidden rounded-xl text-left transition-[transform,background-color] duration-150 ease-out [contain:layout_paint_style] [content-visibility:auto] [contain-intrinsic-size:64px] hover:-translate-y-0.5 active:scale-[0.98]",
 								selected
-									? "bg-white/[0.08]"
-									: "bg-white/[0.025] hover:bg-white/[0.055]",
+									? "bg-white/[0.09]"
+									: "bg-white/[0.025] hover:bg-white/[0.06]",
 							)}
 						>
 							<ProfileNameplate
@@ -364,7 +364,7 @@ export function ProfileNameplatesPicker({
 											accentColor={profile.accentColor}
 											size="xs"
 										/>
-										<p className="min-w-0 truncate text-xs font-semibold text-zinc-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+										<p className="min-w-0 truncate text-xs font-semibold text-zinc-50 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
 											{item.name}
 										</p>
 									</div>

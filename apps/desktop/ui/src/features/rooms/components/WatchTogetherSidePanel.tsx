@@ -54,6 +54,8 @@ import {
 	ProfileNameplate,
 	type ProfileNameplateLike,
 } from "@/features/profiles/components/profile-nameplate";
+import { StyledUsername } from "@/features/profiles/components/styled-username";
+import { ThemedProfileCard } from "@/features/profiles/components/themed-profile-card";
 import { usePlayerSession } from "@/features/watch/context/player-session-store";
 import { useProfileCosmeticsSettings } from "@/hooks/useProfileCustomizations";
 import { useActiveProfile } from "@/hooks/useProfiles";
@@ -2256,81 +2258,178 @@ function PeerRow({
 	onKick: () => void;
 }) {
 	const { t } = useI18n();
-	return (
-		<ProfileNameplate
-			nameplate={resolvedNameplate}
-			alwaysAnimate
-			className="group rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.04]"
-		>
-			<div className="flex items-center justify-between gap-2">
-				<div className="flex min-w-0 items-center gap-2">
-					<PeerAvatar
-						name={peer.displayName}
-						avatarUrl={peer.avatarUrl}
-						decorationUrl={decorationUrlOverride ?? peer.avatarDecorationUrl}
-						decorationScale={
-							decorationScaleOverride ?? peer.avatarDecorationScale
-						}
-						accentColor={peer.accentColor}
-						size="sm"
-					/>
-					<div className="min-w-0">
-						<div className="flex items-center gap-1.5">
-							<span
-								style={{ color: safeAccent(peer.accentColor) }}
-								className="truncate text-[11.5px] font-medium"
-							>
-								{peer.displayName}
-							</span>
-							{isLocal && (
-								<span className="text-[10px] text-zinc-400">{t("wt.you")}</span>
-							)}
-							{peer.isHost && (
-								<span className="rounded bg-white/10 px-1 py-0.5 text-[9.5px] font-medium text-zinc-200">
-									{t("wt.host")}
-								</span>
-							)}
-						</div>
-						<div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-							{peer.playerStatus === "loading" && (
-								<Loader2 className="size-2.5 animate-spin" />
-							)}
-							<span>
-								{t(PEER_STATUS_KEY[peer.playerStatus] ?? "wt.status.ready")}
-							</span>
-							{(livePositionSec > 0 || peer.playerStatus === "playing") && (
-								<span className="font-mono text-[9.5px] text-zinc-400 tabular-nums">
-									· {formatPeerPosition(livePositionSec)}
-								</span>
-							)}
-						</div>
-					</div>
-				</div>
+	const { data: activeProfile } = useActiveProfile();
+	const { enableProfileCosmetics } = useProfileCosmeticsSettings();
+	const [popoutOpen, setPopoutOpen] = useState(false);
+	const peerTheme =
+		enableProfileCosmetics
+			? isLocal && activeProfile?.profileTheme
+				? activeProfile.profileTheme
+				: peer.profileTheme
+			: null;
+	const peerNameStyle =
+		enableProfileCosmetics
+			? isLocal && activeProfile?.nameStyle
+				? activeProfile.nameStyle
+				: peer.nameStyle
+			: null;
 
-				{canModerate && (
-					<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-						<button
-							type="button"
-							title={t("wt.transferHost")}
-							aria-label={`${t("wt.transferHost")} - ${peer.displayName}`}
-							onClick={onTransferHost}
-							className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
-						>
-							<Crown className="size-3" />
-						</button>
-						<button
-							type="button"
-							title={t("wt.kick")}
-							aria-label={`${t("wt.kick")} ${peer.displayName}`}
-							onClick={onKick}
-							className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 hover:bg-red-500/15 hover:text-red-300"
-						>
-							<UserX className="size-3" />
-						</button>
+	return (
+		<div className="space-y-1">
+			<ProfileNameplate
+				nameplate={resolvedNameplate}
+				alwaysAnimate
+				className="group rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.04]"
+			>
+				<div className="flex items-center justify-between gap-2">
+					<button
+						type="button"
+						onClick={() => setPopoutOpen((v) => !v)}
+						className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
+					>
+						<PeerAvatar
+							name={peer.displayName}
+							avatarUrl={peer.avatarUrl}
+							decorationUrl={decorationUrlOverride ?? peer.avatarDecorationUrl}
+							decorationScale={
+								decorationScaleOverride ?? peer.avatarDecorationScale
+							}
+							accentColor={peer.accentColor}
+							size="sm"
+						/>
+						<div className="min-w-0">
+							<div className="flex items-center gap-1.5">
+								<span
+									style={
+										peerNameStyle
+											? undefined
+											: { color: safeAccent(peer.accentColor) }
+									}
+									className="truncate text-[11.5px] font-medium"
+								>
+									{peerNameStyle ? (
+										<StyledUsername
+											name={peer.displayName}
+											style={peerNameStyle}
+											className="text-[11.5px] font-semibold"
+										/>
+									) : (
+										peer.displayName
+									)}
+								</span>
+								{isLocal && (
+									<span className="text-[10px] text-zinc-400">
+										{t("wt.you")}
+									</span>
+								)}
+								{peer.isHost && (
+									<span className="rounded bg-white/10 px-1 py-0.5 text-[9.5px] font-medium text-zinc-200">
+										{t("wt.host")}
+									</span>
+								)}
+							</div>
+							<div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+								{peer.playerStatus === "loading" && (
+									<Loader2 className="size-2.5 animate-spin" />
+								)}
+								<span>
+									{t(PEER_STATUS_KEY[peer.playerStatus] ?? "wt.status.ready")}
+								</span>
+								{(livePositionSec > 0 || peer.playerStatus === "playing") && (
+									<span className="font-mono text-[9.5px] text-zinc-400 tabular-nums">
+										· {formatPeerPosition(livePositionSec)}
+									</span>
+								)}
+							</div>
+						</div>
+					</button>
+
+					{canModerate && (
+						<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+							<button
+								type="button"
+								title={t("wt.transferHost")}
+								aria-label={`${t("wt.transferHost")} - ${peer.displayName}`}
+								onClick={onTransferHost}
+								className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
+							>
+								<Crown className="size-3" />
+							</button>
+							<button
+								type="button"
+								title={t("wt.kick")}
+								aria-label={`${t("wt.kick")} ${peer.displayName}`}
+								onClick={onKick}
+								className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 hover:bg-red-500/15 hover:text-red-300"
+							>
+								<UserX className="size-3" />
+							</button>
+						</div>
+					)}
+				</div>
+			</ProfileNameplate>
+
+			{popoutOpen && (
+				<ThemedProfileCard
+					theme={peerTheme}
+					rimWidth={1.5}
+					roundedClassName="rounded-xl"
+					innerClassName="p-3"
+				>
+					<div className="flex items-center gap-3">
+						<PeerAvatar
+							name={peer.displayName}
+							avatarUrl={peer.avatarUrl}
+							decorationUrl={decorationUrlOverride ?? peer.avatarDecorationUrl}
+							decorationScale={
+								decorationScaleOverride ?? peer.avatarDecorationScale
+							}
+							accentColor={peer.accentColor}
+							size="md"
+						/>
+						<div className="min-w-0 flex-1">
+							<div className="flex items-center gap-1.5">
+								<span className="truncate text-xs font-semibold text-white">
+									{peerNameStyle ? (
+										<StyledUsername
+											name={peer.displayName}
+											style={peerNameStyle}
+											className="text-xs font-semibold"
+										/>
+									) : (
+										peer.displayName
+									)}
+								</span>
+								{peer.isHost && (
+									<span
+										style={{
+											backgroundColor:
+												"var(--profile-pill-bg, rgba(255,255,255,0.08))",
+											borderColor:
+												"var(--profile-pill-border, rgba(255,255,255,0.1))",
+										}}
+										className="rounded-full border px-1.5 py-0.5 text-[9px] font-medium text-zinc-100"
+									>
+										{t("wt.host")}
+									</span>
+								)}
+							</div>
+							<p
+								style={{
+									color: "var(--profile-text-muted, rgb(161 161 170))",
+								}}
+								className="mt-0.5 text-[10.5px]"
+							>
+								{t(PEER_STATUS_KEY[peer.playerStatus] ?? "wt.status.ready")}
+								{livePositionSec > 0
+									? ` · ${formatPeerPosition(livePositionSec)}`
+									: ""}
+							</p>
+						</div>
 					</div>
-				)}
-			</div>
-		</ProfileNameplate>
+				</ThemedProfileCard>
+			)}
+		</div>
 	);
 }
 
@@ -2452,19 +2551,37 @@ function ChatMessageRow({
 				)}
 
 				<div className="min-w-0 flex-1">
-					{!grouped && (
-						<div className="flex items-baseline gap-1.5">
-							<span
-								style={{ color: safeAccent(message.senderAccent) }}
-								className="truncate text-[12px] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
-							>
-								{message.senderName}
-							</span>
-							<span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
-								{formatClock(message.sentAtMs)}
-							</span>
-						</div>
-					)}
+					{!grouped && (() => {
+						const senderPeer = peers.find(
+							(p) => p.peerId === message.senderPeerId,
+						);
+						const senderStyle = senderPeer?.nameStyle ?? null;
+						return (
+							<div className="flex items-baseline gap-1.5">
+								<span
+									style={
+										senderStyle
+											? undefined
+											: { color: safeAccent(message.senderAccent) }
+									}
+									className="truncate text-[12px] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+								>
+									{senderStyle ? (
+										<StyledUsername
+											name={message.senderName}
+											style={senderStyle}
+											className="text-[12px] font-semibold"
+										/>
+									) : (
+										message.senderName
+									)}
+								</span>
+								<span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
+									{formatClock(message.sentAtMs)}
+								</span>
+							</div>
+						);
+					})()}
 					{emoteSrc && (
 						<img
 							src={emoteSrc}

@@ -9,6 +9,7 @@ import { SeasonSelect, type SeasonSelectOption } from "./SeasonSelect";
 interface LoadedInfoTabsProps {
 	loading?: false;
 	activeTab: InfoTab;
+	showSoundtrack?: boolean;
 	episodeCount: number;
 	loadingEpisodes: boolean;
 	seasonOptions: SeasonSelectOption[];
@@ -26,6 +27,10 @@ export function InfoTabs(props: InfoTabsProps) {
 	const loading = props.loading === true;
 	const loadedProps = "activeTab" in props ? props : undefined;
 	const activeTab = loadedProps?.activeTab || "Episodes";
+	const showSoundtrack = Boolean(loadedProps?.showSoundtrack);
+	const visibleTabs: InfoTab[] = showSoundtrack
+		? ["Episodes", "Soundtrack", "Relations", "Recommendations"]
+		: infoTabs;
 	const tabsRef = useRef<HTMLDivElement>(null);
 	const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 	const [indicator, setIndicator] = useState({ left: 0, width: 0 });
@@ -38,7 +43,7 @@ export function InfoTabs(props: InfoTabsProps) {
 			left: activeNode.offsetLeft,
 			width: activeNode.offsetWidth,
 		});
-	}, [activeTab, locale]);
+	}, [activeTab, locale, showSoundtrack]);
 
 	useEffect(() => {
 		updateIndicator();
@@ -64,26 +69,35 @@ export function InfoTabs(props: InfoTabsProps) {
 				ref={tabsRef}
 				className="relative flex items-center justify-center gap-6 justify-self-center sm:gap-10"
 			>
-				{infoTabs.map((tab) => (
-					<button
-						type="button"
-						key={tab}
-						ref={(node) => {
-							tabRefs.current[tab] = node;
-						}}
-						onClick={() => loadedProps?.onTabChange(tab)}
-						disabled={loading}
-						className={`relative py-4 text-[15px] tracking-[-0.01em] transition duration-200 ease-out whitespace-nowrap ${activeTab === tab ? "font-semibold text-zinc-100" : "font-medium text-zinc-400 hover:-translate-y-0.5 hover:text-zinc-100"}`}
-					>
-						{tabLabel(tab, locale)}
-					</button>
-				))}
-				<span
-					className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-px origin-left rounded-full bg-foreground transition-transform duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)]"
-					style={{
-						transform: `translateX(${indicator.left}px) scaleX(${Math.max(indicator.width, 0)})`,
-					}}
-				/>
+				{loading ? (
+					<div className="flex items-center gap-8 py-4" aria-hidden="true">
+						<Skeleton width={76} height={15} borderRadius={6} />
+						<Skeleton width={68} height={15} borderRadius={6} />
+						<Skeleton width={88} height={15} borderRadius={6} />
+					</div>
+				) : (
+					<>
+						{visibleTabs.map((tab) => (
+							<button
+								type="button"
+								key={tab}
+								ref={(node) => {
+									tabRefs.current[tab] = node;
+								}}
+								onClick={() => loadedProps?.onTabChange(tab)}
+								className={`relative py-4 text-[15px] tracking-[-0.01em] transition duration-200 ease-out whitespace-nowrap ${activeTab === tab ? "font-semibold text-zinc-100" : "font-medium text-zinc-400 hover:-translate-y-0.5 hover:text-zinc-100"}`}
+							>
+								{tabLabel(tab, locale)}
+							</button>
+						))}
+						<span
+							className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-px origin-left rounded-full bg-foreground transition-transform duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)]"
+							style={{
+								transform: `translateX(${indicator.left}px) scaleX(${Math.max(indicator.width, 0)})`,
+							}}
+						/>
+					</>
+				)}
 			</div>
 			<div className="flex min-w-0 items-center justify-center sm:justify-end">
 				{loading ? (

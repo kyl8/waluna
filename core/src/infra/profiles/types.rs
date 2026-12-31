@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::infra::cosmetics::{NameStyleConfig, ResolvedAvatarDecoration, ResolvedNameplate};
+use crate::infra::cosmetics::{
+    NameStyleConfig, ProfileThemeConfig, ResolvedAvatarDecoration, ResolvedNameplate,
+    ResolvedProfileEffect,
+};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +89,10 @@ pub struct UserProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nameplate: Option<ResolvedNameplate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_effect: Option<ResolvedProfileEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_theme: Option<ProfileThemeConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_style: Option<NameStyleConfig>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -110,6 +117,8 @@ impl UserProfile {
             cosmetics: ProfileCosmetics::default(),
             avatar_decoration: None,
             nameplate: None,
+            profile_effect: None,
+            profile_theme: None,
             name_style: None,
             created_at: now,
             updated_at: now,

@@ -3,6 +3,7 @@ import {
 	BookmarkCheck,
 	Camera,
 	Check,
+	MonitorUp,
 	PictureInPicture2,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -13,8 +14,10 @@ interface LunaMoreMenuProps {
 	showStats: boolean;
 	showScrobble?: boolean;
 	scrobbleState?: "monitoring" | "scrobbled" | "saving" | "unavailable" | "error";
+	screenShareMode?: boolean;
 	onToggleStats: () => void;
 	onToggleScrobble?: () => void;
+	onToggleScreenShare?: () => void;
 	onScreenshot: () => void;
 	onPictureInPicture?: () => void;
 }
@@ -24,14 +27,16 @@ export function LunaMoreMenu({
 	showStats,
 	showScrobble = false,
 	scrobbleState,
+	screenShareMode = false,
 	onToggleStats,
 	onToggleScrobble,
+	onToggleScreenShare,
 	onScreenshot,
 	onPictureInPicture,
 }: LunaMoreMenuProps) {
 	const { t } = useI18n();
 	return (
-		<PopupShell open={open} className="w-56 p-1.5">
+		<PopupShell open={open} className="w-60 p-1.5">
 			<button
 				type="button"
 				onClick={onToggleStats}
@@ -66,6 +71,19 @@ export function LunaMoreMenu({
 							title={t("player.more.monitoring")}
 						/>
 					) : null}
+				</button>
+			)}
+			{onToggleScreenShare && (
+				<button
+					type="button"
+					onClick={onToggleScreenShare}
+					className="waluna-popup-item flex w-full items-center gap-3.5 rounded-xl px-4 py-3 text-[13px] transition-colors hover:bg-white/[0.06]"
+				>
+					<MonitorUp size={18} className="text-zinc-400" />
+					<span className="flex-1 text-left font-medium text-white">
+						{t("player.more.screenShare")}
+					</span>
+					{screenShareMode && <Check size={14} className="text-zinc-100" />}
 				</button>
 			)}
 			<button

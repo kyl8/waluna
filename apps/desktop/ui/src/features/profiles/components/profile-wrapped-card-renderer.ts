@@ -15,6 +15,12 @@ import {
 	type ProfileMediaFraming,
 } from "../utils/profile-media-framing";
 import { resolveProfileMediaUrl } from "./profile-avatar-view";
+import { computeProfileThemeTokens, parseHexColor } from "../utils/profile-theme";
+import {
+	deriveDiscordNamePalette,
+	isNameStyleActive,
+	resolveNameFontFamily,
+} from "../utils/name-style";
 
 export interface WrappedFavoriteItem {
 	id: string;
@@ -81,6 +87,7 @@ export interface WrappedCardAssets {
 	avatar: HTMLImageElement | null;
 	decoration: HTMLImageElement | null;
 	nameplate: HTMLImageElement | null;
+	profileEffect: HTMLImageElement | null;
 	banner: HTMLImageElement | null;
 	brandLogo: HTMLImageElement | null;
 	covers: Array<HTMLImageElement | null>;
@@ -163,27 +170,41 @@ export async function loadWrappedCardAssets(
 		? profile.nameplate?.staticUrl ||
 			(!profile.nameplate?.isVideo ? profile.nameplate?.url : undefined)
 		: undefined;
+	const profileEffectSource = includeCosmetics
+		? profile.profileEffect?.reducedMotionUrl ||
+			profile.profileEffect?.staticUrl ||
+			profile.profileEffect?.layers?.[0]?.url
+		: undefined;
 
-	const [avatar, decoration, nameplate, banner, brandLogo, ...rest] =
-		await Promise.all([
-			loadCanvasImage(resolveCardImageSource(avatarSource), objectUrls),
-			loadCanvasImage(resolveCardImageSource(decorationSource), objectUrls),
-			loadCanvasImage(resolveCardImageSource(nameplateSource), objectUrls),
-			loadCanvasImage(resolveCardImageSource(profile.banner), objectUrls),
-			loadCanvasImage("/brand/logo.svg", objectUrls),
-			...favoriteItems.map((item) =>
-				loadCanvasImage(resolveCardImageSource(item.coverUrl), objectUrls),
-			),
-			...favoriteItems.map((item) =>
-				loadCanvasImage(resolveCardImageSource(item.logo), objectUrls),
-			),
-		]);
+	const [
+		avatar,
+		decoration,
+		nameplate,
+		profileEffect,
+		banner,
+		brandLogo,
+		...rest
+	] = await Promise.all([
+		loadCanvasImage(resolveCardImageSource(avatarSource), objectUrls),
+		loadCanvasImage(resolveCardImageSource(decorationSource), objectUrls),
+		loadCanvasImage(resolveCardImageSource(nameplateSource), objectUrls),
+		loadCanvasImage(resolveCardImageSource(profileEffectSource), objectUrls),
+		loadCanvasImage(resolveCardImageSource(profile.banner), objectUrls),
+		loadCanvasImage("/brand/logo.svg", objectUrls),
+		...favoriteItems.map((item) =>
+			loadCanvasImage(resolveCardImageSource(item.coverUrl), objectUrls),
+		),
+		...favoriteItems.map((item) =>
+			loadCanvasImage(resolveCardImageSource(item.logo), objectUrls),
+		),
+	]);
 
 	const count = favoriteItems.length;
 	const assets: WrappedCardAssets = {
 		avatar,
 		decoration,
 		nameplate,
+		profileEffect,
 		banner,
 		brandLogo,
 		covers: rest.slice(0, count),
@@ -555,6 +576,21 @@ function drawHeader(
 		ctx.restore();
 	}
 
+	if (assets.profileEffect && profile.profileEffect) {
+		ctx.save();
+		ctx.globalAlpha = 0.55;
+		drawCoverImage(
+			ctx,
+			assets.profileEffect,
+			0,
+			0,
+			WRAPPED_CARD_WIDTH,
+			BANNER_HEIGHT,
+			{ x: 50, y: 0, zoom: 1, flipX: false, flipY: false },
+		);
+		ctx.restore();
+	}
+
 	drawAvatar(ctx, assets, profile, accent);
 
 	// Waluna brand mark (refined monochrome, top right)
@@ -592,10 +628,109 @@ function drawHeader(
 	ctx.save();
 	ctx.textAlign = "left";
 	ctx.textBaseline = "alphabetic";
-	ctx.font = `700 32px ${FONT_STACK}`;
+	const ns = isNameStyleActive(profile.nameStyle) ? profile.nameStyle : null;
+	const resolvedFont = ns
+		? resolveNameFontFamily(ns.font).replace("var(--waluna-font-sans)", FONT_STACK)
+		: FONT_STACK;
+	ctx.font = `700 32px ${resolvedFont}`;
 	const displayName = fitText(ctx, profile.name.slice(0, 32), maxTextW - 110);
-	ctx.fillStyle = "#fafafa";
-	ctx.fillText(displayName, HEADER_TEXT_X, 72);
+	const textWidth = Math.max(1, ctx.measureText(displayName).width);
+
+	if (ns) {
+		const colors = ns.colors?.length ? ns.colors : ["#fafafa"];
+		const mainColor = colors[0] || "#fafafa";
+		const pal = deriveDiscordNamePalette(mainColor);
+		const glowScale = Math.max(0.5, Math.min(1.5, ns.glowIntensity ?? 1.0));
+
+		if (ns.effect === "toon") {
+			ctx.save();
+			ctx.lineJoin = "round";
+			ctx.lineWidth = 6;
+			ctx.strokeStyle = ns.outline?.enabled ? ns.outline.color : pal.toonStroke;
+			ctx.strokeText(displayName, HEADER_TEXT_X, 72);
+			ctx.restore();
+		} else if (ns.effect === "pop") {
+			ctx.save();
+			ctx.fillStyle = pal.dark1;
+			ctx.fillText(displayName, HEADER_TEXT_X, 75);
+			ctx.fillStyle = pal.main;
+			ctx.fillText(displayName, HEADER_TEXT_X, 74);
+			ctx.restore();
+		} else if (ns.outline?.enabled) {
+			ctx.save();
+			ctx.lineJoin = "round";
+			ctx.lineWidth = Math.max(2, (ns.outline.width || 2) * 2);
+			ctx.strokeStyle = ns.outline.color || "#141418";
+			ctx.strokeText(displayName, HEADER_TEXT_X, 72);
+			ctx.restore();
+		}
+
+		if (ns.effect === "gummy") {
+			const candy =
+				colors.length >= 2
+					? colors
+					: ["#ff6b6b", "#facc15", "#4ade80", "#60a5fa"];
+			let cursorX = HEADER_TEXT_X;
+			for (const [idx, ch] of Array.from(displayName).entries()) {
+				ctx.fillStyle = candy[idx % candy.length];
+				ctx.fillText(ch, cursorX, 72);
+				cursorX += ctx.measureText(ch).width;
+			}
+		} else if (
+			ns.effect === "gradient" ||
+			ns.effect === "prism" ||
+			ns.effect === "aurora" ||
+			ns.effect === "rainbow"
+		) {
+			const grad = ctx.createLinearGradient(
+				HEADER_TEXT_X,
+				44,
+				HEADER_TEXT_X + textWidth,
+				76,
+			);
+			const stops =
+				ns.effect === "rainbow"
+					? ["#ff4d6d", "#ff9f1c", "#ffe66d", "#4ade80", "#38bdf8", "#a855f7"]
+					: colors.length >= 2
+						? colors
+						: [pal.light1, pal.main];
+			stops.forEach((c, idx) => {
+				grad.addColorStop(
+					stops.length <= 1 ? 0 : idx / (stops.length - 1),
+					c,
+				);
+			});
+			ctx.fillStyle = grad;
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		} else if (ns.effect === "toon") {
+			const grad = ctx.createLinearGradient(HEADER_TEXT_X, 44, HEADER_TEXT_X, 76);
+			grad.addColorStop(0, "#ffffff");
+			grad.addColorStop(0.35, pal.light2);
+			grad.addColorStop(0.7, pal.main);
+			grad.addColorStop(1, pal.dark1);
+			ctx.fillStyle = grad;
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		} else if (ns.effect === "neon") {
+			ctx.shadowColor = pal.main;
+			ctx.shadowBlur = 14 * glowScale;
+			ctx.fillStyle = "#ffffff";
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		} else if (ns.effect === "glow" || ns.effect === "hue-cycle") {
+			ctx.shadowColor = pal.main;
+			ctx.shadowBlur = 16 * glowScale;
+			ctx.fillStyle = pal.main;
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		} else if (ns.effect === "pop") {
+			ctx.fillStyle = "#ffffff";
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		} else {
+			ctx.fillStyle = pal.main;
+			ctx.fillText(displayName, HEADER_TEXT_X, 72);
+		}
+	} else {
+		ctx.fillStyle = "#fafafa";
+		ctx.fillText(displayName, HEADER_TEXT_X, 72);
+	}
 	ctx.restore();
 
 	// Level + Pinned Achievements row
@@ -1112,6 +1247,10 @@ export function createWrappedCardRenderer(
 	locale: UiLocale = getUiLocale(),
 ): WrappedCardRenderer {
 	const accent = resolveColorRgb(profile.accentColor, [212, 212, 216]);
+	const themeTokens = computeProfileThemeTokens(
+		profile.profileTheme,
+		Boolean(profile.profileTheme?.enabled),
+	);
 	const frame = getFrameColors(profile.cosmetics, profile.accentColor);
 	const framePrimary = resolveColorRgb(frame.primary, accent);
 	const frameSecondary = resolveColorRgb(frame.secondary, [113, 113, 122]);
@@ -1136,9 +1275,17 @@ export function createWrappedCardRenderer(
 	drawGenres(content.ctx, stats, accent, locale);
 	drawFooter(content.ctx, profile, stats, locale);
 
-	// Crisp subtle outer Waluna frame line
-	content.ctx.strokeStyle = "rgba(255,255,255,0.075)";
-	content.ctx.lineWidth = 1;
+	// Crisp subtle outer Waluna frame line (or themed gradient rim border)
+	if (themeTokens.isThemed) {
+		const rimGrad = content.ctx.createLinearGradient(0, 12, 0, WRAPPED_CARD_HEIGHT - 12);
+		rimGrad.addColorStop(0, themeTokens.primaryColor);
+		rimGrad.addColorStop(1, themeTokens.accentColor);
+		content.ctx.strokeStyle = rimGrad;
+		content.ctx.lineWidth = 2.5;
+	} else {
+		content.ctx.strokeStyle = "rgba(255,255,255,0.075)";
+		content.ctx.lineWidth = 1;
+	}
 	drawRoundedRect(
 		content.ctx,
 		12,
@@ -1154,8 +1301,25 @@ export function createWrappedCardRenderer(
 	const avatarRingRadius = HEADER_AVATAR_SIZE / 2 + 2.5;
 
 	const drawBackdrop = (ctx: CanvasRenderingContext2D, phase: number) => {
-		ctx.fillStyle = "#09090b";
-		ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+		if (themeTokens.isThemed) {
+			const grad = ctx.createLinearGradient(0, 0, 0, WRAPPED_CARD_HEIGHT);
+			grad.addColorStop(0, themeTokens.primaryColor);
+			grad.addColorStop(1, themeTokens.accentColor);
+			ctx.fillStyle = grad;
+			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+
+			const scrim = ctx.createLinearGradient(0, 0, 0, WRAPPED_CARD_HEIGHT);
+			scrim.addColorStop(0, `rgba(10, 10, 14, ${themeTokens.scrimAlpha.toFixed(3)})`);
+			scrim.addColorStop(
+				1,
+				`rgba(10, 10, 14, ${Math.min(0.88, themeTokens.scrimAlpha + 0.08).toFixed(3)})`,
+			);
+			ctx.fillStyle = scrim;
+			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+		} else {
+			ctx.fillStyle = "#09090b";
+			ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, WRAPPED_CARD_HEIGHT);
+		}
 
 		if (assets.banner) {
 			const zoom = 1.03 + 0.015 * Math.sin(phase);
@@ -1178,8 +1342,18 @@ export function createWrappedCardRenderer(
 				panY,
 			);
 			ctx.restore();
-			ctx.drawImage(overlayLayer, 0, 0);
-		} else {
+			if (themeTokens.isThemed) {
+				const topRgb = parseHexColor(themeTokens.surfaceTopHex);
+				const fade = ctx.createLinearGradient(0, 0, 0, BANNER_HEIGHT);
+				fade.addColorStop(0, `rgba(${topRgb.r},${topRgb.g},${topRgb.b},0.28)`);
+				fade.addColorStop(0.55, `rgba(${topRgb.r},${topRgb.g},${topRgb.b},0.72)`);
+				fade.addColorStop(1, `rgba(${topRgb.r},${topRgb.g},${topRgb.b},1)`);
+				ctx.fillStyle = fade;
+				ctx.fillRect(0, 0, WRAPPED_CARD_WIDTH, BANNER_HEIGHT);
+			} else {
+				ctx.drawImage(overlayLayer, 0, 0);
+			}
+		} else if (!themeTokens.isThemed) {
 			const bg = ctx.createLinearGradient(0, 0, 0, BANNER_HEIGHT);
 			bg.addColorStop(0, "#121216");
 			bg.addColorStop(1, "#09090b");

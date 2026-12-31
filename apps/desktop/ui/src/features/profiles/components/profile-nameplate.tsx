@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useProfileCosmeticsSettings } from "@/hooks/useProfileCustomizations";
 import { cn } from "@/lib/utils";
 import {
@@ -51,7 +51,7 @@ const ART_MASK_STYLE = {
  * - Supports APNG / WebP / GIF (`<img>`) and WebM (`<video>`), auto-promoting to `<video>` if an
  *   extensionless cached asset URL (`/api/v1/cosmetics/assets/<hash>`) serves `video/webm`.
  */
-export function ProfileNameplate({
+export const ProfileNameplate = memo(function ProfileNameplate({
 	nameplate,
 	alwaysAnimate = false,
 	animateOnHoverOnly = false,
@@ -90,6 +90,8 @@ export function ProfileNameplate({
 		prefersReducedMotion || (hoverGateActive && !hovered);
 
 	const usingStaticIdle = Boolean(shouldPauseAnimation && staticUrl);
+	// In hover-only picker grids, avoid mounting idle <video> decoders even if staticUrl is absent.
+	const deferVideoUntilHover = Boolean(hoverGateActive && !hovered && knownVideo && !staticUrl);
 	const initialStage: MediaStage = usingStaticIdle
 		? "img"
 		: knownVideo
@@ -109,7 +111,7 @@ export function ProfileNameplate({
 	}, [animatedUrl, staticUrl, initialStage]);
 
 	const renderVideo = Boolean(
-		!usingStaticIdle && stage === "video" && effectiveSrc,
+		!usingStaticIdle && !deferVideoUntilHover && stage === "video" && effectiveSrc,
 	);
 
 	useEffect(() => {
@@ -117,9 +119,25 @@ export function ProfileNameplate({
 		if (!el) return;
 		if (shouldPauseAnimation) {
 			el.pause?.();
-		} else {
-			void el.play?.()?.catch?.(() => {});
+			return;
 		}
+		const resume = () => {
+			if (document.visibilityState === "hidden") return;
+			if (el.paused) {
+				void el.play?.()?.catch?.(() => {});
+			}
+		};
+		resume();
+		window.addEventListener("focus", resume);
+		window.addEventListener("waluna:window-focus", resume);
+		window.addEventListener("waluna:desktop-shown", resume);
+		document.addEventListener("visibilitychange", resume);
+		return () => {
+			window.removeEventListener("focus", resume);
+			window.removeEventListener("waluna:window-focus", resume);
+			window.removeEventListener("waluna:desktop-shown", resume);
+			document.removeEventListener("visibilitychange", resume);
+		};
 	}, [shouldPauseAnimation, renderVideo]);
 
 	const handleImgError = () => {
@@ -149,11 +167,15 @@ export function ProfileNameplate({
 	};
 
 	const showLayer =
-		enableProfileCosmetics && Boolean(effectiveSrc) && stage !== "failed";
+		enableProfileCosmetics &&
+		Boolean(effectiveSrc) &&
+		stage !== "failed" &&
+		!deferVideoUntilHover;
 
-	const gradientBg = showLayer
-		? `linear-gradient(90deg, rgba(16, 16, 20, 0.36) 0%, rgba(16, 16, 20, 0.18) 46%, ${hexToRgba(active?.paletteColor, 0.22)} 100%)`
-		: undefined;
+	const gradientBg =
+		enableProfileCosmetics && Boolean(effectiveSrc) && stage !== "failed"
+			? `linear-gradient(90deg, rgba(16, 16, 20, 0.36) 0%, rgba(16, 16, 20, 0.18) 46%, ${hexToRgba(active?.paletteColor, 0.22)} 100%)`
+			: undefined;
 
 	return (
 		<div
@@ -161,7 +183,7 @@ export function ProfileNameplate({
 			onMouseLeave={hoverGateActive ? () => setHovered(false) : undefined}
 			style={gradientBg ? { backgroundImage: gradientBg } : undefined}
 			className={cn(
-				"waluna-nameplate relative overflow-hidden",
+				"waluna-nameplate relative overflow-hidden [contain:paint]",
 				className,
 			)}
 		>
@@ -171,6 +193,7 @@ export function ProfileNameplate({
 						<video
 							ref={videoRef}
 							src={effectiveSrc}
+							preload="metadata"
 							autoPlay={!shouldPauseAnimation}
 							loop
 							muted
@@ -178,7 +201,7 @@ export function ProfileNameplate({
 							aria-hidden="true"
 							onError={handleVideoError}
 							style={ART_MASK_STYLE}
-							className="pointer-events-none absolute inset-y-0 right-0 h-full w-[78%] select-none object-cover object-right opacity-80"
+							className="pointer-events-none absolute inset-y-0 right-0 h-full w-[78%] transform-gpu select-none object-cover object-right opacity-80"
 						/>
 					) : (
 						<img
@@ -190,7 +213,7 @@ export function ProfileNameplate({
 							decoding="async"
 							onError={handleImgError}
 							style={ART_MASK_STYLE}
-							className="pointer-events-none absolute inset-y-0 right-0 h-full w-[78%] select-none object-cover object-right opacity-80"
+							className="pointer-events-none absolute inset-y-0 right-0 h-full w-[78%] transform-gpu select-none object-cover object-right opacity-80"
 						/>
 					)}
 					{/* Subtle left readability veil without opaque box edge */}
@@ -203,4 +226,4 @@ export function ProfileNameplate({
 			<div className="relative z-10">{children}</div>
 		</div>
 	);
-}
+});

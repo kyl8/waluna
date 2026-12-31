@@ -40,53 +40,71 @@ type SourceConfig struct {
 	Notes    string `json:"notes,omitempty"`
 }
 
-// DiscoveredItem represents a single decoration or nameplate candidate returned by an adapter.
+// DiscoveredEffectLayer describes a raw animation layer discovered from a profile effect catalog.
+type DiscoveredEffectLayer struct {
+	URL         string
+	ZOrder      int
+	StartMs     int
+	DurationMs  int
+	Loop        bool
+	LoopDelayMs int
+	Position    string
+}
+
+// DiscoveredItem represents a single decoration, nameplate, or profile effect candidate returned by an adapter.
 type DiscoveredItem struct {
-	Type           string // "decoration" or "nameplate"
-	Name           string
-	Category       string
-	Source         string
-	SourcePriority int
-	RemoteURL      string
-	StaticURL      string
-	LocalPath      string
-	LikelyAnimated bool
+	Type             string // "decoration", "nameplate", or "profile_effect"
+	EffectID         string
+	Name             string
+	Category         string
+	Source           string
+	SourcePriority   int
+	RemoteURL        string
+	StaticURL        string
+	ReducedMotionURL string
+	PaletteColor     string
+	Layers           []DiscoveredEffectLayer
+	LocalPath        string
+	LikelyAnimated   bool
 }
 
 // CheckReport summarizes health and freshness for --check-only.
 type CheckReport struct {
-	ID              string
-	Status          string // "ok", "skipped", "dmca-removed", "local-missing", "failed"
-	UpdatedAt       string
-	ItemCount       int
-	DecorationCount int
-	NameplateCount  int
-	AnimatedCount   int
-	Note            string
+	ID                 string
+	Status             string // "ok", "skipped", "dmca-removed", "local-missing", "failed"
+	UpdatedAt          string
+	ItemCount          int
+	DecorationCount    int
+	NameplateCount     int
+	ProfileEffectCount int
+	AnimatedCount      int
+	Note               string
 }
 
 // DefaultPriority returns canonical deduplication priority (lower wins):
-// custom > decor > itspi3141 > juleszytb > wickstudio > hayanaga > dev-rick > profilecord.
+// custom > decor > 3limssmile > itspi3141 > juleszytb > wickstudio > hayanaga > dev-rick > profilecord.
 func DefaultPriority(kind string) int {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "custom":
 		return 1
 	case "decor":
 		return 2
-	case "itspi3141":
+	case "3limssmile", "discord-capture":
 		return 3
-	case "juleszytb":
+	case "itspi3141":
 		return 4
-	case "wickstudio":
+	case "juleszytb":
 		return 5
-	case "hayanaga":
+	case "wickstudio":
 		return 6
-	case "dev-rick", "devrick":
+	case "hayanaga":
 		return 7
-	case "profilecord":
+	case "dev-rick", "devrick":
 		return 8
-	default:
+	case "profilecord":
 		return 9
+	default:
+		return 10
 	}
 }
 
@@ -170,6 +188,26 @@ func ParseAdHocSource(spec string) SourceConfig {
 		if strings.HasPrefix(arg, "http") {
 			sc.URL = arg
 		}
+	case "3limssmile":
+		sc.Repo = DefaultThreeLimsRepo
+		sc.URL = DefaultThreeLimsCatalogURL
+		sc.Category = "effects"
+		if arg != "" {
+			if strings.HasPrefix(arg, "http") {
+				sc.URL = arg
+			} else {
+				sc.Path = arg
+			}
+		}
+	case "discord-capture":
+		sc.Category = "effects"
+		if arg != "" {
+			if strings.HasPrefix(arg, "http") {
+				sc.URL = arg
+			} else {
+				sc.Path = arg
+			}
+		}
 	case "itspi3141":
 		sc.Repo = "ItsPi3141/discord-fake-avatar-decorations"
 		sc.Category = "presets"
@@ -234,7 +272,9 @@ func ParseAdHocSource(spec string) SourceConfig {
 }
 
 type Client struct {
-	HTTP *http.Client
+	HTTP             *http.Client
+	OnSnapshot       func(sourceID string, raw []byte)
+	FallbackSnapshot func(sourceID string) ([]byte, string, bool)
 }
 
 func NewClient() *Client {

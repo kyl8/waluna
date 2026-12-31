@@ -759,8 +759,10 @@ pub async fn get_timeline(
     .fetch_all(pool)
     .await?;
 
+    let mut seen_entry_dates: HashSet<(i64, String)> = HashSet::new();
     for row in history_rows {
         let date = ms_to_iso_date(row.watched_at);
+        seen_entry_dates.insert((row.entry_id, date.clone()));
         if let Some(target) = date_filter {
             if date != target {
                 continue;
@@ -780,6 +782,58 @@ pub async fn get_timeline(
             score: None,
             note: None,
             timestamp: row.watched_at,
+            date,
+        });
+    }
+
+    // Backfill active watching sessions recorded in `library_entries` before
+    // partial-session watch_history tracking existed (last_position_ms >= 30s).
+    #[derive(sqlx::FromRow)]
+    struct ActiveWatchEntryRow {
+        id: i64,
+        anilist_id: Option<i64>,
+        title: String,
+        cover_url: Option<String>,
+        current_episode: i64,
+        episode_title: Option<String>,
+        updated_at: i64,
+    }
+    let active_entries = sqlx::query_as::<_, ActiveWatchEntryRow>(
+        "SELECT id, anilist_id, title, cover_url, current_episode, episode_title, updated_at
+         FROM library_entries
+         WHERE profile_id = ? AND last_position_ms >= 30000 AND updated_at > 0
+         ORDER BY updated_at DESC
+         LIMIT 100",
+    )
+    .bind(profile_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    for row in active_entries {
+        let date = ms_to_iso_date(row.updated_at);
+        if seen_entry_dates.contains(&(row.id, date.clone())) {
+            continue;
+        }
+        if let Some(target) = date_filter {
+            if date != target {
+                continue;
+            }
+        }
+        events.push(TimelineEvent {
+            id: format!("watch-{}-{}", row.id, row.updated_at),
+            kind: "episode".to_string(),
+            anime_id: row
+                .anilist_id
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| row.id.to_string()),
+            title: row.title,
+            cover_url: row.cover_url,
+            episode: Some(row.current_episode.max(1)),
+            episode_title: row.episode_title,
+            score: None,
+            note: None,
+            timestamp: row.updated_at,
             date,
         });
     }
@@ -854,12 +908,15 @@ pub async fn get_timeline(
 
 #[derive(sqlx::FromRow)]
 struct StatsEntryRow {
+    id: i64,
     anilist_id: Option<i64>,
     title: String,
     cover_url: Option<String>,
     status: String,
     progress: i64,
     score: f64,
+    last_position_ms: i64,
+    updated_at: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -942,7 +999,7 @@ impl PeriodHighlightAccum {
 
 pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Result<ProfileStats> {
     let entries = sqlx::query_as::<_, StatsEntryRow>(
-        "SELECT anilist_id, title, cover_url, status, progress, score
+        "SELECT id, anilist_id, title, cover_url, status, progress, score, last_position_ms, updated_at
          FROM library_entries
          WHERE profile_id = ?",
     )
@@ -1050,9 +1107,12 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
     let mut afternoon_highlights = PeriodHighlightAccum::default();
     let mut night_highlights = PeriodHighlightAccum::default();
 
+    let mut seen_entry_day: HashSet<(i64, NaiveDate)> = HashSet::new();
     for row in &history {
         if let Some(dt) = local_datetime_from_ms(row.watched_at) {
-            *daily_counts.entry(dt.date_naive()).or_insert(0) += 1;
+            let day = dt.date_naive();
+            seen_entry_day.insert((row.entry_id, day));
+            *daily_counts.entry(day).or_insert(0) += 1;
             let key = row
                 .anilist_id
                 .map(|id| id.to_string())
@@ -1086,6 +1146,40 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
         }
     }
 
+    // Backfill real playback sessions stored in `library_entries` (`last_position_ms >= 30s`)
+    // that have not yet produced a `watch_history` row for that entry on that day.
+    for entry in &entries {
+        if entry.last_position_ms < 30_000 || entry.updated_at <= 0 {
+            continue;
+        }
+        if let Some(dt) = local_datetime_from_ms(entry.updated_at) {
+            let day = dt.date_naive();
+            if !seen_entry_day.insert((entry.id, day)) {
+                continue;
+            }
+            *daily_counts.entry(day).or_insert(0) += 1;
+            let highlight = entry_highlight(entry);
+            match dt.hour() {
+                0..=5 => {
+                    dawn += 1;
+                    dawn_highlights.add(highlight, entry.updated_at);
+                }
+                6..=11 => {
+                    morning += 1;
+                    morning_highlights.add(highlight, entry.updated_at);
+                }
+                12..=17 => {
+                    afternoon += 1;
+                    afternoon_highlights.add(highlight, entry.updated_at);
+                }
+                _ => {
+                    night += 1;
+                    night_highlights.add(highlight, entry.updated_at);
+                }
+            }
+        }
+    }
+
     let favorite_period = [
         ("night", night),
         ("afternoon", afternoon),
@@ -1105,7 +1199,24 @@ pub async fn compute_profile_stats(pool: &SqlitePool, profile_id: &str) -> Resul
     };
 
     let today = Local::now().date_naive();
-    let (current_streak_days, longest_streak_days) = compute_streaks(&daily_counts, today);
+
+    // Streak counts daily Waluna check-ins (opening the app on a day) as well as
+    // any historical watch activity days, while the Activity Heatmap stays purely
+    // anime-watching activity.
+    let mut streak_days = daily_counts.clone();
+    let checkin_days: Vec<String> = sqlx::query_scalar(
+        "SELECT day FROM profile_daily_checkins WHERE profile_id = ?",
+    )
+    .bind(profile_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    for day_str in checkin_days {
+        if let Ok(day) = NaiveDate::parse_from_str(&day_str, "%Y-%m-%d") {
+            streak_days.entry(day).or_insert(1);
+        }
+    }
+    let (current_streak_days, longest_streak_days) = compute_streaks(&streak_days, today);
 
     let mut heatmap = Vec::with_capacity(365);
     for offset in (0..365).rev() {
@@ -1436,6 +1547,36 @@ pub fn compute_level_info(
         layer_code: current_title.layer_code.clone(),
         titles,
     }
+}
+
+/// Records a daily app check-in for `profile_id` on today's local date so the
+/// user's streak increments simply by opening Waluna (no episode watch required).
+pub async fn record_daily_checkin(pool: &SqlitePool, profile_id: &str) -> Result<()> {
+    let trimmed = profile_id.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let _ = sqlx::query(
+        "CREATE TABLE IF NOT EXISTS profile_daily_checkins (
+            profile_id TEXT NOT NULL,
+            day TEXT NOT NULL,
+            checked_in_at INTEGER NOT NULL,
+            PRIMARY KEY (profile_id, day)
+        )",
+    )
+    .execute(pool)
+    .await;
+    let today = Local::now().date_naive().format("%Y-%m-%d").to_string();
+    sqlx::query(
+        "INSERT OR IGNORE INTO profile_daily_checkins (profile_id, day, checked_in_at)
+         VALUES (?, ?, ?)",
+    )
+    .bind(trimmed)
+    .bind(today)
+    .bind(now_ms())
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub fn compute_streaks(daily_counts: &BTreeMap<NaiveDate, i64>, today: NaiveDate) -> (i64, i64) {
@@ -1957,5 +2098,38 @@ mod tests {
         let owner_unlocked = compute_level_info(0, 0, 0, 0, true);
         assert!(owner_unlocked.titles.iter().all(|t| t.unlocked));
         assert_eq!(owner_unlocked.title, "God of the Wired");
+    }
+
+    #[tokio::test]
+    async fn daily_checkin_updates_streak_without_watching_any_anime() {
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO profiles (id, name, created_at, updated_at) VALUES ('p_open', 'Kyl', 1, 1)",
+        )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Opening Waluna records today's check-in with zero watched episodes.
+        record_daily_checkin(&pool, "p_open").await.unwrap();
+        // Also seed yesterday and 2 days ago to verify multi-day streak.
+        let today = Local::now().date_naive();
+        for offset in [1_i64, 2_i64] {
+            let day = (today - Duration::days(offset)).format("%Y-%m-%d").to_string();
+            sqlx::query(
+                "INSERT OR IGNORE INTO profile_daily_checkins (profile_id, day, checked_in_at)
+                 VALUES ('p_open', ?, 1)",
+            )
+            .bind(day)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let stats = compute_profile_stats(&pool, "p_open").await.unwrap();
+        assert_eq!(stats.current_streak_days, 3);
+        assert_eq!(stats.longest_streak_days, 3);
+        // Watching activity heatmap remains 0 when no anime was watched.
+        assert_eq!(stats.heatmap.last().unwrap().count, 0);
     }
 }

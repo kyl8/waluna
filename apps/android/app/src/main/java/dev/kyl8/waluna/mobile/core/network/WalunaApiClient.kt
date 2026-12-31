@@ -922,6 +922,47 @@ class WalunaApiClient(
         )
     }
 
+    suspend fun equipPackProfileEffect(
+        profileId: String,
+        packId: String,
+        itemId: String,
+    ): dev.kyl8.waluna.mobile.domain.model.ProfileEffectDto? =
+        post<dev.kyl8.waluna.mobile.domain.model.ProfileEffectMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/profile-effect",
+            buildJsonObject {
+                put("packId", packId)
+                put("itemId", itemId)
+            },
+        ).data
+
+    suspend fun uploadCustomProfileEffect(
+        profileId: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): dev.kyl8.waluna.mobile.domain.model.ProfileEffectDto? {
+        val resolvedMime = when {
+            mimeType.contains("webp", ignoreCase = true) -> ContentType("image", "webp")
+            mimeType.contains("gif", ignoreCase = true) -> ContentType("image", "gif")
+            else -> ContentType("image", "png")
+        }
+        val response = request { baseUrl ->
+            client.post(absolute("/api/v1/cosmetics/profiles/${profileId.pathSegment()}/profile-effect", baseUrl)) {
+                addCommonHeaders()
+                contentType(resolvedMime)
+                setBody(bytes)
+            }
+        }
+        ensureSuccess(response)
+        return decode<dev.kyl8.waluna.mobile.domain.model.ProfileEffectMutationResponseDto>(response).data
+    }
+
+    suspend fun unequipProfileEffect(profileId: String) {
+        post<dev.kyl8.waluna.mobile.domain.model.ProfileEffectMutationResponseDto>(
+            "/api/v1/cosmetics/profiles/${profileId.pathSegment()}/profile-effect",
+            buildJsonObject { put("clear", true) },
+        )
+    }
+
     suspend fun addMarketplaceRepo(url: String, name: String? = null): JsonObject {
         val res = postBody<dev.kyl8.waluna.mobile.domain.model.AddMarketplaceRepoRequest, JsonObject>(
             "/marketplace/repos",
@@ -1146,6 +1187,85 @@ class WalunaApiClient(
         }
         ensureSuccess(response)
         return decode(response)
+    }
+
+    suspend fun updateProfileTheme(
+        profileId: String,
+        theme: dev.kyl8.waluna.mobile.domain.model.ProfileThemeDto?,
+    ): dev.kyl8.waluna.mobile.domain.model.ProfileThemeDto? {
+        val response = request { baseUrl ->
+            client.patch(absolute("/api/v1/profiles/$profileId/theme", baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                if (theme != null) {
+                    setBody(theme)
+                } else {
+                    setBody(kotlinx.serialization.json.JsonNull)
+                }
+            }
+        }
+        ensureSuccess(response)
+        val parsed = decode<dev.kyl8.waluna.mobile.domain.model.ProfileThemeMutationResponseDto>(response)
+        if (!parsed.ok) {
+            throw IllegalStateException(parsed.error ?: "Não foi possível salvar tema do perfil")
+        }
+        return parsed.profileTheme
+    }
+
+    suspend fun updateProfileNameStyle(
+        profileId: String,
+        nameStyle: dev.kyl8.waluna.mobile.domain.model.NameStyleDto?,
+    ): dev.kyl8.waluna.mobile.domain.model.NameStyleDto? {
+        val response = request { baseUrl ->
+            client.patch(absolute("/api/v1/profiles/$profileId/name-style", baseUrl)) {
+                addCommonHeaders()
+                contentType(ContentType.Application.Json)
+                if (nameStyle != null) {
+                    setBody(nameStyle)
+                } else {
+                    setBody(kotlinx.serialization.json.JsonNull)
+                }
+            }
+        }
+        ensureSuccess(response)
+        val parsed = decode<dev.kyl8.waluna.mobile.domain.model.NameStyleMutationResponseDto>(response)
+        return parsed.nameStyle
+    }
+
+    suspend fun animeSoundtracks(
+        animeId: Int,
+        romaji: String? = null,
+        english: String? = null,
+        nativeTitle: String? = null,
+    ): dev.kyl8.waluna.mobile.domain.model.OstAnimeDataDto {
+        val params = buildList {
+            romaji?.trim()?.takeIf(String::isNotBlank)?.let { add("romaji=${it.queryValue()}") }
+            english?.trim()?.takeIf(String::isNotBlank)?.let { add("english=${it.queryValue()}") }
+            nativeTitle?.trim()?.takeIf(String::isNotBlank)?.let { add("native=${it.queryValue()}") }
+        }
+        val query = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
+        return get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.OstAnimeDataDto>>(
+            "/api/v1/ost/anime/$animeId$query",
+        ).data
+    }
+
+    suspend fun ostCacheStats(): dev.kyl8.waluna.mobile.domain.model.OstCacheStatsDto =
+        get<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.OstCacheStatsDto>>(
+            "/api/v1/ost/cache/stats",
+        ).data
+
+    suspend fun clearOstCache(): dev.kyl8.waluna.mobile.domain.model.OstClearCacheDto {
+        val response = request { baseUrl ->
+            client.delete(absolute("/api/v1/ost/cache", baseUrl)) { addCommonHeaders() }
+        }
+        ensureSuccess(response)
+        return decode<ApiEnvelope<dev.kyl8.waluna.mobile.domain.model.OstClearCacheDto>>(response).data
+    }
+
+    suspend fun resolveOstStreamUrl(kid: String, hardsub: Boolean = false): String {
+        val base = preferences.state.first().serverUrl.trim().trimEnd('/')
+        val suffix = if (hardsub) "?hardsub=1" else ""
+        return "$base/api/v1/ost/stream/${kid.pathSegment()}$suffix"
     }
 
     private fun String.pathSegment(): String =

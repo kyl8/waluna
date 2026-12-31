@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { requestPauseOstPlayer } from "@/features/ost/context/ost-player-context";
 import {
 	getAppPerformanceLifecycleSnapshot,
 	subscribeAppPerformanceLifecycle,
@@ -206,6 +207,7 @@ export function useYouTubeTrailer(
 
 	const toggleMute = useCallback(() => {
 		if (muted) {
+			requestPauseOstPlayer();
 			const restoredVolume = volume > 0 ? volume : lastAudibleVolumeRef.current;
 			ytCommand(iframeRef.current, "setVolume", [restoredVolume]);
 			ytCommand(iframeRef.current, "unMute");
@@ -228,6 +230,7 @@ export function useYouTubeTrailer(
 			return;
 		}
 
+		requestPauseOstPlayer();
 		lastAudibleVolumeRef.current = normalizedVolume;
 		ytCommand(iframeRef.current, "unMute");
 		ytCommand(iframeRef.current, "playVideo");

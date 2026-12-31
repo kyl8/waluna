@@ -20,14 +20,16 @@ pub enum ProviderId {
     Tmdb,
     Fanart,
     IdMapping,
+    KaraMoe,
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 4] = [
+    pub const ALL: [ProviderId; 5] = [
         ProviderId::Anilist,
         ProviderId::Tmdb,
         ProviderId::Fanart,
         ProviderId::IdMapping,
+        ProviderId::KaraMoe,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -36,6 +38,7 @@ impl ProviderId {
             ProviderId::Tmdb => "tmdb",
             ProviderId::Fanart => "fanart",
             ProviderId::IdMapping => "id_mapping",
+            ProviderId::KaraMoe => "kara.moe",
         }
     }
 
@@ -45,6 +48,7 @@ impl ProviderId {
             "tmdb" => Some(ProviderId::Tmdb),
             "fanart" | "fanarttv" | "fanart.tv" => Some(ProviderId::Fanart),
             "id_mapping" | "id-mapping" | "anizip" | "ids" => Some(ProviderId::IdMapping),
+            "kara.moe" | "karamoe" | "kara_moe" | "ost" => Some(ProviderId::KaraMoe),
             _ => None,
         }
     }
@@ -344,6 +348,7 @@ pub struct ProviderCircuitRegistry {
     pub tmdb: ProviderCircuitBreaker,
     pub fanart: ProviderCircuitBreaker,
     pub id_mapping: ProviderCircuitBreaker,
+    pub kara_moe: ProviderCircuitBreaker,
 }
 
 impl ProviderCircuitRegistry {
@@ -353,6 +358,7 @@ impl ProviderCircuitRegistry {
             tmdb: ProviderCircuitBreaker::new(ProviderId::Tmdb),
             fanart: ProviderCircuitBreaker::new(ProviderId::Fanart),
             id_mapping: ProviderCircuitBreaker::new(ProviderId::IdMapping),
+            kara_moe: ProviderCircuitBreaker::new(ProviderId::KaraMoe),
         }
     }
 
@@ -362,6 +368,7 @@ impl ProviderCircuitRegistry {
             ProviderId::Tmdb => &self.tmdb,
             ProviderId::Fanart => &self.fanart,
             ProviderId::IdMapping => &self.id_mapping,
+            ProviderId::KaraMoe => &self.kara_moe,
         }
     }
 
@@ -377,6 +384,7 @@ impl ProviderCircuitRegistry {
         self.tmdb.reset();
         self.fanart.reset();
         self.id_mapping.reset();
+        self.kara_moe.reset();
     }
 
     pub fn reset_provider(&self, provider: ProviderId) {
@@ -384,7 +392,7 @@ impl ProviderCircuitRegistry {
     }
 
     pub fn snapshot(&self) -> HashMap<&'static str, ProviderCircuitSnapshot> {
-        let mut map = HashMap::with_capacity(4);
+        let mut map = HashMap::with_capacity(5);
         for id in ProviderId::ALL {
             map.insert(id.as_str(), self.get(id).snapshot());
         }

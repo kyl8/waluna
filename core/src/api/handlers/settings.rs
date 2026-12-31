@@ -19,6 +19,7 @@ use crate::{
 
 const SETTINGS_KEY: &str = "waluna_settings_v2";
 const LEGACY_SETTINGS_KEY: &str = "waluna_settings_v1";
+const APPEARANCE_SETTINGS_KEY: &str = "waluna_ui_appearance_v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CosmeticsSettings {
@@ -33,6 +34,67 @@ impl Default for CosmeticsSettings {
             animate_cosmetics_on_hover_only: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OstSettings {
+    pub enable_ost_player: bool,
+    pub ost_cache_max_mb: u64,
+}
+
+impl Default for OstSettings {
+    fn default() -> Self {
+        Self {
+            enable_ost_player: true,
+            ost_cache_max_mb: 500,
+        }
+    }
+}
+
+pub async fn load_ost_settings(pool: &sqlx::SqlitePool) -> OstSettings {
+    let raw = db::repositories::settings::get(pool, SETTINGS_KEY)
+        .await
+        .ok()
+        .flatten();
+    let Some(raw) = raw else {
+        return OstSettings::default();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return OstSettings::default();
+    };
+    let normalized = normalize_settings(&value);
+    OstSettings {
+        enable_ost_player: normalized
+            .pointer("/ost/enableOstPlayer")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        ost_cache_max_mb: normalized
+            .pointer("/ost/ostCacheMaxMb")
+            .and_then(Value::as_u64)
+            .unwrap_or(500),
+    }
+}
+
+#[cfg(test)]
+pub async fn set_ost_settings_for_test(
+    pool: &sqlx::SqlitePool,
+    enable_ost_player: bool,
+    ost_cache_max_mb: u64,
+) {
+    let mut current = default_settings();
+    current["ost"] = json!({
+        "enableOstPlayer": enable_ost_player,
+        "ostCacheMaxMb": ost_cache_max_mb,
+    });
+    let now = chrono::Utc::now().timestamp_millis();
+    db::repositories::settings::set(
+        pool,
+        SETTINGS_KEY,
+        &serde_json::to_string(&current).expect("serialize test ost settings"),
+        now,
+    )
+    .await
+    .expect("persist test ost settings");
 }
 
 pub async fn load_cosmetics_settings(pool: &sqlx::SqlitePool) -> CosmeticsSettings {
@@ -108,6 +170,10 @@ pub struct ClearLocalDataRequest {
 pub fn settings_router(state: CoreState) -> Router {
     Router::new()
         .route("/settings", get(get_settings).patch(update_settings))
+        .route(
+            "/settings/appearance",
+            get(get_appearance_settings).put(update_appearance_settings),
+        )
         .route("/settings/reset", post(reset_settings))
         .route("/storage/open", post(open_path))
         .route("/cache/info", get(get_cache_info))
@@ -119,6 +185,46 @@ pub fn settings_router(state: CoreState) -> Router {
 
 async fn get_settings(State(state): State<CoreState>) -> impl IntoResponse {
     Json(json!({ "ok": true, "data": load_settings_value(&state).await }))
+}
+
+async fn get_appearance_settings(State(state): State<CoreState>) -> impl IntoResponse {
+    let raw = db::repositories::settings::get(&state.db_pool, APPEARANCE_SETTINGS_KEY)
+        .await
+        .ok()
+        .flatten();
+    let data = raw
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(Value::is_object);
+    Json(json!({ "ok": true, "data": data }))
+}
+
+async fn update_appearance_settings(
+    State(state): State<CoreState>,
+    Json(payload): Json<Value>,
+) -> impl IntoResponse {
+    let appearance = payload
+        .get("appearance")
+        .filter(|v| v.is_object())
+        .cloned()
+        .or_else(|| payload.is_object().then_some(payload));
+    let Some(appearance) = appearance else {
+        return Json(json!({ "ok": false, "error": "Preferências de aparência inválidas" }))
+            .into_response();
+    };
+    let serialized = match serde_json::to_string(&appearance) {
+        Ok(s) if s.len() <= 32 * 1024 => s,
+        _ => {
+            return Json(json!({ "ok": false, "error": "Preferências de aparência inválidas" }))
+                .into_response();
+        }
+    };
+    let now = chrono::Utc::now().timestamp_millis();
+    match db::repositories::settings::set(&state.db_pool, APPEARANCE_SETTINGS_KEY, &serialized, now)
+        .await
+    {
+        Ok(_) => Json(json!({ "ok": true, "data": appearance })).into_response(),
+        Err(error) => Json(json!({ "ok": false, "error": error.to_string() })).into_response(),
+    }
 }
 
 async fn update_settings(
@@ -369,6 +475,7 @@ pub(crate) fn default_settings() -> Value {
             "preferredAudioLang": "",
             "preferredSubtitleLang": "",
             "subtitleDelayEnabled": true,
+            "screenShareMode": false,
         },
         "torrent": {
             "provider": "nekobt",
@@ -383,6 +490,10 @@ pub(crate) fn default_settings() -> Value {
         "cosmetics": {
             "enableProfileCosmetics": true,
             "animateCosmeticsOnHoverOnly": false,
+        },
+        "ost": {
+            "enableOstPlayer": true,
+            "ostCacheMaxMb": 500,
         }
     })
 }
@@ -484,6 +595,10 @@ fn normalize_settings(input: &Value) -> Value {
         .pointer("/playback/subtitleDelayEnabled")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let screen_share_mode = input
+        .pointer("/playback/screenShareMode")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let browser = normalized_browser(input, &defaults["browser"]);
     let enable_profile_cosmetics = input
         .pointer("/cosmetics/enableProfileCosmetics")
@@ -499,6 +614,21 @@ fn normalize_settings(input: &Value) -> Value {
         .or_else(|| input.get("animateCosmeticsOnHoverOnly"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let enable_ost_player = input
+        .pointer("/ost/enableOstPlayer")
+        .or_else(|| input.pointer("/ost/enable_ost_player"))
+        .or_else(|| input.get("enable_ost_player"))
+        .or_else(|| input.get("enableOstPlayer"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let ost_cache_max_mb = input
+        .pointer("/ost/ostCacheMaxMb")
+        .or_else(|| input.pointer("/ost/ost_cache_max_mb"))
+        .or_else(|| input.get("ost_cache_max_mb"))
+        .or_else(|| input.get("ostCacheMaxMb"))
+        .and_then(Value::as_u64)
+        .filter(|v| matches!(*v, 0 | 250 | 500 | 1024 | 2048))
+        .unwrap_or(500);
     json!({
         "content": {
             "hideAdultContent": hide_adult,
@@ -523,12 +653,17 @@ fn normalize_settings(input: &Value) -> Value {
             "preferredAudioLang": preferred_audio_lang,
             "preferredSubtitleLang": preferred_subtitle_lang,
             "subtitleDelayEnabled": subtitle_delay_enabled,
+            "screenShareMode": screen_share_mode,
         },
         "torrent": normalized_torrent(input).unwrap_or_else(|| defaults["torrent"].clone()),
         "browser": browser,
         "cosmetics": {
             "enableProfileCosmetics": enable_profile_cosmetics,
             "animateCosmeticsOnHoverOnly": animate_cosmetics_on_hover_only,
+        },
+        "ost": {
+            "enableOstPlayer": enable_ost_player,
+            "ostCacheMaxMb": ost_cache_max_mb,
         }
     })
 }
@@ -575,8 +710,11 @@ fn validated_settings_patch(mut patch: Value) -> Result<Value, &'static str> {
                 | "playback"
                 | "browser"
                 | "cosmetics"
+                | "ost"
                 | "enable_profile_cosmetics"
                 | "animate_cosmetics_on_hover_only"
+                | "enable_ost_player"
+                | "ost_cache_max_mb"
         )
     }) {
         return Err("Configuração desconhecida");
@@ -597,6 +735,62 @@ fn validated_settings_patch(mut patch: Value) -> Result<Value, &'static str> {
         }
         if let Some(v) = top_hover {
             map.insert("animateCosmeticsOnHoverOnly".to_string(), v);
+        }
+    }
+
+    // Normalize optional top-level snake_case aliases into the `ost` section.
+    let top_ost_enable = object.remove("enable_ost_player");
+    let top_ost_max_mb = object.remove("ost_cache_max_mb");
+    if top_ost_enable.is_some() || top_ost_max_mb.is_some() {
+        let entry = object
+            .entry("ost".to_string())
+            .or_insert_with(|| json!({}));
+        let map = entry
+            .as_object_mut()
+            .ok_or("Configuração de trilha sonora inválida")?;
+        if let Some(v) = top_ost_enable {
+            map.insert("enableOstPlayer".to_string(), v);
+        }
+        if let Some(v) = top_ost_max_mb {
+            map.insert("ostCacheMaxMb".to_string(), v);
+        }
+    }
+
+    if let Some(ost) = object.get_mut("ost") {
+        let ost = ost
+            .as_object_mut()
+            .ok_or("Configuração de trilha sonora inválida")?;
+        if ost.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "enableOstPlayer"
+                    | "ostCacheMaxMb"
+                    | "enable_ost_player"
+                    | "ost_cache_max_mb"
+            )
+        }) {
+            return Err("Configuração de trilha sonora desconhecida");
+        }
+        if let Some(v) = ost.remove("enable_ost_player") {
+            ost.insert("enableOstPlayer".to_string(), v);
+        }
+        if let Some(v) = ost.remove("ost_cache_max_mb") {
+            ost.insert("ostCacheMaxMb".to_string(), v);
+        }
+        for (key, value) in ost.iter() {
+            match key.as_str() {
+                "enableOstPlayer" if !value.is_boolean() => {
+                    return Err("Configuração de trilha sonora inválida");
+                }
+                "ostCacheMaxMb"
+                    if !value
+                        .as_u64()
+                        .is_some_and(|v| matches!(v, 0 | 250 | 500 | 1024 | 2048)) =>
+                {
+                    return Err("Limite de cache de trilha sonora inválido");
+                }
+                _ => {}
+            }
         }
     }
 
@@ -696,7 +890,8 @@ fn validated_settings_patch(mut patch: Value) -> Result<Value, &'static str> {
                 | "wheelVolumeEnabled"
                 | "doubleClickFullscreenEnabled"
                 | "rememberTrackLanguages"
-                | "subtitleDelayEnabled" => {
+                | "subtitleDelayEnabled"
+                | "screenShareMode" => {
                     if !value.is_boolean() {
                         return Err("Configuração de playback inválida");
                     }
@@ -961,7 +1156,8 @@ mod tests {
                 "rememberTrackLanguages": true,
                 "preferredAudioLang": "jpn",
                 "preferredSubtitleLang": "por",
-                "subtitleDelayEnabled": true
+                "subtitleDelayEnabled": true,
+                "screenShareMode": true
             }
         }))
         .is_ok());

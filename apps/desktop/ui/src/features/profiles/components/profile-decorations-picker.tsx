@@ -232,7 +232,7 @@ export function ProfileDecorationsPicker({
 			</div>
 
 			{categories.length > 2 && (
-				<div className="flex flex-wrap items-center gap-1.5">
+				<div className="flex flex-wrap items-center justify-center gap-1.5">
 					{categories.map((cat) => {
 						const active = selectedCategory === cat;
 						return (
@@ -241,7 +241,7 @@ export function ProfileDecorationsPicker({
 								type="button"
 								onClick={() => setSelectedCategory(cat)}
 								className={cn(
-									"h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+									"h-7 transform-gpu rounded-lg px-2.5 text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95]",
 									active
 										? "bg-zinc-200 text-zinc-950"
 										: "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200",
@@ -263,10 +263,10 @@ export function ProfileDecorationsPicker({
 					disabled={busy}
 					onClick={() => unequipMutation.mutate()}
 					className={cn(
-						"relative flex flex-col items-center gap-2.5 rounded-xl p-3.5 text-center transition-colors",
+						"relative flex transform-gpu flex-col items-center gap-2.5 rounded-xl p-3.5 text-center transition-[transform,background-color] duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.97]",
 						!currentDecoration
-							? "bg-white/[0.08]"
-							: "bg-white/[0.025] hover:bg-white/[0.05]",
+							? "bg-white/[0.09]"
+							: "bg-white/[0.025] hover:bg-white/[0.06]",
 					)}
 				>
 					{!currentDecoration && (
@@ -341,10 +341,10 @@ export function ProfileDecorationsPicker({
 							disabled={busy}
 							onClick={() => equipMutation.mutate(item)}
 							className={cn(
-								"relative flex flex-col items-center gap-2.5 rounded-xl p-3.5 text-center transition-colors [contain:layout_style] [content-visibility:auto] [contain-intrinsic-size:132px]",
+								"relative flex transform-gpu flex-col items-center gap-2.5 rounded-xl p-3.5 text-center transition-[transform,background-color] duration-150 ease-out [contain:layout_paint_style] [content-visibility:auto] [contain-intrinsic-size:132px] hover:-translate-y-0.5 active:scale-[0.97]",
 								selected
-									? "bg-white/[0.085]"
-									: "bg-white/[0.025] hover:bg-white/[0.055]",
+									? "bg-white/[0.09]"
+									: "bg-white/[0.025] hover:bg-white/[0.06]",
 							)}
 						>
 							{selected && (

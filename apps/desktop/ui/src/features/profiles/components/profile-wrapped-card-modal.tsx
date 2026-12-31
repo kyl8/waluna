@@ -69,6 +69,8 @@ export function ProfileWrappedCardModal({
 						cosmetics: undefined,
 						avatarDecoration: null,
 						nameplate: null,
+						profileEffect: null,
+						profileTheme: null,
 						nameStyle: null,
 					},
 		[customizationsEnabled, profile],

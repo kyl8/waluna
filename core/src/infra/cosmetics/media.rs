@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 
 /// Hard cap for custom uploaded decorations and cached cosmetic assets (8 MB).
 pub const MAX_CUSTOM_COSMETIC_BYTES: usize = 8 * 1024 * 1024;
+/// Hard cap for custom uploaded single-layer Profile Effect overlays and cached effect layers (12 MB).
+pub const MAX_CUSTOM_PROFILE_EFFECT_BYTES: usize = 12 * 1024 * 1024;
 
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const WEBM_EBML_SIGNATURE: &[u8; 4] = &[0x1A, 0x45, 0xDF, 0xA3];
@@ -19,22 +21,37 @@ pub struct InspectedCosmeticMedia {
 /// Supports PNG/APNG (`acTL` chunk detection), WebP (`ANIM` chunk detection), and GIF (multi-frame detection).
 /// Rejects SVG, HTML, JPEG (no alpha), or any non-raster payload and enforces the 8 MB size cap.
 pub fn inspect_cosmetic_media(bytes: &[u8]) -> Result<InspectedCosmeticMedia> {
-    inspect_media_internal(bytes, false)
+    inspect_media_internal(bytes, false, MAX_CUSTOM_COSMETIC_BYTES)
 }
 
 /// Validates nameplate or general cosmetic media strictly by magic bytes.
 /// Supports PNG/APNG, WebP, GIF, and WebM (EBML header `0x1A 0x45 0xDF 0xA3` with WebM/Matroska doctype).
 pub fn inspect_nameplate_media(bytes: &[u8]) -> Result<InspectedCosmeticMedia> {
-    inspect_media_internal(bytes, true)
+    inspect_media_internal(bytes, true, MAX_CUSTOM_COSMETIC_BYTES)
 }
 
-fn inspect_media_internal(bytes: &[u8], allow_webm: bool) -> Result<InspectedCosmeticMedia> {
+/// Validates single-layer custom Profile Effect overlays (animated WebP, APNG, or GIF, up to 12 MB).
+pub fn inspect_profile_effect_media(bytes: &[u8]) -> Result<InspectedCosmeticMedia> {
+    inspect_media_internal(bytes, false, MAX_CUSTOM_PROFILE_EFFECT_BYTES)
+}
+
+/// Validates cached pack assets (decorations, nameplates, and profile effect layers up to 12 MB).
+pub fn inspect_cached_cosmetic_asset(bytes: &[u8]) -> Result<InspectedCosmeticMedia> {
+    inspect_media_internal(bytes, true, MAX_CUSTOM_PROFILE_EFFECT_BYTES)
+}
+
+fn inspect_media_internal(
+    bytes: &[u8],
+    allow_webm: bool,
+    max_bytes: usize,
+) -> Result<InspectedCosmeticMedia> {
     if bytes.is_empty() {
         return Err(anyhow!("Arquivo de cosmético vazio"));
     }
-    if bytes.len() > MAX_CUSTOM_COSMETIC_BYTES {
+    if bytes.len() > max_bytes {
         return Err(anyhow!(
-            "Arquivo excede o limite máximo de 8 MB ({:.2} MB)",
+            "Arquivo excede o limite máximo de {} MB ({:.2} MB)",
+            max_bytes / (1024 * 1024),
             bytes.len() as f64 / (1024.0 * 1024.0)
         ));
     }

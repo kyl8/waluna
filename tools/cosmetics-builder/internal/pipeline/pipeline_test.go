@@ -365,3 +365,112 @@ func TestFastCatalogDeduplicatesByDiscordHashWithoutDownloadingAssets(t *testing
 		}
 	}
 }
+
+func TestThreeLimsMirrorBackupResumeAndVerify(t *testing.T) {
+	layer0 := makeAPNG(buildRingPNG(288, 288, color.NRGBA{244, 114, 182, 255}))
+	layer1 := makeAPNG(buildRingPNG(288, 288, color.NRGBA{168, 85, 247, 255}))
+	thumb := buildRingPNG(288, 288, color.NRGBA{244, 114, 182, 255})
+
+	var assetHits int
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte(`/* test */
+window.DISCORD_CATALOG={"categoriesEn":["Anime"],"decorations":[],"effects":[{"s":"eff1","n":"Sakura","ne":"Sakura Petals","t":"` + srv.URL + `/thumb.png","r":"` + srv.URL + `/thumb.png","c":0,"e":[["` + srv.URL + `/layer0.png",0,2800,0,0,1,[]],["` + srv.URL + `/layer1.png",1,4000,2400,0,2,[]]]}],"nameplates":[]};`))
+		case "/layer0.png":
+			assetHits++
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(layer0)
+		case "/layer1.png":
+			assetHits++
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(layer1)
+		case "/thumb.png":
+			assetHits++
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(thumb)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmp := t.TempDir()
+	outDir := filepath.Join(tmp, "dist")
+	backupDir := filepath.Join(tmp, "backup")
+
+	opts := Options{
+		PackID:      "waluna-cosmetics",
+		PackName:    "Waluna Cosmetics",
+		PackVersion: "1.0.0",
+		OutputDir:   outDir,
+		Mirror:      true,
+		BackupDir:   backupDir,
+		Resume:      true,
+		MaxSize:     288,
+		Concurrency: 2,
+		ConvertWebP: false,
+		Sources: []sources.SourceConfig{
+			{ID: "3limssmile", Type: "3limssmile", Enabled: true, Priority: 3, URL: srv.URL + "/catalog.js"},
+		},
+		Out: &bytes.Buffer{},
+	}
+
+	// Run 1: downloads all layers + thumb, saves snapshot & checksums
+	sum1, err := RunBuild(context.Background(), sources.NewClient(), opts)
+	if err != nil {
+		t.Fatalf("Run 1 failed: %v", err)
+	}
+	if sum1.ProfileEffectCount != 1 {
+		t.Fatalf("expected 1 profile effect, got %d", sum1.ProfileEffectCount)
+	}
+	if sum1.SnapshotsSaved != 1 {
+		t.Fatalf("expected 1 snapshot saved, got %d", sum1.SnapshotsSaved)
+	}
+	firstHits := assetHits
+	if firstHits < 3 {
+		t.Fatalf("expected >= 3 asset hits on first run, got %d", firstHits)
+	}
+
+	// Verify pack.json credits include 3limssmile
+	rawPack, err := os.ReadFile(filepath.Join(outDir, "pack.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p pack.Pack
+	if err := json.Unmarshal(rawPack, &p); err != nil {
+		t.Fatal(err)
+	}
+	var has3limsCredit bool
+	for _, c := range p.Credits {
+		if strings.Contains(c.URL, "3limssmile/Discord-Profile-Editor") {
+			has3limsCredit = true
+		}
+	}
+	if !has3limsCredit {
+		t.Fatalf("expected 3limssmile credit in pack.json, got %+v", p.Credits)
+	}
+
+	// Run 2: --resume must skip all media HTTP downloads
+	sum2, err := RunBuild(context.Background(), sources.NewClient(), opts)
+	if err != nil {
+		t.Fatalf("Run 2 failed: %v", err)
+	}
+	if assetHits != firstHits {
+		t.Fatalf("expected 0 new asset downloads on --resume run, got %d new hits", assetHits-firstHits)
+	}
+	if sum2.ResumedFromBackup < 3 {
+		t.Fatalf("expected >= 3 resumed files, got %d", sum2.ResumedFromBackup)
+	}
+
+	// --verify-backup must pass with 0 missing / 0 corrupted
+	rep, err := RunVerifyBackup(outDir, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("RunVerifyBackup failed: %v", err)
+	}
+	if !rep.OK() || rep.FilesChecked < 3 {
+		t.Fatalf("expected clean backup verification, got %+v", rep)
+	}
+}
