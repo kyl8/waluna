@@ -1560,19 +1560,19 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 					>
 						<div
 							onClick={(e) => e.stopPropagation()}
-							className="waluna-favorite-picker-modal flex max-h-[calc(100dvh-5rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-zinc-950 p-5 shadow-2xl ring-1 ring-white/[0.06]"
+							className="waluna-favorite-picker-modal flex max-h-[calc(100dvh-5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-[#0e0e11] p-4 shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
 						>
-							<div className="waluna-favorite-picker-reveal relative mb-3 flex items-center justify-center">
-								<h4 className="text-center text-sm font-semibold text-zinc-100">
+							<div className="waluna-favorite-picker-reveal relative mb-3 flex h-7 items-center justify-center">
+								<h4 className="text-center text-xs font-semibold tracking-tight text-zinc-100">
 									{t("profileOverview.top5Title")}
 								</h4>
 								<button
 									type="button"
 									onClick={closePicker}
-									className="absolute right-0 top-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100"
+									className="absolute right-0 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
 									aria-label={t("common.close")}
 								>
-									<X className="size-4" />
+									<X className="size-3.5" />
 								</button>
 							</div>
 							<div className="waluna-favorite-picker-reveal relative mb-3">
@@ -1583,10 +1583,10 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 									onChange={(e) => setPickerSearch(e.target.value)}
 									placeholder={t("profileOverview.pickerPlaceholder")}
 									autoFocus
-									className="h-9 w-full rounded-lg bg-zinc-900/80 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-white/15"
+									className="h-9 w-full rounded-xl bg-white/[0.045] pl-8.5 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:bg-white/[0.07]"
 								/>
 							</div>
-							<div className="waluna-favorite-picker-reveal profile-scrollbar flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1.5">
+							<div className="waluna-favorite-picker-reveal profile-scrollbar flex-1 space-y-3 overflow-y-auto overscroll-contain">
 								{libraryCandidates.length > 0 && (
 									<div className="space-y-1.5">
 										<p className="px-1 text-center text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -1599,17 +1599,17 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 													key={`library-${item.id}`}
 													type="button"
 													onClick={() => handlePickFavorite(item)}
-													className="flex w-full transform-gpu items-center gap-3 rounded-xl bg-white/[0.025] p-2 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-white/[0.06] focus-visible:bg-white/[0.06] focus-visible:ring-1 focus-visible:ring-white/15 active:scale-[0.995]"
+													className="flex w-full transform-gpu items-center gap-3 rounded-xl bg-white/[0.025] p-2 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-white/[0.06] focus-visible:bg-white/[0.06] active:scale-[0.995]"
 												>
 													{src ? (
 														<img
 															src={src}
 															alt=""
 															loading="lazy"
-															className="h-14 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/[0.06]"
+															className="h-12 w-9 shrink-0 rounded-lg object-cover"
 														/>
 													) : (
-														<div className="h-14 w-10 shrink-0 rounded-lg bg-zinc-900 ring-1 ring-white/[0.06]" />
+														<div className="h-12 w-9 shrink-0 rounded-lg bg-zinc-900" />
 													)}
 													<span className="truncate text-xs font-medium text-zinc-200">
 														{item.title}
@@ -1632,17 +1632,17 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 													key={`catalog-${item.id}`}
 													type="button"
 													onClick={() => handlePickFavorite(item)}
-													className="flex w-full transform-gpu items-center gap-3 rounded-xl bg-white/[0.025] p-2 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-white/[0.06] focus-visible:bg-white/[0.06] focus-visible:ring-1 focus-visible:ring-white/15 active:scale-[0.995]"
+													className="flex w-full transform-gpu items-center gap-3 rounded-xl bg-white/[0.025] p-2 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-white/[0.06] focus-visible:bg-white/[0.06] active:scale-[0.995]"
 												>
 													{src ? (
 														<img
 															src={src}
 															alt=""
 															loading="lazy"
-															className="h-14 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/[0.06]"
+															className="h-12 w-9 shrink-0 rounded-lg object-cover"
 														/>
 													) : (
-														<div className="h-14 w-10 shrink-0 rounded-lg bg-zinc-900 ring-1 ring-white/[0.06]" />
+														<div className="h-12 w-9 shrink-0 rounded-lg bg-zinc-900" />
 													)}
 													<span className="truncate text-xs font-medium text-zinc-200">
 														{item.title}
@@ -1654,21 +1654,20 @@ export function ProfileOverviewTab({ profile }: { profile: UserProfile }) {
 								)}
 
 								{isRemoteLoading && pickerQuery.length >= 2 && (
-									<div className="flex items-center justify-center gap-2 py-4 text-[11px] text-zinc-500">
+									<div className="flex items-center justify-center gap-2 py-5 text-[11px] text-zinc-500">
 										<Loader2 className="size-3.5 animate-spin" />
 										{t("profileOverview.searchingCatalog")}
 									</div>
 								)}
 
-								{!isRemoteLoading &&
-									!hasPickerResults &&
-									(pickerHint || (
-										<p className="py-8 text-center text-xs text-zinc-500">
-											{pickerQuery
+								{!isRemoteLoading && !hasPickerResults && (
+									<p className="mx-auto max-w-[260px] py-5 text-center text-[11px] leading-relaxed text-zinc-500">
+										{pickerHint ||
+											(pickerQuery
 												? t("profileOverview.noAnimeFound")
-												: t("profileOverview.searchByNameHint")}
-										</p>
-									))}
+												: t("profileOverview.searchByNameHint"))}
+									</p>
+								)}
 
 								{pickerHint && hasPickerResults && (
 									<p className="px-1 pb-1 text-center text-[11px] text-zinc-500">
