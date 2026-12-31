@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   publish-android:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
@@ -93,7 +95,7 @@ jobs:
       - name: Upload Android APKs to GitHub Release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.target.outputs.release_tag }}
           CLEANUP_TAG: ${{ steps.target.outputs.cleanup_tag }}
         run: |

@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   publish-tauri:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -70,9 +72,9 @@ jobs:
           Get-ChildItem $destDir | Select-Object Name, Length
 
       - name: Build, sign and publish Tauri release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_APP_PATH: ${{ github.workspace }}
@@ -114,7 +116,7 @@ jobs:
       - name: Package and upload Windows x64 Portable ZIP
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
           $version = (Get-Content "tauri.conf.json" -Raw | ConvertFrom-Json).version
@@ -137,6 +139,8 @@ jobs:
 
   publish-android:
     needs: publish-tauri
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
@@ -199,7 +203,7 @@ jobs:
       - name: Upload Android APKs to GitHub Release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./tauri.conf.json').version")"
