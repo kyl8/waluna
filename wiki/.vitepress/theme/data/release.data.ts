@@ -22,26 +22,35 @@ declare const data: WalunaReleaseData;
 export { data };
 
 const FALLBACK_RELEASE: WalunaReleaseData = {
-  tag: "v0.1.14-beta",
-  name: "Waluna v0.1.14-beta",
-  publishedAt: "2026-12-25T09:45:44Z",
-  url: "https://github.com/kyl8/waluna/releases/tag/v0.1.14-beta",
-  body: `**Modo Standalone Mobile e Multi-Servidor**
-- Novo APK separado **Waluna Server** rodando o núcleo nativo direto no celular com serviço em segundo plano e logs humanos.
-- App Android descobre automaticamente o servidor local do celular e servidores na rede local escolhendo o de menor latência.
-- Login de sources no celular via Chrome Custom Tabs (OAuth/PKCE) e WebView autenticada.
+  tag: "v0.1.18-beta",
+  name: "Waluna v0.1.18-beta",
+  publishedAt: "2026-12-31T08:15:00Z",
+  url: "https://github.com/kyl8/waluna/releases/tag/v0.1.18-beta",
+  body: `## Waluna v0.1.18-beta
 
-**Android Fluido e Desktop Polido**
-- Preload de biblioteca, Continuar Assistindo e catálogo com transições suaves, seletor de episódios e pulo de abertura.
-- Playground multi-arquivo no Desktop com rascunhos seguros para editar Plugins Lua e Sources JS instalados direto no app.
-- Modais de Personagens, Dubladores, Criadores, Estúdios e Relacionados no \`/info/\`.`,
+### Perfil e Cosméticos
+- **Temas de Perfil (Desktop e Android)**: fundo em gradiente com borda sutil, contraste automático e extração de cores direto do banner.
+- **Estilos de Nome e Fontes**: efeitos nativos (\`Solid\`, \`Gradient\`, \`Neon\`, \`Toon\`, \`Pop\`, \`Gummy\`, \`Prism\`, \`Glow\`, \`Rainbow\`, \`Aurora\`, \`Shiny\`, \`Sparkles\`, \`Glitch\`), fontes OFL embutidas e upload de fontes próprias.
+- **Efeitos de Perfil, Molduras e Nameplates**: overlays multicamadas, pré-visualização ao vivo, cache local offline e controle mestre nos Ajustes.
+
+### Música e Player
+- **Trilhas Sonoras (\`kara.moe\`, Desktop e Android)**: aba condicional *Música* com aberturas, encerramentos e inserts, cache LRU sob demanda, mini-player flutuante arrastável (4 modos) e karaokê sincronizado.
+- **Modo Compartilhar Tela (Desktop)**: opção direta no menu \`...\` do player e em Ajustes → Reprodução para transmitir sem tela preta no Meet, Discord ou OBS.
+- **AniSkip + Chapters**: fallback ampliado para capítulos do próprio arquivo (incluindo padrões MKV e japonês).
+
+### Experiência e Correções
+- **Streak e Atividade**: ofensiva contabilizada por abertura diária do Waluna, separada do mapa de atividade de episódios assistidos.
+- **Sincronização Desktop / Navegador**: perfil ativo, plugins, pacotes e aparência compartilhados automaticamente sem reconfiguração.
+- **Polimento geral**: correção de alinhamento em cartões de perfil sem tema, melhorias de performance e tradução completa em PT-BR e EN-US.`,
   prerelease: true,
   windowsSetupUrl:
-    "https://github.com/kyl8/waluna/releases/download/v0.1.14-beta/Waluna_0.1.14_x64-setup.exe",
+    "https://github.com/kyl8/waluna/releases/download/v0.1.18-beta/Waluna_0.1.18_x64-setup.exe",
   windowsPortableUrl:
-    "https://github.com/kyl8/waluna/releases/download/v0.1.14-beta/Waluna-0.1.14-Windows-x64-Portable.zip",
-  androidUrl: null,
-  androidServerUrl: null,
+    "https://github.com/kyl8/waluna/releases/download/v0.1.18-beta/Waluna-0.1.18-Windows-x64-Portable.zip",
+  androidUrl:
+    "https://github.com/kyl8/waluna/releases/download/v0.1.18-beta/Waluna-0.1.18-Android-arm64.apk",
+  androidServerUrl:
+    "https://github.com/kyl8/waluna/releases/download/v0.1.18-beta/Waluna-Server-0.1.18-Android-arm64.apk",
   assets: [],
 };
 

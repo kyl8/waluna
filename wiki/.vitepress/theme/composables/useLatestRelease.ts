@@ -126,7 +126,12 @@ async function fetchLatestRelease(force = false): Promise<boolean> {
 
   const cached = readCache();
   if (cached && !force && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    if (cached.data.tag !== release.value.tag || !release.value.body) {
+    const cachedTime = Date.parse(cached.data.publishedAt || "") || 0;
+    const currentTime = Date.parse(release.value.publishedAt || "") || 0;
+    if (
+      cachedTime >= currentTime &&
+      (cached.data.tag !== release.value.tag || !release.value.body)
+    ) {
       release.value = cached.data;
     }
     return false;

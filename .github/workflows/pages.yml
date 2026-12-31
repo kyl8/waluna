@@ -10,6 +10,14 @@ on:
   release:
     types:
       - published
+      - prereleased
+      - edited
+  workflow_run:
+    workflows:
+      - "Release Desktop"
+      - "Release Android APKs"
+    types:
+      - completed
   workflow_dispatch:
 
 permissions:
@@ -23,6 +31,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
